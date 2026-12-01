@@ -16,7 +16,8 @@ package com.myhobbyislearning.fibersocial.feed.models
  *   sort key** — see [relativeTime] for why there is nothing better. Globally unique across
  *   Ravelry, which additionally makes de-duplication exact when the moving 30-day window
  *   repeats an item across pages.
- * @property type What the member did. An open set — see [ActivityType].
+ * @property type What the member did. A closed set; unrecognised types are dropped by
+ *   the parser — see [ActivityType].
  * @property relativeTime Ravelry's own wording for when this happened, e.g.
  *   `"about 12 hours ago"` or `"6 days ago"`, stored and displayed **verbatim**.
  *
@@ -96,7 +97,7 @@ enum class ActivityType(val queryKey: String, val iconModifier: String) {
         fun fromIconModifier(modifier: String): ActivityType? =
             entries.firstOrNull { it.iconModifier == modifier }
 
-        /** Every `type_N=1` pair, for building an all-types request. */
+        /** Every `type_N` key, for building an all-types request. */
         val allQueryKeys: List<String> = entries.map { it.queryKey }
     }
 }
@@ -104,20 +105,15 @@ enum class ActivityType(val queryKey: String, val iconModifier: String) {
 /**
  * Extracts the acting member's username from an activity item's [title] and [targetUrl].
  *
- * Both obvious approaches are wrong on real data, so this exists as one shared, tested
- * function rather than being open-coded:
+ * The title's first whitespace-delimited token, minus a trailing possessive, is the actor.
+ * The URL path (`/projects/{user}/…`, `/people/{user}/…`) is only a fallback for a blank
+ * title, because it names the **owner of the target**, who is not necessarily the actor:
+ * projects and stash can be favorited and commented on, so alice acting on bob's project
+ * gives a title starting `alice` and a URL naming `bob`.
  *
- * - **Splitting the title on `'s`** corrupts every username already ending in s. Captured
- *   pages contain `WhiskeyKins' Night Rainbow Sock` and `cosmicjammies' Simple Striped
- *   Beanie` — possessive apostrophe, no trailing s.
- * - **Taking it from the URL path** only works for some types. Favorites and queued
- *   patterns were 37 of 40 items in one captured page and both target
- *   `/patterns/library/{permalink}`, which contains no username at all.
- *
- * So: prefer the URL when its path carries a username (`/projects/{user}/…`,
- * `/people/{user}/…`) because that is unambiguous; otherwise take the title's first
- * whitespace-delimited token and strip a trailing possessive. The two agree where both
- * apply.
+ * Stripping the possessive has a trap: **splitting the title on `'s`** corrupts every
+ * username already ending in s. Captured pages contain `WhiskeyKins' Night Rainbow Sock`
+ * and `cosmicjammies' Simple Striped Beanie` — possessive apostrophe, no trailing s.
  *
  * Deliberately not keyed on the verb (`stashed`, `favorited`, `queued`): that set is open,
  * and the project-photo form has no verb at all.
@@ -125,9 +121,8 @@ enum class ActivityType(val queryKey: String, val iconModifier: String) {
  * @return The username, or an empty string when neither source yields one.
  */
 fun parseActorUsername(title: String, targetUrl: String): String {
-    usernameFromPath(targetUrl)?.let { return it }
-    val firstToken = title.trimStart().substringBefore(' ')
-    return firstToken.removeSuffix("'s").removeSuffix("'")
+    val token = title.trim().substringBefore(' ').removeSuffix("'s").removeSuffix("'")
+    return token.ifEmpty { usernameFromPath(targetUrl).orEmpty() }
 }
 
 /** `https://www.ravelry.com/projects/alice/socks` -> `alice`; null when the path has no
