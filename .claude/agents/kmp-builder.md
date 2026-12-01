@@ -42,17 +42,17 @@ Then install + relaunch as separate commands:
 ```bash
 # APK: src/platform/android/app/build/outputs/apk/debug/app-debug.apk
 adb install -r -d app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n com.myhobbyislearning.fibersocial/.MainActivity
+adb shell am start -n com.myhobbyislearning.fibersocial.debug/com.myhobbyislearning.fibersocial.MainActivity
 ```
 
-Or use the deploy script (it builds, detects debug↔release signature mismatch and uninstalls first, then `adb install -r -d`):
+Or use the deploy script (it builds, uninstalls only a leftover pre-suffix debug build sitting under the release app id, then `adb install -r -d`):
 
 ```bash
 ./deploy.sh            # debug
 ./deploy.sh --release  # release
 ```
 
-App id / package everywhere: `com.myhobbyislearning.fibersocial`.
+App id: `com.myhobbyislearning.fibersocial` for release; debug builds install as `com.myhobbyislearning.fibersocial.debug`. The Kotlin package stays `com.myhobbyislearning.fibersocial` in both.
 
 ## Confirm the device is free FIRST
 
@@ -105,7 +105,7 @@ Required release-signing keys (if building `assembleRelease`): `release.store.fi
 Symptom on launch: Tink `AndroidKeysetManager` errors, e.g. `InvalidProtocolBufferException: Protocol message contained an invalid tag` (typically after an uninstall/reinstall cycle). Current builds **self-heal** — `encryptedKeyValueStore` wipes the unreadable `fibersocial_auth` prefs and recreates them, so the app just asks the user to log in again. Only builds *predating* that fix crash on it; recover manually:
 
 ```bash
-adb shell pm clear com.myhobbyislearning.fibersocial
+adb shell pm clear com.myhobbyislearning.fibersocial.debug   # .debug builds; the unsuffixed id (published app, or a pre-suffix debug build) loses its data too, so check first
 ```
 
 If you see this, quote the exact Tink/`InvalidProtocolBufferException` line in your report.
