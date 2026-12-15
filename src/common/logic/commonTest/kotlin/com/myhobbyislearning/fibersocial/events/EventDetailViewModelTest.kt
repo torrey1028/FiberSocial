@@ -425,6 +425,38 @@ class EventDetailViewModelToggleAttendanceTest {
     }
 
     @Test
+    fun `a slow detail fetch for an earlier event does not overwrite a newer one`() = runTest(UnconfinedTestDispatcher()) {
+        // VM-B2: open A, then B before A's page arrives. A's late result must not replace B.
+        val releaseA = CompletableDeferred<Unit>()
+        val engine = MockEngine { request ->
+            val path = request.url.encodedPath
+            val body = when {
+                path.endsWith("/people") -> peoplePage("knitter_alpha")
+                path.contains("slow-event") -> {
+                    releaseA.await()
+                    EVENT_PAGE_WITH_TOKEN.replace("Cozy Meetup", "Slow Event")
+                }
+                else -> EVENT_PAGE_WITH_TOKEN.replace("Cozy Meetup", "Fast Event")
+            }
+            respond(body, HttpStatusCode.OK,
+                headersOf("Content-Type", ContentType.Text.Html.toString()))
+        }
+        val client = RavelryApiClient(
+            HttpClient(engine) {
+                install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+            },
+            FakeFeedTokenStorage(),
+        )
+        val vm = EventDetailViewModel(client, this)
+        vm.load("slow-event")
+        vm.load("fast-event")
+        awaitChildren(coroutineContext[Job]!!.children.first())
+        releaseA.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals("Fast Event", assertIs<EventDetailState.Loaded>(vm.state.value).detail.title)
+    }
+
+    @Test
     fun `a stale attendee fetch does not overwrite a newer one`() = runTest(UnconfinedTestDispatcher()) {
         // Park the load-time people fetch (a pre-toggle snapshot) until released,
         // so it resolves only after the post-toggle refresh. firstFetchStarted
