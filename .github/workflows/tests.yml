@@ -1,6 +1,7 @@
 name: Tests
 
 on:
+  workflow_dispatch:
   # `push` only on main (post-merge verification). Branch CI comes from the
   # pull_request trigger below. Listing feat/** here too would fire both events
   # for the same commit on every feat PR, running the whole suite twice.
@@ -185,7 +186,7 @@ jobs:
     # The hosted XCTests (the only coverage of the Keychain store against a
     # real keychain daemon) ride along here since they add ~1min on top of
     # the build they need anyway.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
