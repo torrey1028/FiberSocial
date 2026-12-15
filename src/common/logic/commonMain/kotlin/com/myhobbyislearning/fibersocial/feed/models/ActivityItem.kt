@@ -30,7 +30,7 @@ package com.myhobbyislearning.fibersocial.feed.models
  *   this feature doesn't have.
  * @property actorUsername The member who did it. Parsed with [parseActorUsername] — read
  *   its docs before touching, the obvious approaches are both wrong.
- * @property title Ravelry's own phrasing of the event, e.g. `"knitter_alpha's Turtle Dove
+ * @property title Ravelry's own phrasing of the event, e.g. `"knitter_alpha's Example Dove
  *   V-neck"` or `"woolbat42 favorited Sample Shawl by Jörn Beispiel"`. Already
  *   carries the actor and the verb, so render it rather than rebuilding the sentence.
  * @property thumbnailUrl Item image, or null when the item has none or only a placeholder.
@@ -112,8 +112,9 @@ enum class ActivityType(val queryKey: String, val iconModifier: String) {
  * gives a title starting `alice` and a URL naming `bob`.
  *
  * Stripping the possessive has a trap: **splitting the title on `'s`** corrupts every
- * username already ending in s. Real pages carry titles of the form `yarnotters' Example Rainbow Sock`
- * and `spindlewhales' Sample Striped Beanie` — possessive apostrophe, no trailing s.
+ * username already ending in s. Real pages carry titles of the form
+ * `yarnotters' Example Rainbow Sock` and `spindlewhales' Sample Striped Beanie` —
+ * possessive apostrophe, no trailing s.
  *
  * Deliberately not keyed on the verb (`stashed`, `favorited`, `queued`): that set is open,
  * and the project-photo form has no verb at all.
