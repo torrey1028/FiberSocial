@@ -7,4 +7,16 @@ package com.myhobbyislearning.fibersocial.auth
  * re-authenticating cannot fix this, so callers must surface an actionable error
  * instead of bouncing the user to login.
  */
-class ForbiddenException(message: String) : Exception(message)
+open class ForbiddenException(
+    message: String,
+    /** Start of Ravelry's response body, kept so callers can tell causes apart. Never shown to users. */
+    val responseBody: String? = null,
+) : Exception(message)
+
+/**
+ * A message read was refused because the token lacks the `message-read` scope (#396).
+ * It is a [ForbiddenException], so it is never session expiry (#82). A refresh cannot fix
+ * it, because Ravelry fixes the scopes of a token when it issues the token. Only a new
+ * sign-in can fix it. The message is copy the user can act on.
+ */
+class MessageReadScopeRequiredException(message: String) : ForbiddenException(message)

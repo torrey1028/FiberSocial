@@ -170,6 +170,16 @@ class MessagesScreenTest {
         compose.onNodeWithTag("MessagesLoading").assertIsDisplayed()
     }
 
+    @Test
+    fun `a missing message-read scope shows the sign-in copy instead of the connection copy`() {
+        setScreen(
+            MessagesState.Error("Sign out and back in to fix it.", signInAgain = true),
+            onRetry = {},
+        )
+
+        compose.onNodeWithText("Sign out and back in to fix it.").assertIsDisplayed()
+    }
+
     /**
      * Issue #330 is the open bug where the events screen's error state had no working way
      * out. The Retry button must be present AND must actually invoke the retry callback.

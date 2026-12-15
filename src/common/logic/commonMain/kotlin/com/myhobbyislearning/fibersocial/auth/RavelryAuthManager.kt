@@ -16,11 +16,21 @@ class RavelryAuthManager {
         // Ravelry grants a read-only token when no scope is requested, which 403s every
         // write (reply/edit/delete). `forum-write` grants forum posting; `message-write`
         // grants posting project comments (issue #103 — its Ravelry description mentions
-        // private messages, but comments/create requires it too); `offline` is required
-        // to receive a refresh token (without it Ravelry often omits one, forcing frequent
-        // re-login). Space-separated per the OAuth spec. Tokens issued before a scope was
-        // added lack it until the user next logs in, so new-scope writes 403 for them.
-        const val SCOPE = "forum-write message-write offline"
+        // private messages, but comments/create requires it too); `message-read` grants
+        // READING private messages (issue #396); `offline` is required to receive a
+        // refresh token (without it Ravelry often omits one, forcing frequent re-login).
+        // Space-separated per the OAuth spec. Tokens issued before a scope was added lack
+        // it until the user next logs in, so new-scope calls 403 for them.
+        //
+        // `message-read` is approval-gated. Per the owner (#396), this app has been
+        // approved. Other Ravelry apps may get `invalid_scope` when they request it. The
+        // published scope table does not list it, and the per-endpoint docs say message
+        // reads need no scope. Both are wrong: the API answers a read with 403
+        // `{"error":"message-read scope is required for this action"}` without it.
+        //
+        // Refs #484: the messages feature is debug-only. Before the next store release,
+        // decide whether release builds request this scope.
+        const val SCOPE = "forum-write message-write message-read offline"
     }
 
     private var codeVerifier: String? = null

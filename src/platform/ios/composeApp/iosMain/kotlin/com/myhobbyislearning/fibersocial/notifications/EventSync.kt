@@ -91,6 +91,7 @@ object EventSync {
                 KeyValueMutedTopicsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
                 KeyValueSubscribedGroupsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
                 KeyValueBlockedUsersStore(NsUserDefaultsKeyValueStore(BLOCKED_USERS_STORE_NAME)),
+                messagesEnabled = FeatureFlags.messagesEnabled,
             )
             val plan = runner.sync(Clock.System.now(), TimeZone.currentSystemDefault())
             apply(plan)

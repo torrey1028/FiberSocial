@@ -1,10 +1,18 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
+import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClientCapturing
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
+import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -158,6 +166,30 @@ class MessagesViewModelTest {
 
         assertIs<MessagesState.Error>(vm.state.value)
     }
+
+    @Test
+    fun `a load refused for a missing message-read scope asks the user to sign in again`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val engine = MockEngine {
+                respond(
+                    """{"error":"message-read scope is required for this action"}""",
+                    HttpStatusCode.Forbidden,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            }
+            val http = HttpClient(engine)
+            val client = RavelryApiClient(
+                http,
+                FakeFeedTokenStorage(),
+            )
+            val vm = MessagesViewModel(client, this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+
+            val state = assertIs<MessagesState.Error>(vm.state.value)
+            assertTrue(state.signInAgain)
+            assertTrue(state.message.contains("Sign out and back in"))
+        }
 
     /**
      * Issue #330 in miniature: the events screen's error recovery called a refresh that
@@ -816,7 +848,6 @@ class MessagesViewModelTest {
                           "sender": {"username":"friend"}, "recipient": {"username":"yarnie"},
                           "read_message": true,
                           "content_html": "<p>Fetched $id</p>",
-                          "content": "Fetched $id",
                           "folder_name": "inbox"
                         }}
                     """.trimIndent()
@@ -842,7 +873,6 @@ class MessagesViewModelTest {
             assertEquals("<p>Already here</p>", messages.getValue(1L).contentHtml)
             assertEquals("<p>Fetched 3</p>", messages.getValue(3L).contentHtml)
             // The full shape's other fields come along when the response carries them.
-            assertEquals("Fetched 3", messages.getValue(3L).content)
             assertEquals("inbox", messages.getValue(3L).folderName)
         }
 
