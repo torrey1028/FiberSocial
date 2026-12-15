@@ -9,7 +9,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.runtime.CompositionLocalProvider
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.profile.LocalProfileOpener
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -63,14 +67,65 @@ class MessagesScreenTest {
         onRetry: () -> Unit = {},
         onLoadMore: () -> Unit = {},
         onThreadClick: (MessageThread) -> Unit = {},
+        onOpenProfile: ((String) -> Unit)? = null,
     ) = compose.setContent {
-        MessagesScreen(
-            state = state,
-            onRefresh = {},
-            onRetry = onRetry,
-            onLoadMore = onLoadMore,
-            onThreadClick = onThreadClick,
+        CompositionLocalProvider(LocalProfileOpener provides onOpenProfile) {
+            MessagesScreen(
+                state = state,
+                onRefresh = {},
+                onRetry = onRetry,
+                onLoadMore = onLoadMore,
+                onThreadClick = onThreadClick,
+            )
+        }
+    }
+
+    @Test
+    fun `tapping the counterpart name opens their profile and not the thread`() {
+        val opened = mutableListOf<String>()
+        val clicked = mutableListOf<MessageThread>()
+        setScreen(
+            MessagesState.Loaded(threads = listOf(thread())),
+            onThreadClick = { clicked += it },
+            onOpenProfile = { opened += it },
         )
+
+        compose.onNodeWithText("@friend").performClick()
+
+        assertEquals(listOf("friend"), opened)
+        assertTrue(clicked.isEmpty())
+    }
+
+    @Test
+    fun `tapping elsewhere on the row still opens the thread`() {
+        val opened = mutableListOf<String>()
+        val clicked = mutableListOf<MessageThread>()
+        setScreen(
+            MessagesState.Loaded(threads = listOf(thread())),
+            onThreadClick = { clicked += it },
+            onOpenProfile = { opened += it },
+        )
+
+        compose.onNodeWithTag("MessageThreadRow-1").performTouchInput { click(bottomRight - androidx.compose.ui.geometry.Offset(8f, 8f)) }
+
+        assertEquals(1, clicked.size)
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun `an unknown counterpart is plain text that opens the thread`() {
+        val opened = mutableListOf<String>()
+        val clicked = mutableListOf<MessageThread>()
+        setScreen(
+            MessagesState.Loaded(threads = listOf(thread(counterpart = null))),
+            onThreadClick = { clicked += it },
+            onOpenProfile = { opened += it },
+        )
+
+        compose.onNodeWithText("(unknown)").performClick()
+
+        assertTrue(opened.isEmpty())
+        assertEquals(1, clicked.size)
     }
 
     @Test
@@ -78,7 +133,7 @@ class MessagesScreenTest {
         setScreen(MessagesState.Loaded(threads = listOf(thread())))
 
         compose.onNodeWithTag("MessagesList").assertIsDisplayed()
-        compose.onNodeWithText("friend").assertIsDisplayed()
+        compose.onNodeWithText("@friend").assertIsDisplayed()
         compose.onNodeWithText("Yarn talk").assertIsDisplayed()
         // Preview text comes from content_html flattened through the shared preview
         // machinery — the tags must not reach the screen.
@@ -159,7 +214,7 @@ class MessagesScreenTest {
         setScreen(MessagesState.Loaded(threads = listOf(bodyless)))
 
         // The row still identifies itself; only the preview line is absent.
-        compose.onNodeWithText("friend").assertIsDisplayed()
+        compose.onNodeWithText("@friend").assertIsDisplayed()
         compose.onNodeWithText("Yarn talk").assertIsDisplayed()
     }
 

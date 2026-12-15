@@ -5,12 +5,15 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.runtime.CompositionLocalProvider
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.profile.LocalProfileOpener
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -69,14 +72,55 @@ class MessageThreadScreenTest {
         onBack: () -> Unit = {},
         onReply: (() -> Unit)? = null,
         onToggleMute: (() -> Unit)? = null,
+        onOpenProfile: ((String) -> Unit)? = null,
     ) = compose.setContent {
-        MessageThreadScreen(
-            state = state,
-            currentUsername = ME,
-            onBack = onBack,
-            onReply = onReply,
-            onToggleMute = onToggleMute,
+        CompositionLocalProvider(LocalProfileOpener provides onOpenProfile) {
+            MessageThreadScreen(
+                state = state,
+                currentUsername = ME,
+                onBack = onBack,
+                onReply = onReply,
+                onToggleMute = onToggleMute,
+            )
+        }
+    }
+
+    @Test
+    fun `tapping a sender name opens that profile`() {
+        val opened = mutableListOf<String>()
+        setScreen(onOpenProfile = { opened += it })
+
+        compose.onAllNodesWithText("@friend")[0].performClick()
+
+        assertEquals(listOf("friend"), opened)
+    }
+
+    @Test
+    fun `your own You label is not a link`() {
+        val opened = mutableListOf<String>()
+        setScreen(onOpenProfile = { opened += it })
+
+        compose.onNodeWithText("You").performClick()
+
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun `an unnamed sender shows unknown as plain text`() {
+        val opened = mutableListOf<String>()
+        val noSender = Message(
+            id = 9, subject = "Notice", sender = null, recipient = user(ME),
+            sentAt = "2026/07/03 10:00:00 +0000", readMessage = true,
+            contentHtml = "<p>System notice</p>",
         )
+        setScreen(
+            state = OpenThreadState(conversation(listOf(noSender)).copy(counterpart = null)),
+            onOpenProfile = { opened += it },
+        )
+
+        compose.onNodeWithText("(unknown)").performClick()
+
+        assertTrue(opened.isEmpty())
     }
 
     /**

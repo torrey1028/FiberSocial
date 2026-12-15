@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * Handler for a tapped username (issue #194). When set, [UsernameLink] opens the user's
@@ -24,8 +25,16 @@ fun UsernameLink(
     username: String,
     modifier: Modifier = Modifier,
     style: TextStyle = LocalTextStyle.current,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
 ) {
     val opener = LocalProfileOpener.current
     val clickable = if (opener != null) Modifier.clickable { opener(username) } else Modifier
-    Text(text = "@$username", modifier = modifier.then(clickable), style = style)
+    Text(
+        text = "@$username",
+        modifier = modifier.then(clickable),
+        style = style,
+        maxLines = maxLines,
+        overflow = overflow,
+    )
 }

@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.relativeTimeSince
+import com.myhobbyislearning.fibersocial.profile.UsernameLink
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
 import com.myhobbyislearning.fibersocial.ui.UserAvatar
 
@@ -193,8 +194,7 @@ internal fun MessageThreadRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val counterpartName = thread.counterpart?.username?.takeIf { it.isNotBlank() }
-        ?: UNKNOWN_COUNTERPART
+    val counterpartUsername = thread.counterpart?.username?.takeIf { it.isNotBlank() }
     // lastActivityAt is Long? — null means NO message in the thread had a parseable
     // timestamp. Rendering that through an epoch-millis formatter would print "56y ago"
     // (i.e. 1970), so it gets its own placeholder instead.
@@ -218,17 +218,31 @@ internal fun MessageThreadRow(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = counterpartName,
-                        style = MaterialTheme.typography.titleSmall,
+                    val nameStyle = MaterialTheme.typography.titleSmall.copy(
                         fontWeight = if (thread.hasUnread) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        // The only weighted child, so a long name ellipsizes into the
-                        // space the dot and timestamp don't need rather than pushing them
-                        // off the row.
-                        modifier = Modifier.weight(1f),
                     )
+                    // The only weighted child, so a long name ellipsizes into the space the
+                    // dot and timestamp don't need rather than pushing them off the row.
+                    if (counterpartUsername != null) {
+                        // Tapping the name opens the profile; the rest of the card opens the
+                        // thread (#400).
+                        UsernameLink(
+                            username = counterpartUsername,
+                            style = nameStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        // No counterpart: plain text, not a link to nothing.
+                        Text(
+                            text = UNKNOWN_COUNTERPART,
+                            style = nameStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     if (thread.hasUnread) {
                         Spacer(modifier = Modifier.width(6.dp))
                         UnreadDot()
