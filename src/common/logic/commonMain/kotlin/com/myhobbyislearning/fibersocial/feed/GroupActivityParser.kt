@@ -108,14 +108,18 @@ object GroupActivityParser {
             return null
         }
 
-        val iconModifier = container.selectFirst("img.activity_icon")
+        // Every o-icon--<x> class token, in document order. The type is the first one that
+        // maps to an ActivityType, so an extra modifier ahead of it can't hide the type.
+        val iconModifiers = container.selectFirst("img.activity_icon")
             ?.className()
-            ?.let { ICON_MODIFIER_REGEX.find(it)?.groupValues?.get(1) }
+            ?.let { cls -> ICON_MODIFIER_REGEX.findAll(cls).map { it.groupValues[1] }.toList() }
+            .orEmpty()
+        val iconModifier = iconModifiers.firstOrNull()
         if (iconModifier == null) {
             println("FiberSocial: GroupActivityParser: skipping activity $id — no o-icon-- modifier")
             return null
         }
-        val type = ActivityType.fromIconModifier(iconModifier)
+        val type = iconModifiers.firstNotNullOfOrNull { ActivityType.fromIconModifier(it) }
         if (type == null) {
             // Not a defect: Ravelry can add a ninth activity type whenever it likes. Naming
             // the modifier is what turns a silently missing row into a diagnosable report.
