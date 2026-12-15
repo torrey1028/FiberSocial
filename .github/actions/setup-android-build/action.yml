@@ -30,6 +30,22 @@ inputs:
     description: Whether to run gradle/actions/setup-gradle. Set to "false" to skip.
     required: false
     default: "true"
+  cache-robolectric:
+    description: >-
+      Cache the Robolectric android-all jars (~/.m2/repository/org/robolectric)
+      so test runs stop downloading them from Maven Central (HTTP 429s).
+      "true" restores and saves; "restore-only" restores but never saves (for
+      release workflows); "false" does nothing. Key: OS + every Robolectric
+      version + every SDK level the tests ask for.
+    required: false
+    default: "false"
+  cache-konan:
+    description: >-
+      Cache the Kotlin/Native toolchain and its dependencies (~/.konan, about
+      1 GB) for the macOS jobs. Same "true" / "restore-only" / "false" values
+      as cache-robolectric. Key: OS + CPU + Kotlin version.
+    required: false
+    default: "false"
   ravelry-client-id:
     description: Ravelry OAuth client id. Empty writes a blank value (supported end to end).
     required: false
@@ -114,3 +130,57 @@ runs:
     - name: Setup Gradle
       if: inputs.setup-gradle == 'true'
       uses: gradle/actions/setup-gradle@v4
+
+    # Cache keys are computed in the shell so they follow the exact inputs that
+    # decide what gets downloaded, not whole build files that change daily.
+    # Caches hold only public toolchain files, never local.properties,
+    # keystores or xcconfig. GitHub scopes caches by ref: PR runs read main's
+    # caches but write their own; a tag run can read main's caches, and what it
+    # saves stays invisible to main and to PRs.
+    - name: Compute cache keys
+      id: cache-keys
+      if: inputs.cache-robolectric != 'false' || inputs.cache-konan != 'false'
+      shell: bash
+      run: |
+        robolectric=$(
+          {
+            grep -rhoE --include=build.gradle.kts 'org\.robolectric:robolectric:[0-9.]+' src
+            grep -rhE --include=robolectric.properties '^sdk' src
+            grep -rhoE --include=*.kt '@Config\([^)]*sdk[^)]*\)' src
+          } | sort -u | sha256sum | cut -c1-16
+        )
+        kotlin=$(grep -hoE 'kotlin\("multiplatform"\) version "[^"]+"' src/platform/android/build.gradle.kts | grep -oE '[0-9][^"]*')
+        echo "robolectric=$robolectric" >> "$GITHUB_OUTPUT"
+        echo "kotlin=${kotlin:-unknown}" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Robolectric jars
+      if: inputs.cache-robolectric == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.m2/repository/org/robolectric
+        key: robolectric-${{ runner.os }}-${{ steps.cache-keys.outputs.robolectric }}
+        restore-keys: robolectric-${{ runner.os }}-
+
+    - name: Restore Robolectric jars
+      if: inputs.cache-robolectric == 'restore-only'
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.m2/repository/org/robolectric
+        key: robolectric-${{ runner.os }}-${{ steps.cache-keys.outputs.robolectric }}
+        restore-keys: robolectric-${{ runner.os }}-
+
+    - name: Cache Kotlin/Native toolchain
+      if: inputs.cache-konan == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.konan
+        key: konan-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache-keys.outputs.kotlin }}
+        restore-keys: konan-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Restore Kotlin/Native toolchain
+      if: inputs.cache-konan == 'restore-only'
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.konan
+        key: konan-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache-keys.outputs.kotlin }}
+        restore-keys: konan-${{ runner.os }}-${{ runner.arch }}-
