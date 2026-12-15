@@ -23,11 +23,11 @@ data class ActivityPage(
  * <div class="page_links"> … <a class="next_page">Next →</a> </div>
  * <div id="recent_activity">
  *   <div class="project" style="position: relative; ">
- *     <a class="photo …" href="{targetUrl}" id="activity_807483746"
+ *     <a class="photo …" href="{targetUrl}" id="activity_800000009"
  *        style="background-image: url('{thumbnail}'); …"></a>
  *     <img class="icon activity_icon … o-icon--stash o-icon o-icon--xs" src="…/stash.svg">
  *     <div class="details">
- *       <a href="{targetUrl}" id="activity_807483746_link">Alecchi stashed Somsomknit …</a>
+ *       <a href="{targetUrl}" id="activity_800000009_link">yarnfox stashed Sample Star Cluster …</a>
  *       <span class="touched">about 12 hours ago</span>
  *     </div>
  *   </div>
@@ -52,8 +52,8 @@ object GroupActivityParser {
     const val PAGE_SIZE = 40
 
     /**
-     * Matches both places the id appears: `id="activity_807483746"` on the photo anchor and
-     * `id="activity_807483746_link"` on the title link. The `_link` alternative is not
+     * Matches both places the id appears: `id="activity_800000009"` on the photo anchor and
+     * `id="activity_800000009_link"` on the title link. The `_link` alternative is not
      * belt-and-braces — an item with no photo has no photo anchor, so the title link is the
      * *only* place its id exists, and requiring the bare form silently drops those items.
      */

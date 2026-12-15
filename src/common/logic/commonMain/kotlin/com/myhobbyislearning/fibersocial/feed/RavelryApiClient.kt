@@ -399,7 +399,7 @@ class RavelryApiClient(
      * that name meaning "newest reply timestamp per group", which feeds the drawer's dots
      * and is unrelated to this feature.
      *
-     * @param groupPermalink The group's permalink, e.g. `kirkland-fiber-arts-circle-2`.
+     * @param groupPermalink The group's permalink, e.g. `example-fiber-circle`.
      * @param page 1-based page number. Ravelry serves [GroupActivityParser.PAGE_SIZE] items
      *   per page over a rolling ~30-day window.
      * @throws ForbiddenException on 403 — valid session, but no permission for this group.

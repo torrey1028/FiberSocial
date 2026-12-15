@@ -15,7 +15,7 @@ class GroupActivityParserTest {
     @Test
     fun `parses every item on a real activity page`() {
         val page = GroupActivityParser.parse(GROUP_ACTIVITY_PAGE_HTML)
-        assertEquals(8, page.items.size)
+        assertEquals(9, page.items.size)
     }
 
     @Test
@@ -23,6 +23,14 @@ class GroupActivityParserTest {
         val page = GroupActivityParser.parse(GROUP_ACTIVITY_PAGE_HTML)
         val ids = page.items.map { it.id }
         assertEquals(ids.sortedDescending(), ids)
+    }
+
+    @Test
+    fun `both possessive forms yield the bare username`() {
+        val actors = GroupActivityParser.parse(GROUP_ACTIVITY_PAGE_HTML).items.associate { it.id to it.actorUsername }
+        // Ordinary `'s` form, and the `s'` form for a username already ending in s.
+        assertEquals("knitter_alpha", actors[800000003L])
+        assertEquals("spindlewhales", actors[800000002L])
     }
 
     @Test
@@ -45,12 +53,12 @@ class GroupActivityParserTest {
     @Test
     fun `parses a stash item completely`() {
         val item = GroupActivityParser.parse(GROUP_ACTIVITY_PAGE_HTML)
-            .items.single { it.id == 807483746L }
+            .items.single { it.id == 800000009L }
 
         assertEquals(ActivityType.StashPhoto, item.type)
-        assertEquals("Alecchi", item.actorUsername)
-        assertEquals("Alecchi stashed Somsomknit Star Cluster", item.title)
-        assertEquals("https://www.ravelry.com/people/Alecchi/stash/star-cluster-3", item.targetUrl)
+        assertEquals("yarnfox", item.actorUsername)
+        assertEquals("yarnfox stashed Sample Star Cluster", item.title)
+        assertEquals("https://www.ravelry.com/people/yarnfox/stash/sample-star-cluster-3", item.targetUrl)
         assertEquals("less than a minute ago", item.relativeTime)
         assertNotNull(item.thumbnailUrl)
         assertTrue(item.thumbnailUrl!!.startsWith("https://"))
@@ -233,7 +241,7 @@ class GroupActivityParserTest {
             <div class="project" style="position: relative; ">
               <img class="icon activity_icon icon_16 o-icon--favorites o-icon o-icon--xs" src="/favorites.svg">
               <div class="details">
-                <a href="https://www.ravelry.com/patterns/library/rosi-5" id="activity_900000005_link">bob favorited Rosi</a>
+                <a href="https://www.ravelry.com/patterns/library/sample-shawl-5" id="activity_900000005_link">bob favorited Sample Shawl</a>
                 <span class="touched">2 days ago</span>
               </div>
             </div>

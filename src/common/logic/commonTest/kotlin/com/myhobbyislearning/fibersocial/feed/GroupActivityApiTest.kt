@@ -47,10 +47,10 @@ class GroupActivityApiTest {
         // the eight activity types with nothing indicating anything was missing.
         val urls = mutableListOf<Url>()
         capturingClient(GROUP_ACTIVITY_PAGE_HTML, urls)
-            .getGroupActivityPage("kirkland-fiber-arts-circle-2", page = 1)
+            .getGroupActivityPage("example-fiber-circle", page = 1)
 
         val url = urls.single()
-        assertEquals("/groups/browse/activity/kirkland-fiber-arts-circle-2", url.encodedPath)
+        assertEquals("/groups/browse/activity/example-fiber-circle", url.encodedPath)
         assertEquals("www.ravelry.com", url.host)
     }
 
@@ -77,9 +77,9 @@ class GroupActivityApiTest {
     @Test
     fun `returns the parsed page`() = runTest {
         val page = htmlClient(MockEngine { respondHtml(GROUP_ACTIVITY_PAGE_HTML) })
-            .getGroupActivityPage("kirkland-fiber-arts-circle-2", page = 1)
+            .getGroupActivityPage("example-fiber-circle", page = 1)
 
-        assertEquals(8, page.items.size)
+        assertEquals(9, page.items.size)
         assertTrue(page.hasMore)
         assertEquals(page.items.map { it.id }.sortedDescending(), page.items.map { it.id })
     }
