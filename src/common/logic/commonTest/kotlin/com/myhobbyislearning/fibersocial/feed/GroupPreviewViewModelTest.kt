@@ -68,6 +68,59 @@ class GroupPreviewViewModelTest {
     }
 
     @Test
+    fun `a failure that lands after the preview closed is dropped`() = runTest(UnconfinedTestDispatcher()) {
+        // VM-B3: the success path was guarded, the failure path was not, so a late failure
+        // popped a screen the user had already left back open as an error.
+        val release = CompletableDeferred<Unit>()
+        val vm = GroupPreviewViewModel(
+            FeedRepository(
+                suspendableRoutingApiClient {
+                    release.await()
+                    error("boom")
+                },
+            ),
+            this,
+        )
+        vm.open(lace)
+        vm.close()
+        release.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        assertIs<GroupPreviewState.Hidden>(vm.state.value)
+    }
+
+    @Test
+    fun `a late failure for one group does not overwrite another group's preview`() = runTest(UnconfinedTestDispatcher()) {
+        val release = CompletableDeferred<Unit>()
+        val other = Group(id = 2L, name = "Sock Knitters", permalink = "sock-knitters", forumId = 12L)
+        val vm = GroupPreviewViewModel(
+            FeedRepository(
+                suspendableRoutingApiClient { url ->
+                    if (url.encodedPath.contains("/11/")) {
+                        release.await()
+                        error("boom")
+                    }
+                    """{"topics":[],"paginator":{"page":1,"page_count":1}}"""
+                },
+            ),
+            this,
+        )
+        vm.open(lace)
+        vm.open(other)
+        release.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        val state = assertIs<GroupPreviewState.Loaded>(vm.state.value)
+        assertEquals(other, state.group)
+    }
+
+    @Test
+    fun `session expiry leaves an error to retry instead of loading forever`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = GroupPreviewViewModel(FeedRepository(sessionExpiredApiClient()), this)
+        vm.open(lace)
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals(lace, assertIs<GroupPreviewState.Error>(vm.state.value).group)
+    }
+
+    @Test
     fun `loadMore appends the next page`() = runTest(UnconfinedTestDispatcher()) {
         val vm = GroupPreviewViewModel(FeedRepository(previewClient(listOf(100L), pageCount = 2)), this)
         vm.open(lace)
