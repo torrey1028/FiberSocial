@@ -117,11 +117,11 @@ class GroupActivityParserTest {
             <div id="recent_activity">
               <div class="project" style="position: relative; ">
                 <a class="photo" href="https://www.ravelry.com/projects/alice/socks"
-                   id="activity_802198241"
+                   id="activity_900000007"
                    style="background-image: url('https://images.ravelrycache.com/a_small.jpg');"></a>
                 <img class="icon activity_icon icon_16 o-icon--projects o-icon o-icon--xs" src="/projects.svg">
                 <div class="details">
-                  <a href="https://www.ravelry.com/projects/alice/socks" id="activity_802198241_link">alice's Socks</a>
+                  <a href="https://www.ravelry.com/projects/alice/socks" id="activity_900000007_link">alice's Socks</a>
                   <span class="touched">29 days ago</span>
                 </div>
               </div>
