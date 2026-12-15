@@ -68,7 +68,7 @@ class IosAuthModel(scope: CoroutineScope) {
             "RAVELRY_CLIENT_SECRET".takeIf { ravelryClientSecret().isBlank() },
         )
         if (missing.isNotEmpty()) {
-            // Through DebugLog, not bare println: on an OTA build this warning names the
+            // Through DebugLog, not bare println: on a TestFlight build this warning names the
             // actual cause of the token-exchange failure the tester will export.
             DebugLog.log(
                 "WARNING — ${missing.joinToString(" and ")} " +

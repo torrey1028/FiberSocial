@@ -10,7 +10,7 @@ import kotlin.time.Clock
  *
  * On Android, `println` diagnostics land in logcat, reachable over `adb` from any dev
  * machine. On iOS they go to stdout, which is captured only when the app is launched from
- * Xcode — an OTA-installed build on a physical iPhone (docs/ios-debug-builds.md) has no
+ * Xcode — a TestFlight build on a physical iPhone has no
  * Mac in the loop, so those lines are unrecoverable exactly where login bugs are being
  * chased. [log] tees every line to `println` (keeping logcat/Xcode behavior identical)
  * and into a capped in-memory buffer that a debug build can export from the login screen
