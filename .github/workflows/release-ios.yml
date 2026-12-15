@@ -165,10 +165,18 @@ jobs:
       - name: Build the iOS app and run hosted XCTests
         working-directory: src/platform/ios
         run: |
+          # pipefail: without it `| tail` masks xcodebuild's exit code and a failing
+          # XCTest leaves the step green (BLD-C1).
+          set -o pipefail
+          # Ad hoc signing + a keychain-access-groups entitlement (CLI-only, nothing in
+          # project.pbxproj) lets the simulator test host reach the keychain; unsigned
+          # builds fail every Keychain test with -34018.
           xcodebuild -project FiberSocial.xcodeproj -scheme FiberSocial \
             -destination 'platform=iOS Simulator,name=iPhone 17' \
             -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO test 2>&1 | tail -40
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
+            CODE_SIGN_ENTITLEMENTS="$PWD/FiberSocialTests/TestHost.entitlements" \
+            test 2>&1 | tail -80
 
       # A temporary keychain scoped to this job, not the runner's login
       # keychain, so nothing signing-related persists past the job. The
