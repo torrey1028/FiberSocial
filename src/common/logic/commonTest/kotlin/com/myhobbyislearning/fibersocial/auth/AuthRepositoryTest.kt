@@ -1,9 +1,13 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import io.ktor.client.engine.mock.respond
+import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 
 class AuthRepositoryTest {
@@ -100,5 +104,42 @@ class AuthRepositoryTest {
 
         assertEquals("sess=abc", refreshed.sessionCookie)
         assertEquals("sess=abc", storage.load()?.sessionCookie)
+    }
+
+    @Test
+    fun `a refresh that finishes after logout does not re-save the token`() = runTest {
+        val storage = FakeTokenStorage()
+        storage.seedToken(AuthToken("old", "old-refresh", 1L))
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val client = RavelryOAuthClient(
+            io.ktor.client.HttpClient(io.ktor.client.engine.mock.MockEngine {
+                release.await()
+                respond(
+                    content = TOKEN_JSON,
+                    status = io.ktor.http.HttpStatusCode.OK,
+                    headers = io.ktor.http.headersOf("Content-Type", "application/json"),
+                )
+            }) {
+                install(io.ktor.client.plugins.contentnegotiation.ContentNegotiation) {
+                    json(kotlinx.serialization.json.Json { ignoreUnknownKeys = true })
+                }
+            },
+            "client-id",
+            "client-secret",
+        )
+        val repo = AuthRepository(client, storage)
+
+        val refresh = kotlinx.coroutines.CompletableDeferred<Result<AuthToken>>()
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) {
+            refresh.complete(runCatching { repo.refreshToken() })
+        }
+        // Let the refresh reach the network call, then log out and let it finish.
+        kotlinx.coroutines.delay(100)
+        repo.logout()
+        release.complete(Unit)
+        job.join()
+
+        assertNull(storage.load())
+        assertTrue(refresh.await().exceptionOrNull() is SessionExpiredException)
     }
 }

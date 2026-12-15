@@ -1,5 +1,8 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
 /**
  * Coordinates the auth lifecycle: login, token refresh, and logout.
  *
@@ -13,6 +16,9 @@ class AuthRepository(
     private val oauthClient: RavelryOAuthClient,
     private val tokenStorage: TokenStorage,
 ) {
+
+    /** Serialises token writes so a refresh that finishes after logout cannot re-save a token. */
+    private val stateMutex = Mutex()
 
     /**
      * Completes the OAuth login flow by exchanging [authCode] for a token and saving it.
@@ -33,7 +39,7 @@ class AuthRepository(
     ): AuthToken {
         val token = oauthClient.exchangeAuthCode(authCode, codeVerifier, redirectUri)
             .copy(sessionCookie = sessionCookie)
-        tokenStorage.save(token)
+        stateMutex.withLock { tokenStorage.save(token) }
         return token
     }
 
@@ -47,7 +53,13 @@ class AuthRepository(
         val stored = tokenStorage.load() ?: error("No stored token to refresh")
         val refreshed = oauthClient.refreshAccessToken(stored.refreshToken)
             .copy(sessionCookie = stored.sessionCookie)
-        tokenStorage.save(refreshed)
+        // Save only if the user did not log out, or log in again, while the network call ran.
+        stateMutex.withLock {
+            if (tokenStorage.load()?.refreshToken != stored.refreshToken) {
+                throw SessionExpiredException("Session ended during token refresh")
+            }
+            tokenStorage.save(refreshed)
+        }
         return refreshed
     }
 
@@ -58,5 +70,5 @@ class AuthRepository(
     suspend fun getStoredToken(): AuthToken? = tokenStorage.load()
 
     /** Clears all stored credentials, effectively logging the user out. */
-    suspend fun logout() = tokenStorage.clear()
+    suspend fun logout() = stateMutex.withLock { tokenStorage.clear() }
 }
