@@ -59,7 +59,7 @@ git push                # plain push, NO --force
 
 **TRAP: `git merge origin/main` into the PR's worktree FIRST, before you diff or run any finders.** Otherwise commits that already landed on `main` show up in the diff as phantom "reverts" and you will chase ghosts.
 
-For the full review loop (reviewer comments, multi-angle review, applying fixes) see the `review-all-prs` skill.
+For the full review loop (independent reviewer sessions, delta re-reviews, the round-3 checkpoint, owner merges) see the `house-review` skill (the shared review loop installed in `~/.claude/skills` on the house machines). `.claude/agents/kmp-code-reviewer.md` is the project checklist its reviewers use.
 
 ## When is a PR "done enough to move on"?
 

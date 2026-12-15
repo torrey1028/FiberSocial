@@ -275,6 +275,34 @@ class SettingsScreenTest {
         compose.onNodeWithText("New group events").assertIsDisplayed()
         compose.onNodeWithText("Replies to your topics").assertIsDisplayed()
         compose.onNodeWithText("New messages").assertIsDisplayed()
+        compose.onNodeWithText("New posts in subscribed groups").assertIsDisplayed()
+    }
+
+    @Test
+    fun `toggling group posts invokes its callback with the flipped value`() {
+        var groupPosts: Boolean? = null
+        compose.setContent {
+            SettingsScreen(
+                user = user, onBack = {}, onSignOut = {},
+                pollCadence = PollCadence.A_FEW_TIMES_A_DAY,
+                groupPostsEnabled = true,
+                onGroupPostsEnabledChange = { groupPosts = it },
+            )
+        }
+        compose.onNodeWithText("New posts in subscribed groups").performClick()
+        compose.runOnIdle { assertEquals(false, groupPosts) }
+    }
+
+    @Test
+    fun `the group posts row reflects a disabled setting`() {
+        compose.setContent {
+            SettingsScreen(
+                user = user, onBack = {}, onSignOut = {},
+                pollCadence = PollCadence.A_FEW_TIMES_A_DAY,
+                groupPostsEnabled = false,
+            )
+        }
+        compose.onNodeWithText("New posts in subscribed groups").assertIsOff()
     }
 
     @Test
