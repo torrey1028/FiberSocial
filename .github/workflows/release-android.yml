@@ -117,6 +117,7 @@ jobs:
       - name: Set up Android build environment
         uses: ./.github/actions/setup-android-build
         with:
+          cache-robolectric: "restore-only"
           ravelry-client-id: ${{ secrets.RAVELRY_CLIENT_ID }}
           ravelry-client-secret: ${{ secrets.RAVELRY_CLIENT_SECRET }}
           release-keystore-base64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}

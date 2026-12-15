@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 private const val NOW_MS = 1_800_000_000_000L
-private val GROUPS = mapOf(9L to "Kirkland Fiber Arts Circle")
+private val GROUPS = mapOf(9L to "Example Fiber Circle")
 
 private fun topic(id: Long, postsCount: Int, lastRead: Int = 0, forumId: Long = 9L) = Topic(
     id = id,
@@ -53,7 +53,7 @@ class MyPostsNotificationPlannerTest {
         )
         val n = plan.notifications.single()
         assertEquals(3, n.newReplyCount)
-        assertEquals("Kirkland Fiber Arts Circle", n.groupName)
+        assertEquals("Example Fiber Circle", n.groupName)
     }
 
     @Test
@@ -173,17 +173,17 @@ class MyPostsNotificationPlannerTest {
 
 class MyPostsNotificationContentTest {
 
-    private fun notification(count: Int, groupName: String = "Kirkland Fiber Arts Circle") =
+    private fun notification(count: Int, groupName: String = "Example Fiber Circle") =
         NewReplyNotification(topicId = 1L, topicTitle = "Cast-on question", groupName = groupName, newReplyCount = count)
 
     @Test
     fun `text uses singular and plural reply wording`() {
         assertEquals(
-            "1 new reply in Kirkland Fiber Arts Circle",
+            "1 new reply in Example Fiber Circle",
             MyPostsNotificationContent.replyText(notification(1)),
         )
         assertEquals(
-            "3 new replies in Kirkland Fiber Arts Circle",
+            "3 new replies in Example Fiber Circle",
             MyPostsNotificationContent.replyText(notification(3)),
         )
     }

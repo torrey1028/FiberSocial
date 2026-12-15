@@ -141,7 +141,7 @@ private val lenientJson = Json { ignoreUnknownKeys = true; coerceInputValues = t
 private val GROUP_PERMALINK_REGEX = Regex("""href="https://www\.ravelry\.com/groups/([^"]+)"""")
 
 // Ravelry appends "-2", "-3", etc. to a group's permalink when its base slug is already
-// taken by another group (e.g. "kirkland-fiber-arts-circle-2"). That trailing digit isn't
+// taken by another group (e.g. "example-fiber-circle-2"). That trailing digit isn't
 // part of the group's actual name, so including it in a search query pollutes the match
 // and can push small/niche groups out of the top page_size=25 results.
 private val TRAILING_DISAMBIGUATOR_REGEX = Regex("""-\d+$""")
@@ -377,7 +377,7 @@ class RavelryApiClient(
      * A thin wrapper over [getGroupPage] for callers (e.g. the notification sync
      * runner) that only need the events, not moderator status.
      *
-     * @param groupPermalink The group's permalink, e.g. `kirkland-fiber-arts-circle-2`.
+     * @param groupPermalink The group's permalink, e.g. `example-fiber-circle-2`.
      * @throws ForbiddenException on 403 — valid session, but no permission for this page.
      * @throws SessionExpiredException if the session cookie is rejected (401, or a
      *   redirect off the group page — Ravelry sends expired sessions to the login page).
@@ -439,7 +439,7 @@ class RavelryApiClient(
      * the same page, so callers wanting both should use this instead of a separate
      * [getGroupEvents] call plus a second fetch (see [GroupEventsParser.parseIsModerator]).
      *
-     * @param groupPermalink The group's permalink, e.g. `kirkland-fiber-arts-circle-2`.
+     * @param groupPermalink The group's permalink, e.g. `example-fiber-circle-2`.
      * @throws ForbiddenException on 403 — valid session, but no permission for this page.
      * @throws SessionExpiredException if the session cookie is rejected (401, or a
      *   redirect off the group page — Ravelry sends expired sessions to the login page).
@@ -463,7 +463,7 @@ class RavelryApiClient(
      * Ravelry has no events API, so this scrapes `www.ravelry.com/events/{permalink}`
      * with the session cookie (see [EventPageParser]).
      *
-     * @param eventPermalink The event's slug, e.g. `wednesday-hh-at-chainline-39`
+     * @param eventPermalink The event's slug, e.g. `wednesday-hh-at-example-taproom-39`
      *   (from [EventSummary.permalink]).
      * @throws ForbiddenException on 403 — valid session, but no permission for this page.
      * @throws SessionExpiredException if the session cookie is rejected (401, or a

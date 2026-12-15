@@ -12,8 +12,8 @@ class SavedEventsParserGoldenTest {
     @Test
     fun `parses the saved event from the captured page`() {
         val event = events.single()
-        assertEquals("sunday-circle-at-postdoc-brewing-10", event.permalink)
-        assertEquals("Sunday Circle at Postdoc Brewing", event.title)
+        assertEquals("sunday-circle-at-example-brewing-10", event.permalink)
+        assertEquals("Sunday Circle at Example Brewing", event.title)
         assertEquals(LocalDate(2026, 7, 5), event.date)
         assertEquals("Knitting/crochet group", event.eventType)
     }

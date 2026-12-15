@@ -12,7 +12,7 @@ class EventPageParserGoldenTest {
 
     @Test
     fun `parses title from the page title skipping the supertitle`() {
-        assertEquals("Wednesday HH at Chainline", detail.title)
+        assertEquals("Wednesday HH at Example Taproom", detail.title)
     }
 
     @Test
@@ -26,9 +26,9 @@ class EventPageParserGoldenTest {
     fun `parses the full venue block`() {
         assertEquals(
             EventVenue(
-                name = "Chainline Brewing",
-                address = "500 Uptown Ct Ste 210, Kirkland, WA 98033",
-                cityState = "Kirkland, Washington",
+                name = "Example Taproom",
+                address = "100 Example St Ste 2, Springfield, WA 98000",
+                cityState = "Springfield, Washington",
                 country = "United States",
             ),
             detail.venue,
@@ -49,7 +49,7 @@ class EventPageParserGoldenTest {
         assertEquals(
             EventDiscussion(
                 topicId = 4410262,
-                groupPermalink = "kirkland-fiber-arts-circle-2",
+                groupPermalink = "example-fiber-circle-2",
                 title = "Felted bowl making oarty",
                 postsCount = 3,
             ),
@@ -72,7 +72,7 @@ class EventPageParserGoldenTest {
 
     @Test
     fun `authenticity token is extracted from the page meta`() {
-        assertEquals("JEN38Bicg515OwvzGE7jaHa9qYjMQgYwmIZsRpzPYzU=", detail.csrfToken)
+        assertEquals("FAKE_TOKEN_abc123==", detail.csrfToken)
     }
 }
 
@@ -128,22 +128,22 @@ class EventPageParserLenienceTest {
     fun `venue with only an address leaves other rows null`() {
         val html = """
             <div class="event__detail">
-            <ul id="venue_summary"><li class="address">500 Uptown Ct Ste 210</li></ul>
+            <ul id="venue_summary"><li class="address">100 Example St Ste 2</li></ul>
             </div>
         """
         val venue = assertNotNull(EventPageParser.parse(html)).venue
-        assertEquals(EventVenue(address = "500 Uptown Ct Ste 210"), venue)
+        assertEquals(EventVenue(address = "100 Example St Ste 2"), venue)
     }
 
     @Test
     fun `venue with only a city and state leaves other rows null`() {
         val html = """
             <div class="event__detail">
-            <ul id="venue_summary"><li class="city_state">Kirkland, Washington</li></ul>
+            <ul id="venue_summary"><li class="city_state">Springfield, Washington</li></ul>
             </div>
         """
         val venue = assertNotNull(EventPageParser.parse(html)).venue
-        assertEquals(EventVenue(cityState = "Kirkland, Washington"), venue)
+        assertEquals(EventVenue(cityState = "Springfield, Washington"), venue)
     }
 
     @Test

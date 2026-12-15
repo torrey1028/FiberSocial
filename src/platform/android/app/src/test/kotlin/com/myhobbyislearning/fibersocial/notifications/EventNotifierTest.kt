@@ -64,7 +64,7 @@ class EventNotifierTest {
             NewEventNotification(
                 eventPermalink = "cozy-meetup",
                 eventTitle = "Cozy Meetup",
-                groupName = "Kirkland Fiber Arts Circle",
+                groupName = "Example Fiber Circle",
                 groupId = 4242L,
                 whenText = "July 10, 2026 @ 5:30 PM",
             ),
@@ -90,7 +90,7 @@ class EventNotifierTest {
             NewEventNotification(
                 eventPermalink = "cozy-meetup",
                 eventTitle = "Cozy Meetup",
-                groupName = "Kirkland Fiber Arts Circle",
+                groupName = "Example Fiber Circle",
                 groupId = 4242L,
                 whenText = "July 10, 2026 @ 5:30 PM",
             ),
@@ -99,7 +99,7 @@ class EventNotifierTest {
         val all = shadowOf(manager).allNotifications
         assertEquals(2, all.size)
         val titles = all.map { shadowOf(it).contentTitle.toString() }
-        assertTrue("New event in Kirkland Fiber Arts Circle" in titles)
+        assertTrue("New event in Example Fiber Circle" in titles)
         assertNotEquals(titles[0], titles[1])
     }
 
@@ -213,7 +213,7 @@ class EventNotifierTest {
     private fun newMessage(
         threadRootId: Long,
         messageId: Long = threadRootId,
-        senderName: String = "wooliam",
+        senderName: String = "knitter_beta",
         subject: String = "Yarn swap?",
         preview: String = "",
     ) = NewMessageNotification(

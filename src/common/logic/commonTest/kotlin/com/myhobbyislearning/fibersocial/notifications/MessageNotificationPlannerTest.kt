@@ -14,7 +14,7 @@ private const val DAY_MS = 24L * 60 * 60 * 1000
 
 private fun message(
     id: Long,
-    from: String? = "wooliam",
+    from: String? = "knitter_beta",
     subject: String = "Subject $id",
     read: Boolean = false,
     parentMessageId: Long? = null,
@@ -84,13 +84,13 @@ class MessageNotificationPlannerTest {
     fun `a message above the mark notifies`() {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
-            inboxMessages = listOf(message(11L, from = "wooliam", subject = "Yarn swap?")),
+            inboxMessages = listOf(message(11L, from = "knitter_beta", subject = "Yarn swap?")),
             currentUsername = ME,
             nowMs = NOW_MS,
         )
         val n = plan.notifications.single()
         assertEquals(11L, n.messageId)
-        assertEquals("wooliam", n.senderName)
+        assertEquals("knitter_beta", n.senderName)
         assertEquals("Yarn swap?", n.subject)
         assertEquals(11L, plan.newKnownMessages?.newestMessageId)
     }
@@ -339,7 +339,7 @@ class NotificationStateMessagesTest {
 class MessageNotificationContentTest {
 
     private fun notification(
-        senderName: String = "wooliam",
+        senderName: String = "knitter_beta",
         subject: String = "Yarn swap?",
         preview: String = "",
         threadRootId: Long = 11L,
@@ -353,7 +353,7 @@ class MessageNotificationContentTest {
 
     @Test
     fun `the title is the sender`() {
-        assertEquals("wooliam", MessageNotificationContent.messageTitle(notification()))
+        assertEquals("knitter_beta", MessageNotificationContent.messageTitle(notification()))
     }
 
     @Test

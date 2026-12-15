@@ -94,6 +94,22 @@ jobs:
         with:
           packages: "platforms;android-34 platforms;android-36"
 
+      # Restore-only: a tag run's own cache saves stay invisible to main and PRs
+      # anyway, so saving here would only cost post-job time. main's
+      # tests.yml run keeps the cache warm. Holds public toolchain files only.
+      - name: Compute Kotlin version for the cache key
+        id: kotlin
+        run: |
+          v=$(grep -hoE 'kotlin\("multiplatform"\) version "[^"]+"' src/platform/android/build.gradle.kts | grep -oE '[0-9][^"]*')
+          echo "version=${v:-unknown}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Kotlin/Native toolchain
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ steps.kotlin.outputs.version }}
+          restore-keys: konan-${{ runner.os }}-${{ runner.arch }}-
+
       # Fails loudly rather than quietly shipping a build that can't sign,
       # upload, or reach QA testers — same rationale as the Android job's
       # secret check.

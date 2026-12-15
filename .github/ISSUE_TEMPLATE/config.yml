@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or support request
+    url: https://github.com/torrey1028/FiberSocial#support
+    about: Email myhobbyislearning@gmail.com for help or general questions.
+  - name: Security vulnerability
+    url: https://github.com/torrey1028/FiberSocial/security/advisories/new
+    about: Report privately; please don't open a public issue.

@@ -172,10 +172,10 @@ class RavelryApiClientTest {
         // an existing one, but that digit isn't part of the group's name and pollutes the
         // search query enough that a small/niche group can fall out of the top 25 results.
         val membershipsHtml = """<html><body>
-            <a href="https://www.ravelry.com/groups/kirkland-fiber-arts-circle-2">Kirkland Fiber Arts Circle</a>
+            <a href="https://www.ravelry.com/groups/example-fiber-circle-2">Example Fiber Circle</a>
         </body></html>"""
         val targetGroupJson =
-            """{"groups":[{"id":99,"name":"Kirkland Fiber Arts Circle","permalink":"kirkland-fiber-arts-circle-2","forum_id":77}]}"""
+            """{"groups":[{"id":99,"name":"Example Fiber Circle","permalink":"example-fiber-circle-2","forum_id":77}]}"""
         val queriesSeen = mutableListOf<String>()
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
@@ -184,7 +184,7 @@ class RavelryApiClientTest {
                 path.contains("groups/search") -> {
                     val query = request.url.parameters["query"].orEmpty()
                     queriesSeen.add(query)
-                    if (query == "kirkland fiber arts circle") targetGroupJson else """{"groups":[]}"""
+                    if (query == "example fiber circle") targetGroupJson else """{"groups":[]}"""
                 }
                 else -> """{"groups":[]}"""
             }
@@ -199,7 +199,7 @@ class RavelryApiClientTest {
 
         assertEquals(1, groups.size)
         assertEquals(77L, groups[0].forumId)
-        assertEquals(listOf("kirkland fiber arts circle 2", "kirkland fiber arts circle"), queriesSeen)
+        assertEquals(listOf("example fiber circle 2", "example fiber circle"), queriesSeen)
     }
 
     @Test
@@ -967,12 +967,12 @@ class RavelryApiClientTest {
         }
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
 
-        val events = client.getGroupEvents("kirkland-fiber-arts-circle-2")
+        val events = client.getGroupEvents("example-fiber-circle-2")
 
-        assertEquals("https://www.ravelry.com/groups/kirkland-fiber-arts-circle-2", requestedUrl)
+        assertEquals("https://www.ravelry.com/groups/example-fiber-circle-2", requestedUrl)
         assertEquals("sess=test", sentCookie)
         assertEquals(2, events.size)
-        assertEquals("sunday-circle-at-postdoc-brewing-10", events[0].permalink)
+        assertEquals("sunday-circle-at-example-brewing-10", events[0].permalink)
         assertEquals(1, events[0].attendeeCount)
     }
 
@@ -1045,11 +1045,11 @@ class RavelryApiClientTest {
         }
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
 
-        val detail = client.getEvent("wednesday-hh-at-chainline-39")
+        val detail = client.getEvent("wednesday-hh-at-example-taproom-39")
 
-        assertEquals("https://www.ravelry.com/events/wednesday-hh-at-chainline-39", requestedUrl)
+        assertEquals("https://www.ravelry.com/events/wednesday-hh-at-example-taproom-39", requestedUrl)
         assertEquals("sess=test", sentCookie)
-        assertEquals("Wednesday HH at Chainline", detail?.title)
+        assertEquals("Wednesday HH at Example Taproom", detail?.title)
         assertEquals("Knitting/crochet group", detail?.eventType)
     }
 
@@ -1637,11 +1637,11 @@ class RavelryApiClientTest {
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        RavelryApiClient(httpClient, FakeFeedTokenStorage()).leaveGroup("eastside-spinners-group")
+        RavelryApiClient(httpClient, FakeFeedTokenStorage()).leaveGroup("example-spinners-group")
         assertEquals(2, requests.size)
         assertEquals("GET", requests[0].method)
         assertEquals("POST", requests[1].method)
-        assertEquals("/groups/eastside-spinners-group/leave", requests[1].path)
+        assertEquals("/groups/example-spinners-group/leave", requests[1].path)
         assertEquals("put", requests[1].form?.get("_method"))
         assertEquals("tok-abc123", requests[1].form?.get("authenticity_token"))
     }
@@ -2683,11 +2683,11 @@ class RavelryApiClientTest {
         // The venue POST must carry the creation response's own hidden token, not the
         // original new-event form's — proving the embedded form is replayed verbatim.
         assertEquals("RESPONSE_TOKEN_xyz", venueParams["authenticity_token"])
-        assertEquals("Chainline Brewing", venueParams["event[venue_name]"])
+        assertEquals("Example Taproom", venueParams["event[venue_name]"])
         assertEquals("229", venueParams["event[country_id]"])
         assertEquals("3651", venueParams["event[state_id]"])
         assertEquals("Redmond", venueParams["event[city]"])
-        assertEquals("503 6th St S", venueParams["event[address]"])
+        assertEquals("100 Example St Ste 2", venueParams["event[address]"])
     }
 
     @Test
@@ -3743,8 +3743,8 @@ private fun inPersonEventInput() = NewEventInput(
     countryId = 229L,
     stateId = 3651L,
     city = "Redmond",
-    venueName = "Chainline Brewing",
-    address = "503 6th St S",
+    venueName = "Example Taproom",
+    address = "100 Example St Ste 2",
     estimatedAttendance = 5L,
 )
 
@@ -3779,7 +3779,7 @@ private fun htmlApiClient(engine: MockEngine): RavelryApiClient {
 
 private val EVENT_PAGE_HTML_SNIPPET = """
 <div class="page_title"><div class="page_title__supertitle"><a href="https://www.ravelry.com/events">events</a></div>
-Wednesday HH at Chainline
+Wednesday HH at Example Taproom
 </div>
 <div class="event__detail">
 <div class="event__type">Knitting/crochet group</div>
@@ -3790,14 +3790,14 @@ Wednesday HH at Chainline
 private val GROUP_PAGE_EVENTS_HTML = """
 <div class="box" id="upcoming_events"><div id="events">
 <div class="event">
-<div class="what"><a href="https://www.ravelry.com/events/sunday-circle-at-postdoc-brewing-10">Sunday Circle at Postdoc Brewing</a></div>
+<div class="what"><a href="https://www.ravelry.com/events/sunday-circle-at-example-brewing-10">Sunday Circle at Example Brewing</a></div>
 <div class="when">July  5, 2026 @ 1:00 PM</div>
-<div class="who"><a href="https://www.ravelry.com/events/sunday-circle-at-postdoc-brewing-10/people">1 person</a></div>
+<div class="who"><a href="https://www.ravelry.com/events/sunday-circle-at-example-brewing-10/people">1 person</a></div>
 </div>
 <div class="event">
-<div class="what"><a href="https://www.ravelry.com/events/wednesday-hh-at-chainline-39">Wednesday HH at Chainline</a></div>
+<div class="what"><a href="https://www.ravelry.com/events/wednesday-hh-at-example-taproom-39">Wednesday HH at Example Taproom</a></div>
 <div class="when">July  8, 2026 @ 5:30 PM</div>
-<div class="who"><a href="https://www.ravelry.com/events/wednesday-hh-at-chainline-39/people">0 people</a></div>
+<div class="who"><a href="https://www.ravelry.com/events/wednesday-hh-at-example-taproom-39/people">0 people</a></div>
 </div>
 </div></div>
 """

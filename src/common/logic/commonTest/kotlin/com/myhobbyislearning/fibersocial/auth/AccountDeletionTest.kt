@@ -10,8 +10,8 @@ class AccountDeletionTest {
     @Test
     fun `deletion url points at the signed-in user's profile editor`() {
         assertEquals(
-            "https://www.ravelry.com/people/torrey1028/edit",
-            ravelryAccountDeletionUrl("torrey1028"),
+            "https://www.ravelry.com/people/knitter_gamma/edit",
+            ravelryAccountDeletionUrl("knitter_gamma"),
         )
     }
 
@@ -29,8 +29,8 @@ class AccountDeletionTest {
     @Test
     fun `surrounding whitespace is trimmed rather than escaped into the path`() {
         assertEquals(
-            "https://www.ravelry.com/people/torrey1028/edit",
-            ravelryAccountDeletionUrl("  torrey1028  "),
+            "https://www.ravelry.com/people/knitter_gamma/edit",
+            ravelryAccountDeletionUrl("  knitter_gamma  "),
         )
     }
 
@@ -49,7 +49,7 @@ class AccountDeletionTest {
     fun `handles stay on ravelry's own host`() {
         // Whatever the handle, the link must not become a hand-off to somewhere else —
         // this URL is opened in the user's real browser, already-authenticated.
-        for (handle in listOf("torrey1028", "a b", "user@example.com", "..", "%2e%2e", null)) {
+        for (handle in listOf("knitter_gamma", "a b", "user@example.com", "..", "%2e%2e", null)) {
             assertTrue(
                 ravelryAccountDeletionUrl(handle).startsWith("https://www.ravelry.com/people/"),
                 "handle $handle produced ${ravelryAccountDeletionUrl(handle)}",
@@ -59,12 +59,12 @@ class AccountDeletionTest {
 
     // --- Navigation allowlist for the in-app deletion page (issues #481, #425) ---
 
-    private fun allowed(url: String) = isAllowedAccountDeletionNavigation(url, "torrey1028")
+    private fun allowed(url: String) = isAllowedAccountDeletionNavigation(url, "knitter_gamma")
 
     @Test
     fun `the profile editor and its tab sub-paths are allowed`() {
-        assertTrue(allowed("https://www.ravelry.com/people/torrey1028/edit"))
-        assertTrue(allowed("https://www.ravelry.com/people/torrey1028/edit/privacy"))
+        assertTrue(allowed("https://www.ravelry.com/people/knitter_gamma/edit"))
+        assertTrue(allowed("https://www.ravelry.com/people/knitter_gamma/edit/privacy"))
         // Ravelry bounces here when the session is not valid, and its sign-in form POSTs
         // back to the same path — without it the flow dead-ends for a signed-out user.
         assertTrue(allowed("https://www.ravelry.com/account/login"))
@@ -76,8 +76,8 @@ class AccountDeletionTest {
         // SIBLINGS of the editor rather than children — the prefix this list originally
         // shipped with covered neither, and each step blanked in turn. This is why the
         // list is only ever widened from a trace.
-        assertTrue(allowed("https://www.ravelry.com/people/torrey1028/confirm_delete"))
-        assertTrue(allowed("https://www.ravelry.com/people/torrey1028/delete"))
+        assertTrue(allowed("https://www.ravelry.com/people/knitter_gamma/confirm_delete"))
+        assertTrue(allowed("https://www.ravelry.com/people/knitter_gamma/delete"))
         // Where deletion lands afterwards — the only page that tells the user it worked.
         assertTrue(allowed("https://www.ravelry.com/account/closed"))
         assertTrue(
@@ -97,21 +97,21 @@ class AccountDeletionTest {
         // reviewer never left ravelry.com, so "still on Ravelry" is not the guarantee.
         assertFalse(allowed("https://www.ravelry.com/"))
         assertFalse(allowed("https://www.ravelry.com/messages"))
-        assertFalse(allowed("https://www.ravelry.com/discuss/the-testing-pool"))
+        assertFalse(allowed("https://www.ravelry.com/discuss/example-testing-pool"))
         assertFalse(allowed("https://www.ravelry.com/people/someone-else/edit"))
         // Prefix-adjacent, but a different account's page.
-        assertFalse(allowed("https://www.ravelry.com/people/torrey1028-evil/edit"))
+        assertFalse(allowed("https://www.ravelry.com/people/knitter_gamma-evil/edit"))
         // Their profile, but not the editor.
-        assertFalse(allowed("https://www.ravelry.com/people/torrey1028"))
+        assertFalse(allowed("https://www.ravelry.com/people/knitter_gamma"))
     }
 
     @Test
     fun `off-site and lookalike hosts are not allowed`() {
-        assertFalse(allowed("https://www.ravelry.com.evil.com/people/torrey1028/edit"))
-        assertFalse(allowed("https://evil.com/people/torrey1028/edit"))
-        assertFalse(allowed("http://www.ravelry.com/people/torrey1028/edit"))
+        assertFalse(allowed("https://www.ravelry.com.evil.com/people/knitter_gamma/edit"))
+        assertFalse(allowed("https://evil.com/people/knitter_gamma/edit"))
+        assertFalse(allowed("http://www.ravelry.com/people/knitter_gamma/edit"))
         assertFalse(allowed("javascript:alert(1)"))
-        assertFalse(allowed("https://www.ravelry.com/people/torrey1028/edit/..%2f..%2fmessages"))
+        assertFalse(allowed("https://www.ravelry.com/people/knitter_gamma/edit/..%2f..%2fmessages"))
     }
 
     @Test
@@ -139,10 +139,10 @@ class AccountDeletionTest {
     @Test
     fun `with the handle unknown the flow's handle-carrying pages are still reachable`() {
         for (path in listOf(
-            "/people/torrey1028/edit",
-            "/people/torrey1028/edit/privacy",
-            "/people/torrey1028/confirm_delete",
-            "/people/torrey1028/delete",
+            "/people/knitter_gamma/edit",
+            "/people/knitter_gamma/edit/privacy",
+            "/people/knitter_gamma/confirm_delete",
+            "/people/knitter_gamma/delete",
         )) {
             assertTrue(
                 isAllowedAccountDeletionNavigation("https://www.ravelry.com$path", null),
@@ -160,12 +160,12 @@ class AccountDeletionTest {
     @Test
     fun `the unknown-handle widening does not open the rest of the site`() {
         for (path in listOf(
-            "/people/torrey1028/messages",
-            "/people/torrey1028",
-            "/people/torrey1028/edit-evil",
-            "/people/torrey1028/confirm_delete/extra",
+            "/people/knitter_gamma/messages",
+            "/people/knitter_gamma",
+            "/people/knitter_gamma/edit-evil",
+            "/people/knitter_gamma/confirm_delete/extra",
             "/messages",
-            "/discuss/the-testing-pool",
+            "/discuss/example-testing-pool",
             "/people",
             "/people/",
             "/",
@@ -194,7 +194,7 @@ class AccountDeletionTest {
     fun `the url the app opens is itself allowed`() {
         // Pins the two against each other: if the URL builder ever changes shape, the
         // allowlist cannot silently stop covering the page the app actually opens.
-        for (handle in listOf("torrey1028", null)) {
+        for (handle in listOf("knitter_gamma", null)) {
             assertTrue(
                 isAllowedAccountDeletionNavigation(ravelryAccountDeletionUrl(handle), handle),
                 "handle $handle",
@@ -243,7 +243,7 @@ class AccountDeletionTest {
     @Test
     fun `a captured handle keeps the allowlist pinned to that user`() {
         // Known handle: pinned. Its own pages yes, anyone else's no.
-        assertTrue(allowed("https://www.ravelry.com/people/torrey1028/confirm_delete"))
+        assertTrue(allowed("https://www.ravelry.com/people/knitter_gamma/confirm_delete"))
         assertFalse(allowed("https://www.ravelry.com/people/someone-else/confirm_delete"))
         // Unknown handle: the same page is reachable, because it has to be — but that is
         // strictly the weaker state, which is why the handle is captured rather than read
