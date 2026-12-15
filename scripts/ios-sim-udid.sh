@@ -1,22 +1,54 @@
 #!/usr/bin/env bash
 # Print the UDID of an iPhone simulator that exists on this machine.
-# CI runners do not all ship the same named simulator, so a hard-coded
-# "name=iPhone 17" destination fails on some of them. Pick the first available
-# iPhone on the newest installed iOS runtime. Create one if none exists.
+# On a fresh CI runner CoreSimulator may not be ready when xcodebuild asks for
+# its destinations. In failed runs xcodebuild listed no simulators at all, while
+# the same Xcode listed iPhone 17 on a later run. The first "simctl list" call
+# blocks until the service is up (96 s in one run). Wait for that call, log the
+# wait, then pick the device: the newest iOS runtime, an "iPhone N Pro" first,
+# then any iPhone. Create one if none exists.
 # Diagnostics go to stderr; only the UDID goes to stdout.
 set -euo pipefail
 
-echo "--- xcrun simctl list devices available" >&2
-xcrun simctl list devices available >&2
+echo "--- waiting for CoreSimulator (xcrun simctl list devices available)" >&2
+start=$SECONDS
+ready=0
+for attempt in 1 2 3; do
+  if xcrun simctl list devices available >&2; then
+    ready=1
+    break
+  fi
+  echo "simctl list failed (attempt $attempt of 3); retry in 10 s" >&2
+  sleep 10
+done
+if [ "$ready" -ne 1 ]; then
+  echo "ERROR: CoreSimulator did not answer after $((SECONDS - start)) s." >&2
+  exit 1
+fi
+echo "CoreSimulator ready after $((SECONDS - start)) s" >&2
 
 exec python3 -I - <<'PY'
-import json, subprocess, sys
+import json, re, subprocess, sys
+
+PRO = re.compile(r"^iPhone [0-9]+ Pro$")
 
 def simctl(*args):
     return json.loads(subprocess.check_output(["xcrun", "simctl", *args, "-j"]))
 
 def version_key(runtime):
-    return tuple(int(p) for p in runtime["version"].split(".") if p.isdigit())
+    return (tuple(int(p) for p in runtime["version"].split(".") if p.isdigit()),
+            runtime.get("buildversion", ""))
+
+def name_key(name):
+    # Highest model number first, then name, so the choice is stable.
+    m = re.match(r"iPhone ([0-9]+)", name)
+    return (-(int(m.group(1)) if m else 0), name)
+
+def pick(items, name_of):
+    """Prefer an "iPhone N Pro", then any iPhone. Return None if none fits."""
+    phones = sorted((i for i in items if name_of(i).startswith("iPhone")),
+                    key=lambda i: name_key(name_of(i)))
+    pros = [i for i in phones if PRO.match(name_of(i))]
+    return (pros or phones or [None])[0]
 
 runtimes = [r for r in simctl("list", "runtimes")["runtimes"]
             if r.get("isAvailable") and r.get("platform", "iOS") == "iOS"
@@ -27,21 +59,20 @@ runtimes.sort(key=version_key, reverse=True)
 
 devices = simctl("list", "devices", "available")["devices"]
 for rt in runtimes:
-    phones = [d for d in devices.get(rt["identifier"], [])
-              if d.get("isAvailable", True) and d["name"].startswith("iPhone")]
-    if phones:
-        d = phones[0]
+    d = pick([d for d in devices.get(rt["identifier"], []) if d.get("isAvailable", True)],
+             lambda d: d["name"])
+    if d:
         print("Chosen simulator: %s (%s, %s)" % (d["name"], rt["name"], d["udid"]), file=sys.stderr)
         print(d["udid"])
         sys.exit(0)
 
 rt = runtimes[0]
-types = [t for t in rt.get("supportedDeviceTypes", []) if t["name"].startswith("iPhone")]
-if not types:
-    sys.exit("ERROR: runtime %s supports no iPhone device type." % rt["name"])
+t = pick(rt.get("supportedDeviceTypes", []), lambda t: t["name"])
+if not t:
+    sys.exit("ERROR: runtime %s has no iPhone device type; none created." % rt["name"])
 udid = subprocess.check_output(
-    ["xcrun", "simctl", "create", "FiberSocial CI " + types[-1]["name"],
-     types[-1]["identifier"], rt["identifier"]], text=True).strip()
-print("Created simulator: %s (%s, %s)" % (types[-1]["name"], rt["name"], udid), file=sys.stderr)
+    ["xcrun", "simctl", "create", "FiberSocial CI " + t["name"],
+     t["identifier"], rt["identifier"]], text=True).strip()
+print("Created simulator: %s (%s, %s)" % (t["name"], rt["name"], udid), file=sys.stderr)
 print(udid)
 PY
