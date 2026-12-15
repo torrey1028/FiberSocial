@@ -1,19 +1,24 @@
 # iOS
 
 The iOS app shell (issue #117): a SwiftUI window hosting the shared Compose
-Multiplatform UI from `src/compose`, built as the static `ComposeApp` framework.
+Multiplatform UI from `src/common/compose`, built as the static `ComposeApp` framework.
 All screens, ViewModels, parsers, and networking are shared Kotlin; this directory
 contains only the Xcode project, the two-file Swift host, and configuration.
 
 ## Prerequisites
 
-- Xcode 15+ with an iOS 16+ simulator runtime
+- A Mac with Xcode 26 (what CI uses; the Compose Multiplatform version needs its SDK) and an iOS 16+
+  simulator runtime (the deployment target is iOS 16)
+- The Android SDK (platforms 34 and 36): the shared Gradle build also applies the Android
+  plugin. Put `sdk.dir=…` in `src/platform/android/local.properties` or export `ANDROID_HOME`
 - A JDK 17+ (the Xcode build phase probes `JAVA_HOME`, `/usr/libexec/java_home -v 17`,
   then homebrew's `openjdk@17`)
 
 ## Secrets
 
-OAuth credentials follow the same pattern as Android's `local.properties`: create a
+OAuth credentials follow the same pattern as Android's `local.properties`. Register your
+own Ravelry app (redirect URI `fibersocial://auth/callback`; see
+[CONTRIBUTING.md](../../../CONTRIBUTING.md#logging-in-with-your-own-ravelry-app)), then create a
 gitignored `Config.local.xcconfig` next to `Config.xcconfig` with
 
 ```
@@ -31,8 +36,10 @@ Open `FiberSocial.xcodeproj` and run, or from the command line:
 
 ```
 xcodebuild -project FiberSocial.xcodeproj -scheme FiberSocial \
-  -destination 'platform=iOS Simulator,name=iPhone 16' build
+  -destination 'platform=iOS Simulator,name=iPhone 17' build
 ```
+
+To run the hosted XCTests use `test` instead of `build`.
 
 The "Build ComposeApp framework" phase runs
 `./gradlew :composeApp:embedAndSignAppleFrameworkForXcode` in `src/platform/android`,
@@ -42,7 +49,12 @@ so the Kotlin side rebuilds automatically on every Xcode build.
 build on a GitHub Actions macOS runner and publishes an over-the-air install
 link for a registered iPhone — see `docs/ios-debug-builds.md`.
 
-## TestFlight & signing
+## Maintainers only
+
+Everything below is about releasing the app (TestFlight, signing, tester management). It needs
+Apple Developer and App Store Connect access and the repo's CI secrets; contributors never need it.
+
+### TestFlight & signing
 
 **Tagged releases build a release candidate automatically** — pushing a
 `vMAJOR.MINOR.PATCH` tag via `scripts/release.sh` (see the root `CLAUDE.md`'s
@@ -83,7 +95,7 @@ device or manual TestFlight build needs an Apple Developer Program membership
 4. Add yourself (and any testers) to the TestFlight internal group — internal
    testing needs no App Review.
 
-### Signing gotchas (first-archive)
+#### Signing gotchas (first-archive)
 
 Automatic signing needs **at least one registered device** on the team to
 generate the archive's provisioning profile — a fresh paid account with zero
@@ -104,7 +116,7 @@ must list all four orientations (iPad multitasking), and
 `ITSAppUsesNonExemptEncryption=false` declares the app's HTTPS-only encryption
 as exempt so uploads skip the "Missing Compliance" prompt.
 
-## TestFlight testers
+### TestFlight testers
 
 Anyone can test with a **free Apple ID** and the **TestFlight app** — no paid
 Developer account required (that's only for whoever uploads). Every build goes

@@ -15,6 +15,18 @@ Need help, found a bug, or have a question? Email **[myhobbyislearning@gmail.com
 
 Install it like any other app, then log in with your Ravelry account.
 
-## Building from source
+## Contributing
 
-See [`src/README.md`](src/README.md) for build/test instructions per platform.
+Contributions are welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) covers setup,
+running the app with your own Ravelry credentials, tests, and how to pick an
+issue and open a pull request; [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is a
+map of the code. (`CLAUDE.md` and `.claude/` configure the maintainer's AI coding
+agents; they're optional reading.) Build instructions per platform are in
+[`src/README.md`](src/README.md).
+
+Built with Kotlin Multiplatform and Compose Multiplatform: one shared codebase for
+Android and iOS.
+
+## License
+
+[MIT](LICENSE).
