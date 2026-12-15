@@ -235,7 +235,7 @@ Then the full gate before you push (see `test-and-coverage` for the coverage-gat
 and its known false positives):
 
 ```bash
-cd <repo-root>/src && bash common/test.sh && bash platform/android/test.sh
+cd "$(git rev-parse --show-toplevel)/src" && bash common/test.sh && bash platform/android/test.sh
 ```
 
 **TRAP: `test.sh` scripts are mode 644 (not executable) — invoke with `bash`, don't

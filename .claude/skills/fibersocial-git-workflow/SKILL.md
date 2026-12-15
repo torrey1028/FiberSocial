@@ -10,13 +10,13 @@ This is the single source of truth for how changes ship here. Other skills defer
 ## The four hard rules (never break)
 
 1. **Never push to `main`.** Every change — even a one-line doc or config fix — goes through a feature branch + PR.
-2. **Never edit the primary checkout in place.** Always cut a fresh worktree first (below).
+2. **Never edit the primary checkout in place.** Always cut a fresh worktree first (below). This is the maintainer's and agents' rule. Contributors may use a plain clone and branch instead; CONTRIBUTING.md does not require worktrees.
 3. **Never merge a PR yourself.** `gh pr merge` (and any equivalent) is forbidden. Hand the PR URL to the user and wait.
 4. **Never commit `ravelry.client_secret`, and never `Read`/`cat`/`echo` `local.properties`** — it holds a real secret that would leak into the transcript. See the build-and-run skill for the redacted-inspection pattern.
 
 ## Start every change in a fresh worktree
 
-From the repo root (`<repo-root>` — your checkout or worktree):
+From the repo root (`git rev-parse --show-toplevel` — your checkout or worktree):
 
 ```bash
 git worktree add ../FiberSocial-<slug> -b <type>/<slug>

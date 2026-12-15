@@ -11,7 +11,7 @@ Releases are **manual per-version tags**, not per-commit. Pick a `MAJOR.MINOR.PA
 
 ## Fast path
 
-From the repo root (`<repo-root>` — your checkout or worktree), on a clean `main` up to date with `origin/main`:
+From the repo root (`git rev-parse --show-toplevel` — your checkout or worktree), on a clean `main` up to date with `origin/main`:
 
 ```bash
 scripts/release.sh 1.4.0      # the leading "v" is optional; "v1.4.0" also works
