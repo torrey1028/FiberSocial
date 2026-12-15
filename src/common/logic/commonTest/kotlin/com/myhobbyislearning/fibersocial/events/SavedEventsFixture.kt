@@ -9,7 +9,8 @@ package com.myhobbyislearning.fibersocial.events
 internal val SAVED_EVENTS_HTML = """
 <!DOCTYPE html>
 <!-- Trimmed capture of https://www.ravelry.com/events/saved (2026-07-03). Page chrome
-     removed; the event_list block keeps Ravelry's markup (real usernames, venues and group names replaced by invented values). Note: entries carry a date (month header
+     removed; the event_list block keeps Ravelry's markup (real usernames, venues and group
+     names replaced by invented values). Note: entries carry a date (month header
      + day) but no time of day — start times require the event page. -->
 <html>
 <head><title>Ravelry: My Saved Events</title></head>

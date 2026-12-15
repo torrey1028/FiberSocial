@@ -213,7 +213,7 @@ class EventNotifierTest {
     private fun newMessage(
         threadRootId: Long,
         messageId: Long = threadRootId,
-        senderName: String = "wooliam",
+        senderName: String = "knitter_beta",
         subject: String = "Yarn swap?",
         preview: String = "",
     ) = NewMessageNotification(

@@ -1,7 +1,8 @@
 package com.myhobbyislearning.fibersocial.events
 
 /**
- * Golden fixture: trimmed capture of a real event people page, with identifying values replaced by invented ones (Sunday Circle at Example
+ * Golden fixture: trimmed capture of a real event people page, with identifying values
+ * replaced by invented ones (Sunday Circle at Example
  * Brewing, 2026-07-03, taken from a HAR so the URL shapes are the live ones, not save-page
  * rewrites). One attendee without an avatar — the img src is Ravelry's site-relative
  * blank-skein placeholder. Canonical copy: `docs/samples/event_people.html` — keep the
@@ -10,7 +11,8 @@ package com.myhobbyislearning.fibersocial.events
 internal val EVENT_PEOPLE_HTML = """
 <!DOCTYPE html>
 <!-- Trimmed capture of https://www.ravelry.com/events/sunday-circle-at-example-brewing-10/people
-     (2026-07-03, from HAR). Page chrome removed; attendee_form and event__user_cards keep Ravelry's markup (real usernames, venues and group names replaced by invented values).
+     (2026-07-03, from HAR). Page chrome removed; attendee_form and event__user_cards keep
+     Ravelry's markup (real usernames, venues and group names replaced by invented values).
      The lone attendee has no avatar — src is the site-relative blank-skein placeholder. -->
 <html>
 <head><title>Ravelry: Event - Sunday Circle at Example Brewing</title></head>

@@ -97,7 +97,7 @@ class AccountDeletionTest {
         // reviewer never left ravelry.com, so "still on Ravelry" is not the guarantee.
         assertFalse(allowed("https://www.ravelry.com/"))
         assertFalse(allowed("https://www.ravelry.com/messages"))
-        assertFalse(allowed("https://www.ravelry.com/discuss/the-testing-pool"))
+        assertFalse(allowed("https://www.ravelry.com/discuss/example-testing-pool"))
         assertFalse(allowed("https://www.ravelry.com/people/someone-else/edit"))
         // Prefix-adjacent, but a different account's page.
         assertFalse(allowed("https://www.ravelry.com/people/knitter_gamma-evil/edit"))
@@ -165,7 +165,7 @@ class AccountDeletionTest {
             "/people/knitter_gamma/edit-evil",
             "/people/knitter_gamma/confirm_delete/extra",
             "/messages",
-            "/discuss/the-testing-pool",
+            "/discuss/example-testing-pool",
             "/people",
             "/people/",
             "/",

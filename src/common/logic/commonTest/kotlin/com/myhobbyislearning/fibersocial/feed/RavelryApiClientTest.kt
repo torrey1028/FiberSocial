@@ -2687,7 +2687,7 @@ class RavelryApiClientTest {
         assertEquals("229", venueParams["event[country_id]"])
         assertEquals("3651", venueParams["event[state_id]"])
         assertEquals("Redmond", venueParams["event[city]"])
-        assertEquals("503 6th St S", venueParams["event[address]"])
+        assertEquals("100 Example St Ste 2", venueParams["event[address]"])
     }
 
     @Test
@@ -3744,7 +3744,7 @@ private fun inPersonEventInput() = NewEventInput(
     stateId = 3651L,
     city = "Redmond",
     venueName = "Example Taproom",
-    address = "503 6th St S",
+    address = "100 Example St Ste 2",
     estimatedAttendance = 5L,
 )
 

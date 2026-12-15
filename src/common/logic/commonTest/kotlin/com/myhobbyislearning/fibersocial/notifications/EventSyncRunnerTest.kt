@@ -441,7 +441,7 @@ class EventSyncRunnerTest {
 
     /**
      * Like [syncApiClient] but serving a mutable unread inbox. [unreadIds] are returned as
-     * unread inbox messages from "wooliam" to the signed-in user.
+     * unread inbox messages from "knitter_beta" to the signed-in user.
      */
     private fun syncApiClientWithInbox(unreadIds: () -> List<Long>): RavelryApiClient {
         val engine = MockEngine { request ->
@@ -452,7 +452,7 @@ class EventSyncRunnerTest {
                 path.contains("/messages/list") -> {
                     val entries = unreadIds().joinToString(",") { id ->
                         """{"id":$id,"subject":"Yarn swap $id","read_message":false,
-                           "sender":{"username":"wooliam"},"recipient":{"username":"yarnie"}}"""
+                           "sender":{"username":"knitter_beta"},"recipient":{"username":"yarnie"}}"""
                     }
                     """{"messages":[$entries]}""" to ContentType.Application.Json
                 }
@@ -504,7 +504,7 @@ class EventSyncRunnerTest {
 
         val notification = plan.newMessageNotifications.single()
         assertEquals(102L, notification.messageId)
-        assertEquals("wooliam", notification.senderName)
+        assertEquals("knitter_beta", notification.senderName)
         assertEquals("Yarn swap 102", notification.subject)
         assertEquals(102L, plan.newState.knownMessages?.newestMessageId)
     }

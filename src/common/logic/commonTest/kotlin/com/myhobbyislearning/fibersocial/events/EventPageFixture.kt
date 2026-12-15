@@ -1,7 +1,8 @@
 package com.myhobbyislearning.fibersocial.events
 
 /**
- * Golden fixture: trimmed capture of a real event page, with identifying values replaced by invented ones (Wednesday HH at Example Taproom,
+ * Golden fixture: trimmed capture of a real event page, with identifying values replaced by
+ * invented ones (Wednesday HH at Example Taproom,
  * 2026-06-28) — authenticity-token meta, page title, attend button ("save event" =
  * not attending), and the full `event__detail` block with venue, markdown description,
  * and 10 linked discussions. Canonical copy: `docs/samples/event_page.html` — keep the
@@ -9,8 +10,11 @@ package com.myhobbyislearning.fibersocial.events
  */
 internal val EVENT_PAGE_HTML = """
 <!DOCTYPE html>
-<!-- Trimmed capture of https://www.ravelry.com/events/wednesday-hh-at-example-taproom-38 (2026-06-28).
-     Page chrome removed; page_title, attend button, and event__detail keep Ravelry's markup, with real usernames, venues, group names and addresses replaced by invented values. -->
+<!-- Trimmed capture of https://www.ravelry.com/events/wednesday-hh-at-example-taproom-38
+(2026-06-28).
+     Page chrome removed; page_title, attend button, and event__detail keep Ravelry's
+     markup, with real usernames, venues, group names and addresses replaced by invented
+     values. -->
 <html>
 <head><title>Ravelry: Event - Wednesday HH at Example Taproom</title>
 <meta content="FAKE_TOKEN_abc123==" id="authenticity-token" name="authenticity-token">

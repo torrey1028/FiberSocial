@@ -1,7 +1,8 @@
 package com.myhobbyislearning.fibersocial.events
 
 /**
- * Golden fixture: trimmed capture of a real group page, with identifying values replaced by invented ones (Example Fiber Circle,
+ * Golden fixture: trimmed capture of a real group page, with identifying values replaced by
+ * invented ones (Example Fiber Circle,
  * 2026-07-02) with 26 events in its `#upcoming_events` box, plus a decoy event link
  * outside the box to exercise selector scoping. Canonical copy:
  * `docs/samples/group_page_events.html` — keep the two in sync.
@@ -9,7 +10,8 @@ package com.myhobbyislearning.fibersocial.events
 internal val GROUP_PAGE_HTML = """
 <!DOCTYPE html>
 <!-- Trimmed capture of https://www.ravelry.com/groups/example-fiber-circle-2 (2026-07-02).
-     Page chrome removed; the #upcoming_events box keeps Ravelry's markup (real usernames, venues and group names replaced by invented values). A decoy event link outside
+     Page chrome removed; the #upcoming_events box keeps Ravelry's markup (real usernames,
+     venues and group names replaced by invented values). A decoy event link outside
      the box exercises selector scoping. -->
 <html>
 <head><title>Ravelry: Example Fiber Circle</title></head>
