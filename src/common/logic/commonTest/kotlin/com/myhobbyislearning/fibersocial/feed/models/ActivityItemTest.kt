@@ -5,8 +5,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
- * Cases are taken from real captured Activity pages rather than invented, because both
- * username-parsing traps only show up on real data (see [parseActorUsername]).
+ * Cases mirror the shapes seen on real captured Activity pages, with every personal value
+ * (usernames, item names, designers) replaced by an invented one: both username-parsing
+ * traps only show up on realistic data (see [parseActorUsername]).
  */
 class ActivityItemTest {
 
@@ -66,10 +67,10 @@ class ActivityItemTest {
     @Test
     fun `project photo takes the username from the possessive title`() {
         assertEquals(
-            "wildahose",
+            "knitter_alpha",
             parseActorUsername(
-                title = "wildahose's Turtle Dove V-neck",
-                targetUrl = "https://www.ravelry.com/projects/wildahose/turtle-dove-v-neck",
+                title = "knitter_alpha's Example Dove V-neck",
+                targetUrl = "https://www.ravelry.com/projects/knitter_alpha/example-dove-v-neck",
             ),
         )
     }
@@ -77,22 +78,22 @@ class ActivityItemTest {
     @Test
     fun `stash photo takes the username from the title`() {
         assertEquals(
-            "Alecchi",
+            "yarnfox",
             parseActorUsername(
-                title = "Alecchi stashed Somsomknit Star Cluster",
-                targetUrl = "https://www.ravelry.com/people/Alecchi/stash/star-cluster-3",
+                title = "yarnfox stashed Sample Star Cluster",
+                targetUrl = "https://www.ravelry.com/people/yarnfox/stash/sample-star-cluster-3",
             ),
         )
     }
 
     @Test
     fun `favorite takes the username from the title when the pattern url has none`() {
-        // 37 of 40 items in one captured page were this shape.
+        // The dominant shape on a real captured page: most items were favorites like this.
         assertEquals(
-            "FlowerPower111",
+            "woolbat42",
             parseActorUsername(
-                title = "FlowerPower111 favorited Rosi by Christina Körber-Reith",
-                targetUrl = "https://www.ravelry.com/patterns/library/rosi-5",
+                title = "woolbat42 favorited Sample Shawl by Jörn Beispiel",
+                targetUrl = "https://www.ravelry.com/patterns/library/sample-shawl-5",
             ),
         )
     }
@@ -100,29 +101,29 @@ class ActivityItemTest {
     @Test
     fun `queued pattern takes the username from the title too`() {
         assertEquals(
-            "oldfashionlady",
+            "purlpanda",
             parseActorUsername(
-                title = "oldfashionlady queued RIVIERA Bag by Susanne Müller",
-                targetUrl = "https://www.ravelry.com/patterns/library/riviera-bag",
+                title = "purlpanda queued HARBOR Tote by Mia Beispiel",
+                targetUrl = "https://www.ravelry.com/patterns/library/harbor-tote",
             ),
         )
     }
 
     @Test
     fun `a username ending in s survives the possessive apostrophe`() {
-        // The trap: splitting on "'s" would yield "WhiskeyKin" / "cosmicjammie".
+        // The trap: splitting on "'s" would yield "yarnotter" / "spindlewhale".
         assertEquals(
-            "WhiskeyKins",
+            "yarnotters",
             parseActorUsername(
-                title = "WhiskeyKins' Night Rainbow Sock",
-                targetUrl = "https://www.ravelry.com/patterns/library/night-rainbow-sock",
+                title = "yarnotters' Example Rainbow Sock",
+                targetUrl = "https://www.ravelry.com/patterns/library/example-rainbow-sock",
             ),
         )
         assertEquals(
-            "cosmicjammies",
+            "spindlewhales",
             parseActorUsername(
-                title = "cosmicjammies' Simple Striped Beanie",
-                targetUrl = "https://www.ravelry.com/patterns/library/simple-striped-beanie",
+                title = "spindlewhales' Sample Striped Beanie",
+                targetUrl = "https://www.ravelry.com/patterns/library/sample-striped-beanie",
             ),
         )
     }
@@ -130,10 +131,10 @@ class ActivityItemTest {
     @Test
     fun `an ordinary possessive is stripped from the title`() {
         assertEquals(
-            "SpaceNeedler",
+            "gaugegoat",
             parseActorUsername(
-                title = "SpaceNeedler's Leftover Ruffle Shorties",
-                targetUrl = "https://www.ravelry.com/patterns/library/shorty-sock-set",
+                title = "gaugegoat's Scrap Ruffle Shorties",
+                targetUrl = "https://www.ravelry.com/patterns/library/scrap-shorty-set",
             ),
         )
     }
@@ -201,15 +202,15 @@ class ActivityItemTest {
     @Test
     fun `an item carries the id as its sort key and the relative time verbatim`() {
         val item = ActivityItem(
-            id = 807483746L,
+            id = 100000001L,
             type = ActivityType.StashPhoto,
             relativeTime = "less than a minute ago",
-            actorUsername = "Alecchi",
-            title = "Alecchi stashed Somsomknit Star Cluster",
+            actorUsername = "yarnfox",
+            title = "yarnfox stashed Sample Star Cluster",
             thumbnailUrl = null,
-            targetUrl = "https://www.ravelry.com/people/Alecchi/stash/star-cluster-3",
+            targetUrl = "https://www.ravelry.com/people/yarnfox/stash/sample-star-cluster-3",
         )
-        assertEquals(807483746L, item.id)
+        assertEquals(100000001L, item.id)
         // Stored exactly as Ravelry worded it — not reformatted, not parsed to an instant.
         assertEquals("less than a minute ago", item.relativeTime)
         assertNull(item.thumbnailUrl)

@@ -30,8 +30,8 @@ package com.myhobbyislearning.fibersocial.feed.models
  *   this feature doesn't have.
  * @property actorUsername The member who did it. Parsed with [parseActorUsername] — read
  *   its docs before touching, the obvious approaches are both wrong.
- * @property title Ravelry's own phrasing of the event, e.g. `"wildahose's Turtle Dove
- *   V-neck"` or `"FlowerPower111 favorited Rosi by Christina Körber-Reith"`. Already
+ * @property title Ravelry's own phrasing of the event, e.g. `"knitter_alpha's Turtle Dove
+ *   V-neck"` or `"woolbat42 favorited Sample Shawl by Jörn Beispiel"`. Already
  *   carries the actor and the verb, so render it rather than rebuilding the sentence.
  * @property thumbnailUrl Item image, or null when the item has none or only a placeholder.
  * @property targetUrl Absolute `www.ravelry.com` URL of the thing acted on. The path shape
@@ -112,8 +112,8 @@ enum class ActivityType(val queryKey: String, val iconModifier: String) {
  * gives a title starting `alice` and a URL naming `bob`.
  *
  * Stripping the possessive has a trap: **splitting the title on `'s`** corrupts every
- * username already ending in s. Captured pages contain `WhiskeyKins' Night Rainbow Sock`
- * and `cosmicjammies' Simple Striped Beanie` — possessive apostrophe, no trailing s.
+ * username already ending in s. Real pages carry titles of the form `yarnotters' Example Rainbow Sock`
+ * and `spindlewhales' Sample Striped Beanie` — possessive apostrophe, no trailing s.
  *
  * Deliberately not keyed on the verb (`stashed`, `favorited`, `queued`): that set is open,
  * and the project-photo form has no verb at all.
@@ -126,7 +126,7 @@ fun parseActorUsername(title: String, targetUrl: String): String {
 }
 
 /** `https://www.ravelry.com/projects/alice/socks` -> `alice`; null when the path has no
- *  username slot (e.g. `/patterns/library/rosi-5`). */
+ *  username slot (e.g. `/patterns/library/sample-shawl-5`). */
 private fun usernameFromPath(targetUrl: String): String? {
     val path = targetUrl.substringAfter("ravelry.com", missingDelimiterValue = targetUrl)
     val segments = path.substringBefore('?').split('/').filter { it.isNotEmpty() }
