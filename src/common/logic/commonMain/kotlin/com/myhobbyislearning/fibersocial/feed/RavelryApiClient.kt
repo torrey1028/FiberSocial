@@ -337,7 +337,17 @@ class RavelryApiClient(
      *   onboarding, issue #431), and before this guard an expired cookie's login-page
      *   redirect scraped as zero permalinks and reported a long-time member as group-less.
      */
-    suspend fun getUserGroups(username: String): List<Group> = coroutineScope {
+    suspend fun getUserGroups(username: String): List<Group> =
+        getUserGroupsResult(username).groups
+
+    /**
+     * Like [getUserGroups], but also reports whether every membership the page listed
+     * resolved to a [Group]. [getGroup] swallows search failures (a 429/500 and a genuine
+     * "no such group" both come back null), so a short list is ambiguous: callers that
+     * would act on a group's ABSENCE (the sync pruning subscriptions, issue #510) must
+     * check [UserGroupsResult.complete] first.
+     */
+    suspend fun getUserGroupsResult(username: String): UserGroupsResult = coroutineScope {
         val html = scrapeHtml(
             "https://www.ravelry.com/people/$username/groups/memberships",
             "/people/",
@@ -351,9 +361,10 @@ class RavelryApiClient(
 
         println("FiberSocial: getUserGroups scraped ${permalinks.size} groups: $permalinks")
 
-        permalinks.map { permalink ->
+        val resolved = permalinks.map { permalink ->
             async { getGroup(permalink) }
         }.awaitAll().filterNotNull()
+        UserGroupsResult(groups = resolved, complete = resolved.size == permalinks.size)
     }
 
     /**
@@ -2312,3 +2323,14 @@ data class MessagesPage(
     val page: Int,
     val hasMore: Boolean,
 )
+
+/**
+ * The groups a user belongs to, plus whether the list is trustworthy as a membership
+ * snapshot.
+ *
+ * @property groups Every membership that resolved to a [Group].
+ * @property complete False when at least one listed membership failed to resolve
+ *   (transient error or search miss), so a group missing from [groups] may still be
+ *   joined.
+ */
+data class UserGroupsResult(val groups: List<Group>, val complete: Boolean)

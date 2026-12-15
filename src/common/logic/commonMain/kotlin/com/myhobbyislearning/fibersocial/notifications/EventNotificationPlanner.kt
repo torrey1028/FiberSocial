@@ -54,10 +54,12 @@ data class SyncPlan(
     val remindersToCancel: List<ScheduledReminder>,
     val newState: NotificationState,
     // Defaulted because EventNotificationPlanner plans events only; EventSyncRunner
-    // merges the My Posts leg ([MyPostsNotificationPlanner]) and the messages leg
-    // ([MessageNotificationPlanner]) in afterwards.
+    // merges the My Posts leg ([MyPostsNotificationPlanner]), the messages leg
+    // ([MessageNotificationPlanner]) and the group-posts leg
+    // ([GroupPostsNotificationPlanner]) in afterwards.
     val newReplyNotifications: List<NewReplyNotification> = emptyList(),
     val newMessageNotifications: List<NewMessageNotification> = emptyList(),
+    val newGroupPostsNotifications: List<NewGroupPostsNotification> = emptyList(),
 )
 
 /**

@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
+import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_STORE_NAME
 import com.myhobbyislearning.fibersocial.app.ravelryClientId
 import com.myhobbyislearning.fibersocial.app.ravelryClientSecret
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
@@ -87,6 +89,8 @@ object EventSync {
                 KeyValueNotificationStateStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
                 KeyValueNotificationSettingsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_SETTINGS_STORE_NAME)),
                 KeyValueMutedTopicsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
+                KeyValueSubscribedGroupsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
+                KeyValueBlockedUsersStore(NsUserDefaultsKeyValueStore(BLOCKED_USERS_STORE_NAME)),
             )
             val plan = runner.sync(Clock.System.now(), TimeZone.currentSystemDefault())
             apply(plan)
@@ -115,6 +119,7 @@ object EventSync {
         // Whole batch, not forEach: the messages notifier collapses several messages in one
         // conversation into a single banner (see IosEventNotifier.showNewMessages).
         if (FeatureFlags.messagesEnabled) notifier.showNewMessages(plan.newMessageNotifications)
+        plan.newGroupPostsNotifications.forEach { notifier.showGroupPosts(it) }
         plan.remindersToCancel.forEach { notifier.cancelReminder(it) }
         // Re-arm everything still in the future, not just the plan's diff — same
         // crash-safety reasoning as Android's EventSyncWorker: state persists before
