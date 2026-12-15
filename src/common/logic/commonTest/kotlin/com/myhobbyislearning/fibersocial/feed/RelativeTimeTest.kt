@@ -38,6 +38,13 @@ class RelativeTimeTest {
     }
 
     @Test
+    fun `a future timestamp from clock skew renders as zero minutes ago`() {
+        // VM-B9: a device clock a few minutes behind the server used to show "-3m ago".
+        assertEquals("0m ago", relativeTime("2026/07/03 12:03:00 +0000", now))
+        assertEquals("0m ago", relativeTimeSince(now.toEpochMilliseconds() + 3 * 60_000, now))
+    }
+
+    @Test
     fun `non-utc offsets are normalized before comparing`() {
         // 07:00 -0500 is 12:00 UTC — exactly "now".
         assertEquals("0m ago", relativeTime("2026/07/03 07:00:00 -0500", now))

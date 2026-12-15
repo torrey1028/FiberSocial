@@ -61,7 +61,8 @@ fun relativeTime(dateString: String?, now: Instant = Clock.System.now()): String
  * [relativeTime] delegates here so both surfaces can never drift apart in their bucketing.
  */
 fun relativeTimeSince(epochMillis: Long, now: Instant = Clock.System.now()): String {
-    val minutes = (now.toEpochMilliseconds() - epochMillis) / 60_000
+    // Clock skew can put a server timestamp slightly in the future; never render "-3m ago".
+    val minutes = ((now.toEpochMilliseconds() - epochMillis) / 60_000).coerceAtLeast(0)
     return when {
         minutes < 60 -> "${minutes}m ago"
         minutes < 60 * 24 -> "${minutes / 60}h ago"
