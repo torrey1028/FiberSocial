@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Button
@@ -47,9 +48,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.myhobbyislearning.fibersocial.ui.Avatar
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
 import com.myhobbyislearning.fibersocial.feed.PostBody
@@ -132,7 +136,7 @@ fun EventDetailScreen(
 }
 
 @Composable
-private fun EventDetailContent(
+internal fun EventDetailContent(
     detail: EventDetail,
     attendees: List<EventAttendee>?,
     onToggleAttendance: () -> Unit,
@@ -157,7 +161,8 @@ private fun EventDetailContent(
                     Icon(
                         Icons.Default.DateRange,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        // 16sp: the icon grows with the text beside it, same size at scale 1.0.
+                        modifier = Modifier.size(with(LocalDensity.current) { 16.sp.toDp() }),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(6.dp))
@@ -226,9 +231,20 @@ private fun AttendeeRow(attendee: EventAttendee) {
 
 /** RSVP toggle — the site calls this saving an event ("save event" / "event saved"). */
 @Composable
-private fun AttendButton(attending: Boolean, onClick: () -> Unit) {
+internal fun AttendButton(attending: Boolean, onClick: () -> Unit) {
     if (attending) {
-        Button(onClick = onClick) { Text("✓ Going") }
+        Button(onClick = onClick) {
+            // 18sp: the old text check grew with the font. 18dp at scale 1.0 (the default icon size).
+            Icon(
+                Icons.Default.Check,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(with(LocalDensity.current) { 18.sp.toDp() })
+                    .testTag("GoingCheck"),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("Going")
+        }
     } else {
         OutlinedButton(onClick = onClick) { Text("RSVP") }
     }

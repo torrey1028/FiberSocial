@@ -106,6 +106,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.geometry.Offset
@@ -116,6 +117,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.myhobbyislearning.fibersocial.about.AboutScreen
 import com.myhobbyislearning.fibersocial.app.ForegroundActivations
@@ -2955,7 +2957,7 @@ private fun IconWithUnreadDot(hasUnread: Boolean, content: @Composable () -> Uni
  * Tapping it opens that group's events (the row itself still selects the feed filter).
  */
 @Composable
-private fun GroupEventsBadge(count: Int, onClick: () -> Unit) {
+internal fun GroupEventsBadge(count: Int, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -2967,7 +2969,8 @@ private fun GroupEventsBadge(count: Int, onClick: () -> Unit) {
             Icons.Default.DateRange,
             contentDescription = "Upcoming events",
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp),
+            // 18sp: the icon grows with the count beside it, same size at scale 1.0.
+            modifier = Modifier.size(with(LocalDensity.current) { 18.sp.toDp() }),
         )
         Spacer(Modifier.width(4.dp))
         Text(
