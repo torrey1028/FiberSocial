@@ -56,7 +56,14 @@ actual fun PlatformWebView(
                 // in-page back there is. It stops at the root, which is why the app
                 // chrome's Close button is what actually leaves the screen.
                 allowsBackForwardNavigationGestures = true
-                val request = NSURLRequest(uRL = NSURL(string = url)!!)
+                // The URL is caller-supplied, so a malformed one must not crash the app.
+                // Leave the web view blank; the screen's own Close button still works.
+                val nsUrl = NSURL(string = url)
+                if (nsUrl == null) {
+                    DebugLog.log("WebPage ignoring a malformed URL")
+                    return@apply
+                }
+                val request = NSURLRequest(uRL = nsUrl)
                 val cookies = parseCookieHeader(sessionCookie)
                 if (cookies.isEmpty()) {
                     loadRequest(request)
