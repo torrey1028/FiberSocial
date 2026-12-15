@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
+import com.myhobbyislearning.fibersocial.auth.OAuthRejectedException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.fleeksoft.ksoup.Ksoup
@@ -154,7 +155,8 @@ private val TRAILING_DISAMBIGUATOR_REGEX = Regex("""-\d+$""")
  *
  * All API calls use the Bearer token from [TokenStorage]. On a 401/403 response,
  * [refreshToken] is invoked (if provided) and the request is retried once. If the
- * refresh fails or [refreshToken] is null, [SessionExpiredException] is thrown.
+ * token endpoint rejects the refresh, or [refreshToken] is null, [SessionExpiredException]
+ * is thrown. Any other refresh failure (network error, timeout, 5xx) is rethrown as is.
  * Group membership data is obtained by scraping `www.ravelry.com` with the session
  * cookie (also from [TokenStorage]), because Ravelry exposes no API endpoint for
  * listing a user's group memberships.
@@ -184,7 +186,13 @@ class RavelryApiClient(
         tokenStorage.load()?.let { token ->
             val now = Clock.System.now().toEpochMilliseconds()
             if (token.refreshToken.isNotEmpty() && token.expiresAt - now < 60_000L) {
-                runCatching { tryRefresh(token.accessToken) }
+                try {
+                    tryRefresh(token.accessToken)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Best-effort: the request below runs anyway; a 401 retries the refresh.
+                }
             }
         }
 
@@ -288,10 +296,15 @@ class RavelryApiClient(
             if (currentToken != null && currentToken != tokenUsedForRequest) return
             try {
                 doRefresh()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: SessionExpiredException) {
                 throw e
-            } catch (e: Exception) {
-                throw SessionExpiredException("Token refresh failed: ${e.message}")
+            } catch (e: OAuthRejectedException) {
+                // The token endpoint refused the refresh token: the session is really over.
+                // Any other failure (network, timeout, 5xx) is transient and propagates as is,
+                // so a network blip does not log the user out.
+                throw SessionExpiredException("Token refresh rejected: ${e.message}")
             }
         }
     }
@@ -920,13 +933,13 @@ class RavelryApiClient(
         println("FiberSocial: ${verb}Group -> ${response.status}")
         when {
             isLoginRedirect(response) -> {
-                cachedAuthenticityToken = null
+                invalidateAuthenticityToken()
                 throw SessionExpiredException("$verb of group $permalink redirected to login")
             }
             response.status == HttpStatusCode.Forbidden -> throw ForbiddenException(forbiddenMessage(response))
             response.status.isSuccess() || response.status.value in 300..399 -> Unit
             else -> {
-                cachedAuthenticityToken = null
+                invalidateAuthenticityToken()
                 error("$verb of group $permalink rejected: HTTP ${response.status.value}")
             }
         }
@@ -1265,7 +1278,7 @@ class RavelryApiClient(
         // Ravelry.
         when {
             isLoginRedirect(response) -> {
-                cachedAuthenticityToken = null
+                invalidateAuthenticityToken()
                 throw SessionExpiredException("Delete of post $postId redirected to login")
             }
             response.status == HttpStatusCode.Forbidden -> throw ForbiddenException(forbiddenMessage(response))
@@ -1273,7 +1286,7 @@ class RavelryApiClient(
             else -> {
                 // The stale-token case rejects with 4xx; drop the cache so a retry
                 // re-scrapes a fresh one.
-                cachedAuthenticityToken = null
+                invalidateAuthenticityToken()
                 error("Delete rejected: HTTP ${response.status.value}")
             }
         }
@@ -1414,27 +1427,37 @@ class RavelryApiClient(
         )
     }
 
-    /** Session-stable CSRF token, cached after the first scrape (see [fetchAuthenticityToken]). */
-    private var cachedAuthenticityToken: String? = null
+    /** A scraped CSRF token together with the session cookie it was scraped under. */
+    private class CachedAuthenticityToken(val cookie: String, val token: String)
+
+    private val authenticityMutex = Mutex()
+    private var cachedAuthenticityToken: CachedAuthenticityToken? = null
+
+    private suspend fun invalidateAuthenticityToken() {
+        authenticityMutex.withLock { cachedAuthenticityToken = null }
+    }
 
     /**
      * Reads the session-stable CSRF token Ravelry embeds on every page as
      * `<meta name="authenticity-token" content="...">`, cached per client so repeated
-     * deletes don't re-download the homepage. Extraction uses the same Ksoup selector
-     * as [EventPageParser]'s RSVP token scrape so the two can't drift.
+     * deletes don't re-download the homepage. The cache is keyed on the session cookie, so
+     * a logout and re-login on the same client never reuses the old session's token.
+     * Extraction uses the same Ksoup selector as [EventPageParser]'s RSVP token scrape so
+     * the two can't drift.
      */
-    private suspend fun fetchAuthenticityToken(): String {
-        cachedAuthenticityToken?.let { return it }
+    private suspend fun fetchAuthenticityToken(): String = authenticityMutex.withLock {
+        val cookie = sessionCookie()
+        cachedAuthenticityToken?.takeIf { it.cookie == cookie }?.let { return@withLock it.token }
         val html = httpClient.get(WWW_URL) {
-            header(HttpHeaders.Cookie, sessionCookie())
+            header(HttpHeaders.Cookie, cookie)
             header(HttpHeaders.Accept, "text/html")
         }.bodyAsText()
         val token = Ksoup.parse(html)
             .selectFirst("meta#authenticity-token, meta[name=authenticity-token], meta[name=csrf-token]")
             ?.attr("content")
         if (token.isNullOrEmpty()) error("No authenticity token found — re-login required")
-        cachedAuthenticityToken = token
-        return token
+        cachedAuthenticityToken = CachedAuthenticityToken(cookie, token)
+        token
     }
 
     /**

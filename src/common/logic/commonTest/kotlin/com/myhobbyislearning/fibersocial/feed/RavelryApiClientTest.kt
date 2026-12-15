@@ -675,17 +675,75 @@ class RavelryApiClientTest {
         }
     }
 
-    @Test
-    fun `on 401 when refresh throws SessionExpiredException is propagated`() = runTest {
+    private fun unauthorizedClient(refresh: suspend () -> Unit): RavelryApiClient {
         val engine = MockEngine { respond("", HttpStatusCode.Unauthorized, headersOf()) }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val client = RavelryApiClient(httpClient, FakeFeedTokenStorage(),
-            refreshToken = { throw Exception("network error") })
-        assertFailsWith<SessionExpiredException> {
-            client.getCurrentUser()
+        return RavelryApiClient(httpClient, FakeFeedTokenStorage(), refreshToken = refresh)
+    }
+
+    @Test
+    fun `on 401 when refresh throws SessionExpiredException is propagated`() = runTest {
+        val client = unauthorizedClient { throw SessionExpiredException("gone") }
+        assertFailsWith<SessionExpiredException> { client.getCurrentUser() }
+    }
+
+    @Test
+    fun `on 401 when the token endpoint rejects the refresh the session is expired`() = runTest {
+        val client = unauthorizedClient {
+            throw com.myhobbyislearning.fibersocial.auth.OAuthRejectedException(400, "invalid_grant")
         }
+        assertFailsWith<SessionExpiredException> { client.getCurrentUser() }
+    }
+
+    @Test
+    fun `on 401 when the refresh fails on the network the session is not expired`() = runTest {
+        val client = unauthorizedClient { throw RuntimeException("network error") }
+        val e = assertFailsWith<RuntimeException> { client.getCurrentUser() }
+        assertEquals("network error", e.message)
+    }
+
+    @Test
+    fun `on 401 when the refresh is cancelled the cancellation is rethrown`() = runTest {
+        val client = unauthorizedClient { throw kotlinx.coroutines.CancellationException("cancelled") }
+        assertFailsWith<kotlinx.coroutines.CancellationException> { client.getCurrentUser() }
+    }
+
+    @Test
+    fun `a cancelled proactive refresh is rethrown rather than swallowed`() = runTest {
+        val storage = FakeFeedTokenStorage(AuthToken("a", "r", 0L, "sess=test"))
+        val engine = MockEngine { respond("{}", HttpStatusCode.OK, headersOf()) }
+        val httpClient = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val client = RavelryApiClient(httpClient, storage,
+            refreshToken = { throw kotlinx.coroutines.CancellationException("cancelled") })
+        assertFailsWith<kotlinx.coroutines.CancellationException> { client.getCurrentUser() }
+    }
+
+    @Test
+    fun `the csrf token is not reused after the session cookie changes`() = runTest {
+        val storage = FakeFeedTokenStorage()
+        var tokenGets = 0
+        val engine = MockEngine { request ->
+            if (request.method.value == "POST") {
+                respond("ok", HttpStatusCode.OK, headersOf("Content-Type", "text/html"))
+            } else {
+                tokenGets++
+                respond(TOKEN_PAGE_HTML, HttpStatusCode.OK, headersOf("Content-Type", "text/html"))
+            }
+        }
+        val httpClient = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val client = RavelryApiClient(httpClient, storage)
+        client.deletePost(1L)
+        client.deletePost(2L)
+        assertEquals(1, tokenGets)
+        storage.save(AuthToken("t2", "r2", Long.MAX_VALUE, "sess=other"))
+        client.deletePost(3L)
+        assertEquals(2, tokenGets)
     }
 
     @Test
