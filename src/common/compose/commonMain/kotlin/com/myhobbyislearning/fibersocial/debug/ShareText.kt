@@ -7,8 +7,8 @@ import androidx.compose.runtime.Composable
  * chooser, iOS's `UIActivityViewController`.
  *
  * Exists for exporting [DebugLog] captures from a device with no debugger attached: a
- * TestFlight iPhone build has no other way to get its log
- * lines off the device — no Mac means no Xcode console, and stdout is not in the OS log.
+ * iOS Debug build run on a physical iPhone without Xcode attached has no other way to get its
+ * log lines off the device — no Mac means no Xcode console, and stdout is not in the OS log.
  */
 @Composable
 expect fun rememberShareText(): (text: String) -> Unit

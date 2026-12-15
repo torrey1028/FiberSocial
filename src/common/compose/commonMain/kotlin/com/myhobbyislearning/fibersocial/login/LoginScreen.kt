@@ -41,7 +41,7 @@ fun LoginScreen(onLoginClick: () -> Unit, errorMessage: String? = null) {
         ) {
             // Debug builds only: long-press the branding block to export the captured
             // debug log via the share sheet. This screen is where login failures land,
-            // and (on a TestFlight iPhone build) the share sheet is the only route
+            // and (on an iOS Debug build run on a physical iPhone without Xcode attached) the share sheet is the only route
             // the captured log lines have off the device — see DebugLog.
             val shareText = rememberShareText()
             Column(
