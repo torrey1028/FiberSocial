@@ -65,6 +65,7 @@ class EventSyncWorker(
                     plainKeyValueStore(applicationContext, NOTIFICATION_STATE_PREFS_NAME),
                 ),
                 KeyValueBlockedUsersStore(plainKeyValueStore(applicationContext, BLOCKED_USERS_PREFS_NAME)),
+                messagesEnabled = FeatureFlags.messagesEnabled,
             )
             val plan = runner.sync(Clock.System.now(), TimeZone.currentSystemDefault())
             apply(plan)

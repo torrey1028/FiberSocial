@@ -101,11 +101,13 @@ fun MessagesScreen(
             refreshing = false,
             onRefresh = onRetry,
             modifier = modifier,
-        ) { MessagesErrorState(
+        ) {
+            MessagesErrorState(
                 rawMessage = state.message,
                 signInAgain = state.signInAgain,
                 onRetry = onRetry,
-            ) }
+            )
+        }
 
         is MessagesState.Loaded -> PullToRefreshBox(
             refreshing = state.refreshing,

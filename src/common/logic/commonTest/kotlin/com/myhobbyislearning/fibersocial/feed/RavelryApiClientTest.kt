@@ -3191,8 +3191,8 @@ class RavelryApiClientTest {
 
     @Test
     fun `message calls send the bearer token`() = runTest {
-        // Reading messages needs no extra OAuth scope, but it still needs the header —
-        // forgetting it 401s only this endpoint.
+        // Reading messages needs the message-read OAuth scope, and the request still needs
+        // the header — forgetting it 401s only this endpoint.
         var auth: String? = null
         val engine = MockEngine { request ->
             auth = request.headers[HttpHeaders.Authorization]

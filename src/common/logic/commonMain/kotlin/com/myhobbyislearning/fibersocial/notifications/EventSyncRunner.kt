@@ -1,11 +1,13 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
+import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.events.GroupEvent
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.UserGroupsResult
 import com.myhobbyislearning.fibersocial.feed.models.Topic
+import com.myhobbyislearning.fibersocial.messages.Message
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import kotlinx.coroutines.CancellationException
@@ -33,6 +35,9 @@ class EventSyncRunner(
     private val subscribedGroupsStore: SubscribedGroupsStore = SubscribedGroupsStore.EMPTY,
     // Local blocked-users list (issue #410); null for callers that don't wire it.
     private val blockedUsersStore: BlockedUsersStore? = null,
+    // Platform feature flag: false (release builds) means the messages leg never runs, so no
+    // `/messages/list.json` call is made even though the setting defaults to on.
+    private val messagesEnabled: Boolean = true,
 ) {
 
     // Background sync fans out one request per group plus one per saved event; a user
@@ -59,6 +64,7 @@ class EventSyncRunner(
      */
     suspend fun sync(now: Instant, timeZone: TimeZone): SyncPlan = coroutineScope {
         val settings = settingsStore.load()
+        val messagesWanted = messagesEnabled && settings.newMessagesEnabled
         // Reminders need each RSVP'd event's page for its start time; skip the whole
         // fetch when reminders are off (empty saved -> planner desires no reminders ->
         // any pending ones are cancelled).
@@ -80,10 +86,8 @@ class EventSyncRunner(
         // notifications are off — no `/messages/list.json` call at all, same as the other
         // gated kinds.
         val inboxDeferred = async {
-            if (settings.newMessagesEnabled) {
-                scrapeConcurrency.withPermit {
-                    apiClient.getMessages(folder = MessageFolder.INBOX, unreadOnly = true).messages
-                }
+            if (messagesWanted) {
+                fetchInboxOrEmpty()
             } else {
                 emptyList()
             }
@@ -108,7 +112,7 @@ class EventSyncRunner(
         // direction detection. Fetched once when any of them is on, rather than per leg.
         val currentUser = if (
             settings.newGroupEventsEnabled || settings.topicRepliesEnabled ||
-            settings.newMessagesEnabled || groupPostsWanted
+            messagesWanted || groupPostsWanted
         ) {
             apiClient.getCurrentUser()
         } else {
@@ -229,7 +233,7 @@ class EventSyncRunner(
             // Mutes are left untouched here so a replies-off/on cycle doesn't drop them.
             MyPostsPlan(notifications = emptyList(), newKnownTopics = emptyMap())
         }
-        val messagesPlan = if (settings.newMessagesEnabled) {
+        val messagesPlan = if (messagesWanted) {
             MessageNotificationPlanner.plan(
                 knownMessages = state?.knownMessages,
                 inboxMessages = inboxDeferred.await(),
@@ -350,6 +354,30 @@ class EventSyncRunner(
             )
         }
         resolved to details.filterValues { it == null }.keys
+    }
+
+    /**
+     * One page of the unread inbox, or empty when it can't be read. A message-read 403
+     * ([MessageReadScopeRequiredException], or any [ForbiddenException]) or another
+     * non-fatal failure must not fail the other legs, so it is logged and treated as
+     * "no messages". Session expiry and cancellation still propagate.
+     */
+    private suspend fun fetchInboxOrEmpty(): List<Message> = try {
+        scrapeConcurrency.withPermit {
+            apiClient.getMessages(folder = MessageFolder.INBOX, unreadOnly = true).messages
+        }
+    } catch (e: SessionExpiredException) {
+        throw e
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val kind = when (e) {
+            is MessageReadScopeRequiredException -> " (message-read scope missing)"
+            is ForbiddenException -> " (403)"
+            else -> ""
+        }
+        println("FiberSocial: EventSyncRunner: skipping messages leg$kind (${e.message})")
+        emptyList()
     }
 
     /**

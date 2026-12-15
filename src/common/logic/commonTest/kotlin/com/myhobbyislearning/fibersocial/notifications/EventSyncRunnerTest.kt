@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
@@ -13,6 +14,7 @@ import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,9 +83,21 @@ private class InMemorySubscribedGroupsStore(initial: Set<Long> = emptySet()) : S
  * page (one upcoming event), saved events (one RSVP for July 5), and the event page
  * (5:30 PM start).
  */
-private fun syncApiClient(): RavelryApiClient {
+private fun syncApiClient(
+    messagesStatus: HttpStatusCode = HttpStatusCode.OK,
+    messagesBody: String = """{"messages":[]}""",
+    requestedPaths: MutableList<String>? = null,
+): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
+        requestedPaths?.add(path)
+        if (path.contains("/messages/list")) {
+            return@MockEngine respond(
+                messagesBody,
+                messagesStatus,
+                headersOf("Content-Type", ContentType.Application.Json.toString()),
+            )
+        }
         val (body, type) = when {
             path.contains("filtered_topics") ->
                 """{"topics":[]}""" to ContentType.Application.Json
@@ -582,6 +596,59 @@ class EventSyncRunnerTest {
 
         assertEquals(setOf("sunday-circle"), plan.newState.knownEvents.keys)
         assertTrue(plan.newState.scheduledReminders.isNotEmpty())
+    }
+
+    @Test
+    fun `a message-read 403 leaves the other legs working`() = runTest {
+        val plan = EventSyncRunner(
+            syncApiClient(
+                messagesStatus = HttpStatusCode.Forbidden,
+                messagesBody = """{"error":"message-read scope is required for this action"}""",
+            ),
+            InMemoryStateStore(),
+            InMemorySettingsStore(),
+        ).sync(NOW, ZONE)
+
+        assertTrue(plan.newMessageNotifications.isEmpty())
+        assertEquals(setOf("sunday-circle"), plan.newState.knownEvents.keys)
+        assertTrue(plan.newState.scheduledReminders.isNotEmpty())
+    }
+
+    @Test
+    fun `any other message-list 403 also leaves the other legs working`() = runTest {
+        val plan = EventSyncRunner(
+            syncApiClient(messagesStatus = HttpStatusCode.Forbidden, messagesBody = "{}"),
+            InMemoryStateStore(),
+            InMemorySettingsStore(),
+        ).sync(NOW, ZONE)
+
+        assertEquals(setOf("sunday-circle"), plan.newState.knownEvents.keys)
+    }
+
+    @Test
+    fun `messages flag off makes no message requests`() = runTest {
+        val paths = mutableListOf<String>()
+        val plan = EventSyncRunner(
+            syncApiClient(requestedPaths = paths),
+            InMemoryStateStore(),
+            InMemorySettingsStore(),
+            messagesEnabled = false,
+        ).sync(NOW, ZONE)
+
+        assertTrue(paths.none { it.contains("/messages") })
+        assertNull(plan.newState.knownMessages)
+        assertEquals(setOf("sunday-circle"), plan.newState.knownEvents.keys)
+    }
+
+    @Test
+    fun `session expiry on the messages leg still propagates`() = runTest {
+        val runner = EventSyncRunner(
+            syncApiClient(messagesStatus = HttpStatusCode.Unauthorized, messagesBody = "{}"),
+            InMemoryStateStore(),
+            InMemorySettingsStore(),
+        )
+
+        assertFailsWith<SessionExpiredException> { runner.sync(NOW, ZONE) }
     }
 
     @Test
