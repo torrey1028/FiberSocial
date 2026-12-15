@@ -220,6 +220,7 @@ jobs:
           # pipefail: without it `| tail` masks xcodebuild's exit code and a failing
           # XCTest leaves the step green (BLD-C1).
           set -o pipefail
+          xcrun simctl list devices available | head -30
           # Ad hoc signing + a keychain-access-groups entitlement (CLI-only, nothing in
           # project.pbxproj) lets the simulator test host reach the keychain; unsigned
           # builds fail every Keychain test with -34018.
