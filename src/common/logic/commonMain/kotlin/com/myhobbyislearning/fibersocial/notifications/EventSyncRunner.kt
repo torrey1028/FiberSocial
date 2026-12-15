@@ -1,9 +1,11 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.events.GroupEvent
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.UserGroupsResult
+import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import kotlinx.coroutines.CancellationException
@@ -166,8 +168,9 @@ class EventSyncRunner(
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
+                            val kind = if (e is ForbiddenException) " (403, forum not accessible)" else ""
                             println(
-                                "FiberSocial: EventSyncRunner: skipping group ${group.id} (${e.message})",
+                                "FiberSocial: EventSyncRunner: skipping group ${group.id}$kind (${e.message})",
                             )
                             null
                         }
@@ -215,6 +218,8 @@ class EventSyncRunner(
             // group pushes a quiet muted topic off that page, so intersecting against it
             // would drop the mute and the topic would notify again. Mutes are a handful of
             // ids the user set explicitly, so leaving them is cheaper than guessing.
+            // (The prune is therefore conditional, and the flip side: once every group is
+            // unsubscribed, group-forum-only mutes — never in knownTopics — are dropped here.)
             if (storedSubscriptions.isEmpty()) {
                 mutedTopicsStore.mutate { it.intersect(plan.newKnownTopics.keys) }
             }
@@ -245,21 +250,42 @@ class EventSyncRunner(
             // with, so nothing else ever would. Only against a COMPLETE membership list:
             // a group whose lookup failed (429/500) is absent from [groups] just as a left
             // group is, and pruning on that would silently delete a live subscription.
-            // An incomplete cycle simply prunes nothing; the next healthy one does.
+            // An incomplete cycle simply prunes nothing; the next healthy one does. The
+            // `groups.isNotEmpty()` guard likewise means leaving every group never prunes
+            // the last subscriptions — they are harmless (no snapshot, no notification).
             if (userGroups.complete && groups.isNotEmpty()) {
                 subscribedGroupsStore.retainAll(groups.map { it.id }.toSet())
             }
             // Read here (not at the top) so the store is touched only when this leg runs.
             blockedUsersStore?.load()
             val blockedUsernames = blockedUsersStore?.blockedUsernames?.value.orEmpty()
+            val alreadyNotified = myPostsPlan.notifications.mapTo(mutableSetOf()) { it.topicId }
+            // The topic LIST omits `created_by_user`, so the blocked-user filter needs the
+            // starter from each topic's detail. Only when the user blocked someone (zero
+            // extra requests otherwise), and only for the few topics still standing after
+            // the mark/read/mute gates.
+            val (resolvedSnapshots, unresolved) = if (blockedUsernames.isEmpty()) {
+                groupSnapshots to emptySet()
+            } else {
+                resolveStarters(
+                    candidates = GroupPostsNotificationPlanner.candidateTopics(
+                        knownGroups = state?.knownGroups,
+                        snapshots = groupSnapshots,
+                        mutedTopics = mutedTopics,
+                        alreadyNotifiedTopics = alreadyNotified,
+                    ),
+                    snapshots = groupSnapshots,
+                )
+            }
             GroupPostsNotificationPlanner.plan(
                 knownGroups = state?.knownGroups,
-                snapshots = groupSnapshots,
+                snapshots = resolvedSnapshots,
                 nowMs = now.toEpochMilliseconds(),
                 mutedTopics = mutedTopics,
                 subscribedGroupIds = subscribedGroupIds,
                 blockedUsernames = blockedUsernames,
-                alreadyNotifiedTopics = myPostsPlan.notifications.mapTo(mutableSetOf()) { it.topicId },
+                alreadyNotifiedTopics = alreadyNotified,
+                unresolvedStarterTopics = unresolved,
             )
         } else {
             // Cleared, not frozen — same re-enable-seeds-silently rule as the other kinds.
@@ -287,6 +313,43 @@ class EventSyncRunner(
                 "${plan.newGroupPostsNotifications.size} groups with new posts",
         )
         plan
+    }
+
+    /**
+     * Fills in `createdByUser` on the [candidates] (via `getTopicDetail`, under
+     * [scrapeConcurrency]) and returns the snapshots with those topics replaced, plus the
+     * ids whose lookup failed. A failed lookup is isolated per topic — the planner then
+     * withholds that title rather than risk showing a blocked user's. Session expiry and
+     * cancellation propagate, like every other leg.
+     */
+    private suspend fun resolveStarters(
+        candidates: List<Topic>,
+        snapshots: List<GroupTopicsSnapshot>,
+    ): Pair<List<GroupTopicsSnapshot>, Set<Long>> = coroutineScope {
+        val details = candidates.distinctBy { it.id }.map { topic ->
+            async {
+                scrapeConcurrency.withPermit {
+                    try {
+                        topic.id to apiClient.getTopicDetail(topic.id)
+                    } catch (e: SessionExpiredException) {
+                        throw e
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        println("FiberSocial: EventSyncRunner: no starter for topic ${topic.id} (${e.message})")
+                        topic.id to null
+                    }
+                }
+            }
+        }.awaitAll().toMap()
+        val resolved = snapshots.map { snap ->
+            snap.copy(
+                topics = snap.topics.map { t ->
+                    details[t.id]?.let { t.copy(createdByUser = it.createdByUser) } ?: t
+                },
+            )
+        }
+        resolved to details.filterValues { it == null }.keys
     }
 
     /**

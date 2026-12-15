@@ -831,9 +831,18 @@ class EventSyncRunnerTest {
     private fun twoGroupClient(
         searchFails: (String) -> Boolean = { false },
         topics: (Long) -> String = { """{"topics":[]}""" },
+        detail: ((Long) -> String?)? = null,
+        detailRequests: MutableList<Long>? = null,
     ): RavelryApiClient {
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
+            Regex("/topics/(\\d+)\\.json").find(path)?.let { m ->
+                val id = m.groupValues[1].toLong()
+                detailRequests?.add(id)
+                val body = detail?.invoke(id)
+                    ?: return@MockEngine respond("boom", HttpStatusCode.InternalServerError, headersOf("Content-Type", "text/plain"))
+                return@MockEngine respond(body, HttpStatusCode.OK, headersOf("Content-Type", "application/json"))
+            }
             if (path.contains("groups/search") && searchFails(request.url.parameters["query"].orEmpty())) {
                 return@MockEngine respond("slow down", HttpStatusCode.TooManyRequests, headersOf("Content-Type", "text/plain"))
             }
@@ -935,23 +944,75 @@ class EventSyncRunnerTest {
         assertTrue(1L in resubscribed.newState.knownGroups)
     }
 
-    @Test
-    fun `a blocked user's topic does not notify on the group leg`() = runTest {
+    // The real list endpoint omits created_by_user (only /topics/{id}.json carries it), so
+    // the list fixture here deliberately does not either.
+    private suspend fun blockedLegNotifications(
+        blocked: Set<String>,
+        detail: (Long) -> String?,
+        requests: MutableList<Long>,
+    ): List<NewGroupPostsNotification> {
         var repliedAt = "2026/07/02 06:00:00 +0000"
         val topics = { _: Long ->
             """{"topics":[{"id":800,"title":"Rude title","forum_id":9,"forum_posts_count":12,
-                "replied_at":"$repliedAt","created_by_user":{"username":"Troll"}}]}"""
+                "replied_at":"$repliedAt"}]}"""
         }
         val runner = EventSyncRunner(
-            twoGroupClient(topics = topics),
+            twoGroupClient(topics = topics, detail = detail, detailRequests = requests),
             InMemoryStateStore(),
             InMemorySettingsStore(),
             subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L)),
-            blockedUsersStore = InMemoryBlockedUsersStore(setOf("troll")),
+            blockedUsersStore = InMemoryBlockedUsersStore(blocked),
         )
-        runner.sync(NOW, ZONE)
+        runner.sync(NOW, ZONE) // seeds the mark
         repliedAt = "2026/07/03 06:00:00 +0000"
+        requests.clear()
+        return runner.sync(NOW, ZONE).newGroupPostsNotifications
+    }
 
-        assertTrue(runner.sync(NOW, ZONE).newGroupPostsNotifications.isEmpty())
+    @Test
+    fun `a blocked user's topic does not notify on the group leg`() = runTest {
+        val requests = mutableListOf<Long>()
+        val result = blockedLegNotifications(
+            blocked = setOf("troll"),
+            detail = { """{"topic":{"id":$it,"title":"Rude title","created_by_user":{"username":"Troll"}}}""" },
+            requests = requests,
+        )
+        assertTrue(result.isEmpty())
+        assertEquals(listOf(800L), requests)
+    }
+
+    @Test
+    fun `an unblocked starter still gets the banner when others are blocked`() = runTest {
+        val result = blockedLegNotifications(
+            blocked = setOf("troll"),
+            detail = { """{"topic":{"id":$it,"title":"Rude title","created_by_user":{"username":"friend"}}}""" },
+            requests = mutableListOf(),
+        )
+        assertEquals(listOf("Rude title"), result.single().topicTitles)
+    }
+
+    @Test
+    fun `nobody blocked means no topic detail requests at all`() = runTest {
+        val requests = mutableListOf<Long>()
+        val result = blockedLegNotifications(
+            blocked = emptySet(),
+            detail = { error("must not be requested") },
+            requests = requests,
+        )
+        assertEquals(listOf("Rude title"), result.single().topicTitles)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun `a failed starter lookup withholds the title but keeps the count`() = runTest {
+        val result = blockedLegNotifications(
+            blocked = setOf("troll"),
+            detail = { null },
+            requests = mutableListOf(),
+        )
+        val n = result.single()
+        assertTrue(n.topicTitles.isEmpty())
+        assertEquals(1, n.untitledTopicCount)
+        assertEquals("New posts", GroupPostsNotificationContent.groupPostsText(n))
     }
 }

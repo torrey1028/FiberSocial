@@ -56,13 +56,21 @@ data class GroupTopicsSnapshot(
  * @property groupId The group, so a tap can open its feed.
  * @property groupName Display name, for the notification's title.
  * @property topicTitles Titles of the topics that gained posts, most recently active
- *   first. Never empty — a notification with nothing to name is not planned.
+ *   first. May be empty only when [untitledTopicCount] is positive.
+ * @property untitledTopicCount Topics that gained posts but whose title is withheld
+ *   because their starter could not be checked against the blocked list (the detail
+ *   fetch failed). They still count toward the banner, so the user learns something
+ *   happened without a possibly-blocked user's title reaching a lock screen.
  */
 data class NewGroupPostsNotification(
     val groupId: Long,
     val groupName: String,
     val topicTitles: List<String>,
-)
+    val untitledTopicCount: Int = 0,
+) {
+    /** Every topic the banner stands for, titled or not. */
+    val topicCount: Int get() = topicTitles.size + untitledTopicCount
+}
 
 /** What the group-posts leg of a sync cycle produced. */
 data class GroupPostsPlan(
@@ -84,6 +92,38 @@ data class GroupPostsPlan(
  * group therefore means "tell me what happens from now on", not "tell me what I missed".
  */
 object GroupPostsNotificationPlanner {
+
+    private fun isCandidate(
+        topic: Topic,
+        repliedAtMs: Long,
+        prior: KnownGroupPosts,
+        mutedTopics: Set<Long>,
+        alreadyNotifiedTopics: Set<Long>,
+    ): Boolean = repliedAtMs > prior.latestActivityMs &&
+        topic.postsCount > topic.lastRead &&
+        topic.id !in mutedTopics &&
+        topic.id !in alreadyNotifiedTopics
+
+    /**
+     * The topics that would be announced if their starter turns out not to be blocked:
+     * everything passing the mark / read-marker / mute / already-notified gates. The
+     * runner fetches each one's detail (only when the user blocked anyone) to learn the
+     * starter, which the topic list omits. Mirrors [plan]'s own gates exactly, so the
+     * fetch set is never larger than what [plan] could announce.
+     */
+    fun candidateTopics(
+        knownGroups: Map<Long, KnownGroupPosts>?,
+        snapshots: List<GroupTopicsSnapshot>,
+        mutedTopics: Set<Long> = emptySet(),
+        alreadyNotifiedTopics: Set<Long> = emptySet(),
+    ): List<Topic> = snapshots.flatMap { (group, topics) ->
+        val prior = knownGroups?.get(group.id) ?: return@flatMap emptyList()
+        topics.filter { topic ->
+            val repliedAtMs = parseRavelryTimestamp(topic.repliedAt)?.toEpochMilliseconds()
+            repliedAtMs != null &&
+                isCandidate(topic, repliedAtMs, prior, mutedTopics, alreadyNotifiedTopics)
+        }
+    }
 
     /**
      * Plans the group-posts leg of one sync cycle.
@@ -107,9 +147,15 @@ object GroupPostsNotificationPlanner {
      *   announcing the whole backlog. Null (no subscription info) falls back to age-based
      *   pruning alone.
      * @param blockedUsernames Usernames the user blocked (issue #410). A blocked user's
-     *   topic must not put its title on a lock-screen banner; the topic list already
-     *   carries its starter, so this costs no extra request. Like a muted topic, it still
-     *   advances the group's mark so unblocking doesn't replay the backlog.
+     *   topic must not put its title on a lock-screen banner. The topic LIST endpoint does
+     *   not carry the starter (`created_by_user` is detail-only), so the caller resolves
+     *   it per [candidateTopics] and passes the topics back with `createdByUser` filled in.
+     *   Like a muted topic, a blocked topic still advances the group's mark so unblocking
+     *   doesn't replay the backlog. Only the topic STARTER is checked: a blocked user's
+     *   reply inside someone else's topic still produces a banner titled with that topic.
+     * @param unresolvedStarterTopics Candidate topics whose starter could not be looked up
+     *   (detail fetch failed). Only consulted when [blockedUsernames] is non-empty; such a
+     *   topic still counts but its title is withheld ([NewGroupPostsNotification.untitledTopicCount]).
      * @param alreadyNotifiedTopics Topics that fired a reply notification this same cycle.
      *   One topic must not buzz twice (the reply banner is the more specific one), so they
      *   are left out here; they still advance the group's mark.
@@ -122,6 +168,7 @@ object GroupPostsNotificationPlanner {
         subscribedGroupIds: Set<Long>? = null,
         blockedUsernames: Set<String> = emptySet(),
         alreadyNotifiedTopics: Set<Long> = emptySet(),
+        unresolvedStarterTopics: Set<Long> = emptySet(),
     ): GroupPostsPlan {
         val known = knownGroups ?: emptyMap()
         val notifications = mutableListOf<NewGroupPostsNotification>()
@@ -145,19 +192,22 @@ object GroupPostsNotificationPlanner {
             if (prior == null) return@forEach // seeds silently — see the class KDoc
             val fresh = activity
                 .filter { (topic, repliedAtMs) ->
-                    repliedAtMs > prior.latestActivityMs &&
-                        topic.postsCount > topic.lastRead &&
-                        topic.id !in mutedTopics &&
-                        topic.id !in alreadyNotifiedTopics &&
+                    isCandidate(topic, repliedAtMs, prior, mutedTopics, alreadyNotifiedTopics) &&
                         !blockedUsernames.containsUsername(topic.createdByUser?.username)
                 }
                 .sortedByDescending { it.second }
-                .map { it.first.title }
+                .map { it.first }
             if (fresh.isNotEmpty()) {
+                val withheld = if (blockedUsernames.isEmpty()) {
+                    emptyList()
+                } else {
+                    fresh.filter { it.id in unresolvedStarterTopics }
+                }
                 notifications += NewGroupPostsNotification(
                     groupId = group.id,
                     groupName = group.name,
-                    topicTitles = fresh,
+                    topicTitles = (fresh - withheld.toSet()).map { it.title },
+                    untitledTopicCount = withheld.size,
                 )
             }
         }
@@ -198,11 +248,12 @@ object GroupPostsNotificationContent {
      */
     fun groupPostsText(notification: NewGroupPostsNotification): String {
         val titles = notification.topicTitles
-        return when (titles.size) {
-            // Defensive: the planner never emits an empty batch.
-            0 -> "New posts"
-            1 -> titles.single()
-            else -> "${titles.size} topics, including ${titles.first()}"
+        val total = notification.topicCount
+        return when {
+            // No title to show: none gained posts (defensive), or every title was withheld.
+            titles.isEmpty() -> if (total > 1) "$total topics with new posts" else "New posts"
+            total == 1 -> titles.single()
+            else -> "$total topics, including ${titles.first()}"
         }
     }
 }

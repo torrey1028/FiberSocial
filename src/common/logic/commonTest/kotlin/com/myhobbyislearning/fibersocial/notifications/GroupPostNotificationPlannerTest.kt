@@ -228,6 +228,47 @@ class GroupPostsNotificationPlannerTest {
     }
 
     @Test
+    fun `an unresolved starter withholds the title only when someone is blocked`() {
+        val snaps = listOf(
+            GroupTopicsSnapshot(
+                GROUP,
+                listOf(topic(1L, day = 2, hour = 6), topic(2L, day = 2, hour = 5, starter = "friend")),
+            ),
+        )
+        val known = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1))
+        val blocked = GroupPostsNotificationPlanner.plan(
+            knownGroups = known, snapshots = snaps, nowMs = NOW_MS,
+            blockedUsernames = setOf("troll"), unresolvedStarterTopics = setOf(1L),
+        ).notifications.single()
+        assertEquals(listOf("Topic 2"), blocked.topicTitles)
+        assertEquals(1, blocked.untitledTopicCount)
+        assertEquals(2, blocked.topicCount)
+
+        val nobody = GroupPostsNotificationPlanner.plan(
+            knownGroups = known, snapshots = snaps, nowMs = NOW_MS,
+            unresolvedStarterTopics = setOf(1L),
+        ).notifications.single()
+        assertEquals(listOf("Topic 1", "Topic 2"), nobody.topicTitles)
+    }
+
+    @Test
+    fun `candidateTopics applies the same gates as plan`() {
+        val snaps = listOf(
+            GroupTopicsSnapshot(
+                GROUP,
+                listOf(topic(1L, day = 2, hour = 6), topic(2L, day = 2, hour = 5), topic(3L, day = 1, hour = 1)),
+            ),
+        )
+        val known = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1))
+        assertEquals(
+            listOf(1L),
+            GroupPostsNotificationPlanner.candidateTopics(known, snaps, mutedTopics = setOf(2L)).map { it.id },
+        )
+        // An unseeded group announces nothing, so nothing is worth a detail fetch.
+        assertTrue(GroupPostsNotificationPlanner.candidateTopics(null, snaps).isEmpty())
+    }
+
+    @Test
     fun `a topic that already fired a reply notification is not announced twice`() {
         val plan = GroupPostsNotificationPlanner.plan(
             knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1)),
