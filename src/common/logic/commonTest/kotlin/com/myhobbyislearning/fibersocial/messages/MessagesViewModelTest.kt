@@ -599,6 +599,24 @@ class MessagesViewModelTest {
         }
 
     /**
+     * Issue #406: the open thread carries the username that interprets it. The screen used
+     * the feed's user, which is null for a frame after a rotation, so sent messages looked
+     * received. The ViewModel is retained, so its value must be on the thread state.
+     */
+    @Test
+    fun `the open thread publishes the username that interprets it`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val vm = MessagesViewModel(conversationClient(), this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.openThread(rootId = 1)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals("yarnie", vm.openThread.value?.currentUsername)
+        }
+
+    /**
      * THE MARK-READ RACE (issue #371; the same trap documented at
      * `FeedViewModel.refreshDrawerUnreadAfterReading` and `RavelryApiClient.markMessageRead`).
      *

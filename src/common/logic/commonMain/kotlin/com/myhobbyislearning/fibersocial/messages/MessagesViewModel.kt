@@ -100,11 +100,16 @@ sealed class MessagesState {
  *   true when at least one message actually lacked a body.
  * @property bodyError Set when that backfill failed. The thread stays fully readable —
  *   this only explains why some messages show no text.
+ * @property currentUsername The signed-in user's username, taken from this ViewModel and
+ *   not from the feed. The feed state goes back to loading when the Activity is recreated
+ *   (issue #406), so a username read from it is blank for one frame and every sent
+ *   message looks received. This ViewModel survives the recreation, so the value stays set.
  */
 data class OpenThreadState(
     val thread: MessageThread,
     val loadingBodies: Boolean = false,
     val bodyError: String? = null,
+    val currentUsername: String = "",
 )
 
 /**
@@ -399,6 +404,7 @@ class MessagesViewModel(
         _openThread.value = OpenThreadState(
             thread = thread,
             loadingBodies = thread.messages.any { it.contentHtml.isNullOrBlank() },
+            currentUsername = currentUsername,
         )
         // Deliberately NOT cancelling a previous open's job, and deliberately not
         // cancelled by closeThread: a mark-read POST that the user outran by tapping Back
