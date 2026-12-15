@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import com.myhobbyislearning.fibersocial.debug.DebugLog
+import com.myhobbyislearning.fibersocial.debug.describeUrlForLog
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 
@@ -104,7 +106,7 @@ private fun String.pointsInsideAuthFlow(): Boolean {
  */
 internal fun ravelrySafePath(url: String): String? {
     val parsed = runCatching { Url(url) }.getOrElse {
-        println("FiberSocial: login navigation policy could not parse ${url.take(120)}")
+        DebugLog.log("login navigation policy could not parse ${describeUrlForLog(url)}")
         return null
     }
     if (parsed.protocol != URLProtocol.HTTPS) return null
@@ -164,6 +166,18 @@ fun isSignUpEmailSentPage(url: String): Boolean = ravelrySafePath(url) == "/invi
  * only thing standing in front of that defense. Shared by this policy and both
  * platform navigation handlers so the boundary rule can't drift per-platform.
  */
+/**
+ * One log line for a main-frame navigation. An auth redirect carries the one-time
+ * authorization code in its query, so it is described by shape only; every other URL goes
+ * through [describeUrlForLog]. Both login WebViews must log navigations through this.
+ */
+fun describeNavigationForLog(url: String): String =
+    if (isAuthRedirect(url)) {
+        "WebView navigating to the auth redirect (code present=${"code=" in url})"
+    } else {
+        "WebView navigating to ${describeUrlForLog(url)}"
+    }
+
 fun isAuthRedirect(url: String): Boolean {
     if (!url.startsWith(RavelryAuthManager.REDIRECT_URI)) return false
     val rest = url.substring(RavelryAuthManager.REDIRECT_URI.length)

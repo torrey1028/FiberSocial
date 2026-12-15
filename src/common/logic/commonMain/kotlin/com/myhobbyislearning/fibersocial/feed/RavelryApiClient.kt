@@ -5,6 +5,8 @@ import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.fleeksoft.ksoup.Ksoup
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.debug.DebugLog
+import com.myhobbyislearning.fibersocial.debug.describeException
 import com.myhobbyislearning.fibersocial.events.EventAttendee
 import com.myhobbyislearning.fibersocial.events.EventDetail
 import com.myhobbyislearning.fibersocial.events.EventPageParser
@@ -194,7 +196,7 @@ class RavelryApiClient(
             // device logcat instead of needing a fresh live API probe like the one that
             // root-caused this (see isInvalidOAuthTokenBody's doc). Bodies here are Ravelry
             // server error text, never request/response auth headers, so this is safe to log.
-            println("FiberSocial: 403 for ${response.request.url.encodedPath}: ${bodyText.take(200)}")
+            DebugLog.log("403 for ${response.request.url.encodedPath}: ${bodyText.take(200)}")
             // Most 403s mean the token is valid but lacks permission (e.g. missing OAuth
             // scope, moderator-only action) — refreshing or re-logging-in cannot fix that,
             // so it must not be classified as session expiry (issue #82). But Ravelry's
@@ -229,7 +231,7 @@ class RavelryApiClient(
         }
         if (retried.status == HttpStatusCode.Forbidden) {
             val retriedBody = retried.bodyAsText()
-            println("FiberSocial: 403 on retry for ${retried.request.url.encodedPath}: ${retriedBody.take(200)}")
+            DebugLog.log("403 on retry for ${retried.request.url.encodedPath}: ${retriedBody.take(200)}")
             if (isInvalidOAuthTokenBody(retriedBody)) {
                 throw SessionExpiredException("Session expired")
             }
@@ -352,7 +354,7 @@ class RavelryApiClient(
         val html = scrapeHtml(
             "https://www.ravelry.com/people/$username/groups/memberships",
             "/people/",
-            "Group memberships for $username",
+            "Group memberships",
         )
 
         val permalinks = GROUP_PERMALINK_REGEX.findAll(html)
@@ -360,7 +362,8 @@ class RavelryApiClient(
             .distinct()
             .toList()
 
-        println("FiberSocial: getUserGroups scraped ${permalinks.size} groups: $permalinks")
+        // Count only: the permalinks are the user's group memberships.
+        DebugLog.log("getUserGroups scraped ${permalinks.size} groups")
 
         val resolved = permalinks.map { permalink ->
             async { getGroup(permalink) }
@@ -576,7 +579,14 @@ class RavelryApiClient(
             throw ForbiddenException(forbiddenMessage(response))
         }
         val result = EventCreateResponseParser.parse(response.bodyAsText())
-        println("FiberSocial: createEvent(groupId=${input.groupId}) -> $result")
+        // Never print $result: Success.venueForm.hiddenFields carries the CSRF authenticity_token.
+        DebugLog.log(
+            "createEvent(groupId=${input.groupId}) -> " + when (result) {
+                is EventCreateResult.Success ->
+                    "created ${result.permalink}, venueForm=${result.venueForm != null}"
+                is EventCreateResult.ValidationFailed -> "rejected, ${result.errors.size} errors"
+            },
+        )
         val success = when (result) {
             is EventCreateResult.Success -> result
             is EventCreateResult.ValidationFailed -> error(result.errors.joinToString("; "))
@@ -645,9 +655,10 @@ class RavelryApiClient(
         if (response.status.value in 300..399) return
         val body = response.bodyAsText()
         val errors = EventCreateResponseParser.parseErrors(body)
-        println(
-            "FiberSocial: setEventVenue($eventPermalink) rejected (${response.status}), " +
-                "errors=$errors, body: ${body.take(600)}",
+        // Shape only: the re-rendered venue form embeds the CSRF authenticity_token.
+        DebugLog.log(
+            "setEventVenue($eventPermalink) rejected (${response.status}), " +
+                "errors=$errors, bodyLength=${body.length}",
         )
         val detail = if (errors.isNotEmpty()) errors.joinToString("; ") else "HTTP ${response.status.value}"
         throw EventVenueException(
@@ -738,9 +749,14 @@ class RavelryApiClient(
             throw SessionExpiredException("States lookup for country $countryId redirected to login")
         }
         val rawBody = response.bodyAsText()
-        println("FiberSocial: getStatesForCountry($countryId) raw (${response.status}); Location=${response.headers[HttpHeaders.Location]}; final url=${response.request.url}; body: ${rawBody.take(800)}")
+        // Shape only: the page body can carry the CSRF authenticity_token.
+        DebugLog.log(
+            "getStatesForCountry($countryId) raw (${response.status}); " +
+                "Location=${response.headers[HttpHeaders.Location]}; " +
+                "final path=${response.request.url.encodedPath}; bodyLength=${rawBody.length}",
+        )
         val states = parseStateOptions(rawBody)
-        println("FiberSocial: getStatesForCountry($countryId) -> ${states.size} states")
+        DebugLog.log("getStatesForCountry($countryId) -> ${states.size} states")
         return states
     }
 
@@ -925,11 +941,11 @@ class RavelryApiClient(
         for (query in searchQueriesFor(permalink)) {
             val match = searchGroupByQuery(query, permalink)
             if (match != null) {
-                println("FiberSocial: getGroup($permalink) -> found forum_id=${match.forumId} via query=\"$query\"")
+                DebugLog.log("getGroup -> found via search query ${searchQueriesFor(permalink).indexOf(query) + 1}")
                 return match
             }
         }
-        println("FiberSocial: getGroup($permalink) -> NOT FOUND")
+        DebugLog.log("getGroup -> NOT FOUND")
         return null
     }
 
@@ -955,7 +971,7 @@ class RavelryApiClient(
     } catch (e: SessionExpiredException) {
         throw e
     } catch (e: Exception) {
-        println("FiberSocial: getGroup($permalink) query=\"$query\" error: ${e.message}")
+        DebugLog.log("getGroup search failed: ${describeException(e)}")
         null
     }
 

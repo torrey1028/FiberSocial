@@ -79,7 +79,7 @@ class AuthViewModel(
                 // The screen only shows e.message; the class + cause chain are what
                 // distinguish a network drop from a server rejection, so log them.
                 DebugLog.log("Login token exchange failed: ${describeException(e)}")
-                AuthState.Error(e.message ?: "Login failed")
+                AuthState.Error(LOGIN_FAILED_MESSAGE)
             }
         }
     }
@@ -128,3 +128,9 @@ class AuthViewModel(
         }
     }
 }
+
+/**
+ * Fixed copy for a failed token exchange. The exception text can carry library or response
+ * detail, so the screen never shows it; the detail goes to [DebugLog] instead.
+ */
+const val LOGIN_FAILED_MESSAGE: String = "Sign-in failed. Check your connection and try again."

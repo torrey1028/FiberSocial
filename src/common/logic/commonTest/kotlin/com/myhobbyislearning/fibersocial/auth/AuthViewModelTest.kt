@@ -66,7 +66,7 @@ class AuthViewModelTest {
             )
             vm.onAuthCodeReceived("code", "verifier", "https://redirect")
             awaitChildren(coroutineContext[Job]!!)
-            assertEquals("Login failed", assertIs<AuthState.Error>(vm.state.value).message)
+            assertEquals(LOGIN_FAILED_MESSAGE, assertIs<AuthState.Error>(vm.state.value).message)
         }
 
     @Test

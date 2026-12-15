@@ -24,6 +24,7 @@ import io.ktor.http.formUrlEncode
 import io.ktor.http.headersOf
 import io.ktor.http.parseUrlEncodedParameters
 import io.ktor.serialization.kotlinx.json.json
+import com.myhobbyislearning.fibersocial.debug.DebugLog
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -79,6 +80,23 @@ class RavelryApiClientTest {
     @Test
     fun `getUserProfile fails loudly when the response is missing the user`() = runTest {
         assertFailsWith<Exception> { routingApiClient { "{}" }.getUserProfile("yarnie") }
+    }
+
+    @Test
+    fun `getUserGroups logs a count but not the membership permalinks`() = runTest {
+        DebugLog.clear()
+        val client = routingApiClient { path ->
+            when {
+                path.contains("memberships") -> MEMBERSHIPS_HTML
+                path.contains("groups/search") -> GROUPS_JSON
+                else -> """{"groups":[]}"""
+            }
+        }
+        val groups = client.getUserGroups("yarnie")
+        val log = DebugLog.dump()
+        assertTrue("scraped 1 groups" in log || "scraped" in log)
+        assertFalse(groups.single().permalink in log)
+        DebugLog.clear()
     }
 
     @Test
@@ -2689,6 +2707,30 @@ class RavelryApiClientTest {
         assertEquals("3651", venueParams["event[state_id]"])
         assertEquals("Redmond", venueParams["event[city]"])
         assertEquals("100 Example St Ste 2", venueParams["event[address]"])
+    }
+
+    @Test
+    fun `createEvent does not write the CSRF token to the debug log`() = runTest {
+        DebugLog.clear()
+        val engine = MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/events" -> respond(
+                    EVENT_CREATE_RESPONSE_HTML,
+                    HttpStatusCode.OK,
+                    headersOf("Content-Type", ContentType.Text.Html.toString()),
+                )
+                else -> respond(
+                    "",
+                    HttpStatusCode.Found,
+                    headersOf(HttpHeaders.Location, "https://www.ravelry.com/events/another-test-event"),
+                )
+            }
+        }
+        htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
+        val log = DebugLog.dump()
+        assertTrue("createEvent" in log)
+        assertFalse("RESPONSE_TOKEN_xyz" in log)
+        DebugLog.clear()
     }
 
     @Test
