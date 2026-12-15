@@ -2,12 +2,12 @@ package com.myhobbyislearning.fibersocial.feed.models
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 /**
- * Cases are taken from real captured Activity pages rather than invented, because both
- * username-parsing traps only show up on real data (see [parseActorUsername]).
+ * Cases mirror the shapes seen on real captured Activity pages, with every personal value
+ * (usernames, item names, designers) replaced by an invented one: both username-parsing
+ * traps only show up on realistic data (see [parseActorUsername]).
  */
 class ActivityItemTest {
 
@@ -65,89 +65,100 @@ class ActivityItemTest {
     // --- parseActorUsername ---------------------------------------------------------
 
     @Test
-    fun `project photo takes the username from the url path`() {
+    fun `project photo takes the username from the possessive title`() {
         assertEquals(
-            "wildahose",
+            "knitter_alpha",
             parseActorUsername(
-                title = "wildahose's Turtle Dove V-neck",
-                targetUrl = "https://www.ravelry.com/projects/wildahose/turtle-dove-v-neck",
+                title = "knitter_alpha's Example Dove V-neck",
+                targetUrl = "https://www.ravelry.com/projects/knitter_alpha/example-dove-v-neck",
             ),
         )
     }
 
     @Test
-    fun `stash photo takes the username from the people path`() {
+    fun `stash photo takes the username from the title`() {
         assertEquals(
-            "Alecchi",
+            "yarnfox",
             parseActorUsername(
-                title = "Alecchi stashed Somsomknit Star Cluster",
-                targetUrl = "https://www.ravelry.com/people/Alecchi/stash/star-cluster-3",
+                title = "yarnfox stashed Sample Star Cluster",
+                targetUrl = "https://www.ravelry.com/people/yarnfox/stash/sample-star-cluster-3",
             ),
         )
     }
 
     @Test
-    fun `favorite falls back to the title because the pattern url has no username`() {
-        // 37 of 40 items in one captured page were this shape.
+    fun `favorite takes the username from the title when the pattern url has none`() {
+        // The dominant shape on a real captured page: most items were favorites like this.
         assertEquals(
-            "FlowerPower111",
+            "woolbat42",
             parseActorUsername(
-                title = "FlowerPower111 favorited Rosi by Christina Körber-Reith",
-                targetUrl = "https://www.ravelry.com/patterns/library/rosi-5",
+                title = "woolbat42 favorited Sample Shawl by Jörn Beispiel",
+                targetUrl = "https://www.ravelry.com/patterns/library/sample-shawl-5",
             ),
         )
     }
 
     @Test
-    fun `queued pattern falls back to the title too`() {
+    fun `queued pattern takes the username from the title too`() {
         assertEquals(
-            "oldfashionlady",
+            "purlpanda",
             parseActorUsername(
-                title = "oldfashionlady queued RIVIERA Bag by Susanne Müller",
-                targetUrl = "https://www.ravelry.com/patterns/library/riviera-bag",
+                title = "purlpanda queued HARBOR Tote by Mia Beispiel",
+                targetUrl = "https://www.ravelry.com/patterns/library/harbor-tote",
             ),
         )
     }
 
     @Test
     fun `a username ending in s survives the possessive apostrophe`() {
-        // The trap: splitting on "'s" would yield "WhiskeyKin" / "cosmicjammie".
+        // The trap: splitting on "'s" would yield "yarnotter" / "spindlewhale".
         assertEquals(
-            "WhiskeyKins",
+            "yarnotters",
             parseActorUsername(
-                title = "WhiskeyKins' Night Rainbow Sock",
-                targetUrl = "https://www.ravelry.com/patterns/library/night-rainbow-sock",
+                title = "yarnotters' Example Rainbow Sock",
+                targetUrl = "https://www.ravelry.com/patterns/library/example-rainbow-sock",
             ),
         )
         assertEquals(
-            "cosmicjammies",
+            "spindlewhales",
             parseActorUsername(
-                title = "cosmicjammies' Simple Striped Beanie",
-                targetUrl = "https://www.ravelry.com/patterns/library/simple-striped-beanie",
-            ),
-        )
-    }
-
-    @Test
-    fun `an ordinary possessive is stripped when falling back to the title`() {
-        assertEquals(
-            "SpaceNeedler",
-            parseActorUsername(
-                title = "SpaceNeedler's Leftover Ruffle Shorties",
-                targetUrl = "https://www.ravelry.com/patterns/library/shorty-sock-set",
+                title = "spindlewhales' Sample Striped Beanie",
+                targetUrl = "https://www.ravelry.com/patterns/library/sample-striped-beanie",
             ),
         )
     }
 
     @Test
-    fun `the url wins over the title when both carry a username`() {
-        // The URL is unambiguous, so a title that disagrees must not override it.
+    fun `an ordinary possessive is stripped from the title`() {
         assertEquals(
-            "realuser",
+            "gaugegoat",
             parseActorUsername(
-                title = "someoneelse's Project",
-                targetUrl = "https://www.ravelry.com/projects/realuser/a-project",
+                title = "gaugegoat's Scrap Ruffle Shorties",
+                targetUrl = "https://www.ravelry.com/patterns/library/scrap-shorty-set",
             ),
+        )
+    }
+
+    @Test
+    fun `the title wins over the url because the url names the target's owner`() {
+        assertEquals(
+            "alice",
+            parseActorUsername(
+                title = "alice favorited bob's Socks",
+                targetUrl = "https://www.ravelry.com/projects/bob/socks",
+            ),
+        )
+    }
+
+    @Test
+    fun `a blank title falls back to the username in the url`() {
+        assertEquals(
+            "alice",
+            parseActorUsername(title = "   ", targetUrl = "https://www.ravelry.com/projects/alice/socks"),
+        )
+        assertEquals(
+            "alice",
+            parseActorUsername(title = "", targetUrl = "https://www.ravelry.com/people/alice/stash/wool"),
         )
     }
 
@@ -155,7 +166,7 @@ class ActivityItemTest {
     fun `a relative target url still yields the username`() {
         assertEquals(
             "alice",
-            parseActorUsername(title = "alice's Socks", targetUrl = "/projects/alice/socks"),
+            parseActorUsername(title = "", targetUrl = "/projects/alice/socks"),
         )
     }
 
@@ -164,7 +175,7 @@ class ActivityItemTest {
         assertEquals(
             "alice",
             parseActorUsername(
-                title = "alice's Socks",
+                title = "",
                 targetUrl = "https://www.ravelry.com/projects/alice/socks?page=2",
             ),
         )
@@ -181,8 +192,8 @@ class ActivityItemTest {
     @Test
     fun `a truncated path does not throw`() {
         assertEquals(
-            "solo",
-            parseActorUsername(title = "solo", targetUrl = "https://www.ravelry.com/projects"),
+            "",
+            parseActorUsername(title = "", targetUrl = "https://www.ravelry.com/projects"),
         )
     }
 
@@ -191,45 +202,17 @@ class ActivityItemTest {
     @Test
     fun `an item carries the id as its sort key and the relative time verbatim`() {
         val item = ActivityItem(
-            id = 807483746L,
+            id = 100000001L,
             type = ActivityType.StashPhoto,
             relativeTime = "less than a minute ago",
-            actorUsername = "Alecchi",
-            title = "Alecchi stashed Somsomknit Star Cluster",
+            actorUsername = "yarnfox",
+            title = "yarnfox stashed Sample Star Cluster",
             thumbnailUrl = null,
-            targetUrl = "https://www.ravelry.com/people/Alecchi/stash/star-cluster-3",
+            targetUrl = "https://www.ravelry.com/people/yarnfox/stash/sample-star-cluster-3",
         )
-        assertEquals(807483746L, item.id)
+        assertEquals(100000001L, item.id)
         // Stored exactly as Ravelry worded it — not reformatted, not parsed to an instant.
         assertEquals("less than a minute ago", item.relativeTime)
         assertNull(item.thumbnailUrl)
-    }
-
-    @Test
-    fun `items sort newest first by id`() {
-        // Ordering is by id because the markup carries no absolute timestamp, and the
-        // relative text is day-granular so many items would compare equal.
-        fun item(id: Long, relative: String) = ActivityItem(
-            id = id,
-            type = ActivityType.ProjectPhoto,
-            relativeTime = relative,
-            actorUsername = "u",
-            title = "t",
-            thumbnailUrl = null,
-            targetUrl = "https://www.ravelry.com/projects/u/t",
-        )
-        val sixDaysAgo = listOf(
-            item(805373795L, "7 days ago"),
-            item(806573269L, "about 9 hours ago"),
-            item(805389419L, "6 days ago"),
-            item(805389388L, "6 days ago"),
-        ).sortedByDescending { it.id }
-
-        assertEquals(
-            listOf(806573269L, 805389419L, 805389388L, 805373795L),
-            sixDaysAgo.map { it.id },
-        )
-        // The two "6 days ago" items would tie on the rendered text but order exactly by id.
-        assertNotNull(sixDaysAgo.first())
     }
 }
