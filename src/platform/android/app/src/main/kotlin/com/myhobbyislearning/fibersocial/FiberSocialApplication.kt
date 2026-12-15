@@ -6,6 +6,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.storage.AUTH_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.encryptedKeyValueStore
 import kotlinx.coroutines.runBlocking
@@ -24,6 +25,13 @@ import okhttp3.Response
  * requests, so gated post photos resolve like they do on the website.
  */
 class FiberSocialApplication : Application(), SingletonImageLoader.Factory {
+
+    override fun onCreate() {
+        super.onCreate()
+        // WorkManager can start the process with no Activity (EventSyncWorker). Set the debug
+        // gate here so background logs work in debug builds. It fails closed if it is missed.
+        DebugFlags.initDebugBuild(BuildConfig.DEBUG)
+    }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         // Deferred to first use: EncryptedSharedPreferences creation isn't free, and the
