@@ -691,6 +691,12 @@ fun FeedScreen(
         replyingToRootId = null
         composingEventGroup = null
         sendingFeedback = false
+        // These destinations also sit above the event/topic early returns, so a tap would
+        // be swallowed while any of them is open (UI-F2).
+        showGroupSearch = false
+        webPageUrl = null
+        webPageUsername = null
+        closeOverlaysForDeepLink(viewModel.groupPreview, viewModel.messages)
         // The parks count as navigation state too: without this, a Topic link parked
         // while My Posts was still loading would resolve *after* a second tap sent the
         // user to an event, and the topic early return (which sits above the event one)
