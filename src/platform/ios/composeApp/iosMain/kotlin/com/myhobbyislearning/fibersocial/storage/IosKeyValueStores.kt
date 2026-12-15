@@ -1,6 +1,5 @@
 package com.myhobbyislearning.fibersocial.storage
 
-import com.myhobbyislearning.fibersocial.debug.DebugLog
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
@@ -95,7 +94,7 @@ class KeychainKeyValueStore(private val service: String) : KeyValueStore {
         }) { query -> SecItemCopyMatching(query, result.ptr) }
         if (status != errSecSuccess) {
             if (status != errSecItemNotFound) {
-                DebugLog.log("Keychain read for $service/$key failed: $status")
+                println("FiberSocial: Keychain read for $service/$key failed: $status")
             }
             return null
         }
@@ -119,10 +118,10 @@ class KeychainKeyValueStore(private val service: String) : KeyValueStore {
                     }) { update -> SecItemUpdate(query, update) }
                 }
                 if (updateStatus != errSecSuccess) {
-                    DebugLog.log("Keychain update for $service/$key failed: $updateStatus")
+                    println("FiberSocial: Keychain update for $service/$key failed: $updateStatus")
                 }
             } else if (addStatus != errSecSuccess) {
-                DebugLog.log("Keychain add for $service/$key failed: $addStatus")
+                println("FiberSocial: Keychain add for $service/$key failed: $addStatus")
             }
         } finally {
             CFRelease(dataRef)
@@ -132,7 +131,7 @@ class KeychainKeyValueStore(private val service: String) : KeyValueStore {
     override suspend fun remove(key: String) {
         val status = withQuery(key) { query -> SecItemDelete(query) }
         if (status != errSecSuccess && status != errSecItemNotFound) {
-            DebugLog.log("Keychain delete for $service/$key failed: $status")
+            println("FiberSocial: Keychain delete for $service/$key failed: $status")
         }
     }
 

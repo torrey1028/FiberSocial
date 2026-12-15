@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -157,7 +160,8 @@ private fun EventDetailContent(
                     Icon(
                         Icons.Default.DateRange,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        // 16sp: the icon grows with the text beside it, same size at scale 1.0.
+                        modifier = Modifier.size(with(LocalDensity.current) { 16.sp.toDp() }),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(6.dp))
@@ -226,9 +230,13 @@ private fun AttendeeRow(attendee: EventAttendee) {
 
 /** RSVP toggle — the site calls this saving an event ("save event" / "event saved"). */
 @Composable
-private fun AttendButton(attending: Boolean, onClick: () -> Unit) {
+internal fun AttendButton(attending: Boolean, onClick: () -> Unit) {
     if (attending) {
-        Button(onClick = onClick) { Text("✓ Going") }
+        Button(onClick = onClick) {
+            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Going")
+        }
     } else {
         OutlinedButton(onClick = onClick) { Text("RSVP") }
     }

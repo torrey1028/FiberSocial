@@ -76,10 +76,10 @@ class AuthViewModel(
                 // line that reads like one, and let cancellation propagate normally.
                 throw e
             } catch (e: Exception) {
-                // The screen shows only fixed copy; the class + cause chain are what
+                // The screen only shows e.message; the class + cause chain are what
                 // distinguish a network drop from a server rejection, so log them.
                 DebugLog.log("Login token exchange failed: ${describeException(e)}")
-                AuthState.Error(LOGIN_FAILED_MESSAGE)
+                AuthState.Error(e.message ?: "Login failed")
             }
         }
     }
@@ -128,9 +128,3 @@ class AuthViewModel(
         }
     }
 }
-
-/**
- * Fixed copy for a failed token exchange. The exception text can carry library or response
- * detail, so the screen never shows it; the detail goes to [DebugLog] instead.
- */
-const val LOGIN_FAILED_MESSAGE: String = "Sign-in failed. Please try again."

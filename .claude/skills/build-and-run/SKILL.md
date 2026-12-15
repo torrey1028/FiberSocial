@@ -55,21 +55,18 @@ grep -iE 'error|failed|BUILD' <build-log> | tail -n 20
 
 `local.properties` is **gitignored**, so a fresh `git worktree add` checkout does NOT have it. Without it, `RAVELRY_CLIENT_ID`/`RAVELRY_CLIENT_SECRET` are empty and OAuth login fails with **`invalid_client`**.
 
-Maintainers: copy a working file in before the first build:
+Copy the real working credentials in before the first build:
 
 ```bash
-# from your worktree root; <main-checkout> is any checkout that already has a working local.properties
-cp <main-checkout>/src/platform/android/local.properties \
+cp /mnt/c/Users/torre/FiberSocial/src/platform/android/local.properties \
    src/platform/android/local.properties
 ```
 
-New contributors have no such file. Register your own Ravelry app (redirect `fibersocial://auth/callback`) and put its credentials in `local.properties`. See CONTRIBUTING.md, "Logging in with your own Ravelry app".
-
-Then make sure `sdk.dir` points at your Android SDK on this machine (e.g. `$ANDROID_HOME`; the copied file's `sdk.dir` may be a path from another OS, such as `C:\Users\<you>\AppData\Local\Android\Sdk`, that won't resolve here):
+Then fix `sdk.dir` for this WSL box (the source file's `sdk.dir` may be a Windows path that won't resolve here):
 
 ```bash
 # from src/platform/android/
-sed -i 's|^sdk.dir=.*|sdk.dir='"${ANDROID_HOME:?set ANDROID_HOME first}"'|' local.properties
+sed -i 's|^sdk.dir=.*|sdk.dir=/home/betorr/android-sdk|' local.properties
 ```
 
 **NEVER `Read`/`cat`/`echo` `local.properties`** — it holds a real client secret and would dump it into the transcript. To inspect it, redact values via `sed`; to edit it, use `sed`/`cat >>` (never Read+Edit):

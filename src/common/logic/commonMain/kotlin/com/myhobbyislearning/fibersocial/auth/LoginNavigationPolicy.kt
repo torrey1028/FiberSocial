@@ -1,7 +1,5 @@
 package com.myhobbyislearning.fibersocial.auth
 
-import com.myhobbyislearning.fibersocial.debug.DebugLog
-import com.myhobbyislearning.fibersocial.debug.describeUrlForLog
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 
@@ -106,7 +104,7 @@ private fun String.pointsInsideAuthFlow(): Boolean {
  */
 internal fun ravelrySafePath(url: String): String? {
     val parsed = runCatching { Url(url) }.getOrElse {
-        DebugLog.log("login navigation policy could not parse ${describeUrlForLog(url)}")
+        println("FiberSocial: login navigation policy could not parse ${url.take(120)}")
         return null
     }
     if (parsed.protocol != URLProtocol.HTTPS) return null
@@ -171,18 +169,6 @@ fun isAuthRedirect(url: String): Boolean {
     val rest = url.substring(RavelryAuthManager.REDIRECT_URI.length)
     return rest.isEmpty() || rest[0] == '?' || rest[0] == '#'
 }
-
-/**
- * One log line for a main-frame navigation. An auth redirect carries the one-time
- * authorization code in its query, so it is described by shape only; every other URL goes
- * through [describeUrlForLog]. Both login WebViews must log navigations through this.
- */
-fun describeNavigationForLog(url: String): String =
-    if (isAuthRedirect(url)) {
-        "WebView navigating to the auth redirect (code present=${parseAuthCallback(url) is AuthCallback.Success})"
-    } else {
-        "WebView navigating to ${describeUrlForLog(url)}"
-    }
 
 /** What the login WebView should do with a proposed main-frame navigation. */
 enum class LoginNavigationDecision {

@@ -32,7 +32,6 @@ import com.myhobbyislearning.fibersocial.auth.LoginNavigationDecision
 import com.myhobbyislearning.fibersocial.auth.authFailureMessage
 import com.myhobbyislearning.fibersocial.auth.describeAuthFailureForLog
 import com.myhobbyislearning.fibersocial.auth.isAllowedLoginNavigation
-import com.myhobbyislearning.fibersocial.auth.describeNavigationForLog
 import com.myhobbyislearning.fibersocial.auth.isAuthRedirect
 import com.myhobbyislearning.fibersocial.auth.isSignUpEmailSentPage
 import com.myhobbyislearning.fibersocial.auth.loginPageLoadDecision
@@ -112,7 +111,7 @@ actual fun WebViewLoginScreen(
                                 request: WebResourceRequest,
                             ): Boolean {
                                 val url = request.url.toString()
-                                DebugLog.log(describeNavigationForLog(url))
+                                DebugLog.log("WebView navigating to ${describeUrlForLog(url)}")
                                 if (isAuthRedirect(url)) {
                                     // Every branch below must call something. Returning true
                                     // cancels the navigation, so a silent return strands the user

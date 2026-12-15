@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -2955,7 +2957,7 @@ private fun IconWithUnreadDot(hasUnread: Boolean, content: @Composable () -> Uni
  * Tapping it opens that group's events (the row itself still selects the feed filter).
  */
 @Composable
-private fun GroupEventsBadge(count: Int, onClick: () -> Unit) {
+internal fun GroupEventsBadge(count: Int, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -2967,7 +2969,8 @@ private fun GroupEventsBadge(count: Int, onClick: () -> Unit) {
             Icons.Default.DateRange,
             contentDescription = "Upcoming events",
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp),
+            // 18sp: the icon grows with the count beside it, same size at scale 1.0.
+            modifier = Modifier.size(with(LocalDensity.current) { 18.sp.toDp() }),
         )
         Spacer(Modifier.width(4.dp))
         Text(

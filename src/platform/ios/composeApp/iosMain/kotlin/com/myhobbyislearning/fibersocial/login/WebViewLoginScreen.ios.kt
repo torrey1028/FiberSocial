@@ -31,7 +31,6 @@ import com.myhobbyislearning.fibersocial.auth.LoginNavigationDecision
 import com.myhobbyislearning.fibersocial.auth.authFailureMessage
 import com.myhobbyislearning.fibersocial.auth.describeAuthFailureForLog
 import com.myhobbyislearning.fibersocial.auth.isAllowedLoginNavigation
-import com.myhobbyislearning.fibersocial.auth.describeNavigationForLog
 import com.myhobbyislearning.fibersocial.auth.isAuthRedirect
 import com.myhobbyislearning.fibersocial.auth.isSignUpEmailSentPage
 import com.myhobbyislearning.fibersocial.auth.loginPageLoadDecision
@@ -224,7 +223,7 @@ private class LoginNavigationDelegate(
         decisionHandler: (WKNavigationActionPolicy) -> Unit,
     ) {
         val url = decidePolicyForNavigationAction.request.URL?.absoluteString ?: ""
-        DebugLog.log(describeNavigationForLog(url))
+        DebugLog.log("WebView navigating to ${describeUrlForLog(url)}")
         if (!isAuthRedirect(url)) {
             // Off-flow navigations: a user tap is a browse attempt and is silently
             // cancelled — the login WebView is not a Ravelry browser (issue #425;

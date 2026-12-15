@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
-import com.myhobbyislearning.fibersocial.debug.DebugLog
-import com.myhobbyislearning.fibersocial.debug.describeException
 
 /** [KeyValueStore] over a [SharedPreferences] instance, plain or encrypted alike. */
 class SharedPreferencesKeyValueStore(private val prefs: SharedPreferences) : KeyValueStore {
@@ -77,7 +75,7 @@ internal fun <T> createSelfHealing(create: () -> T, wipeCorrupted: () -> Unit): 
     try {
         create()
     } catch (e: Exception) {
-        DebugLog.log("encrypted prefs unreadable (${describeException(e)}); wiping and recreating")
+        println("FiberSocial: encrypted prefs unreadable (${e.message}); wiping and recreating")
         wipeCorrupted()
         create()
     }

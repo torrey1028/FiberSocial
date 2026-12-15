@@ -6,8 +6,6 @@ without re-deriving the tribal knowledge each time. Every file here was authored
 against the real code and adversarially verified; the guidance was A/B-validated
 with Sonnet-class models (see the PR that introduced this directory).
 
-These files are optional helpers for contributors using Claude Code; the project builds and tests without them. Commands assume you run from the repo root (`<repo-root>`) or your own worktree. `cut-release` is maintainer-only.
-
 ## Start here
 
 **`skills/fibersocial-orient`** is the entry point — the architecture map plus a

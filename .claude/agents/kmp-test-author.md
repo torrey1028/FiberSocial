@@ -25,7 +25,7 @@ For the full reference consult the **test-and-coverage** skill; this agent is th
 
 ```bash
 # from src/ — full suite: unit tests + coverage gate
-cd "$(git rev-parse --show-toplevel)/src"
+cd /home/betorr/FiberSocial/src
 bash common/test.sh && bash platform/android/test.sh
 ```
 
