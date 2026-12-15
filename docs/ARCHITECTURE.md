@@ -104,5 +104,7 @@ opportunistic background refresh task (`EventSync.kt`).
 ## Tests
 
 Shared logic is tested in `src/common/logic/commonTest/`, UI via Robolectric in
-`src/platform/android/composeApp/androidUnitTest/`. See
+`src/platform/android/composeApp/androidUnitTest/`. iOS-specific code is tested in
+`src/platform/ios/composeApp/iosTest/` (Kotlin/Native) and by the hosted XCTests in
+`src/platform/ios/FiberSocialTests/`. See
 [CONTRIBUTING.md](../CONTRIBUTING.md#tests) for how to run them and the coverage gate.

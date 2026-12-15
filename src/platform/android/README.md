@@ -47,9 +47,11 @@ from Android Studio).
 
 **Physical device:** enable Developer options and USB debugging, connect, check
 `adb devices`, then `./deploy.sh` (builds the debug APK and installs it; `-d`
-downgrade installs are handled). Windows/WSL users can forward USB with `attach-device.ps1`
-(needs `usbipd`, `winget install --interactive --exact dorssel.usbipd-win`, from an elevated
-PowerShell).
+downgrade installs are handled).
+
+Windows/WSL: install `usbipd` once (`winget install --interactive --exact dorssel.usbipd-win`
+in an elevated PowerShell). Then run `attach-device.ps1` from an elevated PowerShell each time
+you plug in.
 
 **Debug builds are a separate app.** They use `applicationIdSuffix ".debug"`, so
 `com.myhobbyislearning.fibersocial.debug` installs next to the Play Store version

@@ -93,7 +93,7 @@ are not shared):
 > `./gradlew clean` before rebuilding, or the stale empty values can stick.
 
 **Never commit your client secret** or any `local.properties` /
-`Config.local.xcconfig`. Debug builds install as a separate app
+`Config.local.xcconfig`. On Android, debug builds install as a separate app
 (`com.myhobbyislearning.fibersocial.debug`), so you'll log in again there.
 
 ## Tests
@@ -140,8 +140,8 @@ Tests and Android builds run on pull requests, including from forks, but **with
 blank Ravelry credentials** (the real ones are only injected on `main`). APKs from
 PR runs therefore install but can't log in. A maintainer verifies login-dependent
 changes. First-time contributors' workflows need a maintainer to click "Approve
-and run" before CI starts. CI also includes a macOS job for the iOS framework,
-so it can take a while.
+and run" before CI starts. On PRs, a macOS job runs the shared code's iOS (Kotlin/Native)
+tests, so CI can take a while. The full iOS app build and hosted XCTests run only after merge.
 
 Releases, signing keys and CI secrets are **maintainer-only**; contributors never
 need them.
