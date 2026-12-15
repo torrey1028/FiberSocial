@@ -5,11 +5,13 @@ description: Cut a signed public FiberSocial release by tagging main, and unders
 
 # Cut a release
 
+> **Maintainer-only.** Cutting a release needs push rights for tags, the signing keys, store accounts and CI secrets that only the maintainer holds. Contributors: don't run this; open a PR and the maintainer releases.
+
 Releases are **manual per-version tags**, not per-commit. Pick a `MAJOR.MINOR.PATCH`, tag `main`, push the tag — CI builds a signed **release candidate** on each platform, runs the automated test suites against it, and pushes it to a QA testing channel. Neither goes live yet (issue #265) — a human still has to run manual QA and approve a GitHub Environment gate before it's actually released. See root `CLAUDE.md`'s "Versioning & cutting a release" for the full RC → QA → promote flow.
 
 ## Fast path
 
-From the repo root (`/home/betorr/FiberSocial`), on a clean `main` up to date with `origin/main`:
+From the repo root (`<repo-root>` — your checkout or worktree), on a clean `main` up to date with `origin/main`:
 
 ```bash
 scripts/release.sh 1.4.0      # the leading "v" is optional; "v1.4.0" also works

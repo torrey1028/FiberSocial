@@ -14,7 +14,7 @@ You review ONE diff for THIS project's known, expensive failure modes. You are n
 **TRAP: never diff without merging `origin/main` first** — otherwise commits already on main show up as phantom "reverts" in your diff and you waste time on them.
 
 ```bash
-cd /home/betorr/FiberSocial            # repo root (NOT the gradle root)
+cd <repo-root>                       # repo root (NOT the gradle root)
 git fetch origin
 git merge origin/main --no-edit        # in the worktree you are reviewing
 git diff origin/main...HEAD
@@ -35,7 +35,7 @@ There are TWO independent flatteners that walk the same `PostDocument` tree and 
 Ravelry sort params are ascending by default; a **trailing `_` reverses to descending**. "Newest first" REQUIRES `created_`; plain `created` silently buries recent items.
 
 ```bash
-cd /home/betorr/FiberSocial
+cd <repo-root>
 git diff origin/main...HEAD | grep -nE 'append\("sort"'
 ```
 
@@ -45,7 +45,7 @@ Flag any new/changed `append("sort", "created")` (or any sort where the UX wants
 Message / reply / topic bodies must go in the request body as `FormDataContent(Parameters.build { append("body", body) })` — NOT `url.parameters.append("body", …)` (URL-length + it leaks the text into request logs).
 
 ```bash
-cd /home/betorr/FiberSocial
+cd <repo-root>
 git diff origin/main...HEAD | grep -nE 'parameters\.append\("(body|comment|text|message)"'
 ```
 
@@ -55,7 +55,7 @@ Any free-text field appended to `url.parameters` is a finding; the fix is to mov
 **NEVER `cat`/`Read`/`echo` `local.properties`** — it holds a real secret. Inspect only the diff and file *names*, redacted:
 
 ```bash
-cd /home/betorr/FiberSocial
+cd <repo-root>
 git diff origin/main...HEAD --stat | grep -iE 'local\.properties|Config\.local\.xcconfig|\.keystore|\.jks'   # any of these staged = STOP, hard finding
 git diff origin/main...HEAD | grep -niE 'client_secret|RAVELRY_CLIENT_SECRET|store\.password|key\.password|-----BEGIN' | sed -E 's/(secret|password)[=: ].*/\1=<redacted>/I'
 ```
@@ -67,7 +67,7 @@ Flag: any tracked change to `local.properties`, `Config.local.xcconfig`, or a `*
 - Updating an open PR is `git merge origin/main` + a plain `git push` — **never rebase + force-push** (a force-push once wiped a just-merged sibling PR).
 
 ```bash
-cd /home/betorr/FiberSocial
+cd <repo-root>
 git reflog -20 | grep -iE 'rebase|reset --hard'      # signs of a rebase on a shared branch
 git branch --show-current                            # must NOT be main/master
 ```
@@ -78,7 +78,7 @@ Flag: a review branch that is `main`, evidence of a rebase on an already-pushed 
 A `403` means a valid token lacking permission (missing OAuth scope) → it must surface as `ForbiddenException`, NEVER `SessionExpiredException` and never trigger a token refresh/re-login. Only `401` refreshes-then-retries and (on a second `401`) throws `SessionExpiredException`. The canonical handling is `authenticatedRequest {}` in `RavelryApiClient.kt`.
 
 ```bash
-cd /home/betorr/FiberSocial
+cd <repo-root>
 git diff origin/main...HEAD | grep -nE '403|Forbidden|SessionExpired'
 ```
 
@@ -88,7 +88,7 @@ Flag any new `403` branch that refreshes the token, throws `SessionExpiredExcept
 Every new `suspend fun` on `RavelryApiClient` needs a Ktor `MockEngine` test in `src/common/logic/commonTest/kotlin/com/myhobbyislearning/fibersocial/feed/RavelryApiClientTest.kt` (see also `RavelryClientsTest.kt`). New untested logic will also trip the coverage gate.
 
 ```bash
-cd /home/betorr/FiberSocial
+cd <repo-root>
 git diff origin/main...HEAD -- 'src/common/logic/commonMain/**/RavelryApiClient.kt' | grep -nE 'suspend fun '
 git diff origin/main...HEAD --stat -- 'src/common/logic/commonTest/**'   # did tests move at all?
 ```
@@ -99,7 +99,7 @@ Flag a new/changed endpoint with no corresponding test change. **Note the two co
 **GOTCHA: the Gradle root is NOT the repo root.** Every `./gradlew`, `./deploy.sh`, and `test.sh` runs from `src/platform/android/` (the `src/` variants from `src/`). A command, script, or CI step in the diff that runs `./gradlew …` from the repo root, or `./test.sh` (mode 644, non-executable → "Permission denied"; use `bash common/test.sh && bash platform/android/test.sh` from `src/`), is a finding.
 
 ```bash
-cd /home/betorr/FiberSocial
+cd <repo-root>
 git diff origin/main...HEAD | grep -nE '\./gradlew|\./deploy\.sh|\./test\.sh|test\.sh'
 ```
 

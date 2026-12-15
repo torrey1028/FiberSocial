@@ -9,6 +9,8 @@ Kotlin Multiplatform (Android + iOS) Ravelry client. Package root everywhere:
 `com.myhobbyislearning.fibersocial`. App id: `com.myhobbyislearning.fibersocial`. GitHub repo:
 `torrey1028/FiberSocial`. No npm / Node / TypeScript. No version catalog.
 
+**Android package ids differ by build type:** release is `com.myhobbyislearning.fibersocial` (the published app), debug is `com.myhobbyislearning.fibersocial.debug`. Before `adb shell pm clear` or `adb uninstall`, use the debug id unless you mean the published app — clearing the release id wipes its data.
+
 ## The one structural fact that trips everyone
 
 **The Gradle root is NOT the repo root.** Run every `./gradlew`, `./deploy.sh`,

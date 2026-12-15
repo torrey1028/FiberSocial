@@ -58,15 +58,16 @@ grep -iE 'error|failed|BUILD' <build-log> | tail -n 20
 Copy the real working credentials in before the first build:
 
 ```bash
-cp /mnt/c/Users/torre/FiberSocial/src/platform/android/local.properties \
+# from your worktree root; <main-checkout> is any checkout that already has a working local.properties
+cp <main-checkout>/src/platform/android/local.properties \
    src/platform/android/local.properties
 ```
 
-Then fix `sdk.dir` for this WSL box (the source file's `sdk.dir` may be a Windows path that won't resolve here):
+Then make sure `sdk.dir` points at your Android SDK on this machine (e.g. `$ANDROID_HOME`; the copied file's `sdk.dir` may be a path from another OS, such as `C:\Users\<you>\AppData\Local\Android\Sdk`, that won't resolve here):
 
 ```bash
 # from src/platform/android/
-sed -i 's|^sdk.dir=.*|sdk.dir=/home/betorr/android-sdk|' local.properties
+sed -i 's|^sdk.dir=.*|sdk.dir='"$ANDROID_HOME"'|' local.properties
 ```
 
 **NEVER `Read`/`cat`/`echo` `local.properties`** — it holds a real client secret and would dump it into the transcript. To inspect it, redact values via `sed`; to edit it, use `sed`/`cat >>` (never Read+Edit):

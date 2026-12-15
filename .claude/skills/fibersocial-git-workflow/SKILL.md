@@ -16,7 +16,7 @@ This is the single source of truth for how changes ship here. Other skills defer
 
 ## Start every change in a fresh worktree
 
-From the repo root (`/home/betorr/FiberSocial`):
+From the repo root (`<repo-root>` — your checkout or worktree):
 
 ```bash
 git worktree add ../FiberSocial-<slug> -b <type>/<slug>
@@ -59,7 +59,7 @@ git push                # plain push, NO --force
 
 **TRAP: `git merge origin/main` into the PR's worktree FIRST, before you diff or run any finders.** Otherwise commits that already landed on `main` show up in the diff as phantom "reverts" and you will chase ghosts.
 
-For the full review loop (independent reviewer sessions, delta re-reviews, the round-3 checkpoint, owner merges) see the `house-review` skill (the shared review loop installed in `~/.claude/skills` on the house machines). `.claude/agents/kmp-code-reviewer.md` is the project checklist its reviewers use.
+Then check the PR against `.claude/agents/kmp-code-reviewer.md`, the project checklist. Fixes land as new commits on the PR branch (no force-push). The maintainer merges. Maintainers may also run their own review loop on top.
 
 ## When is a PR "done enough to move on"?
 

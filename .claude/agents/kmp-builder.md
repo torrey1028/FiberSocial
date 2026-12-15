@@ -16,7 +16,7 @@ For the full build/run reference consult the **build-and-run** skill; for anythi
 **Directory ≠ Gradle module, and the Gradle root is NOT the repo root.** Run every `./gradlew` / `./deploy.sh` from `src/platform/android/`.
 
 ```bash
-cd /home/betorr/FiberSocial/src/platform/android
+cd <repo-root>/src/platform/android
 ```
 
 Modules: `:app` → `src/platform/android/app/`, `:common` → `src/common/logic/`, `:composeApp` → `src/common/compose/`.
@@ -115,7 +115,7 @@ If you see this, quote the exact Tink/`InvalidProtocolBufferException` line in y
 From `src/platform/ios/` (project `FiberSocial.xcodeproj`, scheme `FiberSocial`):
 
 ```bash
-cd /home/betorr/FiberSocial/src/platform/ios
+cd <repo-root>/src/platform/ios
 xcodebuild -project FiberSocial.xcodeproj -scheme FiberSocial \
   -destination 'platform=iOS Simulator,name=iPhone 17' build   # or: test
 ```
