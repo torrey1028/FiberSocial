@@ -18,22 +18,22 @@ class EventVenueTest {
     @Test
     fun `mapsUrl joins all venue parts into an encoded directions destination`() {
         val venue = EventVenue(
-            name = "Chainline Brewing",
-            address = "503 6th St S",
-            cityState = "Kirkland, Washington",
+            name = "Example Taproom",
+            address = "100 Example St Ste 2",
+            cityState = "Springfield, Washington",
             country = "United States",
         )
         assertEquals(
-            mapsAppUrl("Chainline%20Brewing%2C%20503%206th%20St%20S%2C%20Kirkland%2C%20Washington%2C%20United%20States"),
+            mapsAppUrl("Example%20Taproom%2C%20100%20Example%20St%20Ste%202%2C%20Springfield%2C%20Washington%2C%20United%20States"),
             venue.mapsUrl(),
         )
     }
 
     @Test
     fun `mapsUrl skips absent and blank parts`() {
-        val venue = EventVenue(name = null, address = "  ", cityState = "Kirkland, Washington")
+        val venue = EventVenue(name = null, address = "  ", cityState = "Springfield, Washington")
         assertEquals(
-            mapsAppUrl("Kirkland%2C%20Washington"),
+            mapsAppUrl("Springfield%2C%20Washington"),
             venue.mapsUrl(),
         )
     }

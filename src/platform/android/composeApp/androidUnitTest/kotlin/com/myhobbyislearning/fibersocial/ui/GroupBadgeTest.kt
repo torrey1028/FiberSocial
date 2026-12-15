@@ -35,10 +35,10 @@ class GroupBadgeTest {
     @Test
     fun `falls back to a monogram of the group's first letter`() {
         compose.setContent {
-            GroupBadge(group = group(name = "kirkland fiber arts"), size = 28.dp)
+            GroupBadge(group = group(name = "example fiber"), size = 28.dp)
         }
         compose.onNodeWithTag("GroupBadgeMonogram").assertIsDisplayed()
-        compose.onNodeWithText("K").assertIsDisplayed()
+        compose.onNodeWithText("E").assertIsDisplayed()
     }
 
     @Test

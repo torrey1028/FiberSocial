@@ -21,7 +21,7 @@ private val NOW = Instant.parse("2026-07-03T12:00:00Z")
 private fun group(name: String) =
     Group(id = name.hashCode().toLong(), name = name, permalink = name, forumId = 1L)
 
-private fun upcoming(slug: String, groupName: String = "Kirkland") = GroupEvent(
+private fun upcoming(slug: String, groupName: String = "Springfield") = GroupEvent(
     group = group(groupName),
     event = EventSummary(
         permalink = slug,

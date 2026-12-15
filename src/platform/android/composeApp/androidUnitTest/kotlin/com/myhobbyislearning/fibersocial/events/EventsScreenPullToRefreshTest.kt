@@ -19,7 +19,7 @@ class EventsScreenPullToRefreshTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val group = Group(id = 1L, name = "Kirkland Knitters", permalink = "kirkland-knitters", forumId = 1L)
+    private val group = Group(id = 1L, name = "Example Knitters", permalink = "example-knitters", forumId = 1L)
 
     private val loaded = EventsState.Loaded(
         events = listOf(
