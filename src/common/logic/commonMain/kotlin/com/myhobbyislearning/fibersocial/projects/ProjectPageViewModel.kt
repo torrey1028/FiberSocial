@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.projects
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
@@ -178,7 +179,7 @@ class ProjectPageViewModel(
         scope.launch {
             try {
                 val project = apiClient.getProjectDetail(link.username, link.permalink)
-                println("FiberSocial: ProjectPageViewModel loaded ${link.username}/${link.permalink}")
+                AppLog.d("ProjectPageViewModel loaded ${link.username}/${link.permalink}")
                 if (gen != generation) return@launch
                 _state.value = ProjectPageState.Loaded(link, project)
                 // Pattern info and comments are secondary: their failure must not fail
@@ -188,13 +189,13 @@ class ProjectPageViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: ProjectPageViewModel.open session expired")
+                AppLog.d("ProjectPageViewModel.open session expired")
                 if (gen == generation) {
                     _state.value = ProjectPageState.Hidden
                     sessionExpirySignal.signal()
                 }
             } catch (e: Exception) {
-                println("FiberSocial: ProjectPageViewModel.open error: ${e.message}")
+                AppLog.error("ProjectPageViewModel.open error", e)
                 if (gen == generation) {
                     _state.value = ProjectPageState.Error(link, e.message ?: "Couldn't load the project")
                 }
@@ -212,7 +213,7 @@ class ProjectPageViewModel(
                 throw e
             } catch (e: Exception) {
                 // Best-effort: leave the pattern name unlinked (issue #103).
-                println("FiberSocial: ProjectPageViewModel.loadPattern($patternId) failed: ${e.message}")
+                AppLog.error("ProjectPageViewModel.loadPattern($patternId) failed", e)
             }
         }
     }
@@ -230,7 +231,7 @@ class ProjectPageViewModel(
                     sessionExpirySignal.signal()
                 }
             } catch (e: Exception) {
-                println("FiberSocial: ProjectPageViewModel.loadComments($projectId) failed: ${e.message}")
+                AppLog.error("ProjectPageViewModel.loadComments($projectId) failed", e)
                 if (gen == generation) {
                     _commentsState.value = ProjectCommentsState.Error(e.message ?: "Couldn't load comments")
                 }
@@ -265,16 +266,16 @@ class ProjectPageViewModel(
                 throw e
             } catch (e: ForbiddenException) {
                 // Older tokens predate the message-write scope; a fresh login grants it.
-                println("FiberSocial: ProjectPageViewModel.postComment forbidden: ${e.message}")
+                AppLog.error("ProjectPageViewModel.postComment forbidden", e)
                 if (gen == generation) _postState.value = CommentPostState.Error(COMMENT_PERMISSION_MESSAGE)
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: ProjectPageViewModel.postComment session expired")
+                AppLog.d("ProjectPageViewModel.postComment session expired")
                 if (gen == generation) {
                     _postState.value = CommentPostState.Idle
                     sessionExpirySignal.signal()
                 }
             } catch (e: Exception) {
-                println("FiberSocial: ProjectPageViewModel.postComment error: ${e.message}")
+                AppLog.error("ProjectPageViewModel.postComment error", e)
                 if (gen == generation) {
                     _postState.value = CommentPostState.Error(e.message ?: "Couldn't post your comment")
                 }
@@ -315,13 +316,13 @@ class ProjectPageViewModel(
                 // delete also 403s when the comment isn't the user's to remove — the
                 // server disagreeing with the client-side ownership gate. Re-login won't
                 // fix that case, so a neutral permission message is safer here (issue #197).
-                println("FiberSocial: ProjectPageViewModel.deleteComment forbidden: ${e.message}")
+                AppLog.error("ProjectPageViewModel.deleteComment forbidden", e)
                 failure = COMMENT_DELETE_FORBIDDEN_MESSAGE
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: ProjectPageViewModel.deleteComment session expired")
+                AppLog.d("ProjectPageViewModel.deleteComment session expired")
                 if (gen == generation) sessionExpirySignal.signal()
             } catch (e: Exception) {
-                println("FiberSocial: ProjectPageViewModel.deleteComment error: ${e.message}")
+                AppLog.error("ProjectPageViewModel.deleteComment error", e)
                 failure = e.message ?: "Couldn't delete the comment"
             } finally {
                 deletingIds.remove(comment.id)

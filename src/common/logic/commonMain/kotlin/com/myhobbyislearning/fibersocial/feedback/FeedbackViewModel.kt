@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feedback
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
@@ -85,19 +86,19 @@ class FeedbackViewModel(
         scope.launch {
             try {
                 val topic = apiClient.createTopic(SupportGroup.FORUM_ID, topicTitle, body)
-                println("FiberSocial: FeedbackViewModel sent feedback topic ${topic.id}")
+                AppLog.d("FeedbackViewModel sent feedback topic ${topic.id}")
                 _state.value = FeedbackState.Sent(topic)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: FeedbackViewModel.send session expired")
+                AppLog.d("FeedbackViewModel.send session expired")
                 _state.value = FeedbackState.Idle
                 sessionExpirySignal.signal()
             } catch (e: ForbiddenException) {
-                println("FiberSocial: FeedbackViewModel.send forbidden — needs group membership")
+                AppLog.d("FeedbackViewModel.send forbidden — needs group membership")
                 _state.value = FeedbackState.NeedsMembership
             } catch (e: Exception) {
-                println("FiberSocial: FeedbackViewModel.send error: ${e.message}")
+                AppLog.error("FeedbackViewModel.send error", e)
                 _state.value = FeedbackState.Error(e.message?.takeIf { it.isNotBlank() } ?: "Couldn't send feedback")
             }
         }

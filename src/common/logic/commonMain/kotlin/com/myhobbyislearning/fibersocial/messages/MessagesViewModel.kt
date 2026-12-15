@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
@@ -267,7 +268,7 @@ class MessagesViewModel(
             MessagesState.Loading
         }
         loadJob = scope.launch {
-            println("FiberSocial: MessagesViewModel.load user=$currentUsername")
+            AppLog.d("MessagesViewModel.load user=$currentUsername")
             _state.value = try {
                 val (messages, updated) = fetchRound(freshCursors())
                 // Committed only on success, so a failed refresh leaves the previous
@@ -275,18 +276,18 @@ class MessagesViewModel(
                 accumulated = messages
                 cursors = updated
                 pagingBlocked = false
-                println("FiberSocial: MessagesViewModel loaded ${messages.size} messages")
+                AppLog.d("MessagesViewModel loaded ${messages.size} messages")
                 loadedState()
             } catch (e: SessionExpiredException) {
                 // Signalled, never swallowed — the host logs the user out. A plain 403 is
                 // NOT this (issue #82); only the client's own expiry exception is.
-                println("FiberSocial: MessagesViewModel.load session expired")
+                AppLog.d("MessagesViewModel.load session expired")
                 sessionExpirySignal.signal()
                 MessagesState.Loading
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                println("FiberSocial: MessagesViewModel.load failed: ${e.message}")
+                AppLog.error("MessagesViewModel.load failed", e)
                 MessagesState.Error(
                     e.message ?: "Couldn't load messages",
                     signInAgain = e is MessageReadScopeRequiredException,
@@ -310,10 +311,10 @@ class MessagesViewModel(
                 // in groupIntoThreads, so a message arriving twice is harmless.
                 accumulated = accumulated + messages
                 cursors = updated
-                println("FiberSocial: MessagesViewModel loadMore added ${messages.size} messages")
+                AppLog.d("MessagesViewModel loadMore added ${messages.size} messages")
                 loadedState()
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: MessagesViewModel.loadMore session expired")
+                AppLog.d("MessagesViewModel.loadMore session expired")
                 sessionExpirySignal.signal()
                 loadedState()
             } catch (e: CancellationException) {
@@ -321,7 +322,7 @@ class MessagesViewModel(
             } catch (e: Exception) {
                 // Keep what is already on screen: losing a page-2 fetch is no reason to
                 // throw away page 1. See [pagingBlocked] for why paging then stops.
-                println("FiberSocial: MessagesViewModel.loadMore failed: ${e.message}")
+                AppLog.error("MessagesViewModel.loadMore failed", e)
                 pagingBlocked = true
                 loadedState()
             }
@@ -397,10 +398,10 @@ class MessagesViewModel(
         val thread = (_state.value as? MessagesState.Loaded)
             ?.threads?.firstOrNull { it.rootId == rootId }
         if (thread == null) {
-            println("FiberSocial: MessagesViewModel.openThread($rootId) — no such thread")
+            AppLog.d("MessagesViewModel.openThread($rootId) — no such thread")
             return
         }
-        println("FiberSocial: MessagesViewModel.openThread($rootId)")
+        AppLog.d("MessagesViewModel.openThread($rootId)")
         _openThread.value = OpenThreadState(
             thread = thread,
             loadingBodies = thread.messages.any { it.contentHtml.isNullOrBlank() },
@@ -456,17 +457,17 @@ class MessagesViewModel(
             } catch (e: SessionExpiredException) {
                 // Signalled, never swallowed — and the loop stops, since every remaining
                 // POST would fail the same way.
-                println("FiberSocial: MessagesViewModel mark-read session expired")
+                AppLog.d("MessagesViewModel mark-read session expired")
                 sessionExpirySignal.signal()
                 break
             } catch (e: Exception) {
-                println("FiberSocial: mark-read failed for message ${message.id}: ${e.message}")
+                AppLog.error("mark-read failed for message ${message.id}", e)
             }
         }
         if (marked.isEmpty()) return
 
         applyLocalRead(marked)
-        println("FiberSocial: marked ${marked.size} message(s) read in thread ${thread.rootId}")
+        AppLog.d("marked ${marked.size} message(s) read in thread ${thread.rootId}")
         // Strictly after the loop above: see the race note on [openThread]'s onMarkedRead.
         onMarkedRead()
     }
@@ -529,9 +530,9 @@ class MessagesViewModel(
             }
             republish()
             updateOpen(rootId) { it.copy(loadingBodies = false, bodyError = null) }
-            println("FiberSocial: backfilled ${fetched.size} message body/bodies in thread $rootId")
+            AppLog.d("backfilled ${fetched.size} message body/bodies in thread $rootId")
         } catch (e: SessionExpiredException) {
-            println("FiberSocial: MessagesViewModel body backfill session expired")
+            AppLog.d("MessagesViewModel body backfill session expired")
             sessionExpirySignal.signal()
             updateOpen(rootId) { it.copy(loadingBodies = false) }
         } catch (e: CancellationException) {
@@ -539,7 +540,7 @@ class MessagesViewModel(
         } catch (e: Exception) {
             // The thread stays open with whatever bodies it had: a failed backfill is a
             // partially-blank conversation, never a dead screen.
-            println("FiberSocial: MessagesViewModel body backfill failed: ${e.message}")
+            AppLog.error("MessagesViewModel body backfill failed", e)
             updateOpen(rootId) {
                 it.copy(loadingBodies = false, bodyError = e.message ?: "Couldn't load messages")
             }
@@ -600,16 +601,16 @@ class MessagesViewModel(
             delay(RECIPIENT_SEARCH_DEBOUNCE_MS)
             _recipientSearch.value = try {
                 val users = apiClient.searchUsers(term)
-                println("FiberSocial: MessagesViewModel recipient search '$term' -> ${users.size}")
+                AppLog.d("MessagesViewModel recipient search '$term' -> ${users.size}")
                 RecipientSearchState.Results(users)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: MessagesViewModel recipient search session expired")
+                AppLog.d("MessagesViewModel recipient search session expired")
                 sessionExpirySignal.signal()
                 RecipientSearchState.Idle
             } catch (e: Exception) {
-                println("FiberSocial: MessagesViewModel recipient search failed: ${e.message}")
+                AppLog.error("MessagesViewModel recipient search failed", e)
                 RecipientSearchState.Error("Couldn't search for people. Check your connection.")
             }
         }
@@ -687,7 +688,7 @@ class MessagesViewModel(
         val thread = _openThread.value?.thread?.takeIf { it.rootId == rootId }
             ?: (_state.value as? MessagesState.Loaded)?.threads?.firstOrNull { it.rootId == rootId }
         if (thread == null) {
-            println("FiberSocial: MessagesViewModel.sendReply($rootId) — no such thread")
+            AppLog.d("MessagesViewModel.sendReply($rootId) — no such thread")
             _sendState.value = SendMessageState.Error("That conversation is no longer open.")
             return
         }
@@ -772,23 +773,23 @@ class MessagesViewModel(
             val sent = normalizeSent(call(), parentId, fallbackCounterpart)
             accumulated = accumulated + sent
             republish()
-            println("FiberSocial: MessagesViewModel sent message ${sent.id} parent=${sent.parentMessageId}")
+            AppLog.d("MessagesViewModel sent message ${sent.id} parent=${sent.parentMessageId}")
             SendMessageState.Sent(sent)
         } catch (e: CancellationException) {
             throw e
         } catch (e: SessionExpiredException) {
             // The genuine expiry, and the only failure here that logs anyone out.
-            println("FiberSocial: MessagesViewModel send session expired")
+            AppLog.d("MessagesViewModel send session expired")
             sessionExpirySignal.signal()
             SendMessageState.Idle
         } catch (e: ForbiddenException) {
-            println("FiberSocial: MessagesViewModel send forbidden: ${e.message}")
+            AppLog.error("MessagesViewModel send forbidden", e)
             SendMessageState.Error(
                 message = e.message ?: "Ravelry wouldn't deliver this message.",
                 messagingBlocked = true,
             )
         } catch (e: Exception) {
-            println("FiberSocial: MessagesViewModel send failed: ${e.message}")
+            AppLog.error("MessagesViewModel send failed", e)
             SendMessageState.Error(e.message ?: "Couldn't send your message.")
         }
     }

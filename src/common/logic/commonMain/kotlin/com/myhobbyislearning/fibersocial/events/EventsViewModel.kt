@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
@@ -69,7 +70,7 @@ class EventsViewModel(
      */
     fun load(groups: List<Group>) {
         scope.launch {
-            println("FiberSocial: EventsViewModel.load(${groups.size} groups)")
+            AppLog.d("EventsViewModel.load(${groups.size} groups)")
             _state.value = EventsState.Loading
             _state.value = try {
                 val perGroup = coroutineScope {
@@ -84,14 +85,14 @@ class EventsViewModel(
                 val moderatedGroupIds = perGroup
                     .filter { (_, page) -> page.isModerator }
                     .mapTo(mutableSetOf()) { (group, _) -> group.id }
-                println("FiberSocial: EventsViewModel loaded ${events.size} events, moderates ${moderatedGroupIds.size} groups")
+                AppLog.d("EventsViewModel loaded ${events.size} events, moderates ${moderatedGroupIds.size} groups")
                 EventsState.Loaded(events, moderatedGroupIds)
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: EventsViewModel.load session expired")
+                AppLog.d("EventsViewModel.load session expired")
                 sessionExpirySignal.signal()
                 EventsState.Loading
             } catch (e: Exception) {
-                println("FiberSocial: EventsViewModel.load failed: ${e.message}")
+                AppLog.error("EventsViewModel.load failed", e)
                 EventsState.Error(e.message ?: "Couldn't load events")
             }
         }

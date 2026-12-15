@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
@@ -93,7 +94,7 @@ class EventDetailViewModel(
         scope.launch { refreshAttendees(eventPermalink) }
         val loadId = ++detailLoadId
         scope.launch {
-            println("FiberSocial: EventDetailViewModel.load($eventPermalink)")
+            AppLog.d("EventDetailViewModel.load($eventPermalink)")
             val result = try {
                 val detail = apiClient.getEvent(eventPermalink)
                 if (detail == null) {
@@ -102,11 +103,11 @@ class EventDetailViewModel(
                     EventDetailState.Loaded(detail)
                 }
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: EventDetailViewModel.load session expired")
+                AppLog.d("EventDetailViewModel.load session expired")
                 sessionExpirySignal.signal()
                 EventDetailState.Loading
             } catch (e: Exception) {
-                println("FiberSocial: EventDetailViewModel.load failed: ${e.message}")
+                AppLog.error("EventDetailViewModel.load failed", e)
                 EventDetailState.Error(e.message ?: "Couldn't load event")
             }
             // A newer load() (another event, or a refresh) owns the state now; landing this
@@ -128,7 +129,7 @@ class EventDetailViewModel(
         val current = _state.value as? EventDetailState.Loaded ?: return
         val token = current.detail.csrfToken
         if (token == null) {
-            println("FiberSocial: EventDetailViewModel.toggleAttendance no csrf token — skipping")
+            AppLog.d("EventDetailViewModel.toggleAttendance no csrf token — skipping")
             return
         }
         val original = current.detail
@@ -140,11 +141,11 @@ class EventDetailViewModel(
             val accepted = try {
                 apiClient.setEventAttendance(permalink, attending = target, csrfToken = token)
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: EventDetailViewModel.toggleAttendance session expired")
+                AppLog.d("EventDetailViewModel.toggleAttendance session expired")
                 sessionExpirySignal.signal()
                 false
             } catch (e: Exception) {
-                println("FiberSocial: EventDetailViewModel.toggleAttendance error: ${e.message}")
+                AppLog.error("EventDetailViewModel.toggleAttendance error", e)
                 false
             }
             if (!accepted) {
@@ -175,7 +176,7 @@ class EventDetailViewModel(
             // whose signal the event-page fetch and the RSVP POST already own —
             // degrades quietly instead of double-emitting sessionExpired or
             // bouncing the user to login over a side list.
-            println("FiberSocial: EventDetailViewModel attendees failed: ${e.message}")
+            AppLog.error("EventDetailViewModel attendees failed", e)
             null
         }
         // Publish only if no newer load()/toggle refresh superseded this fetch and

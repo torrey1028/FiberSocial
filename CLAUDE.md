@@ -67,7 +67,7 @@
 
 ## Logging
 
-- Use `println("FiberSocial: ...")` for debug logging in common module code (visible in logcat as `System.out` tag).
+- Use `AppLog.d("...")` for debug logging in common module code (visible in logcat as `System.out` tag; adds the `FiberSocial: ` prefix). It prints **only in debug builds**, so a message may name usernames, search terms, group names or permalinks. For a caught exception use `AppLog.error("context without personal data", e)`: a release build logs only the exception class, a debug build adds the message. Never use bare `println` for diagnostics, and never put personal data in the `error` context string.
 - **Login-flow diagnostics go through `DebugLog.log(...)` instead** (it tees to the same `println` prefix AND an in-memory buffer a debug build can export via a share sheet — the only way to get evidence off an iPhone with no Xcode attached, e.g. an iOS Debug build installed from Xcode and launched from the home screen; TestFlight/Release builds have no export). A login-adjacent line written with bare `println` appears in logcat but is silently missing from the exported device trace.
 - Never interpolate a session cookie into any log call — route it through `describeSessionCookie` (issue #395); URLs in login-flow lines go through `describeUrlForLog`.
 - Rely on logcat for debugging — do not use screenshots as a substitute.

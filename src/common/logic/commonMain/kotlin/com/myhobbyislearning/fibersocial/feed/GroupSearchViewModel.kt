@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.models.Group
@@ -149,7 +150,7 @@ class GroupSearchViewModel(
                 // breaks structured concurrency for the enclosing scope.
                 throw e
             } catch (e: Exception) {
-                println("FiberSocial: searchGroups(\"$query\") failed: ${e.message}")
+                AppLog.error("searchGroups failed", e)
                 _state.value = GroupSearchState.Error(
                     "Couldn't search groups. Check your connection and try again.",
                 )
@@ -185,7 +186,7 @@ class GroupSearchViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                println("FiberSocial: searchGroups page ${loaded.page + 1} failed: ${e.message}")
+                AppLog.error("searchGroups page ${loaded.page + 1} failed", e)
                 val current = _state.value as? GroupSearchState.Loaded ?: return@launch
                 _state.value = current.copy(loadingMore = false)
             }
@@ -213,7 +214,7 @@ class GroupSearchViewModel(
                 // flight leaves the row tappable rather than stuck.
                 throw e
             } catch (e: Exception) {
-                println("FiberSocial: joinGroup(${group.permalink}) failed: ${e.message}")
+                AppLog.error("joinGroup failed", e)
                 _joinError.value = "Couldn't join ${group.name}. Please try again."
             } finally {
                 _joiningPermalink.value = null

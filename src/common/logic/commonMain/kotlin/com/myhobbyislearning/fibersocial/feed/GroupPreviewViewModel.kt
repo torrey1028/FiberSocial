@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
@@ -112,7 +113,7 @@ class GroupPreviewViewModel(
             // structured concurrency for the enclosing scope.
             throw e
         } catch (e: Exception) {
-            println("FiberSocial: group preview ${group.permalink} failed: ${e.message}")
+            AppLog.error("group preview failed", e)
             // Same guard as success: a closed or replaced preview must not reopen as an error.
             if (!isLoading(group)) return
             _state.value = GroupPreviewState.Error(
@@ -146,7 +147,7 @@ class GroupPreviewViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                println("FiberSocial: group preview page ${loaded.page + 1} failed: ${e.message}")
+                AppLog.error("group preview page ${loaded.page + 1} failed", e)
                 val current = _state.value as? GroupPreviewState.Loaded ?: return@launch
                 _state.value = current.copy(loadingMore = false)
             }

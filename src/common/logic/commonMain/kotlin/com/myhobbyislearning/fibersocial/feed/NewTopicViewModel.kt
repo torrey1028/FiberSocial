@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.models.Topic
@@ -71,16 +72,16 @@ class NewTopicViewModel(
         scope.launch {
             try {
                 val topic = apiClient.createTopic(forumId, trimmedTitle, trimmedBody, trimmedSummary)
-                println("FiberSocial: NewTopicViewModel created topic ${topic.id}")
+                AppLog.d("NewTopicViewModel created topic ${topic.id}")
                 _state.value = NewTopicState.Created(topic)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: NewTopicViewModel.create session expired")
+                AppLog.d("NewTopicViewModel.create session expired")
                 _state.value = NewTopicState.Idle
                 sessionExpirySignal.signal()
             } catch (e: Exception) {
-                println("FiberSocial: NewTopicViewModel.create error: ${e.message}")
+                AppLog.error("NewTopicViewModel.create error", e)
                 _state.value = NewTopicState.Error(e.message ?: "Failed to create topic")
             }
         }

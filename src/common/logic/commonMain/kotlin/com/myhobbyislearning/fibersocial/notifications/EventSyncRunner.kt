@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
@@ -173,9 +174,7 @@ class EventSyncRunner(
                             throw e
                         } catch (e: Exception) {
                             val kind = if (e is ForbiddenException) " (403, forum not accessible)" else ""
-                            println(
-                                "FiberSocial: EventSyncRunner: skipping group ${group.id}$kind (${e.message})",
-                            )
+                            AppLog.error("EventSyncRunner: skipping group ${group.id}$kind", e)
                             null
                         }
                     }
@@ -308,8 +307,8 @@ class EventSyncRunner(
             ),
         )
         stateStore.save(plan.newState)
-        println(
-            "FiberSocial: EventSyncRunner -> ${plan.newEventNotifications.size} new events, " +
+        AppLog.d(
+            "EventSyncRunner -> ${plan.newEventNotifications.size} new events, " +
                 "${plan.remindersToSchedule.size} reminders to schedule, " +
                 "${plan.remindersToCancel.size} to cancel, " +
                 "${plan.newReplyNotifications.size} topics with new replies, " +
@@ -340,7 +339,7 @@ class EventSyncRunner(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        println("FiberSocial: EventSyncRunner: no starter for topic ${topic.id} (${e.message})")
+                        AppLog.error("EventSyncRunner: no starter for topic ${topic.id}", e)
                         topic.id to null
                     }
                 }
@@ -376,7 +375,7 @@ class EventSyncRunner(
             is ForbiddenException -> " (403)"
             else -> ""
         }
-        println("FiberSocial: EventSyncRunner: skipping messages leg$kind (${e.message})")
+        AppLog.error("EventSyncRunner: skipping messages leg$kind", e)
         emptyList()
     }
 
