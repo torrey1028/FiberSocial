@@ -159,6 +159,26 @@ need them.
 - The changes in the PR description should say how you tested them (emulator,
   simulator, device, unit tests).
 
+## Commit messages
+
+This is a trial. We write commit messages in Simplified Technical English (ASD-STE100):
+
+- Subject: one imperative instruction, under about 60 characters (20 words at most), with the
+  conventional prefix (`feat:`, `fix:`, `chore:`, `docs:`).
+- Body, only if needed: sentences of 25 words at most, one topic per paragraph. Say what
+  changes and why. Use the active voice and simple tenses.
+- Keep the articles ("the", "a"). Do not use idioms or phrasal verbs. Keep technical names as they are.
+- Use a list for three or more items.
+
+Example:
+
+```
+fix: Stop the events list from failing on one timeout
+
+The list loaded every group in one call. One slow group made the
+whole call fail. Load each group on its own and show the groups that load.
+```
+
 ## About `CLAUDE.md` and `.claude/`
 
 `CLAUDE.md` and the `.claude/` directory configure the maintainer's AI coding
