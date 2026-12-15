@@ -94,7 +94,7 @@ class RavelryOAuthClientTest {
     }
 
     @Test
-    fun `403, 408, 429 and 503 from the token endpoint are transient, not a rejection`() = runTest {
+    fun `403 408 429 and 503 from the token endpoint are transient, not a rejection`() = runTest {
         val statuses = listOf(
             HttpStatusCode.Forbidden,
             HttpStatusCode.RequestTimeout,
