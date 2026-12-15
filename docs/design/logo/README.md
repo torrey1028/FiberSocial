@@ -20,5 +20,24 @@ logo scaled to ~62 % of the 108 dp layer so it sits inside the mask safe zone).
 
 The foreground/logo PNGs are raster because the monogram's "FS" is set in the
 Excalifont typeface embedded in the SVG — Android `VectorDrawable` has no font
-support, so the SVGs are rendered to PNG at each density instead. Regenerate
-from the SVGs above if the mark changes.
+support, so the SVGs are rendered to PNG at each density instead.
+
+### Debug variant
+
+Android debug builds install as their own app beside the store build
+(`applicationIdSuffix`), so they get their own icon from `FiberSocialLogo_darkmode.svg` — the light-purple mark on
+`#121212` — to tell the two apart on a home screen. It lives in the Android
+`debug` source set (`app/src/debug/res/`, overriding both the background colour
+and the foreground layer). iOS has no debug variant and keeps its single icon.
+
+### Regenerating
+
+```bash
+scripts/generate_launcher_icons.py               # debug (dark) icon
+scripts/generate_launcher_icons.py --variant all # both, if the mark itself changed
+```
+
+Needs `rsvg-convert` (librsvg). It only writes the debug icon by default: a
+re-render of the release icon under a different librsvg version is
+cosmetically identical but byte-different, and there's no reason to churn the
+shipped store icon.
