@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import com.myhobbyislearning.fibersocial.debug.DebugLog
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -354,5 +355,39 @@ class LoginNavigationPolicyTest {
         assertFalse(isSignUpEmailSentPage("https://www.ravelry.com.evil.com/invitations/ask"))
         assertFalse(isSignUpEmailSentPage("http://www.ravelry.com/invitations/ask"))
         assertFalse(isSignUpEmailSentPage("https://www.ravelry.com/invitations/..%2fask"))
+    }
+
+    @Test
+    fun `an auth redirect is logged by shape without the authorization code`() {
+        val line = describeNavigationForLog("fibersocial://auth/callback?code=one-time-code-123&state=abc")
+        assertFalse("one-time-code-123" in line)
+        assertFalse("state=abc" in line)
+        assertTrue("code present=true" in line)
+    }
+
+    @Test
+    fun `an error_code parameter does not count as an authorization code`() {
+        assertTrue("code present=false" in describeNavigationForLog("fibersocial://auth/callback?error_code=7&error=x"))
+    }
+
+    @Test
+    fun `an auth redirect without a code is logged as such`() {
+        assertTrue("code present=false" in describeNavigationForLog("fibersocial://auth/callback?error=access_denied"))
+    }
+
+    @Test
+    fun `an ordinary url is logged through describeUrlForLog`() {
+        assertTrue("https://www.ravelry.com/account/login" in describeNavigationForLog("https://www.ravelry.com/account/login"))
+    }
+
+    @Test
+    fun `an unparseable url is logged to the debug buffer`() {
+        DebugLog.clear()
+        try {
+            assertEquals(null, ravelrySafePath("https://www.ravelry.com:99999999999/"))
+            assertTrue("could not parse" in DebugLog.dump())
+        } finally {
+            DebugLog.clear()
+        }
     }
 }
