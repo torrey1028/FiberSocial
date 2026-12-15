@@ -1,10 +1,6 @@
 package com.myhobbyislearning.fibersocial.ui
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -12,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -26,8 +23,6 @@ import androidx.compose.ui.unit.width
 import com.myhobbyislearning.fibersocial.events.AttendButton
 import com.myhobbyislearning.fibersocial.feed.GroupEventsBadge
 import com.myhobbyislearning.fibersocial.feed.models.Group
-import java.io.File
-import javax.imageio.ImageIO
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -88,19 +83,41 @@ class FontScaleFitTest {
     @Test fun `monogram fits a 40dp tile at 2_0`() = monogramFits(2.0f, 40, "Example Fiber")
     @Test fun `emoji monogram fits a 28dp tile at 2_0`() = monogramFits(2.0f, 28, "🧶 Yarn")
 
+    // Android's font scaling is nonlinear and pixels round (ldpi), so 18sp is less than
+    // 18 * scale dp at large scales. Half of the linear growth is a safe bound: a fixed
+    // 18dp icon (18.67dp after rounding) stays below it at 1.3 and 2.0.
+    private fun minGrownIcon(scale: Float) = 18.dp + 18.dp * ((scale - 1f) * 0.5f)
+
+    /**
+     * The icon is sized in sp, so it grows with [scale]. Read the Icon node from
+     * the unmerged tree (the clickable Row merges it away otherwise) and compare it with the
+     * merged Row that holds it. A fixed 18dp icon fails the size check at scale 2.0.
+     */
     private fun badgeIconFits(scale: Float) {
         withScale(scale) { GroupEventsBadge(count = 3, onClick = {}) }
-        val icon = compose.onNodeWithContentDescription("Upcoming events").getBoundsInRoot()
-        val root = compose.onNodeWithContentDescription("Upcoming events", useUnmergedTree = false)
+        val icon = compose.onNodeWithContentDescription("Upcoming events", useUnmergedTree = true)
             .getBoundsInRoot()
-        assertTrue("icon $icon outside button $root at scale $scale", inside(icon, root))
+        val row = compose.onNode(hasClickAction()).getBoundsInRoot()
+        assertTrue("icon $icon outside badge $row at scale $scale", inside(icon, row))
+        assertTrue(
+            "icon height ${icon.height} does not grow with the text at scale $scale",
+            icon.height >= minGrownIcon(scale),
+        )
     }
 
     @Test fun `calendar icon stays in its badge at 1_3`() = badgeIconFits(1.3f)
     @Test fun `calendar icon stays in its badge at 2_0`() = badgeIconFits(2.0f)
 
-    @Test fun `going button shows a check icon and plain text`() {
+    @Test fun `going check icon is 18dp at 1_0`() {
+        withScale(1.0f) { AttendButton(attending = true, onClick = {}) }
+        val icon = compose.onNodeWithTag("GoingCheck", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue("check icon ${icon.height} is not 18dp at scale 1.0", kotlin.math.abs(icon.height.value - 18f) < 1f)
+    }
+
+    @Test fun `going check icon grows with the text at 2_0`() {
         withScale(2.0f) { AttendButton(attending = true, onClick = {}) }
         compose.onNodeWithText("Going").assertExists()
+        val icon = compose.onNodeWithTag("GoingCheck", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue("check icon ${icon.height} did not grow at scale 2.0", icon.height >= minGrownIcon(2.0f))
     }
 }

@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,8 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,9 +48,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.myhobbyislearning.fibersocial.ui.Avatar
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
 import com.myhobbyislearning.fibersocial.feed.PostBody
@@ -233,7 +234,14 @@ private fun AttendeeRow(attendee: EventAttendee) {
 internal fun AttendButton(attending: Boolean, onClick: () -> Unit) {
     if (attending) {
         Button(onClick = onClick) {
-            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+            // 18sp: the old text check grew with the font. 18dp at scale 1.0 (the default icon size).
+            Icon(
+                Icons.Default.Check,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(with(LocalDensity.current) { 18.sp.toDp() })
+                    .testTag("GoingCheck"),
+            )
             Spacer(Modifier.width(6.dp))
             Text("Going")
         }

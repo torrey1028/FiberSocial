@@ -33,7 +33,8 @@ import org.robolectric.annotation.GraphicsMode
  * Renders the badge, calendar badge and "Going" button to PNG files at three font scales, for
  * the before/after images in a PR. Does nothing unless FIBERSOCIAL_RENDER_DIR is set. Native
  * graphics hangs when mixed with several SDKs in one JVM, so this runs on one SDK, apart from
- * [FontScaleFitTest].
+ * [FontScaleFitTest]. When you set FIBERSOCIAL_RENDER_DIR, run this class alone
+ * (`--tests '*FontScaleRenderTest'`).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

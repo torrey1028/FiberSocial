@@ -1,7 +1,7 @@
 package com.myhobbyislearning.fibersocial.ui
 
-import org.junit.Test
-import org.junit.Assert.assertEquals
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class MonogramOfTest {
     @Test fun `plain name uses the first letter in upper case`() = assertEquals("E", monogramOf("example fiber"))
@@ -14,5 +14,5 @@ class MonogramOfTest {
     @Test fun `flag is kept whole`() = assertEquals("🇳🇴", monogramOf("🇳🇴 Knitters"))
     @Test fun `skin tone is kept`() = assertEquals("👍🏽", monogramOf("👍🏽 Fans"))
     @Test fun `variation selector is kept`() = assertEquals("❤️", monogramOf("❤️ Love"))
-    @Test fun `keycap is not an emoji start, so the digit is used`() = assertEquals("1", monogramOf("1️⃣ First"))
+    @Test fun `keycap is not an emoji start so the digit is used`() = assertEquals("1", monogramOf("1️⃣ First"))
 }
