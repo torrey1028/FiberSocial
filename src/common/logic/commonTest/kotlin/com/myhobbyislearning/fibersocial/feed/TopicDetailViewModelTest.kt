@@ -1093,6 +1093,46 @@ class TopicDetailViewModelTest {
     }
 
     @Test
+    fun `sendReply keeps hasMore so later pages stay reachable`() = runTest(UnconfinedTestDispatcher()) {
+        // VM-B1: rebuilding Loaded from scratch dropped hasMore, hiding the rest of a long thread.
+        val vm = TopicDetailViewModel(
+            routingApiClient { path ->
+                if (path.contains("/reply.json")) replyResponseJson(id = 99L) else postsPageJson(1, 2, 1L, 2L)
+            },
+            this,
+        )
+        vm.load(42L)
+        awaitChildren(coroutineContext[Job]!!)
+        assertTrue(assertIs<TopicDetailState.Loaded>(vm.state.value).hasMore)
+        vm.sendReply(42L, "My new reply")
+        awaitChildren(coroutineContext[Job]!!)
+        val state = assertIs<TopicDetailState.Loaded>(vm.state.value)
+        assertEquals(listOf(1L, 2L, 99L), state.posts.map { it.id })
+        assertTrue(state.hasMore)
+    }
+
+    @Test
+    fun `deletePost keeps hasMore so later pages stay reachable`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = TopicDetailViewModel(
+            routingApiClient { path ->
+                when {
+                    path.contains("/posts.json") -> postsPageJson(1, 2, 1L, 2L)
+                    Regex("/forum_posts/\\d+$").containsMatchIn(path) -> "ok"
+                    else -> TOKEN_PAGE_HTML
+                }
+            },
+            this,
+        )
+        vm.load(42L)
+        awaitChildren(coroutineContext[Job]!!)
+        vm.deletePost((vm.state.value as TopicDetailState.Loaded).posts.last())
+        awaitChildren(coroutineContext[Job]!!)
+        val state = assertIs<TopicDetailState.Loaded>(vm.state.value)
+        assertEquals(listOf(1L), state.posts.map { it.id })
+        assertTrue(state.hasMore)
+    }
+
+    @Test
     fun `sendReply ignores blank bodies`() = runTest(UnconfinedTestDispatcher()) {
         val vm = TopicDetailViewModel(errorApiClient(), this)
         vm.sendReply(42L, "   ")

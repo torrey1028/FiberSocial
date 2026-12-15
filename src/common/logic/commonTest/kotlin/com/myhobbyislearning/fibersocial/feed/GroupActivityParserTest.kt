@@ -51,6 +51,20 @@ class GroupActivityParserTest {
     }
 
     @Test
+    fun `finds the activity type whatever order the icon classes come in`() {
+        // PAR-F16: the first o-icon-- token used to win, so any modifier ahead of the type
+        // (here the size modifier) made the item unknown and skipped it.
+        val reordered = GROUP_ACTIVITY_PAGE_HTML.replace(
+            "o-icon--stash o-icon o-icon--xs",
+            "o-icon o-icon--xs o-icon--stash",
+        )
+        assertTrue(reordered != GROUP_ACTIVITY_PAGE_HTML)
+        val page = GroupActivityParser.parse(reordered)
+        assertEquals(9, page.items.size)
+        assertEquals(ActivityType.StashPhoto, page.items.single { it.id == 800000009L }.type)
+    }
+
+    @Test
     fun `parses a stash item completely`() {
         val item = GroupActivityParser.parse(GROUP_ACTIVITY_PAGE_HTML)
             .items.single { it.id == 800000009L }

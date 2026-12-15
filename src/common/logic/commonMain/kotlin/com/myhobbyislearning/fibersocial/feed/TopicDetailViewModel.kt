@@ -413,7 +413,7 @@ class TopicDetailViewModel(
             onSuccess = { post ->
                 val current = _state.value
                 if (current is TopicDetailState.Loaded) {
-                    _state.value = TopicDetailState.Loaded(current.posts + post)
+                    _state.value = current.copy(posts = current.posts + post)
                 }
                 _replyState.value = ReplyState.Sent
             },
@@ -473,7 +473,7 @@ class TopicDetailViewModel(
                 val current = _state.value
                 if (current is TopicDetailState.Loaded) {
                     val wasOpeningPost = current.posts.firstOrNull()?.id == post.id
-                    _state.value = TopicDetailState.Loaded(current.posts.filterNot { it.id == post.id })
+                    _state.value = current.copy(posts = current.posts.filterNot { it.id == post.id })
                     if (wasOpeningPost) _topicDeleted.trySend(Unit)
                 }
                 _deleteState.value = DeleteState.Idle

@@ -91,9 +91,10 @@ class EventDetailViewModel(
         _state.value = EventDetailState.Loading
         if (!isSameEvent) _attendees.value = null
         scope.launch { refreshAttendees(eventPermalink) }
+        val loadId = ++detailLoadId
         scope.launch {
             println("FiberSocial: EventDetailViewModel.load($eventPermalink)")
-            _state.value = try {
+            val result = try {
                 val detail = apiClient.getEvent(eventPermalink)
                 if (detail == null) {
                     EventDetailState.Error("This event page no longer exists.")
@@ -108,8 +109,14 @@ class EventDetailViewModel(
                 println("FiberSocial: EventDetailViewModel.load failed: ${e.message}")
                 EventDetailState.Error(e.message ?: "Couldn't load event")
             }
+            // A newer load() (another event, or a refresh) owns the state now; landing this
+            // older result would show the wrong event while RSVP targets loadedPermalink.
+            if (loadId == detailLoadId) _state.value = result
         }
     }
+
+    /** Monotonic token: only the newest detail fetch may publish its result. */
+    private var detailLoadId = 0
 
     /**
      * Saves or un-saves the loaded event with an optimistic update: the button state

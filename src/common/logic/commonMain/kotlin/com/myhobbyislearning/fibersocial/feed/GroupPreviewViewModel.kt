@@ -82,14 +82,17 @@ class GroupPreviewViewModel(
         scope.launch { load(group, page = 1) }
     }
 
+    private fun isLoading(group: Group): Boolean {
+        val current = _state.value
+        return current is GroupPreviewState.Loading && current.group.id == group.id
+    }
+
     private suspend fun load(group: Group, page: Int) {
         try {
             val result = repository.getFeedItemsPage(group, page)
             // Dropped if the user closed the preview (or opened another group) while this
             // was in flight — landing it would reopen a screen they already left.
-            val current = _state.value
-            val stillHere = current is GroupPreviewState.Loading && current.group.id == group.id
-            if (!stillHere) return
+            if (!isLoading(group)) return
             _state.value = GroupPreviewState.Loaded(
                 group = group,
                 items = result.items,
@@ -98,6 +101,10 @@ class GroupPreviewViewModel(
             )
         } catch (e: SessionExpiredException) {
             sessionExpirySignal.signal()
+            // Leave Loading behind: nothing else will ever resolve it. Retry works after sign-in.
+            if (isLoading(group)) {
+                _state.value = GroupPreviewState.Error(group, "Your session expired. Sign in again, then retry.")
+            }
         } catch (e: CancellationException) {
             // Same rethrow-before-generic-catch the sibling GroupSearchViewModel and
             // FeedViewModel use: CancellationException is an Exception, so the catch below
@@ -106,6 +113,8 @@ class GroupPreviewViewModel(
             throw e
         } catch (e: Exception) {
             println("FiberSocial: group preview ${group.permalink} failed: ${e.message}")
+            // Same guard as success: a closed or replaced preview must not reopen as an error.
+            if (!isLoading(group)) return
             _state.value = GroupPreviewState.Error(
                 group,
                 "Couldn't load ${group.name}. Check your connection and try again.",

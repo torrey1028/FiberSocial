@@ -34,7 +34,7 @@ class FeedRepositoryTest {
         topicId: Long = 100L,
         imagesCount: Int = 0,
         sticky: Boolean = false,
-        repliedAt: String? = "2024-01-15",
+        repliedAt: String? = "2024/01/15 00:00:00 +0000",
         summary: String? = "Body text",
         postsCount: Int = 2,
         lastRead: Int = 0,
@@ -214,12 +214,12 @@ class FeedRepositoryTest {
         val repo = repoWithRoute { path ->
             when {
                 path.contains("/forums/") -> topicsJson(100L)
-                path.contains("/topics/") -> topicDetailJson(100L, createdAt = "2024-01-01")
+                path.contains("/topics/") -> topicDetailJson(100L, createdAt = "2024/01/01 00:00:00 +0000")
                 else -> error("Unexpected: $path")
             }
         }
         val item = repo.singlePageItems().single()
-        assertEquals("2024-01-01", item.createdAt)
+        assertEquals("2024/01/01 00:00:00 +0000", item.createdAt)
     }
 
     @Test
@@ -271,13 +271,28 @@ class FeedRepositoryTest {
         val repo = repoWithRoute { path ->
             when {
                 path.contains("/forums/") -> topicsJson(100L, 101L)
-                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = "2024-01-10")
-                path.contains("/topics/101") -> topicDetailJson(101L, repliedAt = "2024-01-20")
+                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = "2024/01/10 00:00:00 +0000")
+                path.contains("/topics/101") -> topicDetailJson(101L, repliedAt = "2024/01/20 00:00:00 +0000")
                 else -> error("Unexpected: $path")
             }
         }
         val items = repo.singlePageItems()
         assertEquals(listOf(101L, 100L), items.map { it.id })
+    }
+
+    @Test
+    fun `getFeedItemsPage sorts by instant when timestamps carry different offsets`() = runTest {
+        // VM-B10: as raw strings "2024/01/10 23:00:00 -0500" sorts AFTER "2024/01/11 01:00:00 +0000",
+        // but it is the later instant (04:00 UTC on the 11th vs 01:00 UTC).
+        val repo = repoWithRoute { path ->
+            when {
+                path.contains("/forums/") -> topicsJson(100L, 101L)
+                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = "2024/01/11 01:00:00 +0000")
+                path.contains("/topics/101") -> topicDetailJson(101L, repliedAt = "2024/01/10 23:00:00 -0500")
+                else -> error("Unexpected: $path")
+            }
+        }
+        assertEquals(listOf(101L, 100L), repo.singlePageItems().map { it.id })
     }
 
     @Test
@@ -287,8 +302,8 @@ class FeedRepositoryTest {
                 path.contains("/forums/") -> topicsJson(100L, 101L)
                 // The sticky topic's last reply is OLDER than the discussion's,
                 // yet it must still sort first.
-                path.contains("/topics/100") -> topicDetailJson(100L, sticky = true, repliedAt = "2024-01-10")
-                path.contains("/topics/101") -> topicDetailJson(101L, repliedAt = "2024-01-20")
+                path.contains("/topics/100") -> topicDetailJson(100L, sticky = true, repliedAt = "2024/01/10 00:00:00 +0000")
+                path.contains("/topics/101") -> topicDetailJson(101L, repliedAt = "2024/01/20 00:00:00 +0000")
                 else -> error("Unexpected: $path")
             }
         }
@@ -302,8 +317,8 @@ class FeedRepositoryTest {
         val repo = repoWithRoute { path ->
             when {
                 path.contains("/forums/") -> topicsJson(100L, 101L)
-                path.contains("/topics/100") -> topicDetailJson(100L, sticky = true, repliedAt = "2024-01-10")
-                path.contains("/topics/101") -> topicDetailJson(101L, sticky = true, repliedAt = "2024-01-20")
+                path.contains("/topics/100") -> topicDetailJson(100L, sticky = true, repliedAt = "2024/01/10 00:00:00 +0000")
+                path.contains("/topics/101") -> topicDetailJson(101L, sticky = true, repliedAt = "2024/01/20 00:00:00 +0000")
                 else -> error("Unexpected: $path")
             }
         }
@@ -442,9 +457,9 @@ class FeedRepositoryTest {
                     {"id":200,"title":"Topic 200","forum_id":42}
                 ]}"""
                 path.contains("/topics/100") ->
-                    topicDetailJson(100L, sticky = true, repliedAt = "2024-01-10")
+                    topicDetailJson(100L, sticky = true, repliedAt = "2024/01/10 00:00:00 +0000")
                 path.contains("/topics/200") ->
-                    topicDetailJson(200L, repliedAt = "2024-01-20")
+                    topicDetailJson(200L, repliedAt = "2024/01/20 00:00:00 +0000")
                 else -> error("Unexpected: $path")
             }
         }
