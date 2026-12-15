@@ -34,8 +34,9 @@ inputs:
     description: >-
       Cache the Robolectric android-all jars (~/.m2/repository/org/robolectric)
       so test runs stop downloading them from Maven Central (HTTP 429s).
-      "true" restores and saves; "restore-only" restores but never saves (for
-      release workflows); "false" does nothing. Key: OS + every Robolectric
+      "true" restores everywhere and saves only on main (the repo's 10 GB cache
+      budget is nearly full, so PR and tag runs never write entries);
+      "restore-only" never saves; "false" does nothing. Key: OS + every Robolectric
       version + every SDK level the tests ask for.
     required: false
     default: "false"
@@ -43,7 +44,7 @@ inputs:
     description: >-
       Cache the Kotlin/Native toolchain and its dependencies (~/.konan, about
       1 GB) for the macOS jobs. Same "true" / "restore-only" / "false" values
-      as cache-robolectric. Key: OS + CPU + Kotlin version.
+      and main-only saving as cache-robolectric. Key: OS + CPU + Kotlin version.
     required: false
     default: "false"
   ravelry-client-id:
@@ -130,6 +131,9 @@ runs:
     - name: Setup Gradle
       if: inputs.setup-gradle == 'true'
       uses: gradle/actions/setup-gradle@v4
+      with:
+        # Only main writes Gradle caches. PR and tag runs still restore main's.
+        cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
     # Cache keys are computed in the shell so they follow the exact inputs that
     # decide what gets downloaded, not whole build files that change daily.
@@ -154,7 +158,7 @@ runs:
         echo "kotlin=${kotlin:-unknown}" >> "$GITHUB_OUTPUT"
 
     - name: Cache Robolectric jars
-      if: inputs.cache-robolectric == 'true'
+      if: inputs.cache-robolectric == 'true' && github.ref == 'refs/heads/main'
       uses: actions/cache@v4
       with:
         path: ~/.m2/repository/org/robolectric
@@ -162,7 +166,7 @@ runs:
         restore-keys: robolectric-${{ runner.os }}-
 
     - name: Restore Robolectric jars
-      if: inputs.cache-robolectric == 'restore-only'
+      if: inputs.cache-robolectric == 'restore-only' || (inputs.cache-robolectric == 'true' && github.ref != 'refs/heads/main')
       uses: actions/cache/restore@v4
       with:
         path: ~/.m2/repository/org/robolectric
@@ -170,7 +174,7 @@ runs:
         restore-keys: robolectric-${{ runner.os }}-
 
     - name: Cache Kotlin/Native toolchain
-      if: inputs.cache-konan == 'true'
+      if: inputs.cache-konan == 'true' && github.ref == 'refs/heads/main'
       uses: actions/cache@v4
       with:
         path: ~/.konan
@@ -178,7 +182,7 @@ runs:
         restore-keys: konan-${{ runner.os }}-${{ runner.arch }}-
 
     - name: Restore Kotlin/Native toolchain
-      if: inputs.cache-konan == 'restore-only'
+      if: inputs.cache-konan == 'restore-only' || (inputs.cache-konan == 'true' && github.ref != 'refs/heads/main')
       uses: actions/cache/restore@v4
       with:
         path: ~/.konan
