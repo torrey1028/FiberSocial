@@ -5,18 +5,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.profile.LocalProfileOpener
 import org.junit.Assert.assertEquals
@@ -113,11 +114,17 @@ class MessageThreadScreenTest {
         )
         val bubble = compose.onNodeWithTag("MessageReceived-1").getBoundsInRoot()
         val name = compose.onNodeWithText("@bo").getBoundsInRoot()
+        val tapOffset = 60.dp
 
+        // Preconditions: the drawn name is narrower than the tap offset, and the tap point
+        // is still inside the bubble. With a weighted link the slot (and the link) would
+        // reach that point and the tap would open the profile.
+        assertTrue("name must be narrower than the tap offset", name.width < tapOffset)
+        assertTrue("tap point must sit inside the bubble", name.left + tapOffset < bubble.right)
         compose.onNodeWithTag("MessageReceived-1").performTouchInput {
             click(
                 Offset(
-                    (name.right - bubble.left).toPx() + 40.dp.toPx(),
+                    (name.left - bubble.left + tapOffset).toPx(),
                     (name.top - bubble.top).toPx() + (name.height / 2).toPx(),
                 ),
             )

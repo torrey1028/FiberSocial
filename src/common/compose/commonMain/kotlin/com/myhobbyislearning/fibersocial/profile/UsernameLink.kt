@@ -30,10 +30,14 @@ fun UsernameLink(
     overflow: TextOverflow = TextOverflow.Clip,
 ) {
     val opener = LocalProfileOpener.current
-    val clickable = if (opener != null) Modifier.clickable(
+    val clickable = if (opener != null) {
+        Modifier.clickable(
             onClickLabel = "Open profile",
             role = Role.Button,
-        ) { opener(username) } else Modifier
+        ) { opener(username) }
+    } else {
+        Modifier
+    }
     Text(
         text = "@$username",
         modifier = modifier.then(clickable),

@@ -212,9 +212,17 @@ internal fun MessageThreadRow(
             .fillMaxWidth()
             .testTag("MessageThreadRow-${thread.rootId}")
             // The name link is its own accessibility node, so say who the row is with.
+            // A content description replaces the row's text for TalkBack, so it must also
+            // carry the subject, the preview, the time and the unread state.
             .semantics {
                 if (counterpartUsername != null) {
-                    contentDescription = "Conversation with $counterpartUsername"
+                    contentDescription = buildList {
+                        add("Conversation with $counterpartUsername")
+                        add(thread.subject.takeIf { it.isNotBlank() } ?: "(no subject)")
+                        if (preview.isNotEmpty()) add(preview)
+                        add(timestamp)
+                        if (thread.hasUnread) add("Unread messages")
+                    }.joinToString(", ")
                 }
             },
     ) {

@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -15,12 +16,13 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.relativeTimeSince
 import com.myhobbyislearning.fibersocial.profile.LocalProfileOpener
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -132,12 +134,18 @@ class MessagesScreenTest {
         )
         val row = compose.onNodeWithTag("MessageThreadRow-1").getBoundsInRoot()
         val name = compose.onNodeWithText("@bo").getBoundsInRoot()
+        val time = compose.onNodeWithText(relativeTimeSince(1_780_000_000_000), useUnmergedTree = true).getBoundsInRoot()
+        val tapOffset = 60.dp
 
-        // Just right of the name, on the same line, where the weighted slot used to be a link.
+        // Preconditions: the drawn name is narrower than the tap offset, and the tap point
+        // lies inside the slot the name used to fill (between the name and the timestamp).
+        // With a weighted link that slot was all link, so the tap would open the profile.
+        assertTrue("name must be narrower than the tap offset", name.width < tapOffset)
+        assertTrue("tap point must sit before the timestamp", name.left + tapOffset < time.left)
         compose.onNodeWithTag("MessageThreadRow-1").performTouchInput {
             click(
                 Offset(
-                    (name.right - row.left).toPx() + 40.dp.toPx(),
+                    (name.left - row.left + tapOffset).toPx(),
                     (name.top - row.top).toPx() + (name.height / 2).toPx(),
                 ),
             )
@@ -156,7 +164,14 @@ class MessagesScreenTest {
 
         compose.onNodeWithText("@friend")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-        compose.onNodeWithContentDescription("Conversation with friend").assertIsDisplayed()
+        // TalkBack reads the description in place of the row's text, so it must carry the
+        // subject, the preview and the time too.
+        val description = compose.onNodeWithTag("MessageThreadRow-1")
+            .fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString(", ")
+        assertTrue(description, description.startsWith("Conversation with friend"))
+        assertTrue(description, "Yarn talk" in description)
+        assertTrue(description, "Do you have any merino left?" in description)
+        assertTrue(description, relativeTimeSince(1_780_000_000_000) in description)
     }
 
     @Test
