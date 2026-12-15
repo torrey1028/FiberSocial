@@ -85,18 +85,23 @@ class RavelryApiClientTest {
     @Test
     fun `getUserGroups logs a count but not the membership permalinks`() = runTest {
         DebugLog.clear()
-        val client = routingApiClient { path ->
-            when {
-                path.contains("memberships") -> MEMBERSHIPS_HTML
-                path.contains("groups/search") -> GROUPS_JSON
-                else -> """{"groups":[]}"""
+        try {
+            val client = routingApiClient { path ->
+                when {
+                    path.contains("memberships") -> MEMBERSHIPS_HTML
+                    path.contains("groups/search") -> GROUPS_JSON
+                    else -> """{"groups":[]}"""
+                }
             }
+            val groups = client.getUserGroups("yarnie")
+            val log = DebugLog.dump()
+            assertTrue("scraped 1 groups" in log)
+            assertFalse(groups.single().permalink in log)
+            assertFalse("yarnie" in log)
+            assertEquals(1, log.lines().count { it.isNotBlank() })
+        } finally {
+            DebugLog.clear()
         }
-        val groups = client.getUserGroups("yarnie")
-        val log = DebugLog.dump()
-        assertTrue("scraped 1 groups" in log || "scraped" in log)
-        assertFalse(groups.single().permalink in log)
-        DebugLog.clear()
     }
 
     @Test
@@ -2710,27 +2715,9 @@ class RavelryApiClientTest {
     }
 
     @Test
-    fun `createEvent does not write the CSRF token to the debug log`() = runTest {
-        DebugLog.clear()
-        val engine = MockEngine { request ->
-            when (request.url.encodedPath) {
-                "/events" -> respond(
-                    EVENT_CREATE_RESPONSE_HTML,
-                    HttpStatusCode.OK,
-                    headersOf("Content-Type", ContentType.Text.Html.toString()),
-                )
-                else -> respond(
-                    "",
-                    HttpStatusCode.Found,
-                    headersOf(HttpHeaders.Location, "https://www.ravelry.com/events/another-test-event"),
-                )
-            }
-        }
-        htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
-        val log = DebugLog.dump()
-        assertTrue("createEvent" in log)
-        assertFalse("RESPONSE_TOKEN_xyz" in log)
-        DebugLog.clear()
+    fun `redactedPath hides the username in a people path`() {
+        assertEquals("/people/<user>/groups/memberships", redactedPath("/people/yarnie/groups/memberships"))
+        assertEquals("/groups/search.json", redactedPath("/groups/search.json"))
     }
 
     @Test

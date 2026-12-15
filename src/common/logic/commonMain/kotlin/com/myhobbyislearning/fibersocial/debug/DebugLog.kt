@@ -72,10 +72,9 @@ object DebugLog {
  *
  * The release truncation to 120 chars is what hid the tail of Ravelry's OAuth
  * `error_description` (the generic prefix "The error is unrecognizable" fit; the specific
- * suffix naming the actual cause didn't). Debug builds log the whole URL — the only
- * sensitive query value a login-flow URL can carry is the one-time authorization code,
- * which is consumed within seconds of being logged and useless without the app's PKCE
- * verifier and client secret.
+ * suffix naming the actual cause didn't). Debug builds log the whole URL, so never pass
+ * an auth redirect (it carries the one-time authorization code) — use
+ * [describeNavigationForLog] for navigations.
  */
 fun describeUrlForLog(url: String): String =
     if (DebugFlags.debugToolsAvailable) url else url.take(120)

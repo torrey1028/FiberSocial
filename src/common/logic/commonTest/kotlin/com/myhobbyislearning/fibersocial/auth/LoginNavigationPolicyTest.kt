@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import com.myhobbyislearning.fibersocial.debug.DebugLog
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -365,6 +366,11 @@ class LoginNavigationPolicyTest {
     }
 
     @Test
+    fun `an error_code parameter does not count as an authorization code`() {
+        assertTrue("code present=false" in describeNavigationForLog("fibersocial://auth/callback?error_code=7&error=x"))
+    }
+
+    @Test
     fun `an auth redirect without a code is logged as such`() {
         assertTrue("code present=false" in describeNavigationForLog("fibersocial://auth/callback?error=access_denied"))
     }
@@ -376,9 +382,12 @@ class LoginNavigationPolicyTest {
 
     @Test
     fun `an unparseable url is logged to the debug buffer`() {
-        com.myhobbyislearning.fibersocial.debug.DebugLog.clear()
-        assertEquals(null, ravelrySafePath("https://www.ravelry.com:99999999999/"))
-        assertTrue("could not parse" in com.myhobbyislearning.fibersocial.debug.DebugLog.dump())
-        com.myhobbyislearning.fibersocial.debug.DebugLog.clear()
+        DebugLog.clear()
+        try {
+            assertEquals(null, ravelrySafePath("https://www.ravelry.com:99999999999/"))
+            assertTrue("could not parse" in DebugLog.dump())
+        } finally {
+            DebugLog.clear()
+        }
     }
 }

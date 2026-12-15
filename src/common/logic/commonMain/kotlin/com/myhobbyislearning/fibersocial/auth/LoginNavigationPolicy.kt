@@ -166,6 +166,12 @@ fun isSignUpEmailSentPage(url: String): Boolean = ravelrySafePath(url) == "/invi
  * only thing standing in front of that defense. Shared by this policy and both
  * platform navigation handlers so the boundary rule can't drift per-platform.
  */
+fun isAuthRedirect(url: String): Boolean {
+    if (!url.startsWith(RavelryAuthManager.REDIRECT_URI)) return false
+    val rest = url.substring(RavelryAuthManager.REDIRECT_URI.length)
+    return rest.isEmpty() || rest[0] == '?' || rest[0] == '#'
+}
+
 /**
  * One log line for a main-frame navigation. An auth redirect carries the one-time
  * authorization code in its query, so it is described by shape only; every other URL goes
@@ -173,16 +179,10 @@ fun isSignUpEmailSentPage(url: String): Boolean = ravelrySafePath(url) == "/invi
  */
 fun describeNavigationForLog(url: String): String =
     if (isAuthRedirect(url)) {
-        "WebView navigating to the auth redirect (code present=${"code=" in url})"
+        "WebView navigating to the auth redirect (code present=${parseAuthCallback(url) is AuthCallback.Success})"
     } else {
         "WebView navigating to ${describeUrlForLog(url)}"
     }
-
-fun isAuthRedirect(url: String): Boolean {
-    if (!url.startsWith(RavelryAuthManager.REDIRECT_URI)) return false
-    val rest = url.substring(RavelryAuthManager.REDIRECT_URI.length)
-    return rest.isEmpty() || rest[0] == '?' || rest[0] == '#'
-}
 
 /** What the login WebView should do with a proposed main-frame navigation. */
 enum class LoginNavigationDecision {
