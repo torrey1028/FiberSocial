@@ -111,8 +111,10 @@ class AuthRepositoryTest {
         val storage = FakeTokenStorage()
         storage.seedToken(AuthToken("old", "old-refresh", 1L))
         val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val reached = kotlinx.coroutines.CompletableDeferred<Unit>()
         val client = RavelryOAuthClient(
             io.ktor.client.HttpClient(io.ktor.client.engine.mock.MockEngine {
+                reached.complete(Unit)
                 release.await()
                 respond(
                     content = TOKEN_JSON,
@@ -134,7 +136,7 @@ class AuthRepositoryTest {
             refresh.complete(runCatching { repo.refreshToken() })
         }
         // Let the refresh reach the network call, then log out and let it finish.
-        kotlinx.coroutines.delay(100)
+        reached.await()
         repo.logout()
         release.complete(Unit)
         job.join()
