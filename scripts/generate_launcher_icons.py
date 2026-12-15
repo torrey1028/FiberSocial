@@ -36,11 +36,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 LOGO_DIR = REPO_ROOT / "docs" / "design" / "logo"
 ANDROID_RES = REPO_ROOT / "src" / "platform" / "android" / "app" / "src" / "main" / "res"
 ANDROID_DEBUG_RES = REPO_ROOT / "src" / "platform" / "android" / "app" / "src" / "debug" / "res"
-IOS_ASSETS = REPO_ROOT / "src" / "platform" / "ios" / "FiberSocial" / "Assets.xcassets"
 
 # An adaptive icon's foreground layer has to stay inside the mask safe zone, so
-# the art covers ~62 % of the layer rather than filling it. iOS applies no mask
-# but uses the same fraction, so the two platforms' icons read as one size.
+# the art covers ~62 % of the layer rather than filling it.
 SCALE = 0.62
 
 # mdpi's 108 px is the adaptive icon's 108 dp layer at 1x.
@@ -51,7 +49,6 @@ VARIANTS = {
         "source": "FiberSocialLogo_clearbackground.svg",
         "background": "#EEE9FF",
         "android_res": ANDROID_RES,
-        "ios_iconset": "AppIcon.appiconset",
         # The Play Console listing icon is the same flat square at 512 px.
         "playstore_icon": LOGO_DIR / "ic_launcher-playstore.png",
     },
@@ -59,7 +56,6 @@ VARIANTS = {
         "source": "FiberSocialLogo_darkmode.svg",
         "background": "#121212",
         "android_res": ANDROID_DEBUG_RES,
-        "ios_iconset": "AppIconDebug.appiconset",
         "playstore_icon": None,
     },
 }
@@ -70,9 +66,9 @@ def reframe(source: Path, dest: Path, background: str | None) -> None:
 
     The art then lands centered at SCALE of whatever size it is rendered to. A
     full-bleed background rect in the source (the dark-mode SVG has one) is
-    dropped: Android wants a transparent foreground layer, and the flat iOS icon
-    wants its background painted across the *expanded* canvas, not the original
-    frame. `background` paints that expanded rect; None leaves it transparent.
+    dropped: Android wants a transparent foreground layer, and the flat Play
+    Store icon wants its background painted across the *expanded* canvas, not the
+    original frame. `background` paints that expanded rect; None leaves it transparent.
     """
     svg = source.read_text()
 
@@ -215,14 +211,10 @@ def generate(variant: str, work: Path) -> None:
     for density, size in DENSITIES.items():
         render(foreground, spec["android_res"] / f"mipmap-{density}" / "ic_launcher_foreground.png", size)
 
-    # iOS: no layers, one flat 1024 px square with the background baked in.
-    flat = work / f"{variant}-flat.svg"
-    reframe(source, flat, background=spec["background"])
-    ios_icon = IOS_ASSETS / spec["ios_iconset"] / "AppIcon.png"
-    render(flat, ios_icon, 1024)
-    drop_alpha(ios_icon, spec["background"])
-
     if spec["playstore_icon"]:
+        # Flat 512 px square with the background baked in, for the Play listing.
+        flat = work / f"{variant}-flat.svg"
+        reframe(source, flat, background=spec["background"])
         render(flat, spec["playstore_icon"], 512)
         drop_alpha(spec["playstore_icon"], spec["background"])
 
