@@ -1320,10 +1320,10 @@ fun FeedScreen(
     if (threadState != null) {
         MessageThreadScreen(
             state = threadState,
-            // Blank only in the window before the feed has resolved the user, which the
-            // messages list can't be reached in — messageDirection treats it as "everything
-            // received", which mis-styles rather than mis-marks (mark-read already ran).
-            currentUsername = user?.username.orEmpty(),
+            // From the retained ViewModel, not the feed's `user`: the feed reloads after a
+            // rotation, so its user is null for a frame and sent messages looked received
+            // (issue #406).
+            currentUsername = threadState.currentUsername,
             // Read state is already applied by the time this fires: openThread() marked the
             // thread read when it opened it, and updated the list row from the same
             // regrouping, so the row behind is correct the instant it reappears.
