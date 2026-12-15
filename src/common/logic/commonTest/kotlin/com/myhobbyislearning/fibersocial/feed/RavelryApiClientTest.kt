@@ -3411,7 +3411,7 @@ class RavelryApiClientTest {
     }
 
     @Test
-    fun `show, mark read and mark unread get the same sign-in copy`() = runTest {
+    fun `show and mark read and mark unread get the same sign-in copy`() = runTest {
         val client = scope403Client(messageReadScopeBody)
 
         assertFailsWith<MessageReadScopeRequiredException> { client.getMessage(1001L) }
