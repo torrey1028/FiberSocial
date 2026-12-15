@@ -20,9 +20,8 @@ private val WHITESPACE_RUN = Regex("\\s+")
  *
  * ## This REUSES the existing preview machinery rather than adding a flattener
  *
- * Bodies arrive as `content_html` and nothing else: `Message.content` is documented as
- * write-only and its presence on reads is an unresolved ambiguity (see its KDoc), so HTML
- * is the only body we can rely on. That is already a solved problem here —
+ * Bodies arrive as `content_html` and nothing else: Ravelry's `content` is write-only, so
+ * HTML is the only body that exists. That is already a solved problem here —
  * [HtmlPostParser] is the project's single HTML→`PostDocument` converter (adding a second
  * HTML path is an explicit project trap), and [previewInlines] is the existing walker that
  * collapses a document to a compact preview run.
@@ -42,8 +41,8 @@ private val WHITESPACE_RUN = Regex("\\s+")
  * one-line row would otherwise render a ragged gap mid-sentence.
  *
  * @param contentHtml the message's `content_html`, or `null` when the body was not fetched
- *   — the list endpoint's `list` shape omits it, and whether `output_format=full` actually
- *   suppresses that is an unresolved doc ambiguity (see `RavelryApiClient.getMessages`).
+ *   — the list endpoint's `list` shape omits it; `output_format=full` supplies it (see
+ *   `RavelryApiClient.getMessages`).
  *   A row with no preview is a degraded row, never a broken one.
  */
 fun messagePreviewText(contentHtml: String?): String {

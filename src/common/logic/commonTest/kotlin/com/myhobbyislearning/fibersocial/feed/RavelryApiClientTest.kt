@@ -3069,16 +3069,10 @@ class RavelryApiClientTest {
 
     @Test
     fun `getMessages asks for full bodies via output_format and never sends Rails-reserved format`() = runTest {
-        // UNRESOLVED (#366): the docs' parameter table says output_format, their own
-        // example says format. With no live token to settle it we send only the name the
-        // parameter table documents.
-        //
-        // `format` is deliberately NOT sent as a hedge: this API is Rails and every path
-        // ends in .json, where params[:format] is the reserved response-format selector.
-        // The path extension probably wins, but the plausible bad outcome is a 406 on the
-        // whole request — strictly worse than the silent degrade to a body-less list that
-        // the hedge would protect against. This test pins that one-sided choice so a
-        // future "let's send both to be safe" edit has to argue with it first.
+        // #366: the docs' table says output_format, their example says format. A live
+        // check (#474, 2026-08-06) found output_format delivers bodies and format is
+        // silently ignored. `format` is also Rails' reserved response-format selector, so
+        // this pins that it is never sent, hedge or otherwise.
         var url: io.ktor.http.Url? = null
         val client = routingApiClientCapturing(onRequest = { url = it }) { MESSAGES_LIST_JSON }
 
@@ -3142,25 +3136,16 @@ class RavelryApiClientTest {
     }
 
     @Test
-    fun `getMessage decodes a full message that has no plain-text content field`() = runTest {
-        // UNRESOLVED (#366): Ravelry's field table lists only content_html on reads, but
-        // third-party clients mention a plain-text content. The model must decode either
-        // shape, so absence yields null rather than a MissingFieldException — otherwise a
-        // wrong guess would break every message detail fetch.
-        val client = routingApiClient { MESSAGE_FULL_JSON }
-
-        assertNull(client.getMessage(1001L).content)
-    }
-
-    @Test
-    fun `getMessage decodes a full message that does carry plain-text content`() = runTest {
-        // The other half of the same ambiguity: if the field does exist we must keep it,
-        // not drop it on the floor.
+    fun `getMessage ignores a plain-text content key and reads the body from content_html`() = runTest {
+        // #366 / #474: `content` is write-only on Ravelry, so the model has no such field.
+        // If Ravelry ever echoes it, decoding must not fail the whole fetch.
         val client = routingApiClient {
             """{"message":{"id":1001,"content":"Hi!","content_html":"<p>Hi!</p>"}}"""
         }
 
-        assertEquals("Hi!", client.getMessage(1001L).content)
+        val message = client.getMessage(1001L)
+        assertEquals(1001L, message.id)
+        assertEquals("<p>Hi!</p>", message.contentHtml)
     }
 
     @Test
@@ -3669,12 +3654,12 @@ class RavelryApiClientTest {
 
 private val MESSAGES_LIST_JSON = """
 {"messages":[
-  {"id":1001,"subject":"Hello there","message_type_name":"message","read_message":false,
+  {"id":1001,"subject":"Hello there","message_type_name":"simple_message","read_message":false,
    "replied":false,"replied_at":null,"parent_message_id":null,
    "sent_at":"2026/07/18 09:00:00 -0700",
    "sender":{"username":"yarnie","small_photo_url":"https://example.com/y.jpg"},
    "recipient":{"username":"me"}},
-  {"id":1002,"subject":"Hello there","message_type_name":"message","read_message":true,
+  {"id":1002,"subject":"Hello there","message_type_name":"sent_message","read_message":true,
    "replied":false,"parent_message_id":1001,
    "sent_at":"2026/07/18 10:00:00 -0700",
    "sender":{"username":"me"},"recipient":{"username":"yarnie"}}

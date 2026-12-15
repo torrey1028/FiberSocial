@@ -77,9 +77,10 @@ data class KnownMessages(
  * @property subject The message's own subject line.
  * @property preview First line of the body, or empty. Usually empty in practice: the
  *   list shape carries no body and the sync deliberately does not request the `full`
- *   shape (see [com.myhobbyislearning.fibersocial.feed.RavelryApiClient.getMessages]'s
- *   unresolved `output_format` ambiguity). Display copy therefore falls back to the
- *   subject, and previews light up for free if that call ever starts returning bodies.
+ *   shape (`output_format=full`, see
+ *   [com.myhobbyislearning.fibersocial.feed.RavelryApiClient.getMessages]). Display copy
+ *   therefore falls back to the subject, and previews light up if the sync ever asks for
+ *   bodies.
  */
 data class NewMessageNotification(
     val threadRootId: Long,
@@ -251,7 +252,8 @@ private const val PREVIEW_MAX_CHARS = 140
  * line needs no structure, links, or images — only readable text.
  */
 private fun previewOf(message: Message): String {
-    val body = message.content ?: message.contentHtml ?: return ""
+    // `content` is write-only on Ravelry's API; reads carry only `content_html` (#366).
+    val body = message.contentHtml ?: return ""
     val text = body
         .replace(Regex("<br\\s*/?>|</p>|</div>", RegexOption.IGNORE_CASE), " ")
         .replace(Regex("<[^>]*>"), "")

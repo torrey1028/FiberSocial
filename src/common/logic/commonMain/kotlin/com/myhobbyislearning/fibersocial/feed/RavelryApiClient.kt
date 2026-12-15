@@ -1438,34 +1438,14 @@ class RavelryApiClient(
      * `time_` as this endpoint's default too, but we send it explicitly rather than
      * trusting an undefaulted server-side default to stay put.
      *
-     * UNRESOLVED DOC AMBIGUITY (#366) — `output_format` vs `format`. The parameter table
-     * documents `output_format` (accepting `list` / `full`); the worked example directly
-     * beneath it uses `format=full`. Exactly one of them is presumably honoured and we
-     * had no live token to find out which.
-     *
-     * We send ONLY `output_format`, the name the parameter table documents. Sending both
-     * as a hedge was considered and rejected: `format` is not an arbitrary unknown param
-     * that Ravelry would harmlessly ignore. This API is Rails and every path here ends in
-     * `.json`, where `params[:format]` is the RESERVED response-format selector. The path
-     * extension normally wins over the query param, so `?format=full` is probably inert —
-     * but "probably" is the whole problem. The plausible bad outcome is a 406 / unknown-
-     * format error on the entire request, which is strictly worse than the failure we'd
-     * be hedging against (a silent degrade to the body-less `list` shape).
-     *
-     * So the risk is deliberately one-sided: if `output_format` is the wrong name, bodies
-     * come back null and callers fall back to [getMessage], which always returns the full
-     * shape. Nothing errors.
-     *
-     * TO SETTLE IT: one authenticated call with only `output_format=full`, then one with
-     * only `format=full`; whichever response contains `content_html` names the winner.
-     * Note the second experiment may return an HTTP error rather than a body — that is
-     * itself the answer. Then hard-code the winner here and delete this paragraph.
-     *
-     * DO THIS BEFORE a caller sets `full = true` (#370's list-with-previews is the first
-     * one that will want to) — today the branch is unreachable in shipped code.
-     *
-     * Even if [full] is wrong, [getMessage] always returns the full shape, so a detail
-     * screen is never blocked on this question — only a list-with-previews optimisation.
+     * `output_format=full` IS THE REAL PARAMETER, NOT `format` (#366). The docs contradict
+     * themselves: the parameter table says `output_format` (`list` / `full`) while the
+     * worked example uses `format=full`. A live check against a real account on 2026-08-06
+     * (documented in closed PR #474; not re-verifiable until the message-read scope is
+     * requested) found `?output_format=full` returns `content_html` on every message,
+     * while `?format=full` is silently ignored — bodies absent, identical to no parameter.
+     * So we send only `output_format`; `format` is also Rails' reserved response-format
+     * selector (paths end in `.json`), so sending it as a hedge is pointless and risky.
      *
      * @param folder Which box to list. Required by Ravelry; see [MessageFolder].
      * @param page 1-based page number.
@@ -1475,7 +1455,7 @@ class RavelryApiClient(
      *   (the documented truthy value) and OMITTED entirely when false, rather than sent
      *   as `0` — an absent param is unambiguously "no filter" whatever the server's
      *   boolean parsing does with "0"/"false".
-     * @param full When true, request bodies inline with the list. See the ambiguity note.
+     * @param full When true, request bodies inline with the list via `output_format=full`.
      */
     suspend fun getMessages(
         folder: MessageFolder,
@@ -1509,8 +1489,8 @@ class RavelryApiClient(
 
     /**
      * Returns a single private message in its full shape — the only call guaranteed to
-     * carry a body ([Message.contentHtml]), regardless of how the `output_format`
-     * ambiguity on [getMessages] resolves.
+     * carry a body ([Message.contentHtml]), with no `output_format` parameter needed;
+     * the per-message backfill for anything [getMessages] returned body-less.
      *
      * @param messageId Ravelry message ID.
      */
