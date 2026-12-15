@@ -58,6 +58,7 @@ import com.myhobbyislearning.fibersocial.feed.PostBody
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
 import com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp
 import com.myhobbyislearning.fibersocial.feed.relativeTimeSince
+import com.myhobbyislearning.fibersocial.profile.UsernameLink
 import com.myhobbyislearning.fibersocial.ui.UserAvatar
 
 /** Label an outbound message is attributed to, in place of the signed-in user's own name. */
@@ -291,11 +292,12 @@ private fun MessageBubble(
     counterpartName: String?,
 ) {
     val outbound = direction == MessageDirection.OUTBOUND
-    val sender = when {
-        outbound -> SELF_LABEL
+    // Null for "You" and for an unnamed sender: neither is a profile to open (#400).
+    val senderUsername = when {
+        outbound -> null
         !message.sender?.username.isNullOrBlank() -> message.sender!!.username
         !counterpartName.isNullOrBlank() -> counterpartName
-        else -> UNKNOWN_SENDER
+        else -> null
     }
     val timestamp = parseRavelryTimestamp(message.sentAt)
         ?.let { relativeTimeSince(it.toEpochMilliseconds()) }
@@ -329,14 +331,27 @@ private fun MessageBubble(
                         UserAvatar(user = message.sender, size = 24.dp)
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(
-                        text = sender,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
+                    val senderStyle = MaterialTheme.typography.labelLarge
+                        .copy(fontWeight = FontWeight.SemiBold)
+                    if (senderUsername != null) {
+                        // Weight on a wrapper: the link covers only the name (#400).
+                        Box(modifier = Modifier.weight(1f)) {
+                            UsernameLink(
+                                username = senderUsername,
+                                style = senderStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = if (outbound) SELF_LABEL else UNKNOWN_SENDER,
+                            style = senderStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = timestamp,
