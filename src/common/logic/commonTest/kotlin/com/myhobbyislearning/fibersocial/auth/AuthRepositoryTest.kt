@@ -144,4 +144,46 @@ class AuthRepositoryTest {
         assertNull(storage.load())
         assertTrue(refresh.await().exceptionOrNull() is SessionExpiredException)
     }
+
+    @Test
+    fun `a logout on one repository instance is not undone by a refresh on another`() = runTest {
+        // The app builds one AuthRepository per screen model, so logout and refresh run on
+        // different instances over the same storage. Hold the refresh inside its locked
+        // check-then-save, run logout on the other instance, then let the refresh go on.
+        val inner = FakeTokenStorage()
+        inner.seedToken(AuthToken("old", "old-refresh", 1L))
+        val insideLock = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val proceed = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var loads = 0
+        val storage = object : TokenStorage {
+            override suspend fun save(token: AuthToken) = inner.save(token)
+            override suspend fun clear() = inner.clear()
+            override suspend fun load(): AuthToken? {
+                val value = inner.load()
+                // Load 1 is the refresh's own read; load 2 is the check inside the lock.
+                if (++loads == 2) {
+                    insideLock.complete(Unit)
+                    proceed.await()
+                }
+                return value
+            }
+        }
+        val refresher = AuthRepository(mockOAuthClient(TOKEN_JSON), storage)
+        val loggerOut = AuthRepository(mockOAuthClient(TOKEN_JSON), storage)
+
+        val refresh = launch(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { refresher.refreshToken() }
+        }
+        insideLock.await()
+        val logout = launch(kotlinx.coroutines.Dispatchers.Default) { loggerOut.logout() }
+        // Give the logout real time to run if nothing makes it wait for the refresh.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.delay(200)
+        }
+        proceed.complete(Unit)
+        refresh.join()
+        logout.join()
+
+        assertNull(inner.load())
+    }
 }

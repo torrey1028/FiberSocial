@@ -101,9 +101,11 @@ class RavelryOAuthClient(
     private suspend fun HttpResponse.tokenOrThrow(): AuthToken {
         if (!status.isSuccess()) {
             val message = "token endpoint returned ${status.value}: ${bodyAsText().take(200)}"
-            // A 4xx is the server refusing the grant (invalid_grant, invalid_client); a 5xx
-            // is a transient server fault and must not be read as "the session is over".
-            if (status.value in 400..499) throw OAuthRejectedException(status.value, message)
+            // RFC 6749 section 5.2: the token endpoint refuses a grant with 400
+            // (invalid_grant, invalid_request, ...) or 401 (invalid_client). Every other
+            // status (403, 408, 429, 5xx, ...) is a transient or edge fault and must not
+            // be read as "the session is over".
+            if (status.value == 400 || status.value == 401) throw OAuthRejectedException(status.value, message)
             error(message)
         }
         return body<TokenResponse>().toAuthToken()

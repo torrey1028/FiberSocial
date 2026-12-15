@@ -12,7 +12,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
  * boilerplate into one reusable type.
  *
  * @property flow Emits [Unit] on each [signal] call. Each emission is consumed exactly
- *   once — no replay on re-subscription. Repeated signals before collection collapse into one. Collect to navigate to login.
+ *   once — no replay on re-subscription. Repeated signals before collection collapse
+ *   into one. Collect it to navigate to login.
  */
 class SessionExpirySignal {
     private val channel = Channel<Unit>(Channel.CONFLATED)

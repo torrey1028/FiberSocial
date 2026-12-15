@@ -17,9 +17,6 @@ class AuthRepository(
     private val tokenStorage: TokenStorage,
 ) {
 
-    /** Serialises token writes so a refresh that finishes after logout cannot re-save a token. */
-    private val stateMutex = Mutex()
-
     /**
      * Completes the OAuth login flow by exchanging [authCode] for a token and saving it.
      *
@@ -71,4 +68,14 @@ class AuthRepository(
 
     /** Clears all stored credentials, effectively logging the user out. */
     suspend fun logout() = stateMutex.withLock { tokenStorage.clear() }
+
+    private companion object {
+        /**
+         * Serialises token writes. It is shared by every [AuthRepository] instance because
+         * the app builds one per screen model, and the instance that logs out is not the
+         * one that refreshes. The refresh path saves its token only while it holds this
+         * lock, so a logout on any instance cannot be undone by a refresh that finishes later.
+         */
+        val stateMutex = Mutex()
+    }
 }

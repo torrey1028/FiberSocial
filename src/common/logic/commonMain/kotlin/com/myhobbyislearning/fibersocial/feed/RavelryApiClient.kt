@@ -155,7 +155,8 @@ private val TRAILING_DISAMBIGUATOR_REGEX = Regex("""-\d+$""")
  *
  * All API calls use the Bearer token from [TokenStorage]. On a 401/403 response,
  * [refreshToken] is invoked (if provided) and the request is retried once. If the
- * refresh fails or [refreshToken] is null, [SessionExpiredException] is thrown.
+ * token endpoint rejects the refresh, or [refreshToken] is null, [SessionExpiredException]
+ * is thrown. Any other refresh failure (network error, timeout, 5xx) is rethrown as is.
  * Group membership data is obtained by scraping `www.ravelry.com` with the session
  * cookie (also from [TokenStorage]), because Ravelry exposes no API endpoint for
  * listing a user's group memberships.
