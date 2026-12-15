@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.feed.errorApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClientCapturing
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
+import io.ktor.client.engine.mock.respond
 import io.ktor.http.Url
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -158,6 +159,30 @@ class MessagesViewModelTest {
 
         assertIs<MessagesState.Error>(vm.state.value)
     }
+
+    @Test
+    fun `a load refused for a missing message-read scope asks the user to sign in again`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val engine = io.ktor.client.engine.mock.MockEngine {
+                respond(
+                    """{"error":"message-read scope is required for this action"}""",
+                    io.ktor.http.HttpStatusCode.Forbidden,
+                    io.ktor.http.headersOf("Content-Type", io.ktor.http.ContentType.Application.Json.toString()),
+                )
+            }
+            val http = io.ktor.client.HttpClient(engine)
+            val client = com.myhobbyislearning.fibersocial.feed.RavelryApiClient(
+                http,
+                com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage(),
+            )
+            val vm = MessagesViewModel(client, this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+
+            val state = assertIs<MessagesState.Error>(vm.state.value)
+            assertTrue(state.signInAgain)
+            assertTrue(state.message.contains("Sign out and back in"))
+        }
 
     /**
      * Issue #330 in miniature: the events screen's error recovery called a refresh that

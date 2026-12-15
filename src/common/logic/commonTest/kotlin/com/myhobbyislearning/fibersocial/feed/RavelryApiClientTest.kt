@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
+import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.events.EventState
 import com.myhobbyislearning.fibersocial.events.EventVenueException
@@ -3376,6 +3377,75 @@ class RavelryApiClientTest {
         assertTrue(message.contains("signing"), "no re-login cause: $message")
         // It must NOT degrade to the generic path-only text, which tells a user nothing.
         assertFalse(message.contains("Permission denied"))
+    }
+
+    private fun scope403Client(body: String, onRequest: (String) -> Unit = {}): RavelryApiClient {
+        val engine = MockEngine { request ->
+            onRequest(request.url.encodedPath)
+            respond(body, HttpStatusCode.Forbidden, headersOf("Content-Type", ContentType.Application.Json.toString()))
+        }
+        val httpClient = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        return RavelryApiClient(httpClient, FakeFeedTokenStorage())
+    }
+
+    private val messageReadScopeBody = """{"error":"message-read scope is required for this action"}"""
+
+    @Test
+    fun `message list 403 for a missing message-read scope tells the user to sign in again`() = runTest {
+        var refreshCalled = false
+        val client = scope403Client(messageReadScopeBody) { if (it.contains("token")) refreshCalled = true }
+
+        val e = assertFailsWith<MessageReadScopeRequiredException> {
+            client.getMessages(MessageFolder.INBOX)
+        }
+
+        // A 403 is never session expiry (#82): no refresh, and no digits that FeedErrorState matches.
+        assertFalse(refreshCalled)
+        val message = e.message ?: ""
+        assertTrue(message.contains("Sign out and back in"), message)
+        assertFalse(message.contains("Permission denied"))
+        assertFalse(message.contains("403"))
+        assertFalse(message.contains("401"))
+    }
+
+    @Test
+    fun `show, mark read and mark unread get the same sign-in copy`() = runTest {
+        val client = scope403Client(messageReadScopeBody)
+
+        assertFailsWith<MessageReadScopeRequiredException> { client.getMessage(1001L) }
+        assertFailsWith<MessageReadScopeRequiredException> { client.markMessageRead(1001L) }
+        assertFailsWith<MessageReadScopeRequiredException> { client.markMessageUnread(1001L) }
+    }
+
+    @Test
+    fun `a message 403 for another reason stays a plain forbidden error`() = runTest {
+        // Sign-in advice would be wrong here: for example an ownership refusal.
+        val client = scope403Client("""{"error":"You do not have access to this message"}""")
+
+        val e = assertFailsWith<ForbiddenException> { client.getMessage(1001L) }
+
+        assertFalse(e is MessageReadScopeRequiredException)
+        assertTrue((e.message ?: "").contains("Permission denied"))
+    }
+
+    @Test
+    fun `a dead token on a messages call is still session expiry not scope copy`() = runTest {
+        // Both failures are a 403 on the same call. Only the body tells them apart.
+        val engine = MockEngine {
+            respond(
+                "403 Forbidden. OAuth 2 token is not valid.",
+                HttpStatusCode.Forbidden,
+                headersOf("Content-Type", ContentType.Text.Html.toString()),
+            )
+        }
+        val httpClient = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
+
+        assertFailsWith<SessionExpiredException> { client.getMessages(MessageFolder.INBOX) }
     }
 
     @Test

@@ -101,7 +101,11 @@ fun MessagesScreen(
             refreshing = false,
             onRefresh = onRetry,
             modifier = modifier,
-        ) { MessagesErrorState(rawMessage = state.message, onRetry = onRetry) }
+        ) { MessagesErrorState(
+                rawMessage = state.message,
+                signInAgain = state.signInAgain,
+                onRetry = onRetry,
+            ) }
 
         is MessagesState.Loaded -> PullToRefreshBox(
             refreshing = state.refreshing,
@@ -303,12 +307,16 @@ internal fun MessagesErrorState(
     rawMessage: String,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    signInAgain: Boolean = false,
 ) {
     // Mirrors FeedErrorState: an auth-shaped failure gets the "sign in again" wording,
     // everything else the connection wording. Note this is a DISPLAY heuristic on an error
     // string only — a 403 is never treated as session expiry in the data layer (issue #82),
     // where only SessionExpiredException logs the user out.
-    val message = if (rawMessage.contains("403") || rawMessage.contains("401")) {
+    val message = if (signInAgain) {
+        // A stale token scope (#396): the text names the one fix, a new sign-in.
+        rawMessage
+    } else if (rawMessage.contains("403") || rawMessage.contains("401")) {
         "Session expired. Please log out and sign in again."
     } else {
         "Couldn't load your messages. Check your connection and try again."

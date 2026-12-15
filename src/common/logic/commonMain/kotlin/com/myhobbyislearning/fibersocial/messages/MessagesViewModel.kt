@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.messages
 
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
+import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
@@ -74,8 +75,11 @@ sealed class MessagesState {
      * never be left).
      *
      * @property message Human-readable error description.
+     * @property signInAgain True when the token lacks `message-read` (#396). Retry cannot fix
+     *   that, so the screen shows [message] ("sign out and back in") instead of the
+     *   connection copy.
      */
-    data class Error(val message: String) : MessagesState()
+    data class Error(val message: String, val signInAgain: Boolean = false) : MessagesState()
 }
 
 /**
@@ -278,7 +282,10 @@ class MessagesViewModel(
                 throw e
             } catch (e: Exception) {
                 println("FiberSocial: MessagesViewModel.load failed: ${e.message}")
-                MessagesState.Error(e.message ?: "Couldn't load messages")
+                MessagesState.Error(
+                    e.message ?: "Couldn't load messages",
+                    signInAgain = e is MessageReadScopeRequiredException,
+                )
             }
         }
     }

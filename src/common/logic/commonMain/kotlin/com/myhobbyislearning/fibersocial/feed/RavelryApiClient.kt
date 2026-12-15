@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
+import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.fleeksoft.ksoup.Ksoup
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
@@ -202,7 +203,7 @@ class RavelryApiClient(
             // a genuine in-app permission 403 returns. That flavor of 403 is exactly a
             // session expiry, so it's routed through the same refresh-and-retry path as 401.
             if (!isInvalidOAuthTokenBody(bodyText)) {
-                throw ForbiddenException(forbiddenMessage(response))
+                throw ForbiddenException(forbiddenMessage(response), bodyText.take(200))
             }
             return retryAfterAuthFailure(response, block)
         }
@@ -231,7 +232,7 @@ class RavelryApiClient(
             if (isInvalidOAuthTokenBody(retriedBody)) {
                 throw SessionExpiredException("Session expired")
             }
-            throw ForbiddenException(forbiddenMessage(retried))
+            throw ForbiddenException(forbiddenMessage(retried), retriedBody.take(200))
         }
         return retried.bodyAsText()
     }
@@ -1421,9 +1422,12 @@ class RavelryApiClient(
      * Returns one page of the signed-in user's private messages from [folder]
      * (`/messages/list.json`, issue #366, epic #365).
      *
-     * Needs NO extra OAuth scope — reading messages works with ordinary authentication,
-     * so this must not motivate a `SCOPE` change or a forced re-login. (The write half,
-     * issue #367, is the part that needs `message-write`.)
+     * NEEDS THE `message-read` SCOPE (issue #396). Ravelry's docs say message reads need
+     * no scope. They are wrong: without it the API answers 403
+     * `{"error":"message-read scope is required for this action"}`. The scope is in
+     * `RavelryAuthManager.SCOPE`. A token minted before that lacks it. For that token this
+     * throws [MessageReadScopeRequiredException], whose message tells the user to sign out
+     * and back in. (The write half, issue #367, needs `message-write`.)
      *
      * `folder` is REQUIRED by Ravelry; there is no "all messages" listing, so a caller
      * wanting the full picture pages [MessageFolder.INBOX] and [MessageFolder.SENT]
@@ -1464,17 +1468,19 @@ class RavelryApiClient(
         unreadOnly: Boolean = false,
         full: Boolean = false,
     ): MessagesPage {
-        val raw = authenticatedRequest {
-            httpClient.get("$BASE_URL/messages/list.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                url.parameters.apply {
-                    append("folder", folder.wireName)
-                    append("sort", "time_")
-                    append("page", page.toString())
-                    append("page_size", pageSize.toString())
-                    if (unreadOnly) append("unread_only", "1")
-                    // Only `output_format` — NOT `format`, which is Rails-reserved. See KDoc.
-                    if (full) append("output_format", "full")
+        val raw = withMessageReadScopeMessage {
+            authenticatedRequest {
+                httpClient.get("$BASE_URL/messages/list.json") {
+                    header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
+                    url.parameters.apply {
+                        append("folder", folder.wireName)
+                        append("sort", "time_")
+                        append("page", page.toString())
+                        append("page_size", pageSize.toString())
+                        if (unreadOnly) append("unread_only", "1")
+                        // Only `output_format` — NOT `format`, which is Rails-reserved. See KDoc.
+                        if (full) append("output_format", "full")
+                    }
                 }
             }
         }
@@ -1495,9 +1501,11 @@ class RavelryApiClient(
      * @param messageId Ravelry message ID.
      */
     suspend fun getMessage(messageId: Long): Message {
-        val raw = authenticatedRequest {
-            httpClient.get("$BASE_URL/messages/$messageId.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
+        val raw = withMessageReadScopeMessage {
+            authenticatedRequest {
+                httpClient.get("$BASE_URL/messages/$messageId.json") {
+                    header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
+                }
             }
         }
         return lenientJson.decodeFromString<MessageResponse>(raw).message
@@ -1516,9 +1524,11 @@ class RavelryApiClient(
      * @param messageId Ravelry message ID.
      */
     suspend fun markMessageRead(messageId: Long) {
-        authenticatedRequest {
-            httpClient.post("$BASE_URL/messages/$messageId/mark_read.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
+        withMessageReadScopeMessage {
+            authenticatedRequest {
+                httpClient.post("$BASE_URL/messages/$messageId/mark_read.json") {
+                    header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
+                }
             }
         }
     }
@@ -1530,9 +1540,11 @@ class RavelryApiClient(
      * @param messageId Ravelry message ID.
      */
     suspend fun markMessageUnread(messageId: Long) {
-        authenticatedRequest {
-            httpClient.post("$BASE_URL/messages/$messageId/mark_unread.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
+        withMessageReadScopeMessage {
+            authenticatedRequest {
+                httpClient.post("$BASE_URL/messages/$messageId/mark_unread.json") {
+                    header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
+                }
             }
         }
     }
@@ -1712,6 +1724,33 @@ class RavelryApiClient(
             // a bug report whether create or reply was refused.
             println("FiberSocial: messaging forbidden — ${e.message}")
             throw ForbiddenException(messagingForbiddenMessage())
+        }
+
+    /**
+     * Turns Ravelry's "message-read scope is required" 403 into
+     * [MessageReadScopeRequiredException], whose copy tells the user to sign out and back in
+     * (#396). Used by every message call that reads or marks: list, show, mark_read,
+     * mark_unread.
+     *
+     * Only that exact refusal is translated. The 403 body names the missing scope, so a
+     * 403 for another reason (for example an ownership refusal) stays a plain
+     * [ForbiddenException]. Sign-in advice would be wrong for it.
+     *
+     * The fix is a new sign-in, not a refresh. Ravelry fixes the scopes when it issues a
+     * token. The copy has no "403"/"401" digits, because `FeedErrorState` matches those to
+     * show the session-expired UI. A dead token is a different failure. It arrives as
+     * [SessionExpiredException], which this catch does not touch.
+     */
+    private suspend fun <T> withMessageReadScopeMessage(block: suspend () -> T): T =
+        try {
+            block()
+        } catch (e: ForbiddenException) {
+            if (e.responseBody?.contains("message-read scope", ignoreCase = true) != true) throw e
+            println("FiberSocial: message read needs message-read scope — ${e.message}")
+            throw MessageReadScopeRequiredException(
+                "Your sign-in predates FiberSocial's permission to read your Ravelry " +
+                    "messages. Sign out and back in to fix it.",
+            )
         }
 
     private fun messagingForbiddenMessage(): String =
