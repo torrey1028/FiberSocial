@@ -110,13 +110,11 @@ Anyone can test with a **free Apple ID** and the **TestFlight app** — no paid
 Developer account required (that's only for whoever uploads). Every build goes
 to App Store Connect first; "internal" vs "external" is chosen there.
 
-Prospective testers sign up via the shared cross-platform form (root
-`README.md`'s **Become a tester** section):
-<https://forms.gle/FrQp4SMwbSVEj76o9> — it collects the Apple ID email needed
-to send the invite.
+The public tester sign-up is closed now that the app is on the App Store;
+QA testers are added directly by Apple ID.
 
 - **Internal** (no App Review, ≤100): testers must be members of the App Store
-  Connect team. Add each Apple ID from the form responses under **Users and
+  Connect team. Add each tester's Apple ID under **Users and
   Access**, then add them to the Internal Testing group. Trade-off: internal
   testers get a role (some visibility) in the App Store Connect account.
   Available minutes after a build finishes processing.
@@ -131,7 +129,7 @@ the 100 internal cap is concurrent, not cumulative.
 
 **Contacting testers:** App Store Connect has no "email your testers" tool —
 only Apple's own invite / build-available notifications go out. To reach
-testers directly, use the emails collected via the sign-up form and send from
+testers directly, use the testers' Apple ID emails and send from
 your own account (especially external public-link testers, whose emails you
 otherwise never see).
 
