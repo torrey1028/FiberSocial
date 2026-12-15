@@ -176,7 +176,7 @@ fun topicDetailJson(
     id: Long,
     imagesCount: Int = 0,
     sticky: Boolean = false,
-    repliedAt: String? = "2024-01-${(id % 28 + 1).toString().padStart(2, '0')}",
+    repliedAt: String? = "2024/01/${(id % 28 + 1).toString().padStart(2, '0')} 00:00:00 +0000",
     createdAt: String? = null,
     summary: String? = "Summary for topic $id",
     postsCount: Int = 2,

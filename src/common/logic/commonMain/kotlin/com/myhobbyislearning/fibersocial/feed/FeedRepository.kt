@@ -338,7 +338,7 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
             // No sticky-first here: sticky means "pinned in its own forum", which is
             // meaningless in a cross-group list — pure recency is the order that makes
             // sense for "what did I post in lately".
-            .sortedByDescending { it.lastPostAt }
+            .sortedByDescending { parseRavelryTimestamp(it.lastPostAt)?.toEpochMilliseconds() ?: Long.MIN_VALUE }
         FeedItemsPage(items = items, hasMore = topicsPage.hasMore)
     }
 
@@ -359,7 +359,7 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
             .awaitAll()
             .sortedWith(
                 compareByDescending<FeedItem> { it.sticky }
-                    .thenByDescending { it.lastPostAt },
+                    .thenByDescending { parseRavelryTimestamp(it.lastPostAt)?.toEpochMilliseconds() ?: Long.MIN_VALUE },
             )
         return FeedItemsPage(items = items, hasMore = topicsPage.hasMore)
     }
