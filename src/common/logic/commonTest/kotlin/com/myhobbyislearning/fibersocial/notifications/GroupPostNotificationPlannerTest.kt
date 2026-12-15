@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,6 +24,7 @@ private fun topic(
     hour: Int = 0,
     postsCount: Int = 10,
     lastRead: Int = 0,
+    starter: String? = null,
 ) = Topic(
     id = id,
     title = "Topic $id",
@@ -30,6 +32,7 @@ private fun topic(
     postsCount = postsCount,
     lastRead = lastRead,
     repliedAt = repliedAt(day, hour),
+    createdByUser = starter?.let { RavelryUser(username = it) },
 )
 
 /** Epoch millis of the timestamp [topic] builds, for asserting on the persisted mark. */
@@ -191,6 +194,79 @@ class GroupPostsNotificationPlannerTest {
             nowMs = NOW_MS,
         )
         assertEquals(other, plan.newKnownGroups.getValue(77L))
+    }
+    @Test
+    fun `a topic started by a blocked user stays quiet but still advances the mark`() {
+        val plan = GroupPostsNotificationPlanner.plan(
+            knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1)),
+            snapshots = listOf(
+                GroupTopicsSnapshot(
+                    GROUP,
+                    listOf(
+                        topic(1L, day = 2, hour = 6, starter = "Troll"),
+                        topic(2L, day = 2, hour = 5, starter = "friend"),
+                    ),
+                ),
+            ),
+            nowMs = NOW_MS,
+            // Case-insensitive, like every other blocked-user check.
+            blockedUsernames = setOf("troll"),
+        )
+        assertEquals(listOf("Topic 2"), plan.notifications.single().topicTitles)
+        assertEquals(repliedAtMs(2, 6), plan.newKnownGroups.getValue(GROUP.id).latestActivityMs)
+    }
+
+    @Test
+    fun `a group whose only fresh topic is blocked posts nothing`() {
+        val plan = GroupPostsNotificationPlanner.plan(
+            knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1)),
+            snapshots = listOf(GroupTopicsSnapshot(GROUP, listOf(topic(1L, day = 2, hour = 6, starter = "troll")))),
+            nowMs = NOW_MS,
+            blockedUsernames = setOf("troll"),
+        )
+        assertTrue(plan.notifications.isEmpty())
+    }
+
+    @Test
+    fun `a topic that already fired a reply notification is not announced twice`() {
+        val plan = GroupPostsNotificationPlanner.plan(
+            knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1)),
+            snapshots = listOf(
+                GroupTopicsSnapshot(
+                    GROUP,
+                    listOf(topic(1L, day = 2, hour = 6), topic(2L, day = 2, hour = 5)),
+                ),
+            ),
+            nowMs = NOW_MS,
+            alreadyNotifiedTopics = setOf(1L),
+        )
+        assertEquals(listOf("Topic 2"), plan.notifications.single().topicTitles)
+        assertEquals(repliedAtMs(2, 6), plan.newKnownGroups.getValue(GROUP.id).latestActivityMs)
+    }
+
+    @Test
+    fun `a mark for a group no longer subscribed is dropped so resubscribing re-seeds`() {
+        val stale = KnownGroupPosts(repliedAtMs(1, 0), NOW_MS - 1000)
+        val plan = GroupPostsNotificationPlanner.plan(
+            knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1), 77L to stale),
+            snapshots = listOf(GroupTopicsSnapshot(GROUP, listOf(topic(1L, day = 2, hour = 6)))),
+            nowMs = NOW_MS,
+            subscribedGroupIds = setOf(GROUP.id),
+        )
+        assertTrue(77L !in plan.newKnownGroups)
+        assertTrue(GROUP.id in plan.newKnownGroups)
+    }
+
+    @Test
+    fun `a subscribed group whose fetch failed keeps its mark`() {
+        val prior = KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1000)
+        val plan = GroupPostsNotificationPlanner.plan(
+            knownGroups = mapOf(GROUP.id to prior),
+            snapshots = emptyList(),
+            nowMs = NOW_MS,
+            subscribedGroupIds = setOf(GROUP.id),
+        )
+        assertEquals(prior, plan.newKnownGroups[GROUP.id])
     }
 }
 

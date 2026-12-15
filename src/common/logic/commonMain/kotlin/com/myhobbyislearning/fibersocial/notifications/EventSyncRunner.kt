@@ -3,7 +3,9 @@ package com.myhobbyislearning.fibersocial.notifications
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.events.GroupEvent
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.UserGroupsResult
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
+import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -27,6 +29,8 @@ class EventSyncRunner(
     private val settingsStore: NotificationSettingsStore,
     private val mutedTopicsStore: MutedTopicsStore = MutedTopicsStore.EMPTY,
     private val subscribedGroupsStore: SubscribedGroupsStore = SubscribedGroupsStore.EMPTY,
+    // Local blocked-users list (issue #410); null for callers that don't wire it.
+    private val blockedUsersStore: BlockedUsersStore? = null,
 ) {
 
     // Background sync fans out one request per group plus one per saved event; a user
@@ -88,14 +92,13 @@ class EventSyncRunner(
         // what decides whether the leg has any work at all — subscription is opt-in and
         // starts empty, and an empty set must not make the sync fetch a groups list it has
         // no use for. The store read itself is local.
-        val subscribedGroupIds = if (settings.groupPostsEnabled) {
-            // The sync owns its own store instance, so its StateFlow starts empty and this
-            // load() IS the read (the UI's shared instance is a different object).
-            subscribedGroupsStore.load()
-            subscribedGroupsStore.subscribedGroupIds.value
-        } else {
-            emptySet()
-        }
+        // The sync owns its own store instance, so its StateFlow starts empty and this
+        // load() IS the read (the UI's shared instance is a different object). Loaded even
+        // when the kind is off: the mute prune below needs to know whether ANY
+        // subscription exists, so a toggle-off cycle can't prune a muted group topic.
+        subscribedGroupsStore.load()
+        val storedSubscriptions = subscribedGroupsStore.subscribedGroupIds.value
+        val subscribedGroupIds = if (settings.groupPostsEnabled) storedSubscriptions else emptySet()
         val groupPostsWanted = subscribedGroupIds.isNotEmpty()
 
         // The signed-in user is needed by two independent things: group membership (for
@@ -114,11 +117,12 @@ class EventSyncRunner(
         val groupsWanted = settings.newGroupEventsEnabled ||
             settings.topicRepliesEnabled ||
             groupPostsWanted
-        val groups = if (currentUser != null && groupsWanted) {
-            apiClient.getUserGroups(currentUser.username)
+        val userGroups = if (currentUser != null && groupsWanted) {
+            apiClient.getUserGroupsResult(currentUser.username)
         } else {
-            emptyList()
+            UserGroupsResult(emptyList(), complete = true)
         }
+        val groups = userGroups.groups
         val upcoming: List<GroupEvent> = if (settings.newGroupEventsEnabled) {
             groups
                 .map { group ->
@@ -205,13 +209,15 @@ class EventSyncRunner(
             // that snapshot and this write is intersected against the fresh value, not
             // clobbered by it.
             //
-            // Topics seen in this cycle's subscribed-group pages count as "still tracked"
-            // too: a topic the user muted but never posted in is invisible to knownTopics,
-            // and pruning its mute would quietly un-silence it on the group-posts leg.
-            val stillSeen = plan.newKnownTopics.keys + groupSnapshots.flatMap { snapshot ->
-                snapshot.topics.map { it.id }
+            // Skipped while any group is subscribed: a topic muted from a group's forum
+            // is invisible to knownTopics unless the user posted in it, and the only other
+            // evidence of it still being around is one 10-topic page per group — a busy
+            // group pushes a quiet muted topic off that page, so intersecting against it
+            // would drop the mute and the topic would notify again. Mutes are a handful of
+            // ids the user set explicitly, so leaving them is cheaper than guessing.
+            if (storedSubscriptions.isEmpty()) {
+                mutedTopicsStore.mutate { it.intersect(plan.newKnownTopics.keys) }
             }
-            mutedTopicsStore.mutate { it.intersect(stillSeen) }
             plan
         } else {
             // Cleared, not frozen: re-enabling then re-seeds silently (see sync()'s doc).
@@ -236,14 +242,24 @@ class EventSyncRunner(
         val groupPostsPlan = if (settings.groupPostsEnabled) {
             // Subscriptions to groups the user has left are dropped here, the same way
             // stale mutes are above: the drawer no longer offers a control to unsubscribe
-            // with, so nothing else ever would. Only when the groups list was actually
-            // fetched — pruning against an empty list would wipe every subscription.
-            if (groups.isNotEmpty()) subscribedGroupsStore.retainAll(groups.map { it.id }.toSet())
+            // with, so nothing else ever would. Only against a COMPLETE membership list:
+            // a group whose lookup failed (429/500) is absent from [groups] just as a left
+            // group is, and pruning on that would silently delete a live subscription.
+            // An incomplete cycle simply prunes nothing; the next healthy one does.
+            if (userGroups.complete && groups.isNotEmpty()) {
+                subscribedGroupsStore.retainAll(groups.map { it.id }.toSet())
+            }
+            // Read here (not at the top) so the store is touched only when this leg runs.
+            blockedUsersStore?.load()
+            val blockedUsernames = blockedUsersStore?.blockedUsernames?.value.orEmpty()
             GroupPostsNotificationPlanner.plan(
                 knownGroups = state?.knownGroups,
                 snapshots = groupSnapshots,
                 nowMs = now.toEpochMilliseconds(),
                 mutedTopics = mutedTopics,
+                subscribedGroupIds = subscribedGroupIds,
+                blockedUsernames = blockedUsernames,
+                alreadyNotifiedTopics = myPostsPlan.notifications.mapTo(mutableSetOf()) { it.topicId },
             )
         } else {
             // Cleared, not frozen — same re-enable-seeds-silently rule as the other kinds.

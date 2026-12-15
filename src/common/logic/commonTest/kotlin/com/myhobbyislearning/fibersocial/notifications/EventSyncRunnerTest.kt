@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -54,6 +55,13 @@ private class InMemoryMutedTopicsStore(initial: Set<Long> = emptySet()) : MutedT
         if (updated != muted) save(updated)
         return updated
     }
+}
+
+private class InMemoryBlockedUsersStore(initial: Set<String> = emptySet()) : BlockedUsersStore {
+    override val blockedUsernames: StateFlow<Set<String>> = MutableStateFlow(initial)
+    override suspend fun load() = Unit
+    override suspend fun block(username: String) = Unit
+    override suspend fun unblock(username: String) = Unit
 }
 
 private class InMemorySubscribedGroupsStore(initial: Set<Long> = emptySet()) : SubscribedGroupsStore {
@@ -810,5 +818,140 @@ class EventSyncRunnerTest {
         ).sync(NOW, ZONE)
 
         assertEquals(setOf(800L), muted.muted)
+    }
+
+    // --- Review fixes on #514 ---
+
+    /**
+     * A two-group fixture: group 1 (forum 9) and group 2 (forum 10, permalink
+     * `second-group`). [searchFails] decides, per group-search query, whether Ravelry
+     * answers 429 — which `getGroup` swallows to null, indistinguishable from "no such
+     * group". [topics] is the JSON body of group `forumId`'s topic page.
+     */
+    private fun twoGroupClient(
+        searchFails: (String) -> Boolean = { false },
+        topics: (Long) -> String = { """{"topics":[]}""" },
+    ): RavelryApiClient {
+        val engine = MockEngine { request ->
+            val path = request.url.encodedPath
+            if (path.contains("groups/search") && searchFails(request.url.parameters["query"].orEmpty())) {
+                return@MockEngine respond("slow down", HttpStatusCode.TooManyRequests, headersOf("Content-Type", "text/plain"))
+            }
+            val (body, type) = when {
+                path.contains("/topics.json") ->
+                    topics(path.substringAfter("/forums/").substringBefore("/").toLong()) to ContentType.Application.Json
+                path.contains("filtered_topics") -> """{"topics":[]}""" to ContentType.Application.Json
+                path.contains("/messages/list") -> """{"messages":[]}""" to ContentType.Application.Json
+                path.contains("current_user") -> """{"user":{"username":"yarnie"}}""" to ContentType.Application.Json
+                path.contains("memberships") ->
+                    """<a href="https://www.ravelry.com/groups/kirkland-fiber-arts-circle-2">K</a>
+                       <a href="https://www.ravelry.com/groups/second-group">S</a>""" to ContentType.Text.Html
+                path.contains("groups/search") ->
+                    """{"groups":[
+                        {"id":1,"name":"Kirkland Fiber Arts Circle","permalink":"kirkland-fiber-arts-circle-2","forum_id":9},
+                        {"id":2,"name":"Second Group","permalink":"second-group","forum_id":10}]}""" to ContentType.Application.Json
+                path.endsWith("/events/saved") -> """<div class="event_list"></div>""" to ContentType.Text.Html
+                path.contains("/groups/") -> """<div id="upcoming_events"></div>""" to ContentType.Text.Html
+                else -> error("Unexpected path: $path")
+            }
+            respond(body, HttpStatusCode.OK, headersOf("Content-Type", type.toString()))
+        }
+        val client = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        return RavelryApiClient(client, FakeFeedTokenStorage())
+    }
+
+    @Test
+    fun `a transient group lookup failure does not delete a live subscription`() = runTest {
+        // Group 2's search 429s, so it is missing from the resolved groups exactly as a
+        // left group would be. Pruning against that list used to delete the subscription.
+        val subscribed = InMemorySubscribedGroupsStore(setOf(1L, 2L))
+        EventSyncRunner(
+            twoGroupClient(searchFails = { "second" in it }),
+            InMemoryStateStore(),
+            InMemorySettingsStore(),
+            subscribedGroupsStore = subscribed,
+        ).sync(NOW, ZONE)
+
+        assertEquals(setOf(1L, 2L), subscribed.subscribedGroupIds.value)
+    }
+
+    @Test
+    fun `a subscription to a left group is still dropped when every lookup succeeds`() = runTest {
+        val subscribed = InMemorySubscribedGroupsStore(setOf(1L, 2L, 77L))
+        EventSyncRunner(
+            twoGroupClient(),
+            InMemoryStateStore(),
+            InMemorySettingsStore(),
+            subscribedGroupsStore = subscribed,
+        ).sync(NOW, ZONE)
+
+        assertEquals(setOf(1L, 2L), subscribed.subscribedGroupIds.value)
+    }
+
+    @Test
+    fun `a mute survives when its topic falls off the subscribed group's page`() = runTest {
+        // Topic 800 is muted but the page the sync reads only holds newer topics.
+        val muted = InMemoryMutedTopicsStore(setOf(800L))
+        EventSyncRunner(
+            twoGroupClient(topics = {
+                """{"topics":[{"id":900,"title":"Newer","forum_id":9,"forum_posts_count":3,
+                    "replied_at":"2026/07/02 06:00:00 +0000"}]}"""
+            }),
+            InMemoryStateStore(),
+            InMemorySettingsStore(),
+            muted,
+            InMemorySubscribedGroupsStore(setOf(1L)),
+        ).sync(NOW, ZONE)
+
+        assertEquals(setOf(800L), muted.muted)
+    }
+
+    @Test
+    fun `unsubscribing then resubscribing seeds silently instead of announcing the backlog`() = runTest {
+        var repliedAt = "2026/07/02 06:00:00 +0000"
+        val topics = { _: Long ->
+            """{"topics":[{"id":800,"title":"Yarn swap","forum_id":9,"forum_posts_count":12,
+                "replied_at":"$repliedAt"}]}"""
+        }
+        val subscribed = InMemorySubscribedGroupsStore(setOf(1L))
+        val store = InMemoryStateStore()
+        val runner = EventSyncRunner(
+            twoGroupClient(topics = topics), store, InMemorySettingsStore(), subscribedGroupsStore = subscribed,
+        )
+        runner.sync(NOW, ZONE)
+        assertTrue(1L in store.load()!!.knownGroups)
+
+        subscribed.setSubscribed(1L, false)
+        val whileOff = runner.sync(NOW, ZONE)
+        assertTrue(whileOff.newState.knownGroups.isEmpty())
+
+        // Weeks of posts later, the user subscribes again.
+        repliedAt = "2026/07/03 06:00:00 +0000"
+        subscribed.setSubscribed(1L, true)
+        val resubscribed = runner.sync(NOW, ZONE)
+        assertTrue(resubscribed.newGroupPostsNotifications.isEmpty())
+        assertTrue(1L in resubscribed.newState.knownGroups)
+    }
+
+    @Test
+    fun `a blocked user's topic does not notify on the group leg`() = runTest {
+        var repliedAt = "2026/07/02 06:00:00 +0000"
+        val topics = { _: Long ->
+            """{"topics":[{"id":800,"title":"Rude title","forum_id":9,"forum_posts_count":12,
+                "replied_at":"$repliedAt","created_by_user":{"username":"Troll"}}]}"""
+        }
+        val runner = EventSyncRunner(
+            twoGroupClient(topics = topics),
+            InMemoryStateStore(),
+            InMemorySettingsStore(),
+            subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L)),
+            blockedUsersStore = InMemoryBlockedUsersStore(setOf("troll")),
+        )
+        runner.sync(NOW, ZONE)
+        repliedAt = "2026/07/03 06:00:00 +0000"
+
+        assertTrue(runner.sync(NOW, ZONE).newGroupPostsNotifications.isEmpty())
     }
 }

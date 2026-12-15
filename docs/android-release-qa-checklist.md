@@ -26,8 +26,10 @@ they can't cover: does it actually behave right on a device.
 - [ ] New-post/reply notification arrives and tapping it opens the right topic
 - [ ] Notification settings toggles (e.g. "New messages") take effect
 - [ ] With "New posts in subscribed groups" on, the bell FAB appears on a group's feed;
-      subscribing to a busy group produces a "New posts in <group>" notification
-      on the next sync, and tapping it selects that group. Turning the setting
+      the first sync after subscribing only seeds state and posts nothing (no
+      backlog). Once a new post lands after that sync, the next sync produces a
+      "New posts in <group>" notification, and tapping it selects that group.
+      Turning the setting
       off hides the bell again.
 
 ## Anything changed since the last release

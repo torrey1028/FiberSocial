@@ -30,8 +30,10 @@ device-only.
       trigger: have another account add an event, then reopen the app
 - [ ] Group-posts subscriptions (#510): with "New posts in subscribed groups" on in
       Settings, the bell FAB shows above the calendar on a group's feed; tap to
-      subscribe (it fills in). After a new post lands in that group, the next
-      foreground sync posts "New posts in <group>", and tapping it selects that
+      subscribe (it fills in). The first sync after subscribing only SEEDS state
+      and posts nothing (no backlog); after a new post lands in that group
+      following that sync, the next foreground sync posts "New posts in <group>",
+      and tapping it selects that
       group's feed. Subscription survives a relaunch; the bell disappears when
       the settings toggle is turned off.
 

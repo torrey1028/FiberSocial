@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
+import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_STORE_NAME
 import com.myhobbyislearning.fibersocial.app.ravelryClientId
 import com.myhobbyislearning.fibersocial.app.ravelryClientSecret
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
@@ -88,6 +90,7 @@ object EventSync {
                 KeyValueNotificationSettingsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_SETTINGS_STORE_NAME)),
                 KeyValueMutedTopicsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
                 KeyValueSubscribedGroupsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
+                KeyValueBlockedUsersStore(NsUserDefaultsKeyValueStore(BLOCKED_USERS_STORE_NAME)),
             )
             val plan = runner.sync(Clock.System.now(), TimeZone.currentSystemDefault())
             apply(plan)

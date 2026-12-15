@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.notifications
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp
+import com.myhobbyislearning.fibersocial.moderation.containsUsername
 import kotlin.time.Duration.Companion.days
 import kotlinx.serialization.Serializable
 
@@ -100,12 +101,27 @@ object GroupPostsNotificationPlanner {
      *   topic must not shout through a different leg than the one it was muted from. Its
      *   replies still advance the group's mark, so unmuting measures from now rather than
      *   replaying the backlog.
+     * @param subscribedGroupIds The groups currently subscribed to. A mark for any other
+     *   group is dropped immediately, so unsubscribing and later resubscribing re-seeds
+     *   silently ("from now on") instead of comparing against a weeks-old mark and
+     *   announcing the whole backlog. Null (no subscription info) falls back to age-based
+     *   pruning alone.
+     * @param blockedUsernames Usernames the user blocked (issue #410). A blocked user's
+     *   topic must not put its title on a lock-screen banner; the topic list already
+     *   carries its starter, so this costs no extra request. Like a muted topic, it still
+     *   advances the group's mark so unblocking doesn't replay the backlog.
+     * @param alreadyNotifiedTopics Topics that fired a reply notification this same cycle.
+     *   One topic must not buzz twice (the reply banner is the more specific one), so they
+     *   are left out here; they still advance the group's mark.
      */
     fun plan(
         knownGroups: Map<Long, KnownGroupPosts>?,
         snapshots: List<GroupTopicsSnapshot>,
         nowMs: Long,
         mutedTopics: Set<Long> = emptySet(),
+        subscribedGroupIds: Set<Long>? = null,
+        blockedUsernames: Set<String> = emptySet(),
+        alreadyNotifiedTopics: Set<Long> = emptySet(),
     ): GroupPostsPlan {
         val known = knownGroups ?: emptyMap()
         val notifications = mutableListOf<NewGroupPostsNotification>()
@@ -131,7 +147,9 @@ object GroupPostsNotificationPlanner {
                 .filter { (topic, repliedAtMs) ->
                     repliedAtMs > prior.latestActivityMs &&
                         topic.postsCount > topic.lastRead &&
-                        topic.id !in mutedTopics
+                        topic.id !in mutedTopics &&
+                        topic.id !in alreadyNotifiedTopics &&
+                        !blockedUsernames.containsUsername(topic.createdByUser?.username)
                 }
                 .sortedByDescending { it.second }
                 .map { it.first.title }
@@ -144,9 +162,14 @@ object GroupPostsNotificationPlanner {
             }
         }
 
-        // Groups that stopped being scanned (unsubscribed, or left) age out rather than
-        // accumulating forever; one that comes back re-seeds silently.
-        val retained = known.filterValues { nowMs - it.lastSeenMs < KNOWN_GROUP_RETENTION.inWholeMilliseconds }
+        // Marks for groups no longer subscribed are dropped at once (see [subscribedGroupIds]);
+        // the rest age out after a long absence rather than accumulating forever, and one
+        // that comes back re-seeds silently. A subscribed group whose fetch failed this
+        // cycle keeps its mark, so the next healthy sync compares against the same baseline.
+        val retained = known.filter { (id, mark) ->
+            (subscribedGroupIds == null || id in subscribedGroupIds) &&
+                nowMs - mark.lastSeenMs < KNOWN_GROUP_RETENTION.inWholeMilliseconds
+        }
         return GroupPostsPlan(notifications = notifications, newKnownGroups = retained + marks)
     }
 }
@@ -157,7 +180,7 @@ object GroupPostsNotificationPlanner {
  *
  * The notification ID is the group id folded to an Int; both platforms scope replacement
  * by a group-specific tag/identifier, so a fresh batch for the same group replaces that
- * group's earlier banner with a current count instead of stacking, while different groups
+ * group's earlier banner with the latest summary instead of stacking, while different groups
  * stack. That is the same shape the reply leg uses, and for the same reason: a per-group
  * banner is a running summary, not a log.
  */

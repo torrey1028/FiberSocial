@@ -10,6 +10,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.Constraints
+import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
+import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_PREFS_NAME
 import com.myhobbyislearning.fibersocial.BuildConfig
 import kotlinx.coroutines.CancellationException
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
@@ -62,6 +64,7 @@ class EventSyncWorker(
                 KeyValueSubscribedGroupsStore(
                     plainKeyValueStore(applicationContext, NOTIFICATION_STATE_PREFS_NAME),
                 ),
+                KeyValueBlockedUsersStore(plainKeyValueStore(applicationContext, BLOCKED_USERS_PREFS_NAME)),
             )
             val plan = runner.sync(Clock.System.now(), TimeZone.currentSystemDefault())
             apply(plan)
