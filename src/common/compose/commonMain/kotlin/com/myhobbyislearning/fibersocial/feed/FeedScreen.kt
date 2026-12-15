@@ -592,7 +592,7 @@ fun FeedScreen(
     // nothing but that race.
     var notificationSettings by remember { mutableStateOf<NotificationSettings?>(null) }
     // Loaded once on first composition, not lazily on the first Settings open as it was
-    // before #510: the feed's own subscribe control is gated on groupActivityEnabled, so
+    // before #510: the feed's own subscribe control is gated on groupPostsEnabled, so
     // the value is needed by users who never open Settings at all. Still one local disk
     // read for the whole session — the null guard is what makes it once-only, so this
     // re-runs on each Settings open and immediately no-ops rather than clobbering an
@@ -1218,15 +1218,15 @@ fun FeedScreen(
                 // is exactly what the other two alarm-less kinds do.
                 updateSettings { it.copy(newMessagesEnabled = enabled) }
             },
-            groupActivityEnabled = notificationSettings?.groupActivityEnabled ?: true,
-            onGroupActivityEnabledChange = { enabled ->
+            groupPostsEnabled = notificationSettings?.groupPostsEnabled ?: true,
+            onGroupPostsEnabledChange = { enabled ->
                 // No onRunEventSync() here, same as the messages toggle: no OS alarms are
                 // queued for this kind, so there is nothing an immediate sync would cancel.
                 // Turning it off makes the next sync skip the per-group topic pages and
                 // clear the marks (EventSyncRunner.sync); the per-group subscriptions
                 // themselves are deliberately left alone, so turning it back on restores
                 // the user's choices instead of asking them to pick every group again.
-                updateSettings { it.copy(groupActivityEnabled = enabled) }
+                updateSettings { it.copy(groupPostsEnabled = enabled) }
             },
             // Debug panel now lives in Settings (debug builds only) instead of the top bar (#207).
             onOpenDebugPanel = if (debugPanelEnabled) {
@@ -1795,7 +1795,7 @@ fun FeedScreen(
                         // wired (previews/tests), or the settings are still loading: a bell
                         // rendered from a not-yet-known setting would flip under the user.
                         subscribedGroupIds = subscribedGroupIds.takeIf {
-                            subscribedGroupsStore != null && notificationSettings?.groupActivityEnabled == true
+                            subscribedGroupsStore != null && notificationSettings?.groupPostsEnabled == true
                         },
                         onToggleSubscribe = { group, subscribe ->
                             val store = subscribedGroupsStore ?: return@FeedFabs
@@ -2865,7 +2865,7 @@ private fun ProfileFooter(user: RavelryUser?, onClick: () -> Unit) {
  *
  * @param subscribedGroupIds The groups the user gets forum-activity notifications for, or
  *   null to hide the bell entirely — which is what happens when the settings-level
- *   "New posts in groups" switch is off. A hidden control is deliberate rather than a
+ *   "New posts in subscribed groups" switch is off. A hidden control is deliberate rather than a
  *   disabled one: with the kind off the toggle would record a preference nothing acts on.
  * @param onToggleSubscribe Invoked with the group and its new subscribed state.
  */

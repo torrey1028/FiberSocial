@@ -46,7 +46,7 @@ const val EXTRA_MESSAGE_ID = "message_id"
 const val EXTRA_OPEN_MESSAGES = "open_messages"
 
 /**
- * Intent extra carrying the group a group-activity notification is about (issue #510); a
+ * Intent extra carrying the group a group-posts notification is about (issue #510); a
  * tap selects that group's feed. Distinct from [EXTRA_EVENT_GROUP_ID], which qualifies an
  * event deep link rather than being the destination itself.
  */
@@ -56,7 +56,7 @@ private const val CHANNEL_REMINDERS = "event_reminders"
 private const val CHANNEL_NEW_EVENTS = "new_events"
 private const val CHANNEL_MY_POSTS = "my_posts_replies"
 private const val CHANNEL_NEW_MESSAGES = "new_messages"
-private const val CHANNEL_GROUP_ACTIVITY = "group_activity"
+private const val CHANNEL_GROUP_POSTS = "group_posts"
 
 /** Notification group collecting the per-topic reply children under one summary. */
 private const val GROUP_MY_POSTS_REPLIES = "my_posts_replies_group"
@@ -129,8 +129,8 @@ class EventNotifier(private val context: Context) {
         // HIGH for the same reason — this is opt-in ambient activity, not mail.
         manager.createNotificationChannel(
             NotificationChannel(
-                CHANNEL_GROUP_ACTIVITY,
-                "New posts in groups",
+                CHANNEL_GROUP_POSTS,
+                "New posts in subscribed groups",
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply { description = "New forum posts in groups you subscribed to" },
         )
@@ -306,18 +306,18 @@ class EventNotifier(private val context: Context) {
      * one per subscribed group — a set the user opted into one at a time. Tapping a banner
      * selects that group's feed.
      */
-    fun showGroupActivity(batch: List<NewGroupActivityNotification>) {
+    fun showGroupPosts(batch: List<NewGroupPostsNotification>) {
         if (batch.isEmpty()) return
         if (!canNotify()) {
-            println("FiberSocial: EventNotifier skipping ${batch.size} group-activity notifications — not permitted")
+            println("FiberSocial: EventNotifier skipping ${batch.size} group-posts notifications — not permitted")
             return
         }
         batch.forEach { notification ->
-            val id = GroupActivityNotificationContent.groupActivityNotificationId(notification.groupId)
-            val built = NotificationCompat.Builder(context, CHANNEL_GROUP_ACTIVITY)
+            val id = GroupPostsNotificationContent.groupPostsNotificationId(notification.groupId)
+            val built = NotificationCompat.Builder(context, CHANNEL_GROUP_POSTS)
                 .setSmallIcon(R.drawable.ic_notification_group)
-                .setContentTitle(GroupActivityNotificationContent.groupActivityTitle(notification))
-                .setContentText(GroupActivityNotificationContent.groupActivityText(notification))
+                .setContentTitle(GroupPostsNotificationContent.groupPostsTitle(notification))
+                .setContentText(GroupPostsNotificationContent.groupPostsText(notification))
                 .setContentIntent(groupTapIntent(id, notification.groupId))
                 .setAutoCancel(true)
                 .build()

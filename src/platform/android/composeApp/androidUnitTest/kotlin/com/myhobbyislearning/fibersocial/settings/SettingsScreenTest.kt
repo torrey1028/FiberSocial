@@ -275,34 +275,34 @@ class SettingsScreenTest {
         compose.onNodeWithText("New group events").assertIsDisplayed()
         compose.onNodeWithText("Replies to your topics").assertIsDisplayed()
         compose.onNodeWithText("New messages").assertIsDisplayed()
-        compose.onNodeWithText("New posts in groups").assertIsDisplayed()
+        compose.onNodeWithText("New posts in subscribed groups").assertIsDisplayed()
     }
 
     @Test
-    fun `toggling group activity invokes its callback with the flipped value`() {
-        var groupActivity: Boolean? = null
+    fun `toggling group posts invokes its callback with the flipped value`() {
+        var groupPosts: Boolean? = null
         compose.setContent {
             SettingsScreen(
                 user = user, onBack = {}, onSignOut = {},
                 pollCadence = PollCadence.A_FEW_TIMES_A_DAY,
-                groupActivityEnabled = true,
-                onGroupActivityEnabledChange = { groupActivity = it },
+                groupPostsEnabled = true,
+                onGroupPostsEnabledChange = { groupPosts = it },
             )
         }
-        compose.onNodeWithText("New posts in groups").performClick()
-        compose.runOnIdle { assertEquals(false, groupActivity) }
+        compose.onNodeWithText("New posts in subscribed groups").performClick()
+        compose.runOnIdle { assertEquals(false, groupPosts) }
     }
 
     @Test
-    fun `the group activity row reflects a disabled setting`() {
+    fun `the group posts row reflects a disabled setting`() {
         compose.setContent {
             SettingsScreen(
                 user = user, onBack = {}, onSignOut = {},
                 pollCadence = PollCadence.A_FEW_TIMES_A_DAY,
-                groupActivityEnabled = false,
+                groupPostsEnabled = false,
             )
         }
-        compose.onNodeWithText("New posts in groups").assertIsOff()
+        compose.onNodeWithText("New posts in subscribed groups").assertIsOff()
     }
 
     @Test

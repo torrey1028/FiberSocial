@@ -593,7 +593,7 @@ class EventSyncRunnerTest {
         assertTrue(plan.newState.scheduledReminders.isEmpty())
     }
 
-    // --- Group activity (issue #510) ---
+    // --- Group posts (issue #510) ---
 
     /**
      * Adds `/forums/{id}/topics.json` (the subscribed-group scrape) to the base fixture.
@@ -651,13 +651,13 @@ class EventSyncRunnerTest {
         )
 
         val first = runner.sync(NOW, ZONE)
-        assertTrue(first.newGroupActivityNotifications.isEmpty())
+        assertTrue(first.newGroupPostsNotifications.isEmpty())
         assertTrue(first.newState.knownGroups.containsKey(1L))
 
         repliedAt = "2026/07/03 06:00:00 +0000"
         val second = runner.sync(NOW, ZONE)
 
-        val notification = second.newGroupActivityNotifications.single()
+        val notification = second.newGroupPostsNotifications.single()
         assertEquals(1L, notification.groupId)
         assertEquals("Kirkland Fiber Arts Circle", notification.groupName)
         assertEquals(listOf("Yarn swap"), notification.topicTitles)
@@ -674,30 +674,30 @@ class EventSyncRunnerTest {
             subscribedGroupsStore = InMemorySubscribedGroupsStore(),
         ).sync(NOW, ZONE)
 
-        assertTrue(plan.newGroupActivityNotifications.isEmpty())
+        assertTrue(plan.newGroupPostsNotifications.isEmpty())
         assertTrue(plan.newState.knownGroups.isEmpty())
     }
 
     @Test
-    fun `group activity disabled skips the scrape even for a subscribed group`() = runTest {
+    fun `group posts disabled skips the scrape even for a subscribed group`() = runTest {
         // Same proof-by-fixture: reaching /forums/ would throw.
         val plan = EventSyncRunner(
             syncApiClient(),
             InMemoryStateStore(),
-            InMemorySettingsStore(NotificationSettings(groupActivityEnabled = false)),
+            InMemorySettingsStore(NotificationSettings(groupPostsEnabled = false)),
             subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L)),
         ).sync(NOW, ZONE)
 
-        assertTrue(plan.newGroupActivityNotifications.isEmpty())
+        assertTrue(plan.newGroupPostsNotifications.isEmpty())
     }
 
     @Test
-    fun `re-enabling group activity seeds silently rather than firing the backlog`() = runTest {
+    fun `re-enabling group posts seeds silently rather than firing the backlog`() = runTest {
         var repliedAt = "2026/07/02 06:00:00 +0000"
         val store = InMemoryStateStore()
         val subscribed = InMemorySubscribedGroupsStore(setOf(1L))
         val enabled = InMemorySettingsStore()
-        val disabled = InMemorySettingsStore(NotificationSettings(groupActivityEnabled = false))
+        val disabled = InMemorySettingsStore(NotificationSettings(groupPostsEnabled = false))
 
         EventSyncRunner(
             syncApiClientWithGroupTopic({ repliedAt }), store, enabled, subscribedGroupsStore = subscribed,
@@ -713,7 +713,7 @@ class EventSyncRunnerTest {
             syncApiClientWithGroupTopic({ repliedAt }), store, enabled, subscribedGroupsStore = subscribed,
         ).sync(NOW, ZONE)
 
-        assertTrue(reenabled.newGroupActivityNotifications.isEmpty())
+        assertTrue(reenabled.newGroupPostsNotifications.isEmpty())
         assertTrue(reenabled.newState.knownGroups.containsKey(1L))
     }
 
@@ -747,7 +747,7 @@ class EventSyncRunnerTest {
         repliedAt = "2026/07/03 06:00:00 +0000"
         val second = runner.sync(NOW, ZONE)
 
-        assertTrue(second.newGroupActivityNotifications.isEmpty())
+        assertTrue(second.newGroupPostsNotifications.isEmpty())
     }
 
     @Test
@@ -788,7 +788,7 @@ class EventSyncRunnerTest {
             subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L)),
         ).sync(NOW, ZONE)
 
-        assertTrue(plan.newGroupActivityNotifications.isEmpty())
+        assertTrue(plan.newGroupPostsNotifications.isEmpty())
         // No snapshot means no mark: the next sync compares against the same baseline
         // (here, none at all) rather than recording a bogus one.
         assertTrue(plan.newState.knownGroups.isEmpty())

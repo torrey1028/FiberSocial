@@ -83,12 +83,12 @@ class EventSyncRunner(
             }
         }
 
-        // The group-activity leg (issue #510): one page of topics per SUBSCRIBED group, for
+        // The group-posts leg (issue #510): one page of topics per SUBSCRIBED group, for
         // "new posts in a group you follow". Read before anything is fetched because it is
         // what decides whether the leg has any work at all — subscription is opt-in and
         // starts empty, and an empty set must not make the sync fetch a groups list it has
         // no use for. The store read itself is local.
-        val subscribedGroupIds = if (settings.groupActivityEnabled) {
+        val subscribedGroupIds = if (settings.groupPostsEnabled) {
             // The sync owns its own store instance, so its StateFlow starts empty and this
             // load() IS the read (the UI's shared instance is a different object).
             subscribedGroupsStore.load()
@@ -96,24 +96,24 @@ class EventSyncRunner(
         } else {
             emptySet()
         }
-        val groupActivityWanted = subscribedGroupIds.isNotEmpty()
+        val groupPostsWanted = subscribedGroupIds.isNotEmpty()
 
         // The signed-in user is needed by two independent things: group membership (for
-        // the event scrape, reply attribution and the group-activity leg) and message
+        // the event scrape, reply attribution and the group-posts leg) and message
         // direction detection. Fetched once when any of them is on, rather than per leg.
         val currentUser = if (
             settings.newGroupEventsEnabled || settings.topicRepliesEnabled ||
-            settings.newMessagesEnabled || groupActivityWanted
+            settings.newMessagesEnabled || groupPostsWanted
         ) {
             apiClient.getCurrentUser()
         } else {
             null
         }
-        // Groups feed the new-event scrape, reply attribution and the group-activity leg;
+        // Groups feed the new-event scrape, reply attribution and the group-posts leg;
         // fetch them only when at least one of those kinds is on.
         val groupsWanted = settings.newGroupEventsEnabled ||
             settings.topicRepliesEnabled ||
-            groupActivityWanted
+            groupPostsWanted
         val groups = if (currentUser != null && groupsWanted) {
             apiClient.getUserGroups(currentUser.username)
         } else {
@@ -154,7 +154,7 @@ class EventSyncRunner(
                                 topics = apiClient.getGroupTopics(
                                     group.forumId,
                                     page = 1,
-                                    pageSize = GROUP_ACTIVITY_TOPIC_PAGE_SIZE,
+                                    pageSize = GROUP_POSTS_TOPIC_PAGE_SIZE,
                                 ).topics,
                             )
                         } catch (e: SessionExpiredException) {
@@ -181,10 +181,10 @@ class EventSyncRunner(
             now = now,
             timeZone = timeZone,
         )
-        // Mutes gate two legs now (replies, and group activity — a topic muted from its
+        // Mutes gate two legs now (replies, and group posts — a topic muted from its
         // thread must not shout through the other leg instead), so they are loaded once
         // here rather than inside either branch.
-        val mutedTopics = if (settings.topicRepliesEnabled || settings.groupActivityEnabled) {
+        val mutedTopics = if (settings.topicRepliesEnabled || settings.groupPostsEnabled) {
             mutedTopicsStore.load()
         } else {
             emptySet()
@@ -207,7 +207,7 @@ class EventSyncRunner(
             //
             // Topics seen in this cycle's subscribed-group pages count as "still tracked"
             // too: a topic the user muted but never posted in is invisible to knownTopics,
-            // and pruning its mute would quietly un-silence it on the group-activity leg.
+            // and pruning its mute would quietly un-silence it on the group-posts leg.
             val stillSeen = plan.newKnownTopics.keys + groupSnapshots.flatMap { snapshot ->
                 snapshot.topics.map { it.id }
             }
@@ -233,13 +233,13 @@ class EventSyncRunner(
             // announcing every message that arrived while the kind was off.
             MessagesPlan(notifications = emptyList(), newKnownMessages = null)
         }
-        val groupActivityPlan = if (settings.groupActivityEnabled) {
+        val groupPostsPlan = if (settings.groupPostsEnabled) {
             // Subscriptions to groups the user has left are dropped here, the same way
             // stale mutes are above: the drawer no longer offers a control to unsubscribe
             // with, so nothing else ever would. Only when the groups list was actually
             // fetched — pruning against an empty list would wipe every subscription.
             if (groups.isNotEmpty()) subscribedGroupsStore.retainAll(groups.map { it.id }.toSet())
-            GroupActivityNotificationPlanner.plan(
+            GroupPostsNotificationPlanner.plan(
                 knownGroups = state?.knownGroups,
                 snapshots = groupSnapshots,
                 nowMs = now.toEpochMilliseconds(),
@@ -247,18 +247,18 @@ class EventSyncRunner(
             )
         } else {
             // Cleared, not frozen — same re-enable-seeds-silently rule as the other kinds.
-            GroupActivityPlan(notifications = emptyList(), newKnownGroups = emptyMap())
+            GroupPostsPlan(notifications = emptyList(), newKnownGroups = emptyMap())
         }
         val plan = eventPlan.copy(
             newReplyNotifications = myPostsPlan.notifications,
             newMessageNotifications = messagesPlan.notifications,
-            newGroupActivityNotifications = groupActivityPlan.notifications,
+            newGroupPostsNotifications = groupPostsPlan.notifications,
             newState = eventPlan.newState.copy(
                 // Same clear-so-re-enable-seeds-silently rule for the new-event kind.
                 knownEvents = if (settings.newGroupEventsEnabled) eventPlan.newState.knownEvents else emptyMap(),
                 knownTopics = myPostsPlan.newKnownTopics,
                 knownMessages = messagesPlan.newKnownMessages,
-                knownGroups = groupActivityPlan.newKnownGroups,
+                knownGroups = groupPostsPlan.newKnownGroups,
             ),
         )
         stateStore.save(plan.newState)
@@ -268,7 +268,7 @@ class EventSyncRunner(
                 "${plan.remindersToCancel.size} to cancel, " +
                 "${plan.newReplyNotifications.size} topics with new replies, " +
                 "${plan.newMessageNotifications.size} new messages, " +
-                "${plan.newGroupActivityNotifications.size} groups with new posts",
+                "${plan.newGroupPostsNotifications.size} groups with new posts",
         )
         plan
     }

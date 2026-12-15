@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  *   set back to null when the kind is disabled — so a re-enable seeds silently. Defaulted
  *   so state persisted before this field existed still deserializes.
  * @property knownGroups Per-group forum-activity marks for the groups the user subscribed
- *   to ([GroupActivityNotificationPlanner], issue #510), keyed by group id. Defaulted so
+ *   to ([GroupPostsNotificationPlanner], issue #510), keyed by group id. Defaulted so
  *   state persisted before this field existed still deserializes.
  */
 @Serializable
@@ -34,7 +34,7 @@ data class NotificationState(
     val scheduledReminders: List<ScheduledReminder> = emptyList(),
     val knownTopics: Map<Long, KnownTopicActivity> = emptyMap(),
     val knownMessages: KnownMessages? = null,
-    val knownGroups: Map<Long, KnownGroupActivity> = emptyMap(),
+    val knownGroups: Map<Long, KnownGroupPosts> = emptyMap(),
 )
 
 /**
@@ -107,8 +107,8 @@ fun pollCadenceLabel(cadence: PollCadence): String = when (cadence) {
  * @property newMessagesEnabled Whether "a new private message arrived" notifications post
  *   (the messages leg, issue #375). The Settings *row* for this toggle is issue #376; the
  *   field and its gating land here so the row is a pure-UI change.
- * @property groupActivityEnabled Whether "new posts in a group you subscribed to"
- *   notifications post (the group-activity leg, issue #510). Unlike the other four kinds
+ * @property groupPostsEnabled Whether "new posts in a group you subscribed to"
+ *   notifications post (the group-posts leg, issue #510). Unlike the other four kinds
  *   this switch alone notifies about nothing: it is a master switch over a per-group
  *   opt-in ([SubscribedGroupsStore]), which starts empty. That is why it can default on
  *   like its siblings without making any existing install noisier — what it actually
@@ -127,7 +127,7 @@ data class NotificationSettings(
     val newGroupEventsEnabled: Boolean = true,
     val topicRepliesEnabled: Boolean = true,
     val newMessagesEnabled: Boolean = true,
-    val groupActivityEnabled: Boolean = true,
+    val groupPostsEnabled: Boolean = true,
     // Legacy precise-hours setting, superseded by [pollCadence] (issue #113). Retained,
     // internal to this module, purely so a store holding pre-migration JSON migrates to
     // a qualitative bucket via [effectivePollCadence] instead of silently resetting to
@@ -203,7 +203,7 @@ interface MutedTopicsStore {
 /**
  * Persistence for the set of group ids the user has subscribed to forum-activity
  * notifications for (issue #510) — the per-group opt-in that
- * [NotificationSettings.groupActivityEnabled] is the master switch over.
+ * [NotificationSettings.groupPostsEnabled] is the master switch over.
  *
  * **Opt-in, not opt-out**: an empty set is the default and means "notify about no group",
  * so turning the master switch on is by itself silent. This is the opposite default from

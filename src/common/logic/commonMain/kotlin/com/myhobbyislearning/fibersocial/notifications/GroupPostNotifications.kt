@@ -17,7 +17,7 @@ private val KNOWN_GROUP_RETENTION = 60.days
  * puts pinned topics first, so slot 1 can hold a sticky thread whose last reply is months
  * old while genuinely new replies sit below it.
  */
-internal const val GROUP_ACTIVITY_TOPIC_PAGE_SIZE = 10
+internal const val GROUP_POSTS_TOPIC_PAGE_SIZE = 10
 
 /**
  * The last forum activity a sync observed in a group the user subscribed to.
@@ -33,7 +33,7 @@ internal const val GROUP_ACTIVITY_TOPIC_PAGE_SIZE = 10
  * @property lastSeenMs Epoch millis the group was last seen in a sync, for pruning.
  */
 @Serializable
-data class KnownGroupActivity(
+data class KnownGroupPosts(
     val latestActivityMs: Long,
     val lastSeenMs: Long,
 )
@@ -42,7 +42,7 @@ data class KnownGroupActivity(
  * One subscribed group and the page of its topics a sync fetched.
  *
  * @property group The group, for attribution and for keying the mark.
- * @property topics Its newest topics ([GROUP_ACTIVITY_TOPIC_PAGE_SIZE] of them).
+ * @property topics Its newest topics ([GROUP_POSTS_TOPIC_PAGE_SIZE] of them).
  */
 data class GroupTopicsSnapshot(
     val group: Group,
@@ -57,20 +57,20 @@ data class GroupTopicsSnapshot(
  * @property topicTitles Titles of the topics that gained posts, most recently active
  *   first. Never empty — a notification with nothing to name is not planned.
  */
-data class NewGroupActivityNotification(
+data class NewGroupPostsNotification(
     val groupId: Long,
     val groupName: String,
     val topicTitles: List<String>,
 )
 
-/** What the group-activity leg of a sync cycle produced. */
-data class GroupActivityPlan(
-    val notifications: List<NewGroupActivityNotification>,
-    val newKnownGroups: Map<Long, KnownGroupActivity>,
+/** What the group-posts leg of a sync cycle produced. */
+data class GroupPostsPlan(
+    val notifications: List<NewGroupPostsNotification>,
+    val newKnownGroups: Map<Long, KnownGroupPosts>,
 )
 
 /**
- * Pure planning logic for group-activity notifications: given a page of topics from each
+ * Pure planning logic for group-posts notifications: given a page of topics from each
  * group the user subscribed to and what the previous sync recorded, decides which groups
  * to announce and what to persist.
  *
@@ -82,10 +82,10 @@ data class GroupActivityPlan(
  * silently rather than announcing every topic that was already there. Subscribing to a
  * group therefore means "tell me what happens from now on", not "tell me what I missed".
  */
-object GroupActivityNotificationPlanner {
+object GroupPostsNotificationPlanner {
 
     /**
-     * Plans the group-activity leg of one sync cycle.
+     * Plans the group-posts leg of one sync cycle.
      *
      * A topic counts as new activity when BOTH hold: its newest reply is later than the
      * group's mark, AND it has posts beyond the user's read marker. The read-marker gate
@@ -102,14 +102,14 @@ object GroupActivityNotificationPlanner {
      *   replaying the backlog.
      */
     fun plan(
-        knownGroups: Map<Long, KnownGroupActivity>?,
+        knownGroups: Map<Long, KnownGroupPosts>?,
         snapshots: List<GroupTopicsSnapshot>,
         nowMs: Long,
         mutedTopics: Set<Long> = emptySet(),
-    ): GroupActivityPlan {
+    ): GroupPostsPlan {
         val known = knownGroups ?: emptyMap()
-        val notifications = mutableListOf<NewGroupActivityNotification>()
-        val marks = mutableMapOf<Long, KnownGroupActivity>()
+        val notifications = mutableListOf<NewGroupPostsNotification>()
+        val marks = mutableMapOf<Long, KnownGroupPosts>()
 
         snapshots.forEach { (group, topics) ->
             val activity = topics.mapNotNull { topic ->
@@ -122,7 +122,7 @@ object GroupActivityNotificationPlanner {
             // 0, which would make the next healthy sync announce the whole page.
             val newestMs = activity.maxOfOrNull { it.second }
             val prior = known[group.id]
-            marks[group.id] = KnownGroupActivity(
+            marks[group.id] = KnownGroupPosts(
                 latestActivityMs = maxOf(newestMs ?: 0L, prior?.latestActivityMs ?: 0L),
                 lastSeenMs = nowMs,
             )
@@ -136,7 +136,7 @@ object GroupActivityNotificationPlanner {
                 .sortedByDescending { it.second }
                 .map { it.first.title }
             if (fresh.isNotEmpty()) {
-                notifications += NewGroupActivityNotification(
+                notifications += NewGroupPostsNotification(
                     groupId = group.id,
                     groupName = group.name,
                     topicTitles = fresh,
@@ -147,12 +147,12 @@ object GroupActivityNotificationPlanner {
         // Groups that stopped being scanned (unsubscribed, or left) age out rather than
         // accumulating forever; one that comes back re-seeds silently.
         val retained = known.filterValues { nowMs - it.lastSeenMs < KNOWN_GROUP_RETENTION.inWholeMilliseconds }
-        return GroupActivityPlan(notifications = notifications, newKnownGroups = retained + marks)
+        return GroupPostsPlan(notifications = notifications, newKnownGroups = retained + marks)
     }
 }
 
 /**
- * Display copy and ID derivation for group-activity notifications, shared by the platform
+ * Display copy and ID derivation for group-posts notifications, shared by the platform
  * notifiers (like [MyPostsNotificationContent] for replies).
  *
  * The notification ID is the group id folded to an Int; both platforms scope replacement
@@ -161,11 +161,11 @@ object GroupActivityNotificationPlanner {
  * stack. That is the same shape the reply leg uses, and for the same reason: a per-group
  * banner is a running summary, not a log.
  */
-object GroupActivityNotificationContent {
+object GroupPostsNotificationContent {
 
-    fun groupActivityNotificationId(groupId: Long): Int = groupId.hashCode()
+    fun groupPostsNotificationId(groupId: Long): Int = groupId.hashCode()
 
-    fun groupActivityTitle(notification: NewGroupActivityNotification): String =
+    fun groupPostsTitle(notification: NewGroupPostsNotification): String =
         "New posts in ${notification.groupName}"
 
     /**
@@ -173,7 +173,7 @@ object GroupActivityNotificationContent {
      * plus the most recently active one — a list of every title would be truncated by both
      * platforms' single-line bodies anyway.
      */
-    fun groupActivityText(notification: NewGroupActivityNotification): String {
+    fun groupPostsText(notification: NewGroupPostsNotification): String {
         val titles = notification.topicTitles
         return when (titles.size) {
             // Defensive: the planner never emits an empty batch.

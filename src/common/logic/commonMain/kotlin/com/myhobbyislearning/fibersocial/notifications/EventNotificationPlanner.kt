@@ -55,11 +55,11 @@ data class SyncPlan(
     val newState: NotificationState,
     // Defaulted because EventNotificationPlanner plans events only; EventSyncRunner
     // merges the My Posts leg ([MyPostsNotificationPlanner]), the messages leg
-    // ([MessageNotificationPlanner]) and the group-activity leg
-    // ([GroupActivityNotificationPlanner]) in afterwards.
+    // ([MessageNotificationPlanner]) and the group-posts leg
+    // ([GroupPostsNotificationPlanner]) in afterwards.
     val newReplyNotifications: List<NewReplyNotification> = emptyList(),
     val newMessageNotifications: List<NewMessageNotification> = emptyList(),
-    val newGroupActivityNotifications: List<NewGroupActivityNotification> = emptyList(),
+    val newGroupPostsNotifications: List<NewGroupPostsNotification> = emptyList(),
 )
 
 /**

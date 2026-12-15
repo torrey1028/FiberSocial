@@ -116,7 +116,7 @@ object EventSync {
         // Whole batch, not forEach: the messages notifier collapses several messages in one
         // conversation into a single banner (see IosEventNotifier.showNewMessages).
         if (FeatureFlags.messagesEnabled) notifier.showNewMessages(plan.newMessageNotifications)
-        plan.newGroupActivityNotifications.forEach { notifier.showGroupActivity(it) }
+        plan.newGroupPostsNotifications.forEach { notifier.showGroupPosts(it) }
         plan.remindersToCancel.forEach { notifier.cancelReminder(it) }
         // Re-arm everything still in the future, not just the plan's diff — same
         // crash-safety reasoning as Android's EventSyncWorker: state persists before

@@ -38,26 +38,26 @@ private fun repliedAtMs(day: Int, hour: Int) =
 
 private const val JULY_1_2026_UTC_MS = 1_782_864_000_000L
 
-class GroupActivityNotificationPlannerTest {
+class GroupPostsNotificationPlannerTest {
 
     @Test
     fun `a group with no recorded mark seeds silently`() {
-        val plan = GroupActivityNotificationPlanner.plan(
+        val plan = GroupPostsNotificationPlanner.plan(
             knownGroups = null,
             snapshots = listOf(GroupTopicsSnapshot(GROUP, listOf(topic(1L, day = 2, hour = 6)))),
             nowMs = NOW_MS,
         )
         assertTrue(plan.notifications.isEmpty())
         assertEquals(
-            KnownGroupActivity(repliedAtMs(2, 6), NOW_MS),
+            KnownGroupPosts(repliedAtMs(2, 6), NOW_MS),
             plan.newKnownGroups.getValue(GROUP.id),
         )
     }
 
     @Test
     fun `a topic replied to after the mark notifies`() {
-        val plan = GroupActivityNotificationPlanner.plan(
-            knownGroups = mapOf(GROUP.id to KnownGroupActivity(repliedAtMs(2, 0), NOW_MS - 1)),
+        val plan = GroupPostsNotificationPlanner.plan(
+            knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1)),
             snapshots = listOf(GroupTopicsSnapshot(GROUP, listOf(topic(1L, day = 2, hour = 6)))),
             nowMs = NOW_MS,
         )
@@ -69,8 +69,8 @@ class GroupActivityNotificationPlannerTest {
 
     @Test
     fun `a topic replied to at or before the mark stays quiet`() {
-        val plan = GroupActivityNotificationPlanner.plan(
-            knownGroups = mapOf(GROUP.id to KnownGroupActivity(repliedAtMs(2, 6), NOW_MS - 1)),
+        val plan = GroupPostsNotificationPlanner.plan(
+            knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 6), NOW_MS - 1)),
             snapshots = listOf(
                 GroupTopicsSnapshot(GROUP, listOf(topic(1L, day = 2, hour = 6), topic(2L, day = 1, hour = 0))),
             ),
@@ -81,8 +81,8 @@ class GroupActivityNotificationPlannerTest {
 
     @Test
     fun `titles are ordered most recently active first`() {
-        val plan = GroupActivityNotificationPlanner.plan(
-            knownGroups = mapOf(GROUP.id to KnownGroupActivity(repliedAtMs(2, 0), NOW_MS - 1)),
+        val plan = GroupPostsNotificationPlanner.plan(
+            knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1)),
             snapshots = listOf(
                 GroupTopicsSnapshot(
                     GROUP,
@@ -98,8 +98,8 @@ class GroupActivityNotificationPlannerTest {
     fun `a topic the user has already read to the end stays quiet`() {
         // Replying yourself bumps replied_at past the mark and advances last_read with it;
         // announcing that would be the app telling the user about their own post.
-        val plan = GroupActivityNotificationPlanner.plan(
-            knownGroups = mapOf(GROUP.id to KnownGroupActivity(repliedAtMs(2, 0), NOW_MS - 1)),
+        val plan = GroupPostsNotificationPlanner.plan(
+            knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1)),
             snapshots = listOf(
                 GroupTopicsSnapshot(GROUP, listOf(topic(1L, day = 2, hour = 6, postsCount = 10, lastRead = 10))),
             ),
@@ -112,8 +112,8 @@ class GroupActivityNotificationPlannerTest {
 
     @Test
     fun `a muted topic is skipped but still advances the mark`() {
-        val plan = GroupActivityNotificationPlanner.plan(
-            knownGroups = mapOf(GROUP.id to KnownGroupActivity(repliedAtMs(2, 0), NOW_MS - 1)),
+        val plan = GroupPostsNotificationPlanner.plan(
+            knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1)),
             snapshots = listOf(GroupTopicsSnapshot(GROUP, listOf(topic(1L, day = 2, hour = 6)))),
             nowMs = NOW_MS,
             mutedTopics = setOf(1L),
@@ -125,7 +125,7 @@ class GroupActivityNotificationPlannerTest {
     @Test
     fun `the mark takes the newest reply across the page not the first slot`() {
         // Ravelry's default ordering puts pinned topics first; slot 1 can be months stale.
-        val plan = GroupActivityNotificationPlanner.plan(
+        val plan = GroupPostsNotificationPlanner.plan(
             knownGroups = null,
             snapshots = listOf(
                 GroupTopicsSnapshot(
@@ -141,8 +141,8 @@ class GroupActivityNotificationPlannerTest {
     @Test
     fun `a page with no parseable timestamps keeps the previous mark`() {
         // Resetting to 0 would make the next healthy sync announce the whole page.
-        val prior = KnownGroupActivity(repliedAtMs(2, 6), NOW_MS - 1)
-        val plan = GroupActivityNotificationPlanner.plan(
+        val prior = KnownGroupPosts(repliedAtMs(2, 6), NOW_MS - 1)
+        val plan = GroupPostsNotificationPlanner.plan(
             knownGroups = mapOf(GROUP.id to prior),
             snapshots = listOf(
                 GroupTopicsSnapshot(GROUP, listOf(topic(1L).copy(repliedAt = null))),
@@ -151,15 +151,15 @@ class GroupActivityNotificationPlannerTest {
         )
         assertTrue(plan.notifications.isEmpty())
         assertEquals(
-            KnownGroupActivity(prior.latestActivityMs, NOW_MS),
+            KnownGroupPosts(prior.latestActivityMs, NOW_MS),
             plan.newKnownGroups.getValue(GROUP.id),
         )
     }
 
     @Test
     fun `a mark never moves backwards when the page regresses`() {
-        val plan = GroupActivityNotificationPlanner.plan(
-            knownGroups = mapOf(GROUP.id to KnownGroupActivity(repliedAtMs(2, 9), NOW_MS - 1)),
+        val plan = GroupPostsNotificationPlanner.plan(
+            knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 9), NOW_MS - 1)),
             snapshots = listOf(GroupTopicsSnapshot(GROUP, listOf(topic(1L, day = 2, hour = 3)))),
             nowMs = NOW_MS,
         )
@@ -169,10 +169,10 @@ class GroupActivityNotificationPlannerTest {
     @Test
     fun `a group unseen for the retention window is forgotten`() {
         val stale = NOW_MS - 61L * 24 * 60 * 60 * 1000
-        val plan = GroupActivityNotificationPlanner.plan(
+        val plan = GroupPostsNotificationPlanner.plan(
             knownGroups = mapOf(
-                GROUP.id to KnownGroupActivity(repliedAtMs(2, 0), NOW_MS - 1),
-                77L to KnownGroupActivity(repliedAtMs(1, 0), stale),
+                GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1),
+                77L to KnownGroupPosts(repliedAtMs(1, 0), stale),
             ),
             snapshots = listOf(GroupTopicsSnapshot(GROUP, listOf(topic(1L, day = 2, hour = 6)))),
             nowMs = NOW_MS,
@@ -184,9 +184,9 @@ class GroupActivityNotificationPlannerTest {
     fun `a subscribed group not scanned this cycle keeps its mark`() {
         // A group whose page failed contributes no snapshot; its baseline must survive so
         // the next sync compares against it rather than re-seeding.
-        val other = KnownGroupActivity(repliedAtMs(2, 3), NOW_MS - 1000)
-        val plan = GroupActivityNotificationPlanner.plan(
-            knownGroups = mapOf(GROUP.id to KnownGroupActivity(repliedAtMs(2, 0), NOW_MS - 1), 77L to other),
+        val other = KnownGroupPosts(repliedAtMs(2, 3), NOW_MS - 1000)
+        val plan = GroupPostsNotificationPlanner.plan(
+            knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1), 77L to other),
             snapshots = listOf(GroupTopicsSnapshot(GROUP, listOf(topic(1L, day = 2, hour = 6)))),
             nowMs = NOW_MS,
         )
@@ -194,16 +194,16 @@ class GroupActivityNotificationPlannerTest {
     }
 }
 
-class GroupActivityNotificationContentTest {
+class GroupPostsNotificationContentTest {
 
     private fun notification(vararg titles: String) =
-        NewGroupActivityNotification(groupId = 1L, groupName = "Loom Knitters", topicTitles = titles.toList())
+        NewGroupPostsNotification(groupId = 1L, groupName = "Loom Knitters", topicTitles = titles.toList())
 
     @Test
     fun `the title names the group`() {
         assertEquals(
             "New posts in Loom Knitters",
-            GroupActivityNotificationContent.groupActivityTitle(notification("WIP Wednesday")),
+            GroupPostsNotificationContent.groupPostsTitle(notification("WIP Wednesday")),
         )
     }
 
@@ -211,7 +211,7 @@ class GroupActivityNotificationContentTest {
     fun `one topic shows its title`() {
         assertEquals(
             "WIP Wednesday",
-            GroupActivityNotificationContent.groupActivityText(notification("WIP Wednesday")),
+            GroupPostsNotificationContent.groupPostsText(notification("WIP Wednesday")),
         )
     }
 
@@ -219,7 +219,7 @@ class GroupActivityNotificationContentTest {
     fun `several topics show a count and the newest`() {
         assertEquals(
             "3 topics, including WIP Wednesday",
-            GroupActivityNotificationContent.groupActivityText(
+            GroupPostsNotificationContent.groupPostsText(
                 notification("WIP Wednesday", "Yarn swap", "Finished objects"),
             ),
         )
@@ -228,8 +228,8 @@ class GroupActivityNotificationContentTest {
     @Test
     fun `two groups get distinct notification ids`() {
         assertTrue(
-            GroupActivityNotificationContent.groupActivityNotificationId(1L) !=
-                GroupActivityNotificationContent.groupActivityNotificationId(2L),
+            GroupPostsNotificationContent.groupPostsNotificationId(1L) !=
+                GroupPostsNotificationContent.groupPostsNotificationId(2L),
         )
     }
 }

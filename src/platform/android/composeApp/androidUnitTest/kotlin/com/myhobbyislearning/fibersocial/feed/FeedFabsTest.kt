@@ -71,7 +71,7 @@ class FeedFabsTest {
     // --- The subscribe bell (issue #510) ---
 
     @Test
-    fun `the bell is hidden when group-activity notifications are off`() {
+    fun `the bell is hidden when group-posts notifications are off`() {
         // Null subscriptions is how FeedScreen expresses "the kind is off" — hidden, not
         // disabled: a toggle nothing acts on is worse than no toggle.
         compose.setContent {

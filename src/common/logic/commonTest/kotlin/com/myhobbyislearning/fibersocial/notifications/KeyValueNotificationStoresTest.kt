@@ -64,7 +64,7 @@ class KeyValueNotificationStateStoreTest {
     fun `knownGroups round-trips`() = runTest {
         val store = KeyValueNotificationStateStore(FakeKeyValueStore())
         val state = NotificationState(
-            knownGroups = mapOf(1L to KnownGroupActivity(latestActivityMs = 123L, lastSeenMs = 456L)),
+            knownGroups = mapOf(1L to KnownGroupPosts(latestActivityMs = 123L, lastSeenMs = 456L)),
         )
         store.save(state)
         assertEquals(state, store.load())
@@ -231,7 +231,7 @@ class KeyValueSubscribedGroupsStoreTest {
         // All three share one KeyValueStore in production, keyed apart.
         val backing = FakeKeyValueStore()
         KeyValueNotificationStateStore(backing).save(
-            NotificationState(knownGroups = mapOf(1L to KnownGroupActivity(123L, 456L))),
+            NotificationState(knownGroups = mapOf(1L to KnownGroupPosts(123L, 456L))),
         )
         KeyValueMutedTopicsStore(backing).save(setOf(500L))
         val store = KeyValueSubscribedGroupsStore(backing)
@@ -240,7 +240,7 @@ class KeyValueSubscribedGroupsStoreTest {
         assertEquals(setOf(1L), store.subscribedGroupIds.value)
         assertEquals(setOf(500L), KeyValueMutedTopicsStore(backing).load())
         assertEquals(
-            mapOf(1L to KnownGroupActivity(123L, 456L)),
+            mapOf(1L to KnownGroupPosts(123L, 456L)),
             KeyValueNotificationStateStore(backing).load()?.knownGroups,
         )
     }

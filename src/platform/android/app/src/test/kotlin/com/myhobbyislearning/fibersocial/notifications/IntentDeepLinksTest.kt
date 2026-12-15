@@ -33,12 +33,12 @@ class IntentDeepLinksTest {
     }
 
     @Test
-    fun `a group-activity notification maps to its group`() {
+    fun `a group-posts notification maps to its group`() {
         assertEquals(DeepLink.Group(1L), Intent().putExtra(EXTRA_GROUP_ID, 1L).toDeepLink())
     }
 
     @Test
-    fun `a group-activity id loses to the more specific topic destination`() {
+    fun `a group-posts id loses to the more specific topic destination`() {
         val intent = Intent().putExtra(EXTRA_GROUP_ID, 1L).putExtra(EXTRA_TOPIC_ID, 7L)
         assertEquals(DeepLink.Topic(7L), intent.toDeepLink())
     }

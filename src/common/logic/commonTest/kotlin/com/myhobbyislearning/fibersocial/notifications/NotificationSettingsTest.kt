@@ -57,7 +57,7 @@ class NotificationSettingsTest {
         assertEquals(true, settings.newGroupEventsEnabled)
         assertEquals(true, settings.topicRepliesEnabled)
         assertEquals(true, settings.newMessagesEnabled)
-        assertEquals(true, settings.groupActivityEnabled)
+        assertEquals(true, settings.groupPostsEnabled)
     }
 
     @Test
@@ -70,7 +70,7 @@ class NotificationSettingsTest {
         assertEquals(true, legacy.newGroupEventsEnabled)
         assertEquals(true, legacy.topicRepliesEnabled)
         assertEquals(true, legacy.newMessagesEnabled)
-        assertEquals(true, legacy.groupActivityEnabled)
+        assertEquals(true, legacy.groupPostsEnabled)
     }
 
     @Test
@@ -97,7 +97,7 @@ class NotificationSettingsTest {
             newGroupEventsEnabled = true,
             topicRepliesEnabled = false,
             newMessagesEnabled = false,
-            groupActivityEnabled = false,
+            groupPostsEnabled = false,
         )
         assertEquals(settings, json.decodeFromString(json.encodeToString(settings)))
     }
@@ -109,8 +109,8 @@ class NotificationSettingsTest {
     }
 
     @Test
-    fun `JSON saved before the group-activity toggle deserializes with it on`() {
-        // A pre-#510 install: every earlier key present, no groupActivityEnabled. It
+    fun `JSON saved before the group-posts toggle deserializes with it on`() {
+        // A pre-#510 install: every earlier key present, no groupPostsEnabled. It
         // defaults on, which is silent by itself — the per-group subscriptions it gates
         // start empty (see SubscribedGroupsStore).
         val json = Json { ignoreUnknownKeys = true }
@@ -118,7 +118,7 @@ class NotificationSettingsTest {
             """{"pollCadence":"HOURLY","eventRemindersEnabled":true,""" +
                 """"newGroupEventsEnabled":true,"topicRepliesEnabled":true,"newMessagesEnabled":false}""",
         )
-        assertEquals(true, legacy.groupActivityEnabled)
+        assertEquals(true, legacy.groupPostsEnabled)
         assertEquals(false, legacy.newMessagesEnabled)
     }
 }
