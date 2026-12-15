@@ -39,9 +39,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -74,6 +77,9 @@ private const val UNKNOWN_TIME = "—"
  * than a maximum the content shrinks inside.
  */
 private const val BUBBLE_WIDTH_FRACTION = 0.88f
+
+/** Margin Material 3's Scaffold keeps around a floating action button. */
+private val FAB_MARGIN = 16.dp
 
 /**
  * One conversation, read top to bottom (issue #371, epic #365).
@@ -143,6 +149,12 @@ fun MessageThreadScreen(
     BackHandler(onBack = onBack)
 
     val thread = state.thread
+    // Height of the Reply button in pixels, measured once it is laid out. The Scaffold floats
+    // the button over the list and reserves no room for it, so the list pads itself by this
+    // amount (issue #401). Stays 0 when there is no button, so a thread with no composer
+    // gets no extra gap.
+    var fabHeightPx by remember { mutableIntStateOf(0) }
+    val fabClearance = with(LocalDensity.current) { fabHeightPx.toDp() }
     Scaffold(
         modifier = modifier.testTag("MessageThreadScreen"),
         topBar = {
@@ -166,7 +178,9 @@ fun MessageThreadScreen(
             onReply?.let {
                 ExtendedFloatingActionButton(
                     onClick = it,
-                    modifier = Modifier.testTag("ReplyFab"),
+                    modifier = Modifier
+                        .onSizeChanged { fabHeightPx = it.height }
+                        .testTag("ReplyFab"),
                     icon = { Icon(Icons.Default.Edit, contentDescription = null) },
                     text = { Text("Reply") },
                 )
@@ -182,7 +196,16 @@ fun MessageThreadScreen(
                 // row previewing its newest message is the part you haven't read.
                 state = rememberLazyListState(),
                 modifier = Modifier.fillMaxSize().testTag("MessageThreadList"),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                // The bottom reserves the button's measured height plus the Scaffold's own
+                // margin around it (FAB_MARGIN) and the usual 8.dp, so the newest message
+                // scrolls clear of the button. The navigation-bar inset is already part of
+                // the Scaffold's `padding`, which the button also sits above.
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    top = 8.dp,
+                    end = 12.dp,
+                    bottom = 8.dp + if (fabHeightPx > 0) fabClearance + FAB_MARGIN else 0.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(thread.messages, key = { it.id }) { message ->

@@ -6,6 +6,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -66,7 +67,9 @@ class AuthViewModelTest {
             )
             vm.onAuthCodeReceived("code", "verifier", "https://redirect")
             awaitChildren(coroutineContext[Job]!!)
-            assertEquals("Login failed", assertIs<AuthState.Error>(vm.state.value).message)
+            val message = assertIs<AuthState.Error>(vm.state.value).message
+            assertEquals("Sign-in failed. Please try again.", message)
+            assertFalse("connection" in message)
         }
 
     @Test

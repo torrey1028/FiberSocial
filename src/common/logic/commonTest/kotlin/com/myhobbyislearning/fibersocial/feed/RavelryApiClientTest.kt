@@ -24,6 +24,7 @@ import io.ktor.http.formUrlEncode
 import io.ktor.http.headersOf
 import io.ktor.http.parseUrlEncodedParameters
 import io.ktor.serialization.kotlinx.json.json
+import com.myhobbyislearning.fibersocial.debug.DebugLog
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -79,6 +80,28 @@ class RavelryApiClientTest {
     @Test
     fun `getUserProfile fails loudly when the response is missing the user`() = runTest {
         assertFailsWith<Exception> { routingApiClient { "{}" }.getUserProfile("yarnie") }
+    }
+
+    @Test
+    fun `getUserGroups logs a count but not the membership permalinks`() = runTest {
+        DebugLog.clear()
+        try {
+            val client = routingApiClient { path ->
+                when {
+                    path.contains("memberships") -> MEMBERSHIPS_HTML
+                    path.contains("groups/search") -> GROUPS_JSON
+                    else -> """{"groups":[]}"""
+                }
+            }
+            val groups = client.getUserGroups("yarnie")
+            val log = DebugLog.dump()
+            assertTrue("scraped 1 groups" in log)
+            assertFalse(groups.single().permalink in log)
+            assertFalse("yarnie" in log)
+            assertEquals(1, log.lines().count { it.isNotBlank() })
+        } finally {
+            DebugLog.clear()
+        }
     }
 
     @Test
@@ -2689,6 +2712,12 @@ class RavelryApiClientTest {
         assertEquals("3651", venueParams["event[state_id]"])
         assertEquals("Redmond", venueParams["event[city]"])
         assertEquals("100 Example St Ste 2", venueParams["event[address]"])
+    }
+
+    @Test
+    fun `redactedPath hides the username in a people path`() {
+        assertEquals("/people/<user>/groups/memberships", redactedPath("/people/yarnie/groups/memberships"))
+        assertEquals("/groups/search.json", redactedPath("/groups/search.json"))
     }
 
     @Test

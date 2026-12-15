@@ -1,5 +1,8 @@
 package com.myhobbyislearning.fibersocial.storage
 
+import com.myhobbyislearning.fibersocial.debug.DebugLog
+import com.myhobbyislearning.fibersocial.debug.describeException
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 
@@ -18,7 +21,15 @@ class JsonKeyValueEntry<T>(
 ) {
     suspend fun load(): T? {
         val raw = store.getString(key) ?: return null
-        return runCatching { json.decodeFromString(serializer, raw) }.getOrNull()
+        return try {
+            json.decodeFromString(serializer, raw)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Log the key and the failure, never the stored value (it may hold a token).
+            DebugLog.log("Stored value for \"$key\" is unreadable, treating it as absent: ${describeException(e)}")
+            null
+        }
     }
 
     suspend fun save(value: T) {

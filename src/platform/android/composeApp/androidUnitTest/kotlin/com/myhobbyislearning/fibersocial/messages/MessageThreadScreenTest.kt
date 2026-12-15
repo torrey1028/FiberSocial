@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -92,6 +93,36 @@ class MessageThreadScreenTest {
 
         assertTrue("first should sit above second", first < second)
         assertTrue("second should sit above third", second < third)
+    }
+
+    /**
+     * Issue #401: the Reply button floats above the list, so the list must reserve room for it.
+     * With a thread long enough to scroll, the newest message — scrolled fully into view — must
+     * end above the button instead of underneath it.
+     */
+    @Test
+    fun `last message clears the reply button at the end of a long thread`() {
+        val count = 30
+        val messages = (1..count).map { n ->
+            message(
+                n.toLong(),
+                from = if (n % 2 == 0) ME else "friend",
+                to = if (n % 2 == 0) "friend" else ME,
+                body = "Message number $n",
+            )
+        }
+        setScreen(OpenThreadState(conversation(messages)), onReply = {})
+
+        compose.onNodeWithTag("MessageThreadList").performScrollToIndex(count - 1)
+        compose.waitForIdle()
+
+        val last = compose.onNodeWithTag("MessageSent-$count")
+            .getBoundsInRoot()
+        val fab = compose.onNodeWithTag("ReplyFab").getBoundsInRoot()
+        assertTrue(
+            "last message (bottom ${last.bottom}) overlaps the reply button (top ${fab.top})",
+            last.bottom <= fab.top,
+        )
     }
 
     /**
