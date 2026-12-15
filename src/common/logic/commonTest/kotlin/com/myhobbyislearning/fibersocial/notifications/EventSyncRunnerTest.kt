@@ -70,9 +70,9 @@ private fun syncApiClient(): RavelryApiClient {
             path.contains("current_user") ->
                 """{"user":{"username":"yarnie"}}""" to ContentType.Application.Json
             path.contains("memberships") ->
-                """<a href="https://www.ravelry.com/groups/kirkland-fiber-arts-circle-2">K</a>""" to ContentType.Text.Html
+                """<a href="https://www.ravelry.com/groups/example-fiber-circle-2">K</a>""" to ContentType.Text.Html
             path.contains("groups/search") ->
-                """{"groups":[{"id":1,"name":"Kirkland Fiber Arts Circle","permalink":"kirkland-fiber-arts-circle-2","forum_id":9}]}""" to ContentType.Application.Json
+                """{"groups":[{"id":1,"name":"Example Fiber Circle","permalink":"example-fiber-circle-2","forum_id":9}]}""" to ContentType.Application.Json
             path.endsWith("/events/saved") ->
                 """<div class="event_list"><div class="month">July 2026</div>
                    <div class="event"><div class="date"><div class="day">5th</div></div>
@@ -127,19 +127,19 @@ class EventSyncRunnerTest {
                 path.contains("current_user") ->
                     """{"user":{"username":"yarnie"}}""" to ContentType.Application.Json
                 path.contains("memberships") ->
-                    """<a href="https://www.ravelry.com/groups/kirkland-fiber-arts-circle-2">K</a>
+                    """<a href="https://www.ravelry.com/groups/example-fiber-circle-2">K</a>
                        <a href="https://www.ravelry.com/groups/sock-knitters">S</a>""" to ContentType.Text.Html
                 path.contains("groups/search") -> {
                     val query = request.url.parameters["query"].orEmpty()
                     if (query.contains("sock")) {
                         """{"groups":[{"id":2,"name":"Sock Knitters","permalink":"sock-knitters","forum_id":8}]}""" to ContentType.Application.Json
                     } else {
-                        """{"groups":[{"id":1,"name":"Kirkland Fiber Arts Circle","permalink":"kirkland-fiber-arts-circle-2","forum_id":9}]}""" to ContentType.Application.Json
+                        """{"groups":[{"id":1,"name":"Example Fiber Circle","permalink":"example-fiber-circle-2","forum_id":9}]}""" to ContentType.Application.Json
                     }
                 }
                 path.endsWith("/events/saved") ->
                     """<div class="event_list"></div>""" to ContentType.Text.Html
-                path.contains("/groups/kirkland") ->
+                path.contains("/groups/example") ->
                     // Both groups list the same event — the plan must not double-schedule it.
                     """<div id="upcoming_events"><div class="event">
                        <div class="what"><a href="https://www.ravelry.com/events/shared-event">Shared</a></div>
@@ -208,9 +208,9 @@ class EventSyncRunnerTest {
                 path.contains("current_user") ->
                     """{"user":{"username":"yarnie"}}""" to ContentType.Application.Json
                 path.contains("memberships") ->
-                    """<a href="https://www.ravelry.com/groups/kirkland-fiber-arts-circle-2">K</a>""" to ContentType.Text.Html
+                    """<a href="https://www.ravelry.com/groups/example-fiber-circle-2">K</a>""" to ContentType.Text.Html
                 path.contains("groups/search") ->
-                    """{"groups":[{"id":1,"name":"Kirkland","permalink":"kirkland-fiber-arts-circle-2","forum_id":9}]}""" to ContentType.Application.Json
+                    """{"groups":[{"id":1,"name":"Springfield","permalink":"example-fiber-circle-2","forum_id":9}]}""" to ContentType.Application.Json
                 path.endsWith("/events/saved") ->
                     """<div class="event_list"><div class="month">July 2026</div>
                        <div class="event"><div class="date"><div class="day">5th</div></div>
@@ -270,9 +270,9 @@ class EventSyncRunnerTest {
                 path.contains("current_user") ->
                     """{"user":{"username":"yarnie"}}""" to ContentType.Application.Json
                 path.contains("memberships") ->
-                    """<a href="https://www.ravelry.com/groups/kirkland-fiber-arts-circle-2">K</a>""" to ContentType.Text.Html
+                    """<a href="https://www.ravelry.com/groups/example-fiber-circle-2">K</a>""" to ContentType.Text.Html
                 path.contains("groups/search") ->
-                    """{"groups":[{"id":1,"name":"Kirkland Fiber Arts Circle","permalink":"kirkland-fiber-arts-circle-2","forum_id":9}]}""" to ContentType.Application.Json
+                    """{"groups":[{"id":1,"name":"Example Fiber Circle","permalink":"example-fiber-circle-2","forum_id":9}]}""" to ContentType.Application.Json
                 path.endsWith("/events/saved") ->
                     """<div class="event_list"></div>""" to ContentType.Text.Html
                 path.contains("/groups/") ->
@@ -304,7 +304,7 @@ class EventSyncRunnerTest {
         assertEquals(500L, notification.topicId)
         assertEquals("Cast-on question", notification.topicTitle)
         // Attributed via the list entry's forum_id 9 -> the user's group.
-        assertEquals("Kirkland Fiber Arts Circle", notification.groupName)
+        assertEquals("Example Fiber Circle", notification.groupName)
         assertEquals(2, notification.newReplyCount)
         assertEquals(5, second.newState.knownTopics.getValue(500L).postCount)
     }
@@ -459,9 +459,9 @@ class EventSyncRunnerTest {
                 path.contains("current_user") ->
                     """{"user":{"username":"yarnie"}}""" to ContentType.Application.Json
                 path.contains("memberships") ->
-                    """<a href="https://www.ravelry.com/groups/kirkland-fiber-arts-circle-2">K</a>""" to ContentType.Text.Html
+                    """<a href="https://www.ravelry.com/groups/example-fiber-circle-2">K</a>""" to ContentType.Text.Html
                 path.contains("groups/search") ->
-                    """{"groups":[{"id":1,"name":"Kirkland Fiber Arts Circle","permalink":"kirkland-fiber-arts-circle-2","forum_id":9}]}""" to ContentType.Application.Json
+                    """{"groups":[{"id":1,"name":"Example Fiber Circle","permalink":"example-fiber-circle-2","forum_id":9}]}""" to ContentType.Application.Json
                 path.endsWith("/events/saved") ->
                     """<div class="event_list"></div>""" to ContentType.Text.Html
                 path.contains("/groups/") ->

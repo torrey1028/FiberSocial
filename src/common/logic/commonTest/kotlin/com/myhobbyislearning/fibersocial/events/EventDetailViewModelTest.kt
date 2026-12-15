@@ -56,7 +56,7 @@ private fun rsvpApiClient(
     postedUrls: MutableList<String>,
     postStatus: () -> HttpStatusCode = { HttpStatusCode.OK },
     pageHtml: () -> String = { EVENT_PAGE_WITH_TOKEN },
-    peopleHtml: () -> String = { peoplePage("Megannnnn") },
+    peopleHtml: () -> String = { peoplePage("knitter_alpha") },
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         if (request.method == HttpMethod.Post) {
@@ -339,12 +339,12 @@ class EventDetailViewModelToggleAttendanceTest {
         assertEquals(null, vm.attendees.value)
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(listOf("Megannnnn"), vm.attendees.value?.map { it.username })
+        assertEquals(listOf("knitter_alpha"), vm.attendees.value?.map { it.username })
     }
 
     @Test
     fun `a successful toggle refreshes the attendee list`() = runTest(UnconfinedTestDispatcher()) {
-        var people = peoplePage("Megannnnn")
+        var people = peoplePage("knitter_alpha")
         val vm = EventDetailViewModel(
             rsvpApiClient(mutableListOf(), peopleHtml = { people }),
             this,
@@ -353,10 +353,10 @@ class EventDetailViewModelToggleAttendanceTest {
         awaitChildren(coroutineContext[Job]!!)
         assertEquals(1, vm.attendees.value?.size)
 
-        people = peoplePage("Megannnnn", "torrey1028")
+        people = peoplePage("knitter_alpha", "knitter_beta")
         vm.toggleAttendance()
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(listOf("Megannnnn", "torrey1028"), vm.attendees.value?.map { it.username })
+        assertEquals(listOf("knitter_alpha", "knitter_beta"), vm.attendees.value?.map { it.username })
     }
 
     @Test
@@ -364,7 +364,7 @@ class EventDetailViewModelToggleAttendanceTest {
         var failPeople = false
         val vm = EventDetailViewModel(
             rsvpApiClient(mutableListOf(), peopleHtml = {
-                if (failPeople) error("transient network error") else peoplePage("Megannnnn")
+                if (failPeople) error("transient network error") else peoplePage("knitter_alpha")
             }),
             this,
         )
@@ -377,7 +377,7 @@ class EventDetailViewModelToggleAttendanceTest {
         awaitChildren(coroutineContext[Job]!!)
         // The RSVP succeeded but the follow-up scrape failed: the populated list
         // must survive rather than the whole "Going" section vanishing.
-        assertEquals(listOf("Megannnnn"), vm.attendees.value?.map { it.username })
+        assertEquals(listOf("knitter_alpha"), vm.attendees.value?.map { it.username })
     }
 
     @Test
@@ -389,7 +389,7 @@ class EventDetailViewModelToggleAttendanceTest {
         var failPeople = false
         val vm = EventDetailViewModel(
             rsvpApiClient(mutableListOf(), peopleHtml = {
-                if (failPeople) error("transient network error") else peoplePage("Megannnnn")
+                if (failPeople) error("transient network error") else peoplePage("knitter_alpha")
             }),
             this,
         )
@@ -400,7 +400,7 @@ class EventDetailViewModelToggleAttendanceTest {
         failPeople = true
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(listOf("Megannnnn"), vm.attendees.value?.map { it.username })
+        assertEquals(listOf("knitter_alpha"), vm.attendees.value?.map { it.username })
     }
 
     @Test
@@ -408,7 +408,7 @@ class EventDetailViewModelToggleAttendanceTest {
         var currentEvent = "cozy-meetup"
         val vm = EventDetailViewModel(
             rsvpApiClient(mutableListOf(), peopleHtml = {
-                if (currentEvent == "cozy-meetup") peoplePage("Megannnnn") else error("transient network error")
+                if (currentEvent == "cozy-meetup") peoplePage("knitter_alpha") else error("transient network error")
             }),
             this,
         )
@@ -442,10 +442,10 @@ class EventDetailViewModelToggleAttendanceTest {
                 if (peopleCalls == 1) {
                     firstFetchStarted.complete(Unit)
                     releaseFirst.await()
-                    respond(peoplePage("Megannnnn"), HttpStatusCode.OK,
+                    respond(peoplePage("knitter_alpha"), HttpStatusCode.OK,
                         headersOf("Content-Type", ContentType.Text.Html.toString()))
                 } else {
-                    respond(peoplePage("Megannnnn", "torrey1028"), HttpStatusCode.OK,
+                    respond(peoplePage("knitter_alpha", "knitter_beta"), HttpStatusCode.OK,
                         headersOf("Content-Type", ContentType.Text.Html.toString()))
                 }
             } else {
@@ -475,7 +475,7 @@ class EventDetailViewModelToggleAttendanceTest {
 
         // The post-toggle refresh (fetch #2) is newer; the parked load-time fetch
         // (#1) resolving late must not revert the list to the pre-toggle snapshot.
-        assertEquals(listOf("Megannnnn", "torrey1028"), vm.attendees.value?.map { it.username })
+        assertEquals(listOf("knitter_alpha", "knitter_beta"), vm.attendees.value?.map { it.username })
     }
 
     @Test

@@ -13,14 +13,14 @@ class GroupEventsParserGoldenTest {
     @Test
     fun `parses all events from the box in page order`() {
         assertEquals(26, events.size)
-        assertEquals("sunday-circle-at-postdoc-brewing-10", events.first().permalink)
-        assertEquals("wednesday-hh-at-chainline-51", events.last().permalink)
+        assertEquals("sunday-circle-at-example-brewing-10", events.first().permalink)
+        assertEquals("wednesday-hh-at-example-taproom-51", events.last().permalink)
     }
 
     @Test
     fun `first event carries all fields`() {
         val first = events.first()
-        assertEquals("Sunday Circle at Postdoc Brewing", first.title)
+        assertEquals("Sunday Circle at Example Brewing", first.title)
         assertEquals("July 5, 2026 @ 1:00 PM", first.whenText)
         assertEquals(LocalDateTime(2026, 7, 5, 13, 0), first.startsAt)
         assertEquals(1, first.attendeeCount)
@@ -28,14 +28,14 @@ class GroupEventsParserGoldenTest {
 
     @Test
     fun `zero-people events parse as zero attendees`() {
-        val chainline = events.first { it.permalink == "wednesday-hh-at-chainline-39" }
-        assertEquals(0, chainline.attendeeCount)
-        assertEquals(LocalDateTime(2026, 7, 8, 17, 30), chainline.startsAt)
+        val taproom = events.first { it.permalink == "wednesday-hh-at-example-taproom-39" }
+        assertEquals(0, taproom.attendeeCount)
+        assertEquals(LocalDateTime(2026, 7, 8, 17, 30), taproom.startsAt)
     }
 
     @Test
     fun `morning times parse as AM`() {
-        val coffee = events.first { it.permalink == "saturday-morning-coffee-at-diva-espresso" }
+        val coffee = events.first { it.permalink == "saturday-morning-coffee-at-example-espresso" }
         assertEquals(LocalDateTime(2026, 7, 11, 9, 30), coffee.startsAt)
     }
 

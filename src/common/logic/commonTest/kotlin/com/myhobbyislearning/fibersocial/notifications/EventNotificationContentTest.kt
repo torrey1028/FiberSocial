@@ -39,8 +39,8 @@ class EventNotificationContentTest {
     @Test
     fun `new-event title names the group`() {
         assertEquals(
-            "New event in Kirkland Fiber Arts Circle",
-            EventNotificationContent.newEventTitle("Kirkland Fiber Arts Circle"),
+            "New event in Example Fiber Circle",
+            EventNotificationContent.newEventTitle("Example Fiber Circle"),
         )
     }
 

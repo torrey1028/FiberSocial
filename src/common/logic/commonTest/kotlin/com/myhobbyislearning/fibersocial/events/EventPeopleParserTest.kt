@@ -11,7 +11,7 @@ class EventPeopleParserGoldenTest {
     @Test
     fun `parses the attendee from the captured page`() {
         assertEquals(1, attendees.size)
-        assertEquals("Megannnnn", attendees.single().username)
+        assertEquals("knitter_alpha", attendees.single().username)
     }
 
     @Test
