@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,7 +14,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.height
 import com.myhobbyislearning.fibersocial.events.AttendButton
+import com.myhobbyislearning.fibersocial.events.EventDetail
+import com.myhobbyislearning.fibersocial.events.EventDetailContent
 import com.myhobbyislearning.fibersocial.feed.GroupEventsBadge
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import java.io.File
@@ -63,6 +67,18 @@ class FontScaleRenderTest {
                 }
                 GroupEventsBadge(count = 3, onClick = {})
                 AttendButton(attending = true, onClick = {})
+                Box(Modifier.height(300.dp)) {
+                    EventDetailContent(
+                        detail = EventDetail(
+                            title = "Example Knit Night", eventType = "Meetup",
+                            startsAt = null, whenText = "Sat, Jan 10 at 6:00 PM",
+                            venue = null, descriptionHtml = "", discussions = emptyList(),
+                            attending = true, csrfToken = "t",
+                        ),
+                        attendees = null,
+                        onToggleAttendance = {},
+                    )
+                }
             }
         }
         compose.waitForIdle()

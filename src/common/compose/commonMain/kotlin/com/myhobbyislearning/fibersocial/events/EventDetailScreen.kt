@@ -135,7 +135,7 @@ fun EventDetailScreen(
 }
 
 @Composable
-private fun EventDetailContent(
+internal fun EventDetailContent(
     detail: EventDetail,
     attendees: List<EventAttendee>?,
     onToggleAttendance: () -> Unit,
