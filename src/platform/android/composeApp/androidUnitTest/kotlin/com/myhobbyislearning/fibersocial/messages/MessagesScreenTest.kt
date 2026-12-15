@@ -1,17 +1,25 @@
 package com.myhobbyislearning.fibersocial.messages
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.click
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.profile.LocalProfileOpener
 import org.junit.Assert.assertEquals
@@ -106,10 +114,49 @@ class MessagesScreenTest {
             onOpenProfile = { opened += it },
         )
 
-        compose.onNodeWithTag("MessageThreadRow-1").performTouchInput { click(bottomRight - androidx.compose.ui.geometry.Offset(8f, 8f)) }
+        compose.onNodeWithTag("MessageThreadRow-1")
+            .performTouchInput { click(bottomRight - Offset(8f, 8f)) }
 
         assertEquals(1, clicked.size)
         assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun `tapping the blank first line beside a short name opens the thread`() {
+        val opened = mutableListOf<String>()
+        val clicked = mutableListOf<MessageThread>()
+        setScreen(
+            MessagesState.Loaded(threads = listOf(thread(counterpart = user("bo")))),
+            onThreadClick = { clicked += it },
+            onOpenProfile = { opened += it },
+        )
+        val row = compose.onNodeWithTag("MessageThreadRow-1").getBoundsInRoot()
+        val name = compose.onNodeWithText("@bo").getBoundsInRoot()
+
+        // Just right of the name, on the same line, where the weighted slot used to be a link.
+        compose.onNodeWithTag("MessageThreadRow-1").performTouchInput {
+            click(
+                Offset(
+                    (name.right - row.left).toPx() + 40.dp.toPx(),
+                    (name.top - row.top).toPx() + (name.height / 2).toPx(),
+                ),
+            )
+        }
+
+        assertEquals(1, clicked.size)
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun `the name link is a button with an action label and the row names its counterpart`() {
+        setScreen(
+            MessagesState.Loaded(threads = listOf(thread())),
+            onOpenProfile = {},
+        )
+
+        compose.onNodeWithText("@friend")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        compose.onNodeWithContentDescription("Conversation with friend").assertIsDisplayed()
     }
 
     @Test

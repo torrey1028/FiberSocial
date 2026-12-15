@@ -334,13 +334,15 @@ private fun MessageBubble(
                     val senderStyle = MaterialTheme.typography.labelLarge
                         .copy(fontWeight = FontWeight.SemiBold)
                     if (senderUsername != null) {
-                        UsernameLink(
-                            username = senderUsername,
-                            style = senderStyle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                        // Weight on a wrapper: the link covers only the name (#400).
+                        Box(modifier = Modifier.weight(1f)) {
+                            UsernameLink(
+                                username = senderUsername,
+                                style = senderStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     } else {
                         Text(
                             text = if (outbound) SELF_LABEL else UNKNOWN_SENDER,

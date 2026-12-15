@@ -208,7 +208,15 @@ internal fun MessageThreadRow(
 
     ElevatedCard(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().testTag("MessageThreadRow-${thread.rootId}"),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("MessageThreadRow-${thread.rootId}")
+            // The name link is its own accessibility node, so say who the row is with.
+            .semantics {
+                if (counterpartUsername != null) {
+                    contentDescription = "Conversation with $counterpartUsername"
+                }
+            },
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -226,13 +234,16 @@ internal fun MessageThreadRow(
                     if (counterpartUsername != null) {
                         // Tapping the name opens the profile; the rest of the card opens the
                         // thread (#400).
-                        UsernameLink(
-                            username = counterpartUsername,
-                            style = nameStyle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                        // The weight sits on a wrapper so the link is only as wide as the
+                        // name; a weighted link would make the blank space a profile tap.
+                        Box(modifier = Modifier.weight(1f)) {
+                            UsernameLink(
+                                username = counterpartUsername,
+                                style = nameStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     } else {
                         // No counterpart: plain text, not a link to nothing.
                         Text(

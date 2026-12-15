@@ -6,6 +6,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 
@@ -29,7 +30,10 @@ fun UsernameLink(
     overflow: TextOverflow = TextOverflow.Clip,
 ) {
     val opener = LocalProfileOpener.current
-    val clickable = if (opener != null) Modifier.clickable { opener(username) } else Modifier
+    val clickable = if (opener != null) Modifier.clickable(
+            onClickLabel = "Open profile",
+            role = Role.Button,
+        ) { opener(username) } else Modifier
     Text(
         text = "@$username",
         modifier = modifier.then(clickable),
