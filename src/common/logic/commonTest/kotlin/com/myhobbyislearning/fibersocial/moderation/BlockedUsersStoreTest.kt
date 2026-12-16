@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.moderation
 
+import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import kotlinx.coroutines.coroutineScope
@@ -173,6 +174,26 @@ class ContainsUsernameTest {
         // A logs in again: the block is back, B's block is not.
         store.selectAccount("ALICE")
         assertEquals(setOf("x"), store.blockedUsernames.value)
+    }
+
+    @Test
+    fun `a rename does not orphan the list when the account is keyed by the user id`() = runTest {
+        val store = KeyValueBlockedUsersStore(FakeKeyValueStore())
+        val before = RavelryUser(username = "OldName", id = 7L)
+        val renamed = RavelryUser(username = "NewName", id = 7L)
+
+        store.selectAccount(before.accountKey)
+        store.block("x")
+        store.detachAccount()
+        store.selectAccount(renamed.accountKey)
+
+        assertEquals(setOf("x"), store.blockedUsernames.value)
+    }
+
+    @Test
+    fun `the account key is the id and falls back to the lowercased username`() {
+        assertEquals("7", RavelryUser(username = "Alice", id = 7L).accountKey)
+        assertEquals("alice", RavelryUser(username = "Alice").accountKey)
     }
 
     @Test

@@ -59,9 +59,18 @@ private class InMemoryMutedTopicsStore(initial: Set<Long> = emptySet()) : MutedT
     }
 }
 
-private class InMemoryBlockedUsersStore(initial: Set<String> = emptySet()) : BlockedUsersStore {
-    override val blockedUsernames: StateFlow<Set<String>> = MutableStateFlow(initial)
+private class InMemoryBlockedUsersStore(
+    initial: Set<String> = emptySet(),
+    private val perAccount: Map<String, Set<String>> = emptyMap(),
+) : BlockedUsersStore {
+    private val flow = MutableStateFlow(initial)
+    override val blockedUsernames: StateFlow<Set<String>> = flow
+    val selected = mutableListOf<String>()
     override suspend fun load() = Unit
+    override suspend fun selectAccount(accountKey: String) {
+        selected += accountKey
+        perAccount[accountKey]?.let { flow.value = it }
+    }
     override suspend fun block(username: String) = Unit
     override suspend fun unblock(username: String) = Unit
 }
@@ -918,7 +927,7 @@ class EventSyncRunnerTest {
                     topics(path.substringAfter("/forums/").substringBefore("/").toLong()) to ContentType.Application.Json
                 path.contains("filtered_topics") -> """{"topics":[]}""" to ContentType.Application.Json
                 path.contains("/messages/list") -> """{"messages":[]}""" to ContentType.Application.Json
-                path.contains("current_user") -> """{"user":{"username":"yarnie"}}""" to ContentType.Application.Json
+                path.contains("current_user") -> """{"user":{"id":42,"username":"yarnie"}}""" to ContentType.Application.Json
                 path.contains("memberships") ->
                     """<a href="https://www.ravelry.com/groups/kirkland-fiber-arts-circle-2">K</a>
                        <a href="https://www.ravelry.com/groups/second-group">S</a>""" to ContentType.Text.Html
@@ -1046,6 +1055,60 @@ class EventSyncRunnerTest {
         )
         assertTrue(result.isEmpty())
         assertEquals(listOf(800L), requests)
+    }
+
+    @Test
+    fun `the group leg selects the account of the signed-in user and filters with its list`() = runTest {
+        var repliedAt = "2026/07/02 06:00:00 +0000"
+        val store = InMemoryBlockedUsersStore(
+            initial = emptySet(),
+            perAccount = mapOf("42" to setOf("troll"), "99" to emptySet()),
+        )
+        val runner = EventSyncRunner(
+            twoGroupClient(
+                topics = { _ ->
+                    """{"topics":[{"id":800,"title":"Rude title","forum_id":9,
+                        "forum_posts_count":12,"replied_at":"$repliedAt"}]}"""
+                },
+                detail = { """{"topic":{"id":$it,"title":"Rude title","created_by_user":{"username":"Troll"}}}""" },
+                detailRequests = mutableListOf(),
+            ),
+            InMemoryStateStore(),
+            InMemorySettingsStore(),
+            subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L)),
+            blockedUsersStore = store,
+        )
+        runner.sync(NOW, ZONE)
+        repliedAt = "2026/07/03 06:00:00 +0000"
+        val result = runner.sync(NOW, ZONE)
+        assertTrue(store.selected.isNotEmpty() && store.selected.all { it == "42" })
+        assertTrue(result.newGroupPostsNotifications.isEmpty())
+    }
+
+    @Test
+    fun `the group leg loads the stored list when no user was fetched`() = runTest {
+        var loads = 0
+        val store = object : BlockedUsersStore {
+            override val blockedUsernames: StateFlow<Set<String>> = MutableStateFlow(emptySet())
+            override suspend fun load() { loads++ }
+            override suspend fun block(username: String) = Unit
+            override suspend fun unblock(username: String) = Unit
+        }
+        val runner = EventSyncRunner(
+            twoGroupClient(topics = { _ -> """{"topics":[]}""" }, detail = { null }, detailRequests = mutableListOf()),
+            InMemoryStateStore(),
+            InMemorySettingsStore(
+                NotificationSettings(
+                    newGroupEventsEnabled = false,
+                    topicRepliesEnabled = false,
+                    newMessagesEnabled = false,
+                ),
+            ),
+            subscribedGroupsStore = InMemorySubscribedGroupsStore(emptySet()),
+            blockedUsersStore = store,
+        )
+        runner.sync(NOW, ZONE)
+        assertEquals(1, loads)
     }
 
     @Test

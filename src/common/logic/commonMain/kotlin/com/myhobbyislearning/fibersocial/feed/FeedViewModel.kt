@@ -99,6 +99,9 @@ sealed class JoinState {
  *   relaunch reopens where the user was instead of the first group. Defaulted to `null`
  *   (no persistence, today's behaviour) — the Messages leg of the restore lives in
  *   `FeedScreen`, which shares the same store.
+ * @param onUserKnown Called with the signed-in user right after the user is fetched and before
+ *   any feed state with that user is published. The hosts select the account of the blocked-users
+ *   store here, so the first frame of the feed is already filtered.
  * @param now Current epoch millis. Injectable so tests can drive the last-viewed
  *   comparison deterministically instead of racing the wall clock.
  */
@@ -108,6 +111,7 @@ class FeedViewModel(
     private val groupOrderStore: GroupOrderStore,
     private val groupLastViewedStore: GroupLastViewedStore,
     private val lastDestinationStore: LastDestinationStore? = null,
+    private val onUserKnown: suspend (RavelryUser) -> Unit = {},
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : SessionScoped {
     private val _state = MutableStateFlow<FeedState>(FeedState.Loading)
@@ -840,6 +844,10 @@ class FeedViewModel(
     ): FeedState = try {
         val user = repository.getCurrentUser()
         AppLog.d("fetched user=${user.username}")
+        // Before any state with this user is published: the blocked-users list of this account
+        // must be in memory when the feed first renders, or the feed shows once unfiltered.
+        // Skipped when the account was reset meanwhile, so the old account cannot be selected.
+        if (generation == sessionGeneration) onUserKnown(user)
         val fetched = repository.getUserGroups(user.username)
         AppLog.d("fetched ${fetched.size} groups: ${fetched.map { it.name }}")
         val storedOrder = groupOrderStore.load()

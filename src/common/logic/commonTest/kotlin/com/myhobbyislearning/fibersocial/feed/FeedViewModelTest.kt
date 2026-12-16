@@ -126,6 +126,21 @@ class FeedViewModelTest {
     }
 
     @Test
+    fun `the account is selected before the feed state is Loaded`() = runTest(UnconfinedTestDispatcher()) {
+        val seen = mutableListOf<Pair<String, FeedState>>()
+        lateinit var vm: FeedViewModel
+        vm = FeedViewModel(
+            successRepo(), this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+            onUserKnown = { seen += it.accountKey to vm.state.value },
+        )
+        vm.load()
+        awaitChildren(coroutineContext[Job]!!)
+        assertIs<FeedState.Loaded>(vm.state.value)
+        assertEquals("42", seen.single().first)
+        assertTrue(seen.single().second !is FeedState.Loaded)
+    }
+
+    @Test
     fun `load transitions to Loaded on success`() = runTest(UnconfinedTestDispatcher()) {
         val vm = FeedViewModel(successRepo(), this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
         vm.load()

@@ -51,15 +51,17 @@ interface BlockedUsersStore {
     suspend fun load()
 
     /**
-     * Makes [username] the account whose list is shown and changed, and loads its list into
+     * Makes [accountKey] the account whose list is shown and changed, and loads its list into
      * [blockedUsernames]. Ravelry has no block API: the list exists only on this device, so
      * every account keeps its own list on disk, also while another account is logged in. The
-     * names are compared in lower case, like [containsUsername].
+     * key is `RavelryUser.accountKey`, the user id, so a rename does not orphan the list.
+     * The caller must select the account before it shows any content, or the content shows
+     * once without the filter (so `FeedViewModel` calls this before it publishes the feed).
      *
      * A list from before the lists were per account is given once to the first account that
      * is selected. The default does nothing, for stores with only one list.
      */
-    suspend fun selectAccount(username: String) {}
+    suspend fun selectAccount(accountKey: String) {}
 
     /** Adds [username] to the blocked set: updates [blockedUsernames] immediately, then persists. */
     suspend fun block(username: String)
@@ -91,7 +93,7 @@ class KeyValueBlockedUsersStore(private val store: KeyValueStore) : BlockedUsers
     private val _blockedUsernames = MutableStateFlow<Set<String>>(emptySet())
     override val blockedUsernames: StateFlow<Set<String>> = _blockedUsernames.asStateFlow()
 
-    // The key of the account selected last, as stored on disk (the lowercased username),
+    // The key of the account selected last, as stored on disk (`RavelryUser.accountKey`),
     // so a store built later (the sync, the next launch) shows the same list. Cleared by
     // [detachAccount] on logout.
     private val activeAccountEntry = JsonKeyValueEntry(store, ACTIVE_ACCOUNT_KEY, String.serializer())
@@ -114,8 +116,8 @@ class KeyValueBlockedUsersStore(private val store: KeyValueStore) : BlockedUsers
         }
     }
 
-    override suspend fun selectAccount(username: String) {
-        val account = username.lowercase()
+    override suspend fun selectAccount(accountKey: String) {
+        val account = accountKey.lowercase()
         mutex.withLock {
             val entry = accountEntry(account)
             val legacy = legacyEntry.load()

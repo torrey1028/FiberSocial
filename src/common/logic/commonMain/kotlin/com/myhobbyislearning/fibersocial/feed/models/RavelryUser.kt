@@ -6,11 +6,21 @@ import kotlinx.serialization.Serializable
 /**
  * A Ravelry user, as returned by `/current_user.json` and embedded in topic detail responses.
  *
- * @property username Ravelry handle, used in profile URLs and API paths.
+ * @property username Ravelry handle, used in profile URLs and API paths. A user can rename it.
+ * @property id Ravelry user id, which a rename does not change. Absent in embedded user objects
+ *   that omit it.
  * @property avatarUrl Optional URL to the user's small profile photo.
  */
 @Serializable
 data class RavelryUser(
     val username: String,
     @SerialName("small_photo_url") val avatarUrl: String? = null,
-)
+    val id: Long? = null,
+) {
+    /**
+     * The key under which per-account data on the device is kept: the user id, which stays
+     * the same when the user renames the account. Falls back to the lowercased username
+     * only when the response has no id.
+     */
+    val accountKey: String get() = id?.toString() ?: username.lowercase()
+}

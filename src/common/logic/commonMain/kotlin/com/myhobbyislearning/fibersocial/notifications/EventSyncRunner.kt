@@ -260,7 +260,14 @@ class EventSyncRunner(
                 subscribedGroupsStore.retainAll(groups.map { it.id }.toSet())
             }
             // Read here (not at the top) so the store is touched only when this leg runs.
-            blockedUsersStore?.load()
+            // The account is selected here, not only loaded: this store instance is not the
+            // UI's, and the id of the signed-in user is already known. Without a fetched
+            // user, load() shows the account that was selected last.
+            if (currentUser != null) {
+                blockedUsersStore?.selectAccount(currentUser.accountKey)
+            } else {
+                blockedUsersStore?.load()
+            }
             val blockedUsernames = blockedUsersStore?.blockedUsernames?.value.orEmpty()
             val alreadyNotified = myPostsPlan.notifications.mapTo(mutableSetOf()) { it.topicId }
             // The topic LIST omits `created_by_user`, so the blocked-user filter needs the

@@ -49,6 +49,11 @@ class FeedAndroidViewModel(app: Application) : AndroidViewModel(app), FeedScreen
     )
     private val apiClient = ravelryApiClient(httpClient, tokenStorage, authRepository)
     private val repository = FeedRepository(apiClient)
+    /**
+     * The one blocked-users store of the app. The feed selects the account of this store before
+     * it publishes the feed, the UI reads the same instance, and the session reset detaches it.
+     */
+    val blockedUsersStore = KeyValueBlockedUsersStore(plainKeyValueStore(app, BLOCKED_USERS_PREFS_NAME))
     override val feed = FeedViewModel(
         repository,
         viewModelScope,
@@ -58,6 +63,7 @@ class FeedAndroidViewModel(app: Application) : AndroidViewModel(app), FeedScreen
         // issue #381) — the same store MainActivity hands FeedScreen for the Messages leg;
         // both wrap the same prefs file.
         KeyValueLastDestinationStore(plainKeyValueStore(app, LAST_DESTINATION_PREFS_NAME)),
+        onUserKnown = { blockedUsersStore.selectAccount(it.accountKey) },
     )
     // Joining from the group browser changes membership, so the feed re-scrapes it and
     // the drawer picks the new group up without the user backing out and pulling to
@@ -158,7 +164,7 @@ class FeedAndroidViewModel(app: Application) : AndroidViewModel(app), FeedScreen
         authRepository = authRepository,
         viewModels = sessionScopedViewModels(),
         accountStores = androidAccountStores(app),
-        accountScopedStores = androidAccountScopedStores(app),
+        accountScopedStores = androidAccountScopedStores(blockedUsersStore),
         notificationState = KeyValueNotificationStateStore(plainKeyValueStore(app, NOTIFICATION_STATE_PREFS_NAME)),
         platform = AndroidSessionPlatform(app),
         clearApiCache = { apiClient.clearSessionCache() },
@@ -200,6 +206,5 @@ internal fun androidAccountStores(app: Application): List<AccountDataStore> = li
  * The stores that keep one list for each account on disk. A logout keeps their data. A test
  * checks that no such store is missing.
  */
-internal fun androidAccountScopedStores(app: Application): List<AccountScopedStore> = listOf(
-    KeyValueBlockedUsersStore(plainKeyValueStore(app, BLOCKED_USERS_PREFS_NAME)),
-)
+internal fun androidAccountScopedStores(blockedUsersStore: KeyValueBlockedUsersStore): List<AccountScopedStore> =
+    listOf(blockedUsersStore)

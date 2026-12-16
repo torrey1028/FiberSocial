@@ -124,6 +124,12 @@ class IosFeedModel(private val scope: CoroutineScope) : FeedScreenModel {
     private val apiClient = ravelryApiClient(httpClient, tokenStorage, authRepository)
     private val repository = FeedRepository(apiClient)
 
+    /**
+     * The one blocked-users store of the app. The feed selects the account of this store before
+     * it publishes the feed, the UI reads the same instance, and the session reset detaches it.
+     */
+    val blockedUsersStore = KeyValueBlockedUsersStore(NsUserDefaultsKeyValueStore(BLOCKED_USERS_STORE_NAME))
+
     override val feed = FeedViewModel(
         repository,
         scope,
@@ -132,6 +138,7 @@ class IosFeedModel(private val scope: CoroutineScope) : FeedScreenModel {
         // Last viewed feed destination (issue #381) — the same store MainViewController
         // hands FeedScreen for the Messages leg; both wrap the same defaults namespace.
         KeyValueLastDestinationStore(NsUserDefaultsKeyValueStore(LAST_DESTINATION_STORE_NAME)),
+        onUserKnown = { blockedUsersStore.selectAccount(it.accountKey) },
     )
     // Joining from the group browser changes membership, so the feed re-scrapes it and
     // the drawer picks the new group up without the user backing out and pulling to
@@ -241,9 +248,7 @@ class IosFeedModel(private val scope: CoroutineScope) : FeedScreenModel {
             KeyValueGroupLastViewedStore(NsUserDefaultsKeyValueStore(GROUP_LAST_VIEWED_STORE_NAME)),
         ),
         // The blocked users stay on disk, one list for each account (Ravelry has no copy).
-        accountScopedStores = listOf(
-            KeyValueBlockedUsersStore(NsUserDefaultsKeyValueStore(BLOCKED_USERS_STORE_NAME)),
-        ),
+        accountScopedStores = listOf(blockedUsersStore),
         notificationState = KeyValueNotificationStateStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
         platform = IosSessionPlatform(),
         clearApiCache = { apiClient.clearSessionCache() },
