@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
 
@@ -18,7 +19,7 @@ object NewEventFormParser {
     /** Parses the full HTML of the new-event form page, or null if the form isn't present (e.g. a non-moderator was redirected away). */
     fun parse(html: String): NewEventForm? {
         val form = Ksoup.parse(html).selectFirst("form#new_event") ?: return null
-        val token = form.selectFirst("input[name=authenticity_token]")?.attr("value")
+        val token = ScrapedForm.hiddenFields(form).firstOrNull { it.first == "authenticity_token" }?.second
         val creationId = form.selectFirst("input#event_creation_id")?.attr("value")
         if (token.isNullOrEmpty() || creationId.isNullOrEmpty()) return null
 
@@ -35,17 +36,17 @@ object NewEventFormParser {
 
     private fun parseOptions(form: Element, selectId: String): List<EventOption> =
         form.selectFirst("select#$selectId")
-            ?.select("option")
+            ?.let { ScrapedForm.options(it) }
             ?.mapNotNull { option ->
-                val id = option.attr("value").toLongOrNull() ?: return@mapNotNull null
-                EventOption(id, option.text().trim())
+                val id = option.value.toLongOrNull() ?: return@mapNotNull null
+                EventOption(id, option.label)
             }
             .orEmpty()
 
     private fun parseTimezones(form: Element): List<String> =
         form.selectFirst("select#event_start_timezone")
-            ?.select("option")
-            ?.mapNotNull { it.attr("value").trim().ifEmpty { null } }
+            ?.let { ScrapedForm.options(it) }
+            ?.mapNotNull { it.value.trim().ifEmpty { null } }
             ?.distinct()
             .orEmpty()
 }
