@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
 
@@ -38,7 +39,7 @@ object EventPageParser {
             discussions = parseDiscussions(detail),
             // The attend button label toggles between "save event" and "event saved".
             attending = doc.selectFirst("#attend_button")?.text().orEmpty().contains("saved"),
-            csrfToken = doc.selectFirst("meta#authenticity-token")?.attr("content"),
+            csrfToken = ScrapedForm.csrfToken(doc),
         )
     }
 

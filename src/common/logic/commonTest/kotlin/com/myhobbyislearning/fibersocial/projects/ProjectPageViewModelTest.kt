@@ -1,11 +1,14 @@
 package com.myhobbyislearning.fibersocial.projects
 
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
 import com.myhobbyislearning.fibersocial.feed.nullMessageApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -18,15 +21,6 @@ import kotlinx.coroutines.test.runTest
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ProjectPageViewModelTest {
-    // Drains repeatedly: open() launches loadPattern/loadComments (and postComment
-    // appends) as further children after its own body runs, so a single snapshot-join
-    // would miss them.
-    private suspend fun awaitChildren(job: Job) {
-        do {
-            job.children.toList().forEach { it.join() }
-        } while (job.children.any { it.isActive })
-    }
-
     private val link = ProjectLink("yarnie", "autumn-socks")
 
     private fun projectApiClient(): RavelryApiClient = routingApiClient {
@@ -60,10 +54,10 @@ class ProjectPageViewModelTest {
 
     @Test
     fun `load failure reports the error and retry refetches`() = runTest(UnconfinedTestDispatcher()) {
-        var calls = 0
+        val calls = RequestCounter()
         val client = suspendableRoutingApiClient { url ->
-            calls++
-            if (calls == 1) error("boom")
+            calls.increment()
+            if (calls.count == 1) error("boom")
             """{"project":{"id":7,"name":"Autumn Socks"}}"""
         }
         val vm = ProjectPageViewModel(client, this)
@@ -97,7 +91,7 @@ class ProjectPageViewModelTest {
         vm.open(link)
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ProjectPageState.Hidden>(vm.state.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test
@@ -248,13 +242,13 @@ class ProjectPageViewModelTest {
         // Deletion is pessimistic (the row lingers), so a second confirm before the first
         // returns would fire a second DELETE that 403s on the gone comment and shows a
         // misleading re-login prompt. The in-flight guard must drop the repeat.
-        var deletes = 0
+        val deletes = RequestCounter()
         val gate = CompletableDeferred<Unit>()
         val vm = ProjectPageViewModel(
             suspendableRoutingApiClient { url ->
                 when {
                     url.encodedPath.endsWith("/comments.json") -> """{"comments":[{"id":2,"comment_html":"<p>b</p>"}]}"""
-                    url.encodedPath == "/comments/2.json" -> { deletes++; gate.await(); "" }
+                    url.encodedPath == "/comments/2.json" -> { deletes.increment(); gate.await(); "" }
                     else -> """{"project":{"id":7,"name":"Autumn Socks"}}"""
                 }
             },
@@ -267,7 +261,7 @@ class ProjectPageViewModelTest {
         vm.deleteComment(comment) // must be ignored while the first is in flight
         gate.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(1, deletes)
+        assertEquals(1, deletes.count)
         assertEquals(emptyList(), assertIs<ProjectCommentsState.Loaded>(vm.commentsState.value).comments)
     }
 
@@ -355,7 +349,7 @@ class ProjectPageViewModelTest {
         awaitChildren(coroutineContext[Job]!!)
         vm.deleteComment(ProjectComment(id = 1, commentHtml = "<p>a</p>"))
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test
@@ -565,7 +559,7 @@ class ProjectPageViewModelTest {
         vm.postComment("mine")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<CommentPostState.Idle>(vm.postState.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test
@@ -585,7 +579,7 @@ class ProjectPageViewModelTest {
         // The page stays loaded; comments just never arrive, and expiry is signalled.
         assertIs<ProjectPageState.Loaded>(vm.state.value)
         assertIs<ProjectCommentsState.Loading>(vm.commentsState.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test

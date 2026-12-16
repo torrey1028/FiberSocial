@@ -1,8 +1,10 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.notifications.NotificationState
 import com.myhobbyislearning.fibersocial.notifications.NotificationStateStore
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -61,9 +63,6 @@ private fun inPersonInput() = NewEventInput(
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class NewEventViewModelTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     @Test
     fun `created event is pre-seeded into the notification sync's known events`() = runTest(UnconfinedTestDispatcher()) {
         val client = routingApiClient { path ->
@@ -106,12 +105,12 @@ class NewEventViewModelTest {
 
     @Test
     fun `loadStates fetches per country and serves repeat picks from the cache`() = runTest(UnconfinedTestDispatcher()) {
-        var statesFetches = 0
+        val statesFetches = RequestCounter()
         val client = routingApiClient { path ->
             when {
                 path.endsWith("/events/new") -> FORM_HTML
                 path.endsWith("/locations/states") -> {
-                    statesFetches++
+                    statesFetches.increment()
                     """Element.update("state_options", "<option value=\"3651\">Washington</option>");"""
                 }
                 else -> CREATE_SUCCESS_HTML
@@ -127,7 +126,7 @@ class NewEventViewModelTest {
 
         vm.loadStates(229L)
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(1, statesFetches)
+        assertEquals(1, statesFetches.count)
         assertEquals(listOf(EventState(3651L, "Washington")), vm.states.value)
     }
 

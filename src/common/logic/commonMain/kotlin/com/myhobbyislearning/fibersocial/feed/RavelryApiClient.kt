@@ -40,6 +40,7 @@ import com.myhobbyislearning.fibersocial.projects.ProjectComment
 import com.myhobbyislearning.fibersocial.projects.ProjectDetail
 import com.myhobbyislearning.fibersocial.projects.ProjectPhoto
 import com.myhobbyislearning.fibersocial.projects.ProjectSummary
+import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 import io.ktor.client.HttpClient
 import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.forms.MultiPartFormDataContent
@@ -782,10 +783,9 @@ class RavelryApiClient(
      */
     private fun parseStateOptions(raw: String): List<EventState> {
         val html = unescapeRjsPayload(raw)
-        return Ksoup.parse(html).select("option").mapNotNull { option ->
-            val id = option.attr("value").toLongOrNull() ?: return@mapNotNull null
-            val name = option.text().trim()
-            if (name.isEmpty()) null else EventState(id, name)
+        return ScrapedForm.options(Ksoup.parse(html)).mapNotNull { option ->
+            val id = option.value.toLongOrNull() ?: return@mapNotNull null
+            if (option.label.isEmpty()) null else EventState(id, option.label)
         }
     }
 
@@ -1445,8 +1445,8 @@ class RavelryApiClient(
      * `<meta name="authenticity-token" content="...">`, cached per client so repeated
      * deletes don't re-download the homepage. The cache is keyed on the session cookie, so
      * a logout and re-login on the same client never reuses the old session's token.
-     * Extraction uses the same Ksoup selector as [EventPageParser]'s RSVP token scrape so
-     * the two can't drift.
+     * Extraction goes through [ScrapedForm.csrfToken], the same helper [EventPageParser]'s
+     * RSVP token scrape uses, so the two cannot differ.
      */
     private suspend fun fetchAuthenticityToken(): String = authenticityMutex.withLock {
         val cookie = sessionCookie()
@@ -1455,9 +1455,7 @@ class RavelryApiClient(
             header(HttpHeaders.Cookie, cookie)
             header(HttpHeaders.Accept, "text/html")
         }.bodyAsText()
-        val token = Ksoup.parse(html)
-            .selectFirst("meta#authenticity-token, meta[name=authenticity-token], meta[name=csrf-token]")
-            ?.attr("content")
+        val token = ScrapedForm.csrfToken(Ksoup.parse(html))
         if (token.isNullOrEmpty()) error("No authenticity token found — re-login required")
         cachedAuthenticityToken = CachedAuthenticityToken(cookie, token)
         token

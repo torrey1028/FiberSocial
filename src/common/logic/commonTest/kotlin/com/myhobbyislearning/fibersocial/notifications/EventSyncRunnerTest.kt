@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
+import com.myhobbyislearning.fibersocial.testing.RequestRecorder
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
@@ -95,7 +97,7 @@ private class InMemorySubscribedGroupsStore(initial: Set<Long> = emptySet()) : S
 private fun syncApiClient(
     messagesStatus: HttpStatusCode = HttpStatusCode.OK,
     messagesBody: String = """{"messages":[]}""",
-    requestedPaths: MutableList<String>? = null,
+    requestedPaths: RequestRecorder<String>? = null,
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
@@ -636,7 +638,7 @@ class EventSyncRunnerTest {
 
     @Test
     fun `messages flag off makes no message requests`() = runTest {
-        val paths = mutableListOf<String>()
+        val paths = requestRecorder<String>()
         val plan = EventSyncRunner(
             syncApiClient(requestedPaths = paths),
             InMemoryStateStore(),
@@ -908,7 +910,7 @@ class EventSyncRunnerTest {
         searchFails: (String) -> Boolean = { false },
         topics: (Long) -> String = { """{"topics":[]}""" },
         detail: ((Long) -> String?)? = null,
-        detailRequests: MutableList<Long>? = null,
+        detailRequests: RequestRecorder<Long>? = null,
     ): RavelryApiClient {
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
@@ -1025,7 +1027,7 @@ class EventSyncRunnerTest {
     private suspend fun blockedLegNotifications(
         blocked: Set<String>,
         detail: (Long) -> String?,
-        requests: MutableList<Long>,
+        requests: RequestRecorder<Long>,
     ): List<NewGroupPostsNotification> {
         var repliedAt = "2026/07/02 06:00:00 +0000"
         val topics = { _: Long ->
@@ -1047,7 +1049,7 @@ class EventSyncRunnerTest {
 
     @Test
     fun `a blocked user's topic does not notify on the group leg`() = runTest {
-        val requests = mutableListOf<Long>()
+        val requests = requestRecorder<Long>()
         val result = blockedLegNotifications(
             blocked = setOf("troll"),
             detail = { """{"topic":{"id":$it,"title":"Rude title","created_by_user":{"username":"Troll"}}}""" },
@@ -1116,14 +1118,14 @@ class EventSyncRunnerTest {
         val result = blockedLegNotifications(
             blocked = setOf("troll"),
             detail = { """{"topic":{"id":$it,"title":"Rude title","created_by_user":{"username":"friend"}}}""" },
-            requests = mutableListOf(),
+            requests = requestRecorder(),
         )
         assertEquals(listOf("Rude title"), result.single().topicTitles)
     }
 
     @Test
     fun `nobody blocked means no topic detail requests at all`() = runTest {
-        val requests = mutableListOf<Long>()
+        val requests = requestRecorder<Long>()
         val result = blockedLegNotifications(
             blocked = emptySet(),
             detail = { error("must not be requested") },
@@ -1138,7 +1140,7 @@ class EventSyncRunnerTest {
         val result = blockedLegNotifications(
             blocked = setOf("troll"),
             detail = { null },
-            requests = mutableListOf(),
+            requests = requestRecorder(),
         )
         val n = result.single()
         assertTrue(n.topicTitles.isEmpty())

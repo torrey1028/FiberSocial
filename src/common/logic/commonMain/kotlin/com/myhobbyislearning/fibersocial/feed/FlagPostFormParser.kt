@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
 
@@ -61,10 +62,7 @@ object FlagPostFormParser {
         // identifies the flagged object), plus a named submit button — Rails actions
         // sometimes branch on `commit`, and a browser would send it too.
         val fields = buildMap {
-            form.select("input[type=hidden]").forEach { input ->
-                val name = input.attr("name")
-                if (name.isNotEmpty()) put(name, input.attr("value"))
-            }
+            putAll(ScrapedForm.hiddenFields(form))
             form.selectFirst("input[type=submit][name], button[type=submit][name]")?.let { submit ->
                 val name = submit.attr("name")
                 val value = submit.attr("value")
@@ -99,10 +97,9 @@ object FlagPostFormParser {
     private fun selectControls(form: Element): List<Pair<String, List<FlagReason>>> =
         form.select("select[name]").mapNotNull { select ->
             val name = select.attr("name").ifEmpty { return@mapNotNull null }
-            val options = select.select("option").mapNotNull { option ->
-                val value = option.attr("value")
-                if (value.isBlank()) return@mapNotNull null
-                FlagReason(value, option.text().trim().ifEmpty { value }, optionGroup(option))
+            val options = ScrapedForm.options(select).mapNotNull { option ->
+                if (option.value.isBlank()) return@mapNotNull null
+                FlagReason(option.value, option.label.ifEmpty { option.value }, optionGroup(option.element))
             }
             name to options
         }
@@ -164,9 +161,9 @@ object FlagPostFormParser {
             ?.let { return it }
         return form.select("select")
             .firstOrNull { it.attr("name") == fieldName }
-            ?.select("option")
-            ?.firstOrNull { it.hasAttr("selected") }
-            ?.attr("value")
+            ?.let { ScrapedForm.options(it) }
+            ?.firstOrNull { it.selected }
+            ?.value
             ?.ifEmpty { null }
     }
 

@@ -10,7 +10,62 @@ on:
     branches: ["main"]
 
 jobs:
+  # Decides whether a pull request touches anything besides docs and skills.
+  # A workflow-level `paths-ignore` is not used: it would leave required checks
+  # pending forever on docs-only pull requests. Here the heavy jobs below are
+  # skipped with `if:` instead, and a skipped job counts as passing.
+  # If these checks become required, keep the `if:` below fail-open.
+  # Pushes to main always run everything: the coverage baseline (the artifact of
+  # the latest successful main run) must exist after every main run.
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - name: Check for changes outside docs and skills
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "Not a pull request: run all jobs."
+            exit 0
+          fi
+          for attempt in 1 2 3; do
+            if gh api "repos/${{ github.repository }}/pulls/$PR_NUMBER/files?per_page=100" --paginate \
+                --jq '.[] | .filename, (.previous_filename // empty)' > files.raw; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Could not list the changed files after 3 attempts."
+              exit 1
+            fi
+            echo "gh api failed (attempt $attempt of 3); retry in 5 s"
+            sleep 5
+          done
+          sort -u files.raw > files.txt
+          # Indent the names: a name that starts with "::" must not act as a workflow command.
+          sed 's/^/  /' files.txt
+          # Docs-only paths: .claude/ (skills), docs/, legal/ and any Markdown file.
+          # An empty list is not docs-only: run the jobs.
+          if [ ! -s files.txt ] || grep -Evq '^(\.claude/|docs/|legal/)|\.md$' files.txt; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "Only docs and skills changed: skip build and test jobs."
+          fi
+
   build:
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code != 'false') }}
     runs-on: ubuntu-latest
     # The `secrets` context isn't available in step `if:` conditionals — only in
     # `env:`/`with:` — so the release-signing steps below gate on this instead.

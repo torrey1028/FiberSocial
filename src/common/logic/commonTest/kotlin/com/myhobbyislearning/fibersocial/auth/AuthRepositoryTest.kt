@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import io.ktor.client.engine.mock.respond
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
@@ -154,14 +155,14 @@ class AuthRepositoryTest {
         inner.seedToken(AuthToken("old", "old-refresh", 1L))
         val insideLock = kotlinx.coroutines.CompletableDeferred<Unit>()
         val proceed = kotlinx.coroutines.CompletableDeferred<Unit>()
-        var loads = 0
+        val loads = RequestCounter()
         val storage = object : TokenStorage {
             override suspend fun save(token: AuthToken) = inner.save(token)
             override suspend fun clear() = inner.clear()
             override suspend fun load(): AuthToken? {
                 val value = inner.load()
                 // Load 1 is the refresh's own read; load 2 is the check inside the lock.
-                if (++loads == 2) {
+                if (loads.increment() == 2) {
                     insideLock.complete(Unit)
                     proceed.await()
                 }

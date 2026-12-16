@@ -16,6 +16,8 @@ on:
 jobs:
   build-rc:
     runs-on: macos-15
+    # The last good run took 37 min; the simulator watchdog can add 12 min.
+    timeout-minutes: 90
     concurrency:
       group: release-ios
       cancel-in-progress: false

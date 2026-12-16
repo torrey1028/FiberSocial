@@ -2,11 +2,15 @@ package com.myhobbyislearning.fibersocial.feed
 
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CompletableDeferred
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.VoteType
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -32,9 +36,6 @@ import kotlinx.serialization.json.Json
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class TopicDetailViewModelTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     @Test
     fun `initial state is Loading`() = runTest(UnconfinedTestDispatcher()) {
         val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
@@ -87,10 +88,10 @@ class TopicDetailViewModelTest {
     fun `load does not advance the read marker`() = runTest(UnconfinedTestDispatcher()) {
         // Read is marked on the way out based on how far the user scrolled (issue #206),
         // not eagerly on load — opening a long thread must not mark its first page read.
-        var readCalls = 0
+        val readCalls = RequestCounter()
         val engine = MockEngine { request ->
             if (request.url.encodedPath.endsWith("/read.json")) {
-                readCalls++
+                readCalls.increment()
                 respond("", HttpStatusCode.OK, headersOf())
             } else {
                 respond(postsJson(1L, 2L, 3L), HttpStatusCode.OK,
@@ -104,7 +105,7 @@ class TopicDetailViewModelTest {
         vm.load(42L)
         awaitChildren(coroutineContext[Job]!!)
         assertIs<TopicDetailState.Loaded>(vm.state.value)
-        assertEquals(0, readCalls)
+        assertEquals(0, readCalls.count)
     }
 
     @Test
@@ -136,9 +137,9 @@ class TopicDetailViewModelTest {
     @Test
     fun `markRead does nothing for a non-positive last read`() = runTest(UnconfinedTestDispatcher()) {
         // Nothing was seen (furthest scrolled = 0), so there's no marker to advance — no POST.
-        var readCalls = 0
+        val readCalls = RequestCounter()
         val engine = MockEngine {
-            readCalls++
+            readCalls.increment()
             respond("", HttpStatusCode.OK, headersOf())
         }
         val httpClient = HttpClient(engine) {
@@ -147,7 +148,7 @@ class TopicDetailViewModelTest {
         val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
         vm.markRead(42L, 0)
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(0, readCalls)
+        assertEquals(0, readCalls.count)
     }
 
     @Test
@@ -207,7 +208,7 @@ class TopicDetailViewModelTest {
         val vm = TopicDetailViewModel(sessionExpiredApiClient(), this)
         vm.markRead(42L, 3)
         awaitChildren(coroutineContext[Job]!!)
-        vm.sessionExpired.first()
+        vm.sessionExpired.awaitSignal()
     }
 
     /** MockEngine that pages posts: page N returns [pageContents]`[N]`, plus a paginator. */
@@ -252,12 +253,12 @@ class TopicDetailViewModelTest {
 
     @Test
     fun `loadMore does nothing when the thread has no more pages`() = runTest(UnconfinedTestDispatcher()) {
-        var postsRequests = 0
+        val postsRequests = RequestCounter()
         val engine = MockEngine { request ->
             val body = if (request.url.encodedPath.endsWith("/read.json")) {
                 ""
             } else {
-                postsRequests++
+                postsRequests.increment()
                 postsJson(1L) // no paginator -> hasMore = false
             }
             respond(body, HttpStatusCode.OK,
@@ -273,7 +274,7 @@ class TopicDetailViewModelTest {
 
         vm.loadMore()
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(1, postsRequests) // no second page fetched
+        assertEquals(1, postsRequests.count) // no second page fetched
     }
 
     @Test
@@ -330,7 +331,7 @@ class TopicDetailViewModelTest {
         val loaded = assertIs<TopicDetailState.Loaded>(vm.state.value)
         assertFalse(loaded.isLoadingMore)
         assertEquals(listOf(1L, 2L), loaded.posts.map { it.id }) // failed page not appended
-        vm.sessionExpired.first()
+        vm.sessionExpired.awaitSignal()
     }
 
     @Test
@@ -373,7 +374,7 @@ class TopicDetailViewModelTest {
 
     @Test
     fun `loadUntilPost stops as soon as the target is reached without fetching further pages`() = runTest(UnconfinedTestDispatcher()) {
-        val requestedPages = mutableListOf<Int>()
+        val requestedPages = requestRecorder<Int>()
         val engine = MockEngine { request ->
             if (request.url.encodedPath.endsWith("/read.json")) {
                 respond("", HttpStatusCode.OK, headersOf())
@@ -455,7 +456,7 @@ class TopicDetailViewModelTest {
         vm.loadUntilPost(5)
         awaitChildren(coroutineContext[Job]!!)
         assertFalse(assertIs<TopicDetailState.Loaded>(vm.state.value).isLoadingMore)
-        vm.sessionExpired.first()
+        vm.sessionExpired.awaitSignal()
     }
 
     @Test
@@ -476,10 +477,10 @@ class TopicDetailViewModelTest {
 
     @Test
     fun `loadUntilPost does nothing when the thread has no more pages`() = runTest(UnconfinedTestDispatcher()) {
-        var postsRequests = 0
+        val postsRequests = RequestCounter()
         val engine = MockEngine { request ->
             val body = if (request.url.encodedPath.endsWith("/read.json")) "" else {
-                postsRequests++
+                postsRequests.increment()
                 postsJson(1L) // no paginator -> hasMore = false
             }
             respond(body, HttpStatusCode.OK, headersOf("Content-Type", ContentType.Application.Json.toString()))
@@ -492,7 +493,7 @@ class TopicDetailViewModelTest {
         awaitChildren(coroutineContext[Job]!!)
         vm.loadUntilPost(50) // beyond the thread, but nothing more to fetch
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(1, postsRequests) // only the initial page was ever requested
+        assertEquals(1, postsRequests.count) // only the initial page was ever requested
     }
 
     /**
@@ -572,7 +573,7 @@ class TopicDetailViewModelTest {
             assertIs<TopicDetailState.Loading>(vm.state.value)
             // sessionExpired is filter{it}.map{} on a StateFlow, so first() returns
             // immediately without suspension when the flag is already true
-            vm.sessionExpired.first()
+            vm.sessionExpired.awaitSignal()
         }
 
     @Test
@@ -659,7 +660,7 @@ class TopicDetailViewModelTest {
 
     @Test
     fun `toggleVote computes direction from current state rather than a stale post parameter`() = runTest {
-        val capturedVotedParams = mutableListOf<String?>()
+        val capturedVotedParams = requestRecorder<String?>()
         val engine = MockEngine { request ->
             if (request.url.encodedPath.contains("vote")) {
                 val voted = request.url.parameters["vote"]
@@ -743,7 +744,7 @@ class TopicDetailViewModelTest {
         awaitChildren(coroutineContext[Job]!!)
 
         assertEquals(original, (vm.state.value as TopicDetailState.Loaded).posts[0])
-        vm.sessionExpired.first()
+        vm.sessionExpired.awaitSignal()
     }
 
     @Test
@@ -836,7 +837,7 @@ class TopicDetailViewModelTest {
             awaitChildren(coroutineContext[Job]!!)
 
             assertEquals(original, (vm.state.value as TopicDetailState.Loaded).posts[0])
-            vm.sessionExpired.first()
+            vm.sessionExpired.awaitSignal()
         }
 
     @Test
@@ -976,7 +977,7 @@ class TopicDetailViewModelTest {
         vm.deletePost(Post(id = 1L))
         awaitChildren(coroutineContext[Job]!!)
         assertIs<DeleteState.Idle>(vm.deleteState.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test
@@ -1062,7 +1063,7 @@ class TopicDetailViewModelTest {
         vm.editPost(Post(id = 1L), "text")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<EditState.Idle>(vm.editState.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test
@@ -1186,7 +1187,7 @@ class TopicDetailViewModelTest {
         vm.sendReply(42L, "My new reply")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ReplyState.Idle>(vm.replyState.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     /**
@@ -1243,7 +1244,7 @@ class TopicDetailViewModelTest {
         awaitChildren(coroutineContext[Job]!!)
 
         assertIs<ReplyState.Idle>(vm.replyState.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test
@@ -1285,12 +1286,12 @@ class TopicDetailViewModelTest {
     fun `a second send while one is in flight issues exactly one request`() =
         runTest(UnconfinedTestDispatcher()) {
             val releaseFirst = CompletableDeferred<Unit>()
-            var postCount = 0
+            val postCount = RequestCounter()
             // Gate only the reply POST, not the posts fetch — gating that would park
             // load() before it reaches Loaded and inflate the reply count this asserts on.
             val engine = MockEngine { request ->
                 if (request.method == HttpMethod.Post && request.url.encodedPath.endsWith("/reply.json")) {
-                    postCount++
+                    postCount.increment()
                     releaseFirst.await()
                     respond(replyResponseJson(id = 99L), HttpStatusCode.OK,
                         headersOf("Content-Type", ContentType.Application.Json.toString()))
@@ -1311,7 +1312,7 @@ class TopicDetailViewModelTest {
             releaseFirst.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
 
-            assertEquals(1, postCount)
+            assertEquals(1, postCount.count)
         }
 
     @Test
@@ -1430,7 +1431,7 @@ class TopicDetailViewModelTest {
             // outcome (the coroutine's captured generation no longer matched by the time
             // it resolved), even though nothing about the topic actually changed.
             val releaseDelete = CompletableDeferred<Unit>()
-            var loadCount = 0
+            val loadCount = RequestCounter()
             val engine = MockEngine { request ->
                 when {
                     request.method == HttpMethod.Post && request.url.encodedPath.startsWith("/forum_posts/") -> {
@@ -1446,8 +1447,8 @@ class TopicDetailViewModelTest {
                         // initial load's — a marker distinguishing "the refresh actually
                         // landed" from the initial Loaded value, which has identical shape
                         // otherwise and so can't be waited on via `it is Loaded` alone.
-                        loadCount++
-                        val ids = if (loadCount == 1) longArrayOf(7L) else longArrayOf(7L, 99L)
+                        loadCount.increment()
+                        val ids = if (loadCount.count == 1) longArrayOf(7L) else longArrayOf(7L, 99L)
                         respond(postsJson(*ids), HttpStatusCode.OK,
                             headersOf("Content-Type", ContentType.Application.Json.toString()))
                     }
@@ -1543,7 +1544,7 @@ class TopicDetailViewModelTest {
             awaitChildren(coroutineContext[Job]!!)
 
             assertIs<DeleteState.Idle>(vm.deleteState.value)
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
         }
 
     @Test
@@ -1605,7 +1606,7 @@ class TopicDetailViewModelTest {
             awaitChildren(coroutineContext[Job]!!)
 
             assertIs<EditState.Idle>(vm.editState.value)
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
         }
 
     @Test
@@ -1944,7 +1945,7 @@ class TopicDetailViewModelTest {
             vm.openReportDialog(reportedPost)
             awaitChildren(coroutineContext[Job]!!)
             assertIs<ReportState.Idle>(vm.reportState.value)
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
         }
 
     @Test
@@ -2002,12 +2003,12 @@ class TopicDetailViewModelTest {
             // A retry after a validation failure that then hits session expiry must not
             // show the FIRST attempt's stale error alongside the (unrelated) session
             // expiry — the two are different failures.
-            var posts = 0
+            val posts = RequestCounter()
             val engine = MockEngine { request ->
                 val path = request.url.encodedPath
                 if (path.contains("/flag") && request.method == HttpMethod.Post) {
-                    posts++
-                    if (posts == 1) {
+                    posts.increment()
+                    if (posts.count == 1) {
                         return@MockEngine respond(
                             """<ul class="brief_error_messages"><li>Reason is required</li></ul>""",
                             HttpStatusCode.UnprocessableEntity,
@@ -2038,7 +2039,7 @@ class TopicDetailViewModelTest {
             val ready = assertIs<ReportState.Ready>(vm.reportState.value)
             assertFalse(ready.submitting)
             assertNull(ready.error)
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
         }
 
     @Test
@@ -2070,7 +2071,7 @@ class TopicDetailViewModelTest {
             // Not a validation failure: the pre-submit error clear must stick, not fall
             // back to whatever `ready.error` held before this submission started.
             assertNull(ready.error)
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
         }
 
     @Test
@@ -2156,9 +2157,9 @@ class TopicDetailViewModelTest {
     @Test
     fun `submitReport ignores a second call while already submitting`() = runTest(UnconfinedTestDispatcher()) {
         val releaseSubmit = CompletableDeferred<Unit>()
-        var flagPosts = 0
+        val flagPosts = RequestCounter()
         val vm = TopicDetailViewModel(
-            gatedReportClient(releaseSubmit = releaseSubmit, onFlagPost = { flagPosts++ }),
+            gatedReportClient(releaseSubmit = releaseSubmit, onFlagPost = { flagPosts.increment() }),
             this,
         )
         vm.openReportDialog(reportedPost)
@@ -2170,7 +2171,7 @@ class TopicDetailViewModelTest {
         releaseSubmit.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ReportState.Sent>(vm.reportState.value)
-        assertEquals(1, flagPosts)
+        assertEquals(1, flagPosts.count)
     }
 
     @Test
