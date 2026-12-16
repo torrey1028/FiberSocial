@@ -40,6 +40,14 @@ class SyncLegIsolationTest {
         var myTopicsStatus: HttpStatusCode = HttpStatusCode.OK,
         var myTopicsThrows: Throwable? = null,
         var newGroupEvent: Boolean = false,
+        // A second group ("Spare Yarn Club", id 2), listed in the memberships page.
+        var secondGroup: Boolean = false,
+        var secondGroupStatus: HttpStatusCode = HttpStatusCode.OK,
+        var secondGroupEvents: List<String> = listOf("spare-event"),
+        // True: the group search finds nothing for the second group (incomplete membership list).
+        var secondGroupLookupFails: Boolean = false,
+        // True: the group search finds nothing for the first group (id 1).
+        var firstGroupLookupFails: Boolean = false,
     )
 
     private fun client(site: Site): RavelryApiClient {
@@ -62,12 +70,25 @@ class SyncLegIsolationTest {
                     ok("""{"user":{"username":"yarnie"}}""", ContentType.Application.Json)
                 }
                 path.contains("memberships") -> ok(
-                    """<a href="https://www.ravelry.com/groups/example-fiber-circle-2">K</a>""",
+                    """<a href="https://www.ravelry.com/groups/example-fiber-circle-2">K</a>""" +
+                        if (site.secondGroup) """<a href="https://www.ravelry.com/groups/spare-yarn-club">S</a>""" else "",
                     ContentType.Text.Html,
                     site.membershipsStatus,
                 )
+                path.contains("groups/search") && request.url.parameters["query"].orEmpty().contains("spare") -> ok(
+                    if (site.secondGroupLookupFails) {
+                        """{"groups":[]}"""
+                    } else {
+                        """{"groups":[{"id":2,"name":"Spare Yarn Club","permalink":"spare-yarn-club","forum_id":10}]}"""
+                    },
+                    ContentType.Application.Json,
+                )
                 path.contains("groups/search") -> ok(
-                    """{"groups":[{"id":1,"name":"Example Fiber Circle","permalink":"example-fiber-circle-2","forum_id":9}]}""",
+                    if (site.firstGroupLookupFails) {
+                        """{"groups":[]}"""
+                    } else {
+                        """{"groups":[{"id":1,"name":"Example Fiber Circle","permalink":"example-fiber-circle-2","forum_id":9}]}"""
+                    },
                     ContentType.Application.Json,
                 )
                 path.endsWith("/events/saved") -> ok(
@@ -82,6 +103,17 @@ class SyncLegIsolationTest {
                        <div class="event__detail"><div class="event__dates">July  5, 2026 @  1:00 PM</div></div>""",
                     ContentType.Text.Html,
                     site.savedEventStatus,
+                )
+                path.contains("/groups/spare-yarn-club") -> ok(
+                    """<div id="upcoming_events">""" + site.secondGroupEvents.joinToString("") {
+                        """<div class="event">
+                           <div class="what"><a href="https://www.ravelry.com/events/$it">Spare $it</a></div>
+                           <div class="when">July  9, 2026 @  1:00 PM</div>
+                           <div class="who"><a href="https://www.ravelry.com/events/$it/people">1 person</a></div>
+                           </div>"""
+                    } + "</div>",
+                    ContentType.Text.Html,
+                    site.secondGroupStatus,
                 )
                 path.contains("/groups/") -> {
                     val extra = if (site.newGroupEvent) {
@@ -233,6 +265,86 @@ class SyncLegIsolationTest {
         val healed = secondSync(store, Site())
         assertTrue(healed.newEventNotifications.isEmpty())
         assertEquals(setOf("sunday-circle"), healed.newState.knownEvents.keys)
+    }
+
+    @Test
+    fun `a group page that always fails with 403 does not block the seed`() = runTest {
+        val store = Store()
+        val site = { Site(secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden) }
+        val first = EventSyncRunner(client(site()), store, Settings()).sync(now, zone)
+        assertEquals(setOf("sunday-circle"), store.state!!.knownEvents.keys)
+        assertEquals(setOf(2L), store.state!!.unseededEventGroups)
+        assertTrue(first.newEventNotifications.isEmpty())
+        // A new event in the healthy group notifies although group 2 still fails.
+        val next = secondSync(store, site().apply { newGroupEvent = true })
+        assertEquals(listOf("fresh-event"), next.newEventNotifications.map { it.eventPermalink })
+        assertEquals(setOf(2L), next.newState.unseededEventGroups)
+    }
+
+    @Test
+    fun `a group that succeeds after the seed is seeded without notifying its old events`() = runTest {
+        val store = Store()
+        EventSyncRunner(client(Site(secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden)), store, Settings())
+            .sync(now, zone)
+        val healed = secondSync(store, Site(secondGroup = true, secondGroupEvents = listOf("spare-event")))
+        assertTrue(healed.newEventNotifications.isEmpty())
+        assertTrue("spare-event" in healed.newState.knownEvents)
+        assertTrue(healed.newState.unseededEventGroups.isEmpty())
+        // From now on a new event in that group notifies.
+        val later = secondSync(store, Site(secondGroup = true, secondGroupEvents = listOf("spare-event", "spare-new")))
+        assertEquals(listOf("spare-new"), later.newEventNotifications.map { it.eventPermalink })
+    }
+
+    @Test
+    fun `a seed cycle where every group fails records all of them and notifies nothing`() = runTest {
+        val store = Store()
+        val site = { Site(groupEventsStatus = HttpStatusCode.Forbidden, secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden) }
+        val first = EventSyncRunner(client(site()), store, Settings()).sync(now, zone)
+        assertTrue(first.newEventNotifications.isEmpty())
+        assertEquals(setOf(1L, 2L), store.state!!.unseededEventGroups)
+        // Both pages work again: they are folded in silently.
+        val healed = secondSync(store, Site(secondGroup = true))
+        assertTrue(healed.newEventNotifications.isEmpty())
+        assertTrue(healed.newState.unseededEventGroups.isEmpty())
+        assertEquals(setOf("sunday-circle", "spare-event"), healed.newState.knownEvents.keys)
+    }
+
+    @Test
+    fun `an unseeded group that loads during an incomplete memberships cycle notifies its next new event`() = runTest {
+        val store = Store()
+        EventSyncRunner(client(Site(secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden)), store, Settings())
+            .sync(now, zone)
+        assertEquals(setOf(2L), store.state!!.unseededEventGroups)
+        // Group 1 cannot be looked up this cycle, so the list is partial. Group 2 loads.
+        val partial = secondSync(store, Site(secondGroup = true, firstGroupLookupFails = true))
+        assertTrue(partial.newEventNotifications.isEmpty())
+        assertTrue("spare-event" in partial.newState.knownEvents)
+        assertTrue(partial.newState.unseededEventGroups.isEmpty())
+        val later = secondSync(store, Site(secondGroup = true, secondGroupEvents = listOf("spare-event", "spare-new")))
+        assertEquals(listOf("spare-new"), later.newEventNotifications.map { it.eventPermalink })
+    }
+
+    @Test
+    fun `a group the user has left is dropped from the unseeded set on a complete cycle`() = runTest {
+        val store = Store()
+        EventSyncRunner(client(Site(secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden)), store, Settings())
+            .sync(now, zone)
+        assertEquals(setOf(2L), store.state!!.unseededEventGroups)
+        val left = secondSync(store, Site())
+        assertTrue(left.newState.unseededEventGroups.isEmpty())
+    }
+
+    @Test
+    fun `an incomplete memberships list saves no seed that cycle`() = runTest {
+        val store = Store()
+        val first = EventSyncRunner(client(Site(secondGroup = true, secondGroupLookupFails = true)), store, Settings())
+            .sync(now, zone)
+        assertTrue(first.newEventNotifications.isEmpty())
+        assertTrue(store.state!!.knownEvents.isEmpty())
+        // The list is complete next cycle: seeds silently with both groups.
+        val healed = secondSync(store, Site(secondGroup = true))
+        assertTrue(healed.newEventNotifications.isEmpty())
+        assertEquals(setOf("sunday-circle", "spare-event"), healed.newState.knownEvents.keys)
     }
 
     @Test

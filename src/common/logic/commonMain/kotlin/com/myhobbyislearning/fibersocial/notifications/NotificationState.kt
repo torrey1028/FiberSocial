@@ -27,6 +27,10 @@ import kotlinx.serialization.Serializable
  * @property knownGroups Per-group forum-activity marks for the groups the user subscribed
  *   to ([GroupPostsNotificationPlanner], issue #510), keyed by group id. Defaulted so
  *   state persisted before this field existed still deserializes.
+ * @property unseededEventGroups Ids of groups whose events page failed while the first
+ *   event baseline was being saved. Their events are not in [knownEvents]. When such a
+ *   group loads, its events join the baseline without a notification, then the group
+ *   leaves this set. Defaulted so older state still deserializes.
  */
 @Serializable
 data class NotificationState(
@@ -35,6 +39,7 @@ data class NotificationState(
     val knownTopics: Map<Long, KnownTopicActivity> = emptyMap(),
     val knownMessages: KnownMessages? = null,
     val knownGroups: Map<Long, KnownGroupPosts> = emptyMap(),
+    val unseededEventGroups: Set<Long> = emptySet(),
 )
 
 /**

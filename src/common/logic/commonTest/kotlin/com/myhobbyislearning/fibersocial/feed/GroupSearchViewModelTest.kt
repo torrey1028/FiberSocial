@@ -317,6 +317,54 @@ class GroupSearchViewModelTest {
         assertEquals(1, state.page)
     }
 
+    private fun gatedViewModel(scope: kotlinx.coroutines.CoroutineScope, gate: CompletableDeferred<Unit>) =
+        GroupSearchViewModel(
+            FeedRepository(
+                suspendableRoutingApiClient { url ->
+                    val page = url.parameters["page"]?.toInt() ?: 1
+                    if (page == 2) gate.await()
+                    searchJson(groupJson(page.toLong(), "Result", "result-$page"), page = page, pageCount = 2)
+                },
+            ),
+            scope,
+        )
+
+    @Test
+    fun `a retry while a page is loading does not duplicate that page`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val vm = gatedViewModel(this, gate)
+            vm.start()
+            vm.state.first { it is GroupSearchState.Loaded }
+            vm.loadMore()
+            // The user retries while page 2 is still in flight.
+            vm.retry()
+            vm.state.first { it is GroupSearchState.Loaded && !it.loadingMore }
+            vm.loadMore()
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            val state = vm.state.value as GroupSearchState.Loaded
+            assertEquals(listOf("result-1", "result-2"), state.groups.map { it.permalink })
+        }
+
+    @Test
+    fun `a page in flight at logout does not land on the next session`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val vm = gatedViewModel(this, gate)
+            vm.start()
+            vm.state.first { it is GroupSearchState.Loaded }
+            vm.loadMore()
+            vm.resetSession()
+            vm.start()
+            vm.state.first { it is GroupSearchState.Loaded }
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            val state = vm.state.value as GroupSearchState.Loaded
+            assertEquals(listOf("result-1"), state.groups.map { it.permalink })
+            assertTrue(!state.loadingMore)
+        }
+
     @Test
     fun `a failed loadMore clears the spinner and keeps the results`() =
         runTest(UnconfinedTestDispatcher()) {

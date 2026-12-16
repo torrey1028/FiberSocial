@@ -127,6 +127,25 @@ class EventDetailViewModelTest {
     }
 
     @Test
+    fun `a cancelled load does not publish an Error state`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val engine = MockEngine {
+            gate.await()
+            respond(MINIMAL_EVENT_PAGE, HttpStatusCode.OK,
+                headersOf("Content-Type", ContentType.Text.Html.toString()))
+        }
+        val client = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val scope = kotlinx.coroutines.CoroutineScope(Job() + UnconfinedTestDispatcher(testScheduler))
+        val vm = EventDetailViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), scope)
+        vm.load("cozy-meetup")
+        scope.coroutineContext[Job]!!.cancel()
+        scope.coroutineContext[Job]!!.join()
+        assertIs<EventDetailState.Loading>(vm.state.value)
+    }
+
+    @Test
     fun `load resets to Loading before each fetch`() = runTest(UnconfinedTestDispatcher()) {
         var respondEmpty = false
         val vm = EventDetailViewModel(
