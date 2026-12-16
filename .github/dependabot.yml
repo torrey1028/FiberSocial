@@ -1,0 +1,25 @@
+# Dependabot keeps the SHA-pinned GitHub Actions current (pinned in #572).
+# Actions only: no Gradle or other library ecosystems.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    # "/" scans .github/workflows. The composite actions under
+    # .github/actions/<name>/action.yml are scanned only when listed.
+    directories:
+      - "/"
+      - "/.github/actions/*"
+    schedule:
+      interval: "monthly"
+    # One PR a month for all action updates.
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    ignore:
+      # Stay on setup-gradle v5: v6 moves caching under separate Gradle terms.
+      - dependency-name: "gradle/actions*"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: "ci(deps)"
+    labels:
+      - "area:ci"
