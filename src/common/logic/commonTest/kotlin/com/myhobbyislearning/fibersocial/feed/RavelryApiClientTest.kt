@@ -10,6 +10,7 @@ import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.events.EventState
 import com.myhobbyislearning.fibersocial.events.EventVenueException
+import com.myhobbyislearning.fibersocial.events.EventVenueSessionExpiredException
 import com.myhobbyislearning.fibersocial.events.NewEventForm
 import com.myhobbyislearning.fibersocial.events.NewEventInput
 import com.myhobbyislearning.fibersocial.feed.models.VoteType
@@ -1411,9 +1412,10 @@ class RavelryApiClientTest {
                 respond("", HttpStatusCode.Unauthorized)
             }
         }
-        assertFailsWith<SessionExpiredException> {
+        val e = assertFailsWith<EventVenueSessionExpiredException> {
             htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
         }
+        assertEquals("another-test-event", e.permalink)
     }
 
     @Test
@@ -3130,9 +3132,10 @@ class RavelryApiClientTest {
                 )
             }
         }
-        assertFailsWith<SessionExpiredException> {
+        val e = assertFailsWith<EventVenueSessionExpiredException> {
             htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
         }
+        assertEquals("another-test-event", e.permalink)
     }
 
     @Test

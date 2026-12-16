@@ -50,8 +50,14 @@ internal fun NewEventRoute(
         onCountrySelected = { countryId -> viewModel.newEvent.loadStates(countryId) },
         onCreate = { input -> viewModel.newEvent.create(input) },
         onCreated = { permalink ->
+            // First: signals the held-back re-login, if the session expired (see
+            // NewEventState.Created.reloginRequired). The user has read the warning by now.
+            val signalled = viewModel.newEvent.acknowledgeCreated()
             onClose()
             viewModel.newEvent.reset()
+            // The session is dead and the app resets everything on the signal: a request or
+            // a navigation now would only be undone, or signal a second logout after login.
+            if (signalled) return@NewEventScreen
             // Land the moderator inside their new event, and refresh the events
             // list so it shows up once they navigate back.
             viewModel.eventDetail.load(permalink)

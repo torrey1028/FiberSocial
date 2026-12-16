@@ -1,22 +1,71 @@
 package com.myhobbyislearning.fibersocial.events
 
-import com.myhobbyislearning.fibersocial.testing.RequestCounter
+import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
+import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.notifications.NotificationState
 import com.myhobbyislearning.fibersocial.notifications.NotificationStateStore
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.respondError
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.HttpResponseData
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
+import kotlinx.serialization.json.Json
 
 private class InMemoryNotificationStateStore(var state: NotificationState? = null) : NotificationStateStore {
     override suspend fun load(): NotificationState? = state
     override suspend fun save(state: NotificationState) { this.state = state }
+}
+
+/**
+ * Records each emission of [NewEventViewModel.sessionExpired] one by one (the signal itself
+ * is conflated, so a single `first()` cannot tell one signal from two). Run it on a test
+ * dispatcher: [settledCount] runs the pending tasks, so no real-clock wait is needed.
+ */
+private class SignalRecorder(scope: CoroutineScope, flow: Flow<Unit>) {
+    private val received = Channel<Unit>(Channel.UNLIMITED)
+
+    init {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { flow.collect { received.trySend(Unit) } }
+    }
+
+    /** Runs the pending tasks of [scheduler], then returns how many signals arrived. */
+    suspend fun settledCount(scheduler: TestCoroutineScheduler): Int {
+        // An unconfined resume that began inside the test body is queued until the body suspends.
+        yield()
+        scheduler.runCurrent()
+        var n = 0
+        while (received.tryReceive().isSuccess) n++
+        return n
+    }
 }
 
 /** Minimal parseable new-event form page (see NewEventFormParser). */
@@ -256,5 +305,201 @@ class NewEventViewModelTest {
 
         assertIs<NewEventState.Created>(vm.state.value)
         assertNull(store.state)
+    }
+
+    /** Client whose routes are keyed by method and path, never by arrival order. */
+    private fun methodRoutedClient(
+        counts: MutableMap<String, Int>,
+        route: MockRequestHandleScope.(method: HttpMethod, path: String) -> HttpResponseData?,
+    ): RavelryApiClient {
+        val engine = MockEngine { request ->
+            val key = "${request.method.value} ${request.url.encodedPath}"
+            counts[key] = (counts[key] ?: 0) + 1
+            route(request.method, request.url.encodedPath) ?: respondError(HttpStatusCode.NotFound)
+        }
+        val http = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+            followRedirects = false
+        }
+        return RavelryApiClient(http, FakeFeedTokenStorage())
+    }
+
+    private fun venueExpiryClient(counts: MutableMap<String, Int>) = methodRoutedClient(counts) { method, path ->
+        when {
+            method == HttpMethod.Get && path.endsWith("/events/new") -> respond(FORM_HTML, HttpStatusCode.OK)
+            method == HttpMethod.Post && path == "/events" -> respond(CREATE_SUCCESS_HTML, HttpStatusCode.OK)
+            method == HttpMethod.Post && path == "/events/my-event" -> respond("", HttpStatusCode.Unauthorized)
+            else -> null
+        }
+    }
+
+    @Test
+    fun `session expiry at the venue step lands on Created with a held back relogin`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val counts = mutableMapOf<String, Int>()
+            val store = InMemoryNotificationStateStore(NotificationState())
+            val vm = NewEventViewModel(venueExpiryClient(counts), this, store, nowEpochMs = { 1234L })
+            val signals = SignalRecorder(backgroundScope, vm.sessionExpired)
+
+            vm.loadForm(1L)
+            awaitChildren(coroutineContext[Job]!!)
+            vm.create(inPersonInput())
+            awaitChildren(coroutineContext[Job]!!)
+
+            val created = assertIs<NewEventState.Created>(vm.state.value)
+            assertEquals("my-event", created.permalink)
+            assertNotNull(created.venueWarning)
+            assertTrue(created.reloginRequired)
+            // The warning is on screen: nothing may reset the view model yet.
+            assertEquals(0, signals.settledCount(testScheduler))
+            assertEquals(mapOf("my-event" to 1234L), assertNotNull(store.state).knownEvents)
+            // The composer left the form, so a second create is a no-op: no duplicate event.
+            vm.create(inPersonInput())
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(1, counts["POST /events"])
+            assertEquals(1, counts["POST /events/my-event"])
+            assertEquals(0, signals.settledCount(testScheduler))
+        }
+
+    @Test
+    fun `acknowledging the created event signals relogin exactly once`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = NewEventViewModel(venueExpiryClient(mutableMapOf()), this)
+        val signals = SignalRecorder(backgroundScope, vm.sessionExpired)
+        vm.loadForm(1L)
+        awaitChildren(coroutineContext[Job]!!)
+        vm.create(inPersonInput())
+        awaitChildren(coroutineContext[Job]!!)
+
+        assertTrue(assertIs<NewEventState.Created>(vm.state.value).reloginRequired)
+        // Only the call that sent the signal returns true: the route skips its requests then.
+        assertTrue(vm.acknowledgeCreated())
+        assertEquals(false, vm.acknowledgeCreated())
+        assertEquals(false, assertIs<NewEventState.Created>(vm.state.value).reloginRequired)
+
+        assertEquals(1, signals.settledCount(testScheduler))
+    }
+
+    @Test
+    fun `acknowledging a created event without a session expiry does not signal`() = runTest(UnconfinedTestDispatcher()) {
+        val client = methodRoutedClient(mutableMapOf()) { method, path ->
+            when {
+                method == HttpMethod.Get && path.endsWith("/events/new") -> respond(FORM_HTML, HttpStatusCode.OK)
+                method == HttpMethod.Post && path == "/events" -> respond(CREATE_SUCCESS_HTML, HttpStatusCode.OK)
+                method == HttpMethod.Post && path == "/events/my-event" ->
+                    respond(VENUE_REJECTED_HTML, HttpStatusCode.OK)
+                else -> null
+            }
+        }
+        val vm = NewEventViewModel(client, this)
+        val signals = SignalRecorder(backgroundScope, vm.sessionExpired)
+        vm.loadForm(1L)
+        awaitChildren(coroutineContext[Job]!!)
+        vm.create(inPersonInput())
+        awaitChildren(coroutineContext[Job]!!)
+        assertIs<NewEventState.Created>(vm.state.value)
+
+        assertEquals(false, vm.acknowledgeCreated())
+        assertEquals(0, signals.settledCount(testScheduler))
+    }
+
+    @Test
+    fun `the warning survives the real signal and reset path until it is acknowledged`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val vm = NewEventViewModel(venueExpiryClient(mutableMapOf()), this)
+            // Same wiring as the app: SessionEnd runs resetSession on each session-scoped view model.
+            backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { vm.sessionExpired.collect { vm.resetSession() } }
+            vm.loadForm(1L)
+            awaitChildren(coroutineContext[Job]!!)
+            vm.create(inPersonInput())
+            awaitChildren(coroutineContext[Job]!!)
+
+            val created = assertIs<NewEventState.Created>(vm.state.value)
+            assertNotNull(created.venueWarning)
+
+            vm.acknowledgeCreated()
+            yield()
+            testScheduler.runCurrent()
+            // The signal reached the reset: the form state is gone only now.
+            assertEquals(NewEventState.Loading, vm.state.value)
+        }
+
+    @Test
+    fun `a login redirect at the venue step is handled like a 401`() = runTest(UnconfinedTestDispatcher()) {
+        val client = methodRoutedClient(mutableMapOf()) { method, path ->
+            when {
+                method == HttpMethod.Get && path.endsWith("/events/new") -> respond(FORM_HTML, HttpStatusCode.OK)
+                method == HttpMethod.Post && path == "/events" -> respond(CREATE_SUCCESS_HTML, HttpStatusCode.OK)
+                method == HttpMethod.Post && path == "/events/my-event" -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/login"))
+                else -> null
+            }
+        }
+        val vm = NewEventViewModel(client, this)
+        vm.loadForm(1L)
+        awaitChildren(coroutineContext[Job]!!)
+        vm.create(inPersonInput())
+        awaitChildren(coroutineContext[Job]!!)
+
+        val created = assertIs<NewEventState.Created>(vm.state.value)
+        assertNotNull(created.venueWarning)
+        assertTrue(created.reloginRequired)
+    }
+
+    @Test
+    fun `session expiry on the creation POST itself stays on the form and signals`() = runTest(UnconfinedTestDispatcher()) {
+        val client = methodRoutedClient(mutableMapOf()) { method, path ->
+            when {
+                method == HttpMethod.Get && path.endsWith("/events/new") -> respond(FORM_HTML, HttpStatusCode.OK)
+                method == HttpMethod.Post && path == "/events" -> respond("", HttpStatusCode.Unauthorized)
+                else -> null
+            }
+        }
+        val vm = NewEventViewModel(client, this)
+        vm.loadForm(1L)
+        awaitChildren(coroutineContext[Job]!!)
+        vm.create(inPersonInput())
+        awaitChildren(coroutineContext[Job]!!)
+
+        assertIs<NewEventState.Ready>(vm.state.value)
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
+    }
+
+    @Test
+    fun `loadStates session expiry signals re-login and shows an empty list`() = runTest(UnconfinedTestDispatcher()) {
+        val client = methodRoutedClient(mutableMapOf()) { method, path ->
+            when {
+                method == HttpMethod.Get && path.endsWith("/events/new") -> respond(FORM_HTML, HttpStatusCode.OK)
+                method == HttpMethod.Post && path.endsWith("/locations/states") ->
+                    respond("", HttpStatusCode.Unauthorized)
+                else -> null
+            }
+        }
+        val vm = NewEventViewModel(client, this)
+        vm.loadForm(1L)
+        awaitChildren(coroutineContext[Job]!!)
+        vm.loadStates(229L)
+        awaitChildren(coroutineContext[Job]!!)
+
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
+        assertEquals(emptyList(), vm.states.value)
+    }
+
+    @Test
+    fun `loadStates ordinary failure shows an empty list without signalling`() = runTest(UnconfinedTestDispatcher()) {
+        val client = methodRoutedClient(mutableMapOf()) { method, path ->
+            when {
+                method == HttpMethod.Get && path.endsWith("/events/new") -> respond(FORM_HTML, HttpStatusCode.OK)
+                method == HttpMethod.Post && path.endsWith("/locations/states") ->
+                    respond("", HttpStatusCode.InternalServerError)
+                else -> null
+            }
+        }
+        val vm = NewEventViewModel(client, this)
+        vm.loadForm(1L)
+        awaitChildren(coroutineContext[Job]!!)
+        vm.loadStates(229L)
+        awaitChildren(coroutineContext[Job]!!)
+
+        assertEquals(emptyList(), vm.states.value)
+        assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
     }
 }
