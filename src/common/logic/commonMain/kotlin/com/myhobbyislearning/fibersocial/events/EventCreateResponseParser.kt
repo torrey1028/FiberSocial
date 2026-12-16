@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 import com.fleeksoft.ksoup.Ksoup
 
 /**
@@ -63,9 +64,7 @@ object EventCreateResponseParser {
             // Union across both nested forms: browsers flatten the nesting on submit, and
             // depending on the HTML parser's nested-form recovery the hidden inputs (and
             // the wrapper's step=venue) can land in either element.
-            val hiddenFields = forms
-                .flatMap { it.select("input[type=hidden]") }
-                .map { it.attr("name") to it.attr("value") }
+            val hiddenFields = ScrapedForm.hiddenFields(*forms.toTypedArray())
                 .distinctBy { it.first }
             val venueForm = hiddenFields.takeIf { it.isNotEmpty() }?.let { EventVenueForm(action, it) }
             return EventCreateResult.Success(permalink, venueForm)
