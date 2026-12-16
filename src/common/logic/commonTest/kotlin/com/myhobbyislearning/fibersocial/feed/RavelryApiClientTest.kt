@@ -8,6 +8,7 @@ import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
 import com.myhobbyislearning.fibersocial.events.EventState
 import com.myhobbyislearning.fibersocial.events.EventVenueException
 import com.myhobbyislearning.fibersocial.events.EventVenueSessionExpiredException
@@ -2086,6 +2087,26 @@ class RavelryApiClientTest {
     }
 
     @Test
+    fun `getFlagPostForm resolves a document-relative action against the prepare_flag page`() = runTest {
+        // Issue #471: a bare "flag" action used to resolve to /flag from the site root.
+        val html = flagFormHtml.replace("action=\"/flaggings\"", "action=\"flag\"")
+        val client = routingApiClient { html }
+
+        assertEquals(
+            "https://www.ravelry.com/forum_posts/555/flag",
+            client.getFlagPostForm(555L).submitUrl,
+        )
+    }
+
+    @Test
+    fun `getFlagPostForm rejects a form whose action points at a foreign host`() = runTest {
+        val html = flagFormHtml.replace("action=\"/flaggings\"", "action=\"https://evil.example/flaggings\"")
+        val client = routingApiClient { html }
+
+        assertFailsWith<UnexpectedResponseException> { client.getFlagPostForm(555L) }
+    }
+
+    @Test
     fun `getFlagPostForm requests prepare_flag as an XHR`() = runTest {
         // The route renders its form for Prototype.js's Ajax.Request (Rails request.xhr?
         // gating), so the headers are part of the protocol, not decoration.
@@ -2878,6 +2899,32 @@ class RavelryApiClientTest {
         assertEquals("3651", venueParams["event[state_id]"])
         assertEquals("Redmond", venueParams["event[city]"])
         assertEquals("100 Example St Ste 2", venueParams["event[address]"])
+    }
+
+    @Test
+    fun `createEvent never posts the venue step to a foreign host`() = runTest {
+        val hosts = requestRecorder<String>()
+        val engine = MockEngine { request ->
+            hosts.add(request.url.host)
+            when (request.url.encodedPath) {
+                "/events" -> respond(
+                    EVENT_CREATE_RESPONSE_HTML.replace(
+                        "action=\"/events/another-test-event\"",
+                        "action=\"https://evil.example/events/another-test-event\"",
+                    ),
+                    HttpStatusCode.OK,
+                    headersOf("Content-Type", ContentType.Text.Html.toString()),
+                )
+                else -> error("unexpected request to ${request.url}")
+            }
+        }
+
+        val e = assertFailsWith<EventVenueException> {
+            htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
+        }
+        assertEquals("another-test-event", e.permalink)
+        assertEquals(1, hosts.size)
+        assertEquals("www.ravelry.com", hosts[0])
     }
 
     @Test

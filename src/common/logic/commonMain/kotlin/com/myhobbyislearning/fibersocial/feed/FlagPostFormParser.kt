@@ -1,8 +1,10 @@
 package com.myhobbyislearning.fibersocial.feed
 
-import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
+import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
+import com.myhobbyislearning.fibersocial.net.resolveFormAction
+import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 
 /**
  * Parses Ravelry's "report a post" flag form out of a `/forum_posts/{id}/prepare_flag`
@@ -46,14 +48,15 @@ object FlagPostFormParser {
     /**
      * Parses the flag form out of [body], or null if it doesn't contain one.
      *
-     * @param baseUrl Origin the form's `action` is resolved against (`https://www.ravelry.com`).
+     * @param pageUrl URL of the page [body] was scraped from. The form's `action` is resolved against it.
+     * @throws UnexpectedResponseException if a form's `action` is refused. No later form is tried.
      */
-    fun parse(postId: Long, baseUrl: String, body: String): FlagPostForm? {
+    fun parse(postId: Long, pageUrl: String, body: String): FlagPostForm? {
         val doc = Ksoup.parse(unescapeRjsPayload(body))
-        return doc.select("form").firstNotNullOfOrNull { parseForm(postId, baseUrl, it) }
+        return doc.select("form").firstNotNullOfOrNull { parseForm(postId, pageUrl, it) }
     }
 
-    private fun parseForm(postId: Long, baseUrl: String, form: Element): FlagPostForm? {
+    private fun parseForm(postId: Long, pageUrl: String, form: Element): FlagPostForm? {
         val reason = reasonControl(form) ?: return null
         val action = form.attr("action").trim()
         if (action.isEmpty()) return null
@@ -72,7 +75,7 @@ object FlagPostFormParser {
 
         return FlagPostForm(
             postId = postId,
-            submitUrl = resolveUrl(baseUrl, action),
+            submitUrl = resolveFormAction(action, pageUrl),
             fields = fields,
             reasonFieldName = reason.first,
             reasons = reason.second,
@@ -206,15 +209,5 @@ object FlagPostFormParser {
             ?.attr("value")
             ?.ifEmpty { null }
         return FlagEscalateField(staffSide.attr("name"), staffSide.attr("value"), offValue)
-    }
-
-    /** Resolves a form `action` (absolute, root-relative or bare) against [baseUrl]. */
-    private fun resolveUrl(baseUrl: String, action: String): String {
-        val origin = baseUrl.trimEnd('/')
-        return when {
-            action.startsWith("http://") || action.startsWith("https://") -> action
-            action.startsWith("/") -> "$origin$action"
-            else -> "$origin/$action"
-        }
     }
 }

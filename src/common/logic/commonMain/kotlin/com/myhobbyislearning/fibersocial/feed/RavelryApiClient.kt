@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.fleeksoft.ksoup.Ksoup
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugLog
 import com.myhobbyislearning.fibersocial.debug.describeException
@@ -14,6 +15,7 @@ import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
 import com.myhobbyislearning.fibersocial.net.WebFormOutcome
 import com.myhobbyislearning.fibersocial.net.WebXhr
 import com.myhobbyislearning.fibersocial.net.lenientJson
+import com.myhobbyislearning.fibersocial.net.resolveFormAction
 import com.myhobbyislearning.fibersocial.events.EventAttendee
 import com.myhobbyislearning.fibersocial.events.EventDetail
 import com.myhobbyislearning.fibersocial.events.EventPageParser
@@ -479,6 +481,15 @@ class RavelryApiClient(
                 setEventVenue(success.permalink, venueForm, input)
             } catch (e: SessionExpiredException) {
                 throw EventVenueSessionExpiredException(success.permalink, e.message ?: "Session expired", e)
+            } catch (e: UnexpectedResponseException) {
+                // The venue form action was refused. The event already exists, so do not
+                // let the caller show the filled form again: a second submit would
+                // create a duplicate event.
+                throw EventVenueException(
+                    success.permalink,
+                    "The event was created, but the app did not send its venue details. " +
+                        "Edit the event on ravelry.com to add a venue.",
+                )
             }
         }
         return success.permalink
@@ -502,7 +513,8 @@ class RavelryApiClient(
         venueForm: EventVenueForm,
         input: NewEventInput,
     ) {
-        val url = if (venueForm.action.startsWith("http")) venueForm.action else WWW_URL + venueForm.action
+        // The venue form came back in the response to the POST to /events.
+        val url = resolveFormAction(venueForm.action, "$WWW_URL/events")
         val params = Parameters.build {
             venueForm.hiddenFields.forEach { (name, value) -> append(name, value) }
             input.venueName?.let { append("event[venue_name]", it) }
@@ -1031,15 +1043,20 @@ class RavelryApiClient(
      *   redirect off the expected path — Ravelry sends expired sessions to the login page).
      * @throws IllegalStateException on any other non-2xx response, or when the page
      *   loaded but didn't contain the expected form.
+     * @throws UnexpectedResponseException if the form's `action` is refused (see [resolveFormAction]).
+     *
+     * A relative `action` is resolved against the URL that was requested, not the URL
+     * after any redirect.
      */
     suspend fun getFlagPostForm(postId: Long): FlagPostForm {
+        val pageUrl = "$WWW_URL/forum_posts/$postId/prepare_flag"
         val body = web.scrapeHtml(
-            "$WWW_URL/forum_posts/$postId/prepare_flag",
+            pageUrl,
             "/forum_posts/",
             "Flag form for post $postId",
             ajax = true,
         )
-        val form = FlagPostFormParser.parse(postId, WWW_URL, body)
+        val form = FlagPostFormParser.parse(postId, pageUrl, body)
             ?: error("Flag form for post $postId didn't contain the expected form")
         // What the parse *decided*, not the raw payload. Which control was taken as the
         // reason picker is the thing that drifts silently (it's matched by shape, not by a
