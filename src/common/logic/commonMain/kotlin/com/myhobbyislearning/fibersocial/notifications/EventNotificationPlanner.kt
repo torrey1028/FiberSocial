@@ -60,7 +60,13 @@ data class SyncPlan(
     val newReplyNotifications: List<NewReplyNotification> = emptyList(),
     val newMessageNotifications: List<NewMessageNotification> = emptyList(),
     val newGroupPostsNotifications: List<NewGroupPostsNotification> = emptyList(),
+    // Legs (or parts of a leg) that failed this cycle and kept their saved baseline. For
+    // logging only: a failed leg never fails the sync.
+    val failedLegs: Set<SyncLeg> = emptySet(),
 )
+
+/** The independent parts of one sync cycle, for [SyncPlan.failedLegs]. */
+enum class SyncLeg { SAVED_EVENTS, GROUP_EVENTS, MY_TOPICS, CURRENT_USER, MEMBERSHIPS, MESSAGES, GROUP_POSTS }
 
 /**
  * Pure planning logic for event notifications: given what a sync scraped and what the
@@ -76,8 +82,10 @@ object EventNotificationPlanner {
      *   which seeds [NotificationState.knownEvents] without notifying (a fresh install
      *   shouldn't announce every existing event). A non-null state with an empty known
      *   set seeds silently too — otherwise one glitchy scrape that persisted an empty
-     *   list would turn the next healthy sync into a notification storm. Callers must
-     *   not call plan()/save when a scrape failed; skip the cycle instead.
+     *   list would turn the next healthy sync into a notification storm. When a leg
+     *   fails, the caller passes no data for it and keeps that leg's saved baseline.
+     *   The caller never saves a partial seed: if a group's events page failed while
+     *   no baseline existed, it saves an empty known set so the next cycle seeds again.
      * @param upcoming All upcoming events scraped from the user's groups.
      * @param saved The user's RSVP'd events with start times ([SavedEventWithTime]).
      * @param now Current instant.

@@ -70,16 +70,20 @@ class EventSyncRunner(
         // fetch when reminders are off (empty saved -> planner desires no reminders ->
         // any pending ones are cancelled).
         val savedDeferred = async {
-            if (settings.eventRemindersEnabled) savedEventsWithTimes() else emptyList()
+            if (settings.eventRemindersEnabled) {
+                savedEventsWithTimes()
+            } else {
+                SavedLeg(events = emptyList(), failedPermalinks = emptySet(), listFailed = false)
+            }
         }
         // The My Posts leg: one page of the topics the user has posted in, for reply
         // notifications (page 1 is sorted newest-activity-first, so anything with new
         // replies since the last sync is on it). Skipped when replies are off.
         val myTopicsDeferred = async {
             if (settings.topicRepliesEnabled) {
-                scrapeConcurrency.withPermit { apiClient.getMyTopics().topics }
+                isolated("my topics") { scrapeConcurrency.withPermit { apiClient.getMyTopics().topics } }
             } else {
-                emptyList()
+                Result.success(emptyList())
             }
         }
 
@@ -88,9 +92,9 @@ class EventSyncRunner(
         // gated kinds.
         val inboxDeferred = async {
             if (messagesWanted) {
-                fetchInboxOrEmpty()
+                fetchInbox()
             } else {
-                emptyList()
+                Result.success(emptyList())
             }
         }
 
@@ -111,36 +115,53 @@ class EventSyncRunner(
         // The signed-in user is needed by two independent things: group membership (for
         // the event scrape, reply attribution and the group-posts leg) and message
         // direction detection. Fetched once when any of them is on, rather than per leg.
-        val currentUser = if (
+        // A failure here (or in the memberships lookup below) is not fatal: the legs that
+        // need the user or the groups keep their saved baseline for this cycle, and the
+        // reply leg still runs, only without group names.
+        val failedLegs = mutableSetOf<SyncLeg>()
+        val currentUserResult = if (
             settings.newGroupEventsEnabled || settings.topicRepliesEnabled ||
             messagesWanted || groupPostsWanted
         ) {
-            apiClient.getCurrentUser()
+            isolated("current user") { apiClient.getCurrentUser() }
         } else {
-            null
+            Result.success(null)
         }
+        val currentUser = currentUserResult.getOrNull()
+        if (currentUserResult.isFailure) failedLegs += SyncLeg.CURRENT_USER
         // Groups feed the new-event scrape, reply attribution and the group-posts leg;
         // fetch them only when at least one of those kinds is on.
         val groupsWanted = settings.newGroupEventsEnabled ||
             settings.topicRepliesEnabled ||
             groupPostsWanted
-        val userGroups = if (currentUser != null && groupsWanted) {
-            apiClient.getUserGroupsResult(currentUser.username)
+        val userGroupsResult = if (currentUser != null && groupsWanted) {
+            isolated("memberships") { apiClient.getUserGroupsResult(currentUser.username) }
         } else {
-            UserGroupsResult(emptyList(), complete = true)
+            Result.success(UserGroupsResult(emptyList(), complete = true))
         }
+        if (userGroupsResult.isFailure) failedLegs += SyncLeg.MEMBERSHIPS
+        val userGroups = userGroupsResult.getOrNull() ?: UserGroupsResult(emptyList(), complete = false)
         val groups = userGroups.groups
+        // Without the user or the groups, the legs below that depend on them have nothing
+        // to work from. They keep their saved baseline instead of being treated as empty.
+        val identityKnown = SyncLeg.CURRENT_USER !in failedLegs && SyncLeg.MEMBERSHIPS !in failedLegs
         val upcoming: List<GroupEvent> = if (settings.newGroupEventsEnabled) {
+            // One group's failed page skips only that group. Its events stay in the saved
+            // known set (the planner keeps entries it does not see), so they are not
+            // announced as new when the page works again.
             groups
                 .map { group ->
                     async {
                         scrapeConcurrency.withPermit {
-                            apiClient.getGroupEvents(group.permalink).map { GroupEvent(group, it) }
+                            isolated("group events") {
+                                apiClient.getGroupEvents(group.permalink).map { GroupEvent(group, it) }
+                            }
                         }
                     }
                 }
                 .awaitAll()
-                .flatten()
+                .onEach { if (it.isFailure) failedLegs += SyncLeg.GROUP_EVENTS }
+                .flatMap { it.getOrDefault(emptyList()) }
                 .distinctBy { it.event.permalink }
         } else {
             emptyList()
@@ -181,15 +202,26 @@ class EventSyncRunner(
                 }
             }
             .awaitAll()
-            .filterNotNull()
+            .let { all ->
+                // Collected after the fan-out (not inside it) so no set is shared across threads.
+                if (all.any { it == null }) failedLegs += SyncLeg.GROUP_POSTS
+                all.filterNotNull()
+            }
 
         val state = stateStore.load()
-        val eventPlan = EventNotificationPlanner.plan(
-            state = state,
-            upcoming = upcoming,
-            saved = savedDeferred.await(),
-            now = now,
-            timeZone = timeZone,
+        val savedLeg = savedDeferred.await()
+        if (savedLeg.listFailed || savedLeg.failedPermalinks.isNotEmpty()) failedLegs += SyncLeg.SAVED_EVENTS
+        val eventPlan = withKeptReminders(
+            plan = EventNotificationPlanner.plan(
+                state = state,
+                upcoming = upcoming,
+                saved = savedLeg.events,
+                now = now,
+                timeZone = timeZone,
+            ),
+            previous = state?.scheduledReminders.orEmpty(),
+            savedLeg = savedLeg,
+            nowMs = now.toEpochMilliseconds(),
         )
         // Mutes gate two legs now (replies, and group posts — a topic muted from its
         // thread must not shout through the other leg instead), so they are loaded once
@@ -199,10 +231,16 @@ class EventSyncRunner(
         } else {
             emptySet()
         }
-        val myPostsPlan = if (settings.topicRepliesEnabled) {
+        val myTopicsResult = myTopicsDeferred.await()
+        val myPostsPlan = if (settings.topicRepliesEnabled && myTopicsResult.isFailure) {
+            // Failed leg: keep the saved topic baseline, so the next healthy sync compares
+            // against it. Mutes are not pruned from a topic set that was not refreshed.
+            failedLegs += SyncLeg.MY_TOPICS
+            MyPostsPlan(notifications = emptyList(), newKnownTopics = state?.knownTopics.orEmpty())
+        } else if (settings.topicRepliesEnabled) {
             val plan = MyPostsNotificationPlanner.plan(
                 knownTopics = state?.knownTopics,
-                myTopics = myTopicsDeferred.await(),
+                myTopics = myTopicsResult.getOrThrow(),
                 groupNamesByForumId = groups.associateBy({ it.forumId }, { it.name }),
                 nowMs = now.toEpochMilliseconds(),
                 mutedTopics = mutedTopics,
@@ -232,10 +270,16 @@ class EventSyncRunner(
             // Mutes are left untouched here so a replies-off/on cycle doesn't drop them.
             MyPostsPlan(notifications = emptyList(), newKnownTopics = emptyMap())
         }
-        val messagesPlan = if (messagesWanted) {
+        val inboxResult = inboxDeferred.await()
+        val messagesPlan = if (messagesWanted && (inboxResult.isFailure || currentUser == null)) {
+            // Failed leg (or no user to tell inbound from outbound): keep the saved mark.
+            // Messages need only the user name, so a failed memberships scrape must not stop them.
+            if (inboxResult.isFailure) failedLegs += SyncLeg.MESSAGES
+            MessagesPlan(notifications = emptyList(), newKnownMessages = state?.knownMessages)
+        } else if (messagesWanted) {
             MessageNotificationPlanner.plan(
                 knownMessages = state?.knownMessages,
-                inboxMessages = inboxDeferred.await(),
+                inboxMessages = inboxResult.getOrThrow(),
                 currentUsername = currentUser?.username.orEmpty(),
                 nowMs = now.toEpochMilliseconds(),
                 // Per-thread mutes are issue #377, which owns the store. The planner
@@ -247,7 +291,10 @@ class EventSyncRunner(
             // announcing every message that arrived while the kind was off.
             MessagesPlan(notifications = emptyList(), newKnownMessages = null)
         }
-        val groupPostsPlan = if (settings.groupPostsEnabled) {
+        val groupPostsPlan = if (settings.groupPostsEnabled && !identityKnown) {
+            // The groups are unknown this cycle: keep the saved marks as they are.
+            GroupPostsPlan(notifications = emptyList(), newKnownGroups = state?.knownGroups.orEmpty())
+        } else if (settings.groupPostsEnabled) {
             // Subscriptions to groups the user has left are dropped here, the same way
             // stale mutes are above: the drawer no longer offers a control to unsubscribe
             // with, so nothing else ever would. Only against a COMPLETE membership list:
@@ -305,9 +352,16 @@ class EventSyncRunner(
             newReplyNotifications = myPostsPlan.notifications,
             newMessageNotifications = messagesPlan.notifications,
             newGroupPostsNotifications = groupPostsPlan.notifications,
+            failedLegs = failedLegs.toSet(),
             newState = eventPlan.newState.copy(
                 // Same clear-so-re-enable-seeds-silently rule for the new-event kind.
-                knownEvents = if (settings.newGroupEventsEnabled) eventPlan.newState.knownEvents else emptyMap(),
+                knownEvents = when {
+                    !settings.newGroupEventsEnabled -> emptyMap()
+                    // A seeding cycle with a failed group page must not save a partial
+                    // seed: the next healthy cycle would announce that group's events.
+                    SyncLeg.GROUP_EVENTS in failedLegs && state?.knownEvents.isNullOrEmpty() -> emptyMap()
+                    else -> eventPlan.newState.knownEvents
+                },
                 knownTopics = myPostsPlan.newKnownTopics,
                 knownMessages = messagesPlan.newKnownMessages,
                 knownGroups = groupPostsPlan.newKnownGroups,
@@ -320,7 +374,8 @@ class EventSyncRunner(
                 "${plan.remindersToCancel.size} to cancel, " +
                 "${plan.newReplyNotifications.size} topics with new replies, " +
                 "${plan.newMessageNotifications.size} new messages, " +
-                "${plan.newGroupPostsNotifications.size} groups with new posts",
+                "${plan.newGroupPostsNotifications.size} groups with new posts, " +
+                "${plan.failedLegs.size} legs failed",
         )
         plan
     }
@@ -363,15 +418,18 @@ class EventSyncRunner(
     }
 
     /**
-     * One page of the unread inbox, or empty when it can't be read. A message-read 403
+     * One page of the unread inbox, or a failure when it can't be read. A message-read 403
      * ([MessageReadScopeRequiredException], or any [ForbiddenException]) or another
-     * non-fatal failure must not fail the other legs, so it is logged and treated as
-     * "no messages". Session expiry and cancellation still propagate.
+     * non-fatal failure must not fail the other legs, so it is logged and returned as a
+     * failed [Result]; the caller then keeps the saved message mark. Session expiry and
+     * cancellation still propagate.
      */
-    private suspend fun fetchInboxOrEmpty(): List<Message> = try {
-        scrapeConcurrency.withPermit {
-            apiClient.getMessages(folder = MessageFolder.INBOX, unreadOnly = true).messages
-        }
+    private suspend fun fetchInbox(): Result<List<Message>> = try {
+        Result.success(
+            scrapeConcurrency.withPermit {
+                apiClient.getMessages(folder = MessageFolder.INBOX, unreadOnly = true).messages
+            },
+        )
     } catch (e: SessionExpiredException) {
         throw e
     } catch (e: CancellationException) {
@@ -383,7 +441,48 @@ class EventSyncRunner(
             else -> ""
         }
         AppLog.error("EventSyncRunner: skipping messages leg$kind", e)
-        emptyList()
+        Result.failure(e)
+    }
+
+    /**
+     * Runs [block] as one isolated step of a leg. Any failure is logged (class only in a
+     * release build, no personal data in [what]) and returned, so the caller can keep that
+     * leg's saved baseline. Session expiry ends the whole sync, as before: it is not a
+     * per-leg failure. Cancellation propagates too.
+     */
+    private suspend fun <T> isolated(what: String, block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: SessionExpiredException) {
+        throw e
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLog.error("EventSyncRunner: skipping $what", e)
+        Result.failure(e)
+    }
+
+    /**
+     * Keeps the saved reminders of events whose page could not be read. The planner sees
+     * only the readable events, so it would cancel the others' alarms as "no longer
+     * desired". A failed listing keeps every saved reminder.
+     */
+    private fun withKeptReminders(
+        plan: SyncPlan,
+        previous: List<ScheduledReminder>,
+        savedLeg: SavedLeg,
+        nowMs: Long,
+    ): SyncPlan {
+        if (!savedLeg.listFailed && savedLeg.failedPermalinks.isEmpty()) return plan
+        val kept = previous.filter {
+            (savedLeg.listFailed || it.eventPermalink in savedLeg.failedPermalinks) && it.fireAtEpochMs > nowMs
+        }
+        val keptIdentities = kept.toSet()
+        return plan.copy(
+            remindersToCancel = plan.remindersToCancel.filter { it !in keptIdentities },
+            newState = plan.newState.copy(
+                scheduledReminders = (plan.newState.scheduledReminders + kept).distinct(),
+            ),
+        )
     }
 
     /**
@@ -391,20 +490,36 @@ class EventSyncRunner(
      * carries dates, so each saved event's page is fetched for its time (in parallel;
      * typically 1–5 events).
      */
-    private suspend fun savedEventsWithTimes(): List<SavedEventWithTime> = coroutineScope {
+    private suspend fun savedEventsWithTimes(): SavedLeg = coroutineScope {
         // Recurring events repeat their permalink once per occurrence in the saved
         // list, and the event page carries a single start time — fetch each page once.
-        apiClient.getSavedEvents().distinctBy { it.permalink }.map { saved ->
+        val saved = isolated("saved events list") { apiClient.getSavedEvents() }.getOrNull()
+            ?: return@coroutineScope SavedLeg(emptyList(), emptySet(), listFailed = true)
+        // A dead saved event (404, 5xx) skips only itself; its saved reminders stay.
+        val results = saved.distinctBy { it.permalink }.map { event ->
             async {
                 scrapeConcurrency.withPermit {
-                    val detail = apiClient.getEvent(saved.permalink)
-                    SavedEventWithTime(
-                        permalink = saved.permalink,
-                        title = saved.title,
-                        startsAt = detail?.startsAt,
-                    )
+                    event.permalink to isolated("saved event") {
+                        SavedEventWithTime(
+                            permalink = event.permalink,
+                            title = event.title,
+                            startsAt = apiClient.getEvent(event.permalink)?.startsAt,
+                        )
+                    }
                 }
             }
         }.awaitAll()
+        SavedLeg(
+            events = results.mapNotNull { it.second.getOrNull() },
+            failedPermalinks = results.filter { it.second.isFailure }.map { it.first }.toSet(),
+            listFailed = false,
+        )
     }
+
+    /** The saved-events leg's outcome: what was read, and what was not. */
+    private class SavedLeg(
+        val events: List<SavedEventWithTime>,
+        val failedPermalinks: Set<String>,
+        val listFailed: Boolean,
+    )
 }

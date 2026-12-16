@@ -214,35 +214,6 @@ class EventSyncRunnerTest {
     }
 
     @Test
-    fun `sync propagates a network failure without saving partial state`() = runTest {
-        val engine = MockEngine { request ->
-            val path = request.url.encodedPath
-            if (path.contains("current_user")) {
-                throw RuntimeException("network unreachable")
-            }
-            // getMyTopics() runs concurrently with the current_user fetch (both are
-            // async'd in sync()) — give it a well-formed response so this test
-            // deterministically exercises only the intended current_user failure,
-            // not an incidental JSON-parse failure racing it.
-            if (path.contains("filtered_topics") || path.contains("/messages/list")) {
-                val body = if (path.contains("/messages/list")) """{"messages":[]}""" else """{"topics":[]}"""
-                return@MockEngine respond(body, HttpStatusCode.OK, headersOf("Content-Type", ContentType.Application.Json.toString()))
-            }
-            respond("<div class=\"event_list\"></div>", HttpStatusCode.OK, headersOf("Content-Type", ContentType.Text.Html.toString()))
-        }
-        val client = HttpClient(engine) {
-            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
-        }
-        val store = InMemoryStateStore()
-        val runner = EventSyncRunner(RavelryApiClient(client, FakeFeedTokenStorage()), store, InMemorySettingsStore())
-
-        val result = runCatching { runner.sync(NOW, ZONE) }
-
-        assertTrue(result.isFailure)
-        assertEquals(0, store.saveCount)
-    }
-
-    @Test
     fun `a saved event whose page no longer resolves gets no reminders`() = runTest {
         // Same routing as syncApiClient, but the event page is a 404-style page.
         val engine = MockEngine { request ->
