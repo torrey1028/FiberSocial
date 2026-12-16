@@ -145,27 +145,39 @@ class EventSyncRunner(
         // Without the user or the groups, the legs below that depend on them have nothing
         // to work from. They keep their saved baseline instead of being treated as empty.
         val identityKnown = SyncLeg.CURRENT_USER !in failedLegs && SyncLeg.MEMBERSHIPS !in failedLegs
-        val upcoming: List<GroupEvent> = if (settings.newGroupEventsEnabled) {
-            // One group's failed page skips only that group. Its events stay in the saved
-            // known set (the planner keeps entries it does not see), so they are not
-            // announced as new when the page works again.
+        // One group's failed page skips only that group. Its events stay in the saved
+        // known set (the planner keeps entries it does not see), so they are not
+        // announced as new when the page works again.
+        val loadedEventGroupIds = mutableSetOf<Long>()
+        val failedEventGroupIds = mutableSetOf<Long>()
+        val upcomingByGroup: List<Pair<Long, List<GroupEvent>>> = if (settings.newGroupEventsEnabled) {
             groups
                 .map { group ->
                     async {
                         scrapeConcurrency.withPermit {
-                            isolated("group events") {
+                            group.id to isolated("group events") {
                                 apiClient.getGroupEvents(group.permalink).map { GroupEvent(group, it) }
                             }
                         }
                     }
                 }
                 .awaitAll()
-                .onEach { if (it.isFailure) failedLegs += SyncLeg.GROUP_EVENTS }
-                .flatMap { it.getOrDefault(emptyList()) }
-                .distinctBy { it.event.permalink }
+                .mapNotNull { (groupId, result) ->
+                    if (result.isFailure) {
+                        failedLegs += SyncLeg.GROUP_EVENTS
+                        failedEventGroupIds += groupId
+                        null
+                    } else {
+                        loadedEventGroupIds += groupId
+                        groupId to result.getOrThrow()
+                    }
+                }
         } else {
             emptyList()
         }
+        val upcoming: List<GroupEvent> = upcomingByGroup
+            .flatMap { it.second }
+            .distinctBy { it.event.permalink }
 
         val groupSnapshots: List<GroupTopicsSnapshot> = groups
             .filter { it.id in subscribedGroupIds }
@@ -211,9 +223,33 @@ class EventSyncRunner(
         val state = stateStore.load()
         val savedLeg = savedDeferred.await()
         if (savedLeg.listFailed || savedLeg.failedPermalinks.isNotEmpty()) failedLegs += SyncLeg.SAVED_EVENTS
+        // Event baseline (see [NotificationState.unseededEventGroups]). While no baseline
+        // exists, the cycle seeds with the groups that loaded and records the others. After
+        // that, a recorded group that loads is folded into the baseline silently.
+        val seeding = state?.knownEvents.isNullOrEmpty()
+        val membershipsComplete = identityKnown && userGroups.complete
+        val previousUnseeded = state?.unseededEventGroups.orEmpty()
+        val newUnseeded = when {
+            !settings.newGroupEventsEnabled -> emptySet()
+            // Groups are unknown or partial: record no new failures and save no seed
+            // (below). A recorded group that loaded was folded in above, so drop it.
+            !membershipsComplete -> previousUnseeded - loadedEventGroupIds
+            // Complete list: also forget groups the user has left.
+            else -> ((if (seeding) previousUnseeded + failedEventGroupIds else previousUnseeded) -
+                loadedEventGroupIds).intersect(groups.map { it.id }.toSet())
+        }
+        val silentlySeeded = upcomingByGroup
+            .filter { it.first in previousUnseeded }
+            .flatMap { it.second }
+            .map { it.event.permalink }
+        val planState = if (state != null && !seeding && silentlySeeded.isNotEmpty()) {
+            state.copy(knownEvents = state.knownEvents + silentlySeeded.associateWith { now.toEpochMilliseconds() })
+        } else {
+            state
+        }
         val eventPlan = withKeptReminders(
             plan = EventNotificationPlanner.plan(
-                state = state,
+                state = planState,
                 upcoming = upcoming,
                 saved = savedLeg.events,
                 now = now,
@@ -357,11 +393,13 @@ class EventSyncRunner(
                 // Same clear-so-re-enable-seeds-silently rule for the new-event kind.
                 knownEvents = when {
                     !settings.newGroupEventsEnabled -> emptyMap()
-                    // A seeding cycle with a failed group page must not save a partial
-                    // seed: the next healthy cycle would announce that group's events.
-                    SyncLeg.GROUP_EVENTS in failedLegs && state?.knownEvents.isNullOrEmpty() -> emptyMap()
+                    // A seeding cycle with an unknown or partial membership list must not
+                    // save a seed: a group missing from the list would announce its
+                    // existing events once it appears.
+                    seeding && !membershipsComplete -> emptyMap()
                     else -> eventPlan.newState.knownEvents
                 },
+                unseededEventGroups = newUnseeded,
                 knownTopics = myPostsPlan.newKnownTopics,
                 knownMessages = messagesPlan.newKnownMessages,
                 knownGroups = groupPostsPlan.newKnownGroups,

@@ -109,6 +109,17 @@ class SessionResetterTest {
     }
 
     @Test
+    fun `resetSession forgets the groups still waiting for an event seed`() = runTest {
+        val f = Fixture()
+        f.stateStore.save(NotificationState(knownEvents = mapOf("a" to 1L), unseededEventGroups = setOf(2L)))
+
+        f.resetter.resetSession()
+
+        // The next account starts with no baseline and no unseeded groups.
+        assertNull(f.stateStore.load())
+    }
+
+    @Test
     fun `resetSession cancels the reminders listed in the state before it clears the state`() = runTest {
         val f = Fixture()
         f.seed(reminder)

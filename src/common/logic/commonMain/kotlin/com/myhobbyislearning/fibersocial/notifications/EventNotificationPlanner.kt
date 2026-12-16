@@ -84,8 +84,11 @@ object EventNotificationPlanner {
      *   set seeds silently too — otherwise one glitchy scrape that persisted an empty
      *   list would turn the next healthy sync into a notification storm. When a leg
      *   fails, the caller passes no data for it and keeps that leg's saved baseline.
-     *   The caller never saves a partial seed: if a group's events page failed while
-     *   no baseline existed, it saves an empty known set so the next cycle seeds again.
+     *   If a group's events page failed while no baseline existed, the caller saves the
+     *   partial seed and records that group in [NotificationState.unseededEventGroups].
+     *   The caller folds its events in silently when the page loads. Only an unknown or
+     *   partial membership list stops the caller from saving the seed: it then saves an
+     *   empty known set, so the next cycle seeds again.
      * @param upcoming All upcoming events scraped from the user's groups.
      * @param saved The user's RSVP'd events with start times ([SavedEventWithTime]).
      * @param now Current instant.
