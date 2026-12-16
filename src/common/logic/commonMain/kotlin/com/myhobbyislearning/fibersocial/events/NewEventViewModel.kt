@@ -123,8 +123,8 @@ class NewEventViewModel(
     /**
      * Fetches the state/region options for [countryId], caching by country so re-picking
      * a previously chosen country doesn't re-fetch. A session expiry signals re-login; any
-     * other failed lookup degrades to an empty list — states are an optional refinement of [NewEventInput.city]/[NewEventInput.countryId],
-     * never worth blocking submission over.
+     * other failed lookup degrades to an empty list — states are an optional refinement of
+     * [NewEventInput.city]/[NewEventInput.countryId], never worth blocking submission over.
      */
     fun loadStates(countryId: Long) {
         val cached = stateCache[countryId]
@@ -210,14 +210,16 @@ class NewEventViewModel(
 
     /**
      * Call when the user has read the [NewEventState.Created] warning (OK or dismiss).
-     * If the session expired, this sends the held-back re-login signal, once. Does nothing
-     * in any other state, and after a [resetSession].
+     * If the session expired, this sends the held-back re-login signal, once, and returns
+     * true: the caller must then not start more requests, because the session is dead.
+     * Returns false and does nothing in any other state, and after a [resetSession].
      */
-    fun acknowledgeCreated() {
-        val created = _state.value as? NewEventState.Created ?: return
-        if (!created.reloginRequired) return
+    fun acknowledgeCreated(): Boolean {
+        val created = _state.value as? NewEventState.Created ?: return false
+        if (!created.reloginRequired) return false
         _state.value = created.copy(reloginRequired = false)
         sessionExpirySignal.signal()
+        return true
     }
 
     /**

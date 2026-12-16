@@ -22,6 +22,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -124,6 +125,32 @@ class EventDetailViewModelTest {
         // flash would be misleading (matches FeedViewModel/TopicDetailViewModel).
         assertIs<EventDetailState.Loading>(vm.state.value)
         assertEquals(Unit, vm.sessionExpired.awaitSignal())
+    }
+
+    @Test
+    fun `a load that fails with 401 after resetSession does not signal`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath.endsWith("/people")) {
+                respond(peoplePage(), HttpStatusCode.OK, headersOf("Content-Type", ContentType.Text.Html.toString()))
+            } else {
+                gate.await()
+                respond("", HttpStatusCode.Unauthorized)
+            }
+        }
+        val client = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val vm = EventDetailViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
+        vm.load("cozy-meetup")
+        // The app's collector already reset the view model and left composition (logout),
+        // so nothing is collecting when the 401 arrives; only a pending signal would show.
+        vm.resetSession()
+        gate.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        testScheduler.runCurrent()
+
+        assertNull(withTimeoutOrNull(50) { vm.sessionExpired.first() })
     }
 
     @Test

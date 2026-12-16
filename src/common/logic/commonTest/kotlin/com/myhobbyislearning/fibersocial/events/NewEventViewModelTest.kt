@@ -28,17 +28,16 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 
 private class InMemoryNotificationStateStore(var state: NotificationState? = null) : NotificationStateStore {
@@ -48,8 +47,8 @@ private class InMemoryNotificationStateStore(var state: NotificationState? = nul
 
 /**
  * Records each emission of [NewEventViewModel.sessionExpired] one by one (the signal itself
- * is conflated, so a single `first()` cannot tell one signal from two). Delivery can lag the
- * call that caused it, so the checks wait on a real clock.
+ * is conflated, so a single `first()` cannot tell one signal from two). Run it on a test
+ * dispatcher: [settledCount] runs the pending tasks, so no real-clock wait is needed.
  */
 private class SignalRecorder(scope: CoroutineScope, flow: Flow<Unit>) {
     private val received = Channel<Unit>(Channel.UNLIMITED)
@@ -58,12 +57,14 @@ private class SignalRecorder(scope: CoroutineScope, flow: Flow<Unit>) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) { flow.collect { received.trySend(Unit) } }
     }
 
-    /** Waits for a quiet period, then returns how many signals arrived. */
-    suspend fun settledCount(): Int = withContext(Dispatchers.Default) {
-        delay(150)
+    /** Runs the pending tasks of [scheduler], then returns how many signals arrived. */
+    suspend fun settledCount(scheduler: TestCoroutineScheduler): Int {
+        // An unconfined resume that began inside the test body is queued until the body suspends.
+        yield()
+        scheduler.runCurrent()
         var n = 0
         while (received.tryReceive().isSuccess) n++
-        n
+        return n
     }
 }
 
@@ -350,14 +351,14 @@ class NewEventViewModelTest {
             assertNotNull(created.venueWarning)
             assertTrue(created.reloginRequired)
             // The warning is on screen: nothing may reset the view model yet.
-            assertEquals(0, signals.settledCount())
+            assertEquals(0, signals.settledCount(testScheduler))
             assertEquals(mapOf("my-event" to 1234L), assertNotNull(store.state).knownEvents)
             // The composer left the form, so a second create is a no-op: no duplicate event.
             vm.create(inPersonInput())
             awaitChildren(coroutineContext[Job]!!)
             assertEquals(1, counts["POST /events"])
             assertEquals(1, counts["POST /events/my-event"])
-            assertEquals(0, signals.settledCount())
+            assertEquals(0, signals.settledCount(testScheduler))
         }
 
     @Test
@@ -370,11 +371,12 @@ class NewEventViewModelTest {
         awaitChildren(coroutineContext[Job]!!)
 
         assertTrue(assertIs<NewEventState.Created>(vm.state.value).reloginRequired)
-        vm.acknowledgeCreated()
-        vm.acknowledgeCreated()
+        // Only the call that sent the signal returns true: the route skips its requests then.
+        assertTrue(vm.acknowledgeCreated())
+        assertEquals(false, vm.acknowledgeCreated())
         assertEquals(false, assertIs<NewEventState.Created>(vm.state.value).reloginRequired)
 
-        assertEquals(1, signals.settledCount())
+        assertEquals(1, signals.settledCount(testScheduler))
     }
 
     @Test
@@ -396,8 +398,8 @@ class NewEventViewModelTest {
         awaitChildren(coroutineContext[Job]!!)
         assertIs<NewEventState.Created>(vm.state.value)
 
-        vm.acknowledgeCreated()
-        assertEquals(0, signals.settledCount())
+        assertEquals(false, vm.acknowledgeCreated())
+        assertEquals(0, signals.settledCount(testScheduler))
     }
 
     @Test
@@ -415,7 +417,8 @@ class NewEventViewModelTest {
             assertNotNull(created.venueWarning)
 
             vm.acknowledgeCreated()
-            withContext(Dispatchers.Default) { delay(150) }
+            yield()
+            testScheduler.runCurrent()
             // The signal reached the reset: the form state is gone only now.
             assertEquals(NewEventState.Loading, vm.state.value)
         }
