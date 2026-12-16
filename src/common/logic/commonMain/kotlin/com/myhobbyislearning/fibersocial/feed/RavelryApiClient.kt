@@ -160,10 +160,18 @@ class RavelryApiClient(
     /** The user domain (current user, profiles, user search). */
     private val profile = ProfileApi(json)
 
-    /** Returns the currently authenticated Ravelry user. */
+    /**
+     * Returns the currently authenticated Ravelry user.
+     *
+     * @return [RavelryUser] for the owner of the stored Bearer token.
+     */
     suspend fun getCurrentUser(): RavelryUser = profile.getCurrentUser()
 
-    /** Returns [username]'s public profile (issue #194). */
+    /**
+     * Returns [username]'s public profile (issue #194).
+     *
+     * @param username Ravelry username; the profile endpoint accepts it as the `{id}`.
+     */
     suspend fun getUserProfile(username: String): UserProfile = profile.getUserProfile(username)
 
     /**
@@ -1538,7 +1546,17 @@ class RavelryApiClient(
     /**
      * Searches Ravelry users by name, for picking a message recipient (issue #367).
      *
-     * @param limit Maximum results; defaults to [DEFAULT_USER_SEARCH_LIMIT].
+     * Needs no special OAuth scope. This is an ordinary read.
+     *
+     * There is no blank-[query] guard and no debounce here, on purpose. This client stays a
+     * thin transport. The caller must throttle per-keystroke searches (#374). Do not add a
+     * guard in this layer.
+     *
+     * @param query Free-text search term.
+     * @param limit Maximum results; defaults to [DEFAULT_USER_SEARCH_LIMIT]. Ravelry's own
+     *   default is 50 and its cap is 500.
+     * @return Users in Ravelry's relevance order, kept as returned. Results with no usable
+     *   username are dropped. An unaddressable row is worse than a missing one.
      */
     suspend fun searchUsers(query: String, limit: Int = DEFAULT_USER_SEARCH_LIMIT): List<UserSearchResult> =
         profile.searchUsers(query, limit)
