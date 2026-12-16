@@ -6,18 +6,22 @@
 # blocks until the service is up (96 s in one run). Wait for that call, log the
 # wait, then pick the device: the newest iOS runtime, an "iPhone N Pro" first,
 # then any iPhone. Create one if none exists.
+# Each call has a watchdog (macOS has no "timeout"), so a hung CoreSimulator
+# fails the step loudly instead of hanging until the job timeout.
 # Diagnostics go to stderr; only the UDID goes to stdout.
 set -euo pipefail
 
 echo "--- waiting for CoreSimulator (xcrun simctl list devices available)" >&2
 start=$SECONDS
 ready=0
+# Seconds one "simctl list" call may take. The slowest known start is 96 s.
+ATTEMPT_LIMIT=240
 for attempt in 1 2 3; do
-  if xcrun simctl list devices available >&2; then
+  if perl -e 'alarm shift; exec @ARGV' "$ATTEMPT_LIMIT" xcrun simctl list devices available >&2; then
     ready=1
     break
   fi
-  echo "simctl list failed (attempt $attempt of 3); retry in 10 s" >&2
+  echo "simctl list failed or took over $ATTEMPT_LIMIT s (attempt $attempt of 3); retry in 10 s" >&2
   sleep 10
 done
 if [ "$ready" -ne 1 ]; then
@@ -32,7 +36,7 @@ import json, re, subprocess, sys
 PRO = re.compile(r"^iPhone [0-9]+ Pro$")
 
 def simctl(*args):
-    return json.loads(subprocess.check_output(["xcrun", "simctl", *args, "-j"]))
+    return json.loads(subprocess.check_output(["xcrun", "simctl", *args, "-j"], timeout=240))
 
 def version_key(runtime):
     return (tuple(int(p) for p in runtime["version"].split(".") if p.isdigit()),
@@ -72,7 +76,7 @@ if not t:
     sys.exit("ERROR: runtime %s has no iPhone device type; none created." % rt["name"])
 udid = subprocess.check_output(
     ["xcrun", "simctl", "create", "FiberSocial CI " + t["name"],
-     t["identifier"], rt["identifier"]], text=True).strip()
+     t["identifier"], rt["identifier"]], text=True, timeout=240).strip()
 print("Created simulator: %s (%s, %s)" % (t["name"], rt["name"], udid), file=sys.stderr)
 print(udid)
 PY
