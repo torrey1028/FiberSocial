@@ -39,6 +39,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
+import com.myhobbyislearning.fibersocial.profile.ProfileApi
 import com.myhobbyislearning.fibersocial.profile.UserProfile
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.messages.Message
@@ -116,23 +117,6 @@ const val DEFAULT_MESSAGES_PAGE_SIZE = 25
  */
 const val DEFAULT_USER_SEARCH_LIMIT = 25
 
-/**
- * Every `/search.json` result type EXCEPT `User`, verbatim from the endpoint's own `types`
- * enumeration in the API docs.
- *
- * A deny-list, used by [RavelryApiClient.searchUsers] as a backstop to the server-side
- * `types=User` filter. It is spelled out this way — rather than as `type == "user"` — so
- * that an unfamiliar or re-spelled USER type still reaches the recipient picker. See the
- * fail-open reasoning on [RavelryApiClient.searchUsers].
- *
- * If Ravelry adds a new non-user result type, the worst that happens is one stray row in a
- * picker until this list is updated; nothing breaks.
- */
-private val NON_USER_SEARCH_TYPES = listOf(
-    "PatternAuthor", "PatternSource", "Pattern", "YarnCompany", "Yarn",
-    "Group", "Event", "Project", "Page", "Topic", "Shop",
-)
-
 // Ravelry has no API endpoint for "groups this user is a member of".
 // We scrape the memberships page on www.ravelry.com using the session cookie
 // captured during WebView OAuth login, then resolve each group's forum_id via the API.
@@ -173,25 +157,14 @@ class RavelryApiClient(
     private val web = RavelryWebTransport(httpClient, tokenStorage)
 
 
-    /**
-     * Returns the currently authenticated Ravelry user.
-     *
-     * @return [RavelryUser] for the owner of the stored Bearer token.
-     */
-    suspend fun getCurrentUser(): RavelryUser {
-        val raw = json.get("/current_user.json")
-        return lenientJson.decodeFromString<CurrentUserResponse>(raw).user
-    }
+    /** The user domain (current user, profiles, user search). */
+    private val profile = ProfileApi(json)
 
-    /**
-     * Returns [username]'s public profile (issue #194).
-     *
-     * @param username Ravelry username; the profile endpoint accepts it as the `{id}`.
-     */
-    suspend fun getUserProfile(username: String): UserProfile {
-        val raw = json.get("/people/$username.json")
-        return lenientJson.decodeFromString<UserProfileResponse>(raw).user
-    }
+    /** Returns the currently authenticated Ravelry user. */
+    suspend fun getCurrentUser(): RavelryUser = profile.getCurrentUser()
+
+    /** Returns [username]'s public profile (issue #194). */
+    suspend fun getUserProfile(username: String): UserProfile = profile.getUserProfile(username)
 
     /**
      * Returns the list of groups [username] is a member of.
@@ -1565,71 +1538,10 @@ class RavelryApiClient(
     /**
      * Searches Ravelry users by name, for picking a message recipient (issue #367).
      *
-     * THERE IS NO `/people/search.json`, despite how obvious a guess it is. The generic
-     * global search with `types=User` is the only user search the API offers, which is why
-     * this decodes a generic result envelope and flattens it into [UserSearchResult]
-     * instead of returning `RavelryUser`s.
-     *
-     * Needs no special scope — this is an ordinary read, unlike the rest of #367.
-     *
-     * TYPE FILTERING IS BELT-AND-BRACES, AND DELIBERATELY FAILS OPEN. `types=User` should
-     * already restrict results server-side, so the local filter exists only in case it
-     * doesn't. Crucially it is a DENY-list ([NON_USER_SEARCH_TYPES]) rather than an
-     * allow-list of "user": it drops a hit only when `record.type` names one of the OTHER
-     * documented result types.
-     *
-     * That asymmetry is the whole point. An allow-list keyed on the string "user" breaks
-     * catastrophically if Ravelry ever spells the type differently than we guessed — every
-     * search would return an empty list, and an empty picker reads to the user as "no such
-     * person" rather than as a bug, so nobody would report it. A deny-list's failure mode
-     * is a stray non-user row appearing in the picker: visible, obviously wrong, harmless
-     * (picking it just fails to send). Fail toward the noisy error, not the silent one.
-     *
-     * No blank-[query] guard and no debounce here on purpose: this client stays a thin
-     * transport, and per-keystroke throttling is the composer's concern (#374).
-     *
-     * @param query Free-text search term. Sent as a query parameter, which is correct here
-     *   and NOT a violation of the free-text-goes-in-the-body rule that governs
-     *   [messageBody] — this is a GET whose search term IS the resource identity, it is a
-     *   short term rather than a multi-KB body, and GET has no body to put it in.
-     * @param limit Maximum results. Ravelry's own default is 50 and its cap is 500; we ask
-     *   for [DEFAULT_USER_SEARCH_LIMIT] because this feeds a picker list, not a results page.
-     * @return Users in Ravelry's relevance order, preserved as returned. Results with no
-     *   usable username are dropped — an unaddressable row is worse than a missing one.
+     * @param limit Maximum results; defaults to [DEFAULT_USER_SEARCH_LIMIT].
      */
-    suspend fun searchUsers(query: String, limit: Int = DEFAULT_USER_SEARCH_LIMIT): List<UserSearchResult> {
-        val raw = json.get("/search.json") {
-            append("query", query)
-            append("types", "User")
-            append("limit", limit.toString())
-        }
-        return lenientJson.decodeFromString<SearchResponse>(raw).results
-            .filterNot { result ->
-                val type = result.record?.type ?: return@filterNot false
-                NON_USER_SEARCH_TYPES.any { it.equals(type, ignoreCase = true) }
-            }
-            .mapNotNull { result ->
-                // record.permalink is the username (it addresses /people/{username}). A
-                // PRESENT record with a blank/absent permalink is dropped, not fallen back
-                // to the display title — a title is free text, not necessarily a valid
-                // handle, and this function's own contract (below) is that an
-                // unaddressable row is worse than a missing one. The title fallback is
-                // only for when the record is missing ENTIRELY, where the record's own
-                // (permalink-shaped) identity was never available to check in the first
-                // place — a genuinely different case from "the record said no".
-                val username = if (result.record != null) {
-                    result.record.permalink?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                } else {
-                    result.title.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                }
-                UserSearchResult(
-                    id = result.record?.id,
-                    username = username,
-                    displayName = result.title.takeIf { it.isNotBlank() } ?: username,
-                    avatarUrl = result.tinyImageUrl ?: result.imageUrl,
-                )
-            }
-    }
+    suspend fun searchUsers(query: String, limit: Int = DEFAULT_USER_SEARCH_LIMIT): List<UserSearchResult> =
+        profile.searchUsers(query, limit)
 
     /**
      * Returns [username]'s projects (the small list representation: name, permalink,
@@ -1851,8 +1763,6 @@ class RavelryApiClient(
     )
     @Serializable private data class ForumPostResponse(@SerialName("forum_post") val forumPost: Post)
     @Serializable private data class TopicCreateResponse(val topic: Topic)
-    @Serializable private data class CurrentUserResponse(val user: RavelryUser)
-    @Serializable private data class UserProfileResponse(val user: UserProfile)
     @Serializable private data class GroupsSearchResponse(
         val groups: List<Group> = emptyList(),
         val paginator: Paginator? = null,
@@ -1868,26 +1778,6 @@ class RavelryApiClient(
     )
     @Serializable private data class MessageResponse(val message: Message)
 
-    // Global search (/search.json) — a GENERIC envelope, not a user-specific one: the same
-    // shape comes back for patterns, yarns, groups and everything else, with the identity
-    // of the hit buried in the nested `record`. Every field is optional because only
-    // `title` and `record` are documented as always-present and this DTO must survive a hit
-    // of any type without throwing (see the lenient filtering in searchUsers).
-    @Serializable private data class SearchResponse(val results: List<SearchResult> = emptyList())
-    @Serializable private data class SearchResult(
-        val title: String = "",
-        @SerialName("type_name") val typeName: String? = null,
-        val caption: String? = null,
-        @SerialName("tiny_image_url") val tinyImageUrl: String? = null,
-        @SerialName("image_url") val imageUrl: String? = null,
-        val record: SearchRecord? = null,
-    )
-    @Serializable private data class SearchRecord(
-        val type: String? = null,
-        val id: Long? = null,
-        val permalink: String? = null,
-        val uri: String? = null,
-    )
     @Serializable private data class Paginator(
         val page: Int = 1,
         @SerialName("page_count") val pageCount: Int = 1,
