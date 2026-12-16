@@ -22,8 +22,8 @@ class AndroidAppConventionPlugin : Plugin<Project> {
                 // migrate) - this bump only affects edge-to-edge.
                 defaultConfig.targetSdk = catalogVersion("targetSdk").toInt()
                 // Lint runs on :app and, through checkDependencies, on the androidMain source of
-                // :common and :composeApp. It does not see their commonMain source (#612). Known
-                // issues are recorded in lint-baseline.xml. A new error-severity issue fails the
+                // :common and :composeApp, with their commonMain source (see KmpLibraryConventionPlugin).
+                // Known issues are recorded in lint-baseline.xml. A new error-severity issue fails the
                 // build. Warnings and hints are only reported until warningsAsErrors (#613).
                 // checkDependencies also applies to lintVitalRelease, so a new fatal issue in those
                 // modules blocks a release build. Regenerate the baseline with

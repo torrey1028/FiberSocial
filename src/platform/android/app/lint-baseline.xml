@@ -68,10 +68,175 @@
     </issue>
 
     <issue
+        id="ModifierParameter"
+        message="Modifier parameter should be the first optional parameter"
+        errorLine1="    modifier: Modifier = Modifier,"
+        errorLine2="    ~~~~~~~~">
+        <location
+            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/FeedEmptyStates.kt"
+            line="109"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="ModifierParameter"
+        message="Modifier parameter should be the first optional parameter"
+        errorLine1="    modifier: Modifier = Modifier,"
+        errorLine2="    ~~~~~~~~">
+        <location
+            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/projects/ProjectPageScreen.kt"
+            line="191"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="RememberReturnType"
+        message="`remember` calls must not return `Unit`"
+        errorLine1="    val preview = remember(thread.rootId, thread.messages) {"
+        errorLine2="                  ~~~~~~~~">
+        <location
+            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/messages/MessagesScreen.kt"
+            line="205"
+            column="19"/>
+    </issue>
+
+    <issue
+        id="RememberReturnType"
+        message="`remember` calls must not return `Unit`"
+        errorLine1="    val inlineContent = remember(emoji) {"
+        errorLine2="                        ~~~~~~~~">
+        <location
+            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/PostBody.kt"
+            line="230"
+            column="25"/>
+    </issue>
+
+    <issue
+        id="RememberReturnType"
+        message="`remember` calls must not return `Unit`"
+        errorLine1="    val colBounds = remember(rows) { mutableListOf&lt;Int>() }"
+        errorLine2="                    ~~~~~~~~">
+        <location
+            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/PostBody.kt"
+            line="347"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="RememberReturnType"
+        message="`remember` calls must not return `Unit`"
+        errorLine1="    val rowBounds = remember(rows) { mutableListOf&lt;Int>() }"
+        errorLine2="                    ~~~~~~~~">
+        <location
+            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/PostBody.kt"
+            line="348"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="RememberReturnType"
+        message="`remember` calls must not return `Unit`"
+        errorLine1="        blockedUsernames = remember(blockedUsernames) { blockedUsernames.sorted() },"
+        errorLine2="                           ~~~~~~~~">
+        <location
+            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/routes/SettingsRoutes.kt"
+            line="141"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="RememberReturnType"
+        message="`remember` calls must not return `Unit`"
+        errorLine1="                val document = remember(item) { item.parseSummaryDocument() }"
+        errorLine2="                               ~~~~~~~~">
+        <location
+            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/TopicCard.kt"
+            line="97"
+            column="32"/>
+    </issue>
+
+    <issue
+        id="RememberReturnType"
+        message="`remember` calls must not return `Unit`"
+        errorLine1="                        PostBody(document = remember(topic) { topic.parseSummaryDocument() })"
+        errorLine2="                                            ~~~~~~~~">
+        <location
+            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/TopicDetailScreen.kt"
+            line="577"
+            column="45"/>
+    </issue>
+
+    <issue
+        id="RememberReturnType"
+        message="`remember` calls must not return `Unit`"
+        errorLine1="            PostBody(document = remember(post) { post.parseBodyDocument() })"
+        errorLine2="                                ~~~~~~~~">
+        <location
+            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/TopicDetailScreen.kt"
+            line="874"
+            column="33"/>
+    </issue>
+
+    <issue
         id="ObsoleteSdkInt"
         message="This folder configuration (`v26`) is unnecessary; `minSdkVersion` is 26. Merge all the resources in this folder into `mipmap-anydpi`.">
         <location
             file="src/main/res/mipmap-anydpi-v26"/>
+    </issue>
+
+    <issue
+        id="FrequentlyChangingValue"
+        message="Reading a value annotated with @FrequentlyChangingValue inside composition"
+        errorLine1="    val info = state.layoutInfo"
+        errorLine2="                     ~~~~~~~~~~">
+        <location
+            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/GroupDrawer.kt"
+            line="109"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="FrequentlyChangingValue"
+        message="Reading a value annotated with @FrequentlyChangingValue inside composition"
+        errorLine1="    val scrollFraction = (state.firstVisibleItemIndex.toFloat() / maxFirstIndex).coerceIn(0f, 1f)"
+        errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/GroupDrawer.kt"
+            line="118"
+            column="33"/>
+    </issue>
+
+    <issue
+        id="AutoboxingStateCreation"
+        message="Prefer `mutableFloatStateOf` instead of `mutableStateOf`"
+        errorLine1="    var dragOffset by remember { mutableStateOf(0f) }"
+        errorLine2="                                 ~~~~~~~~~~~~~~">
+        <location
+            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/GroupDrawer.kt"
+            line="251"
+            column="34"/>
+    </issue>
+
+    <issue
+        id="AutoboxingStateCreation"
+        message="Prefer `mutableFloatStateOf` instead of `mutableStateOf`"
+        errorLine1="        var scale by remember { mutableStateOf(1f) }"
+        errorLine2="                                ~~~~~~~~~~~~~~">
+        <location
+            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/projects/ProjectPageScreen.kt"
+            line="522"
+            column="33"/>
+    </issue>
+
+    <issue
+        id="AutoboxingStateCreation"
+        message="Prefer `mutableIntStateOf` instead of `mutableStateOf`"
+        errorLine1="    var furthestSeen by remember(topic.id) { mutableStateOf(0) }"
+        errorLine2="                                             ~~~~~~~~~~~~~~">
+        <location
+            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/TopicDetailScreen.kt"
+            line="201"
+            column="46"/>
     </issue>
 
     <issue
