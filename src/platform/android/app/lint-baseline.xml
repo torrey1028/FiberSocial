@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <issues format="6" by="lint 8.13.2" type="baseline" client="gradle" dependencies="true" name="AGP (8.13.2)" variant="all" version="8.13.2">
-
     <issue
         id="MissingPermission"
         message="Call requires permission which may be rejected by user: code should explicitly check to see if permission is available (with `checkPermission`) or explicitly handle a potential `SecurityException`"
@@ -11,7 +10,6 @@
             line="198"
             column="9"/>
     </issue>
-
     <issue
         id="MissingPermission"
         message="Call requires permission which may be rejected by user: code should explicitly check to see if permission is available (with `checkPermission`) or explicitly handle a potential `SecurityException`"
@@ -22,7 +20,6 @@
             line="225"
             column="9"/>
     </issue>
-
     <issue
         id="MissingPermission"
         message="Call requires permission which may be rejected by user: code should explicitly check to see if permission is available (with `checkPermission`) or explicitly handle a potential `SecurityException`"
@@ -33,7 +30,6 @@
             line="269"
             column="9"/>
     </issue>
-
     <issue
         id="MissingPermission"
         message="Call requires permission which may be rejected by user: code should explicitly check to see if permission is available (with `checkPermission`) or explicitly handle a potential `SecurityException`"
@@ -44,7 +40,6 @@
             line="296"
             column="9"/>
     </issue>
-
     <issue
         id="MissingPermission"
         message="Call requires permission which may be rejected by user: code should explicitly check to see if permission is available (with `checkPermission`) or explicitly handle a potential `SecurityException`"
@@ -55,7 +50,6 @@
             line="325"
             column="13"/>
     </issue>
-
     <issue
         id="MissingPermission"
         message="Call requires permission which may be rejected by user: code should explicitly check to see if permission is available (with `checkPermission`) or explicitly handle a potential `SecurityException`"
@@ -66,7 +60,6 @@
             line="457"
             column="9"/>
     </issue>
-
     <issue
         id="ModifierParameter"
         message="Modifier parameter should be the first optional parameter"
@@ -77,7 +70,6 @@
             line="109"
             column="5"/>
     </issue>
-
     <issue
         id="ModifierParameter"
         message="Modifier parameter should be the first optional parameter"
@@ -88,77 +80,12 @@
             line="191"
             column="5"/>
     </issue>
-
-
-
-
-
-
-
-
-
     <issue
         id="ObsoleteSdkInt"
         message="This folder configuration (`v26`) is unnecessary; `minSdkVersion` is 26. Merge all the resources in this folder into `mipmap-anydpi`.">
         <location
             file="src/main/res/mipmap-anydpi-v26"/>
     </issue>
-
-    <issue
-        id="FrequentlyChangingValue"
-        message="Reading a value annotated with @FrequentlyChangingValue inside composition"
-        errorLine1="    val info = state.layoutInfo"
-        errorLine2="                     ~~~~~~~~~~">
-        <location
-            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/GroupDrawer.kt"
-            line="109"
-            column="22"/>
-    </issue>
-
-    <issue
-        id="FrequentlyChangingValue"
-        message="Reading a value annotated with @FrequentlyChangingValue inside composition"
-        errorLine1="    val scrollFraction = (state.firstVisibleItemIndex.toFloat() / maxFirstIndex).coerceIn(0f, 1f)"
-        errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/GroupDrawer.kt"
-            line="118"
-            column="33"/>
-    </issue>
-
-    <issue
-        id="AutoboxingStateCreation"
-        message="Prefer `mutableFloatStateOf` instead of `mutableStateOf`"
-        errorLine1="    var dragOffset by remember { mutableStateOf(0f) }"
-        errorLine2="                                 ~~~~~~~~~~~~~~">
-        <location
-            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/GroupDrawer.kt"
-            line="251"
-            column="34"/>
-    </issue>
-
-    <issue
-        id="AutoboxingStateCreation"
-        message="Prefer `mutableFloatStateOf` instead of `mutableStateOf`"
-        errorLine1="        var scale by remember { mutableStateOf(1f) }"
-        errorLine2="                                ~~~~~~~~~~~~~~">
-        <location
-            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/projects/ProjectPageScreen.kt"
-            line="522"
-            column="33"/>
-    </issue>
-
-    <issue
-        id="AutoboxingStateCreation"
-        message="Prefer `mutableIntStateOf` instead of `mutableStateOf`"
-        errorLine1="    var furthestSeen by remember(topic.id) { mutableStateOf(0) }"
-        errorLine2="                                             ~~~~~~~~~~~~~~">
-        <location
-            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/TopicDetailScreen.kt"
-            line="201"
-            column="46"/>
-    </issue>
-
     <issue
         id="AutoboxingStateCreation"
         message="Prefer `mutableIntStateOf` instead of `mutableStateOf`"
@@ -169,7 +96,6 @@
             line="61"
             column="36"/>
     </issue>
-
     <issue
         id="MonochromeLauncherIcon"
         message="The application adaptive icon is missing a monochrome tag"
@@ -180,7 +106,6 @@
             line="2"
             column="1"/>
     </issue>
-
     <issue
         id="MonochromeLauncherIcon"
         message="The application adaptive roundIcon is missing a monochrome tag"
@@ -191,7 +116,6 @@
             line="2"
             column="1"/>
     </issue>
-
     <issue
         id="UseKtx"
         message="Use the KTX extension function `SharedPreferences.edit` instead?"
@@ -202,7 +126,6 @@
             line="27"
             column="9"/>
     </issue>
-
     <issue
         id="UseKtx"
         message="Use the KTX extension function `SharedPreferences.edit` instead?"
@@ -213,7 +136,6 @@
             line="31"
             column="9"/>
     </issue>
-
     <issue
         id="UseKtx"
         message="Use the KTX extension function `SharedPreferences.edit` instead?"
@@ -224,7 +146,6 @@
             line="26"
             column="9"/>
     </issue>
-
     <issue
         id="UseKtx"
         message="Use the KTX extension function `SharedPreferences.edit` instead?"
@@ -235,7 +156,6 @@
             line="30"
             column="9"/>
     </issue>
-
     <issue
         id="UseKtx"
         message="Use the KTX extension function `SharedPreferences.edit` instead?"
@@ -246,7 +166,6 @@
             line="15"
             column="9"/>
     </issue>
-
     <issue
         id="UseKtx"
         message="Use the KTX extension function `SharedPreferences.edit` instead?"
@@ -257,7 +176,6 @@
             line="19"
             column="9"/>
     </issue>
-
     <issue
         id="UseKtx"
         message="Use the KTX extension function `String.toUri` instead?"
@@ -268,7 +186,6 @@
             line="336"
             column="20"/>
     </issue>
-
     <issue
         id="UseKtx"
         message="Use the KTX extension function `String.toUri` instead?"
@@ -279,7 +196,6 @@
             line="355"
             column="20"/>
     </issue>
-
     <issue
         id="UseKtx"
         message="Use the KTX extension function `String.toUri` instead?"
@@ -290,7 +206,6 @@
             line="373"
             column="20"/>
     </issue>
-
     <issue
         id="UseKtx"
         message="Use the KTX extension function `String.toUri` instead?"
@@ -301,7 +216,6 @@
             line="390"
             column="20"/>
     </issue>
-
     <issue
         id="UseKtx"
         message="Use the KTX extension function `String.toUri` instead?"
@@ -312,7 +226,6 @@
             line="408"
             column="20"/>
     </issue>
-
     <issue
         id="UseKtx"
         message="Use the KTX extension function `String.toUri` instead?"
@@ -323,7 +236,6 @@
             line="437"
             column="20"/>
     </issue>
-
     <issue
         id="UseKtx"
         message="Use the KTX extension function `String.toUri` instead?"
@@ -334,7 +246,6 @@
             line="151"
             column="69"/>
     </issue>
-
     <issue
         id="UseKtx"
         message="Use the KTX extension function `String.toUri` instead?"
@@ -345,7 +256,6 @@
             line="155"
             column="66"/>
     </issue>
-
     <issue
         id="UseKtx"
         message="Use the KTX extension function `String.toUri` instead?"
@@ -356,7 +266,6 @@
             line="159"
             column="69"/>
     </issue>
-
     <issue
         id="UseKtx"
         message="Use the KTX extension function `String.toUri` instead?"
