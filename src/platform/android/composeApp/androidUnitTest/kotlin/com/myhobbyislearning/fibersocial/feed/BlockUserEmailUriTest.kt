@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.feed
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.moderation.blockUserEmailUri
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue

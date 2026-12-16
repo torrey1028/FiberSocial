@@ -26,7 +26,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 /**
  * Material's "notifications_none" glyph — the hollow bell that pairs with the filled
  * `Icons.Default.Notifications`, for the unsubscribed state of the feed's subscribe
- * control (issue #510). Defined inline for the same reason [FilterListIcon] is: the app
+ * control (issue #510). Defined inline for the same reason `FilterListIcon` is: the app
  * only ships material-icons-core, which carries the filled bell but not the outline one.
  */
 private val NotificationsNoneIcon: ImageVector by lazy {
