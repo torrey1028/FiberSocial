@@ -102,7 +102,7 @@ jobs:
       - name: Compute Kotlin version for the cache key
         id: kotlin
         run: |
-          v=$(grep -hoE 'kotlin\("multiplatform"\) version "[^"]+"' src/platform/android/build.gradle.kts | grep -oE '[0-9][^"]*')
+          v=$(grep -hE '^kotlin = ' src/platform/android/gradle/libs.versions.toml | grep -oE '[0-9][^"]*')
           echo "version=${v:-unknown}" >> "$GITHUB_OUTPUT"
 
       - name: Restore Kotlin/Native toolchain
