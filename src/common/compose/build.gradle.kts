@@ -58,6 +58,11 @@ kotlin {
             dependencies {
                 implementation(libs.junit)
                 implementation(libs.robolectric)
+                // Test-only: FeedScreenNavTest builds a real RavelryApiClient over a
+                // MockEngine so it can drive FeedScreen with the real view models.
+                implementation(libs.ktor.client.mock)
+                implementation(libs.ktor.client.content.negotiation)
+                implementation(libs.ktor.serialization.kotlinx.json)
                 // androidx version matching the Compose version CMP 1.11.1 pins.
                 implementation(libs.compose.ui.test.junit4)
             }
