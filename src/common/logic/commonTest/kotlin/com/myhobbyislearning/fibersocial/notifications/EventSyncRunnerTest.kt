@@ -1073,7 +1073,7 @@ class EventSyncRunnerTest {
                         "forum_posts_count":12,"replied_at":"$repliedAt"}]}"""
                 },
                 detail = { """{"topic":{"id":$it,"title":"Rude title","created_by_user":{"username":"Troll"}}}""" },
-                detailRequests = mutableListOf(),
+                detailRequests = RequestRecorder(),
             ),
             InMemoryStateStore(),
             InMemorySettingsStore(),
@@ -1097,7 +1097,7 @@ class EventSyncRunnerTest {
             override suspend fun unblock(username: String) = Unit
         }
         val runner = EventSyncRunner(
-            twoGroupClient(topics = { _ -> """{"topics":[]}""" }, detail = { null }, detailRequests = mutableListOf()),
+            twoGroupClient(topics = { _ -> """{"topics":[]}""" }, detail = { null }, detailRequests = RequestRecorder()),
             InMemoryStateStore(),
             InMemorySettingsStore(
                 NotificationSettings(
