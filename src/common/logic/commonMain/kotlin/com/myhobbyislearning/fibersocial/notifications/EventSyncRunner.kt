@@ -231,10 +231,12 @@ class EventSyncRunner(
         val previousUnseeded = state?.unseededEventGroups.orEmpty()
         val newUnseeded = when {
             !settings.newGroupEventsEnabled -> emptySet()
-            // Groups are unknown or partial: change nothing, and save no seed (below).
-            !membershipsComplete -> previousUnseeded
-            else -> (if (seeding) previousUnseeded + failedEventGroupIds else previousUnseeded) -
-                loadedEventGroupIds
+            // Groups are unknown or partial: record no new failures and save no seed
+            // (below). A recorded group that loaded was folded in above, so drop it.
+            !membershipsComplete -> previousUnseeded - loadedEventGroupIds
+            // Complete list: also forget groups the user has left.
+            else -> ((if (seeding) previousUnseeded + failedEventGroupIds else previousUnseeded) -
+                loadedEventGroupIds).intersect(groups.map { it.id }.toSet())
         }
         val silentlySeeded = upcomingByGroup
             .filter { it.first in previousUnseeded }

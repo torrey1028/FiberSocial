@@ -46,6 +46,8 @@ class SyncLegIsolationTest {
         var secondGroupEvents: List<String> = listOf("spare-event"),
         // True: the group search finds nothing for the second group (incomplete membership list).
         var secondGroupLookupFails: Boolean = false,
+        // True: the group search finds nothing for the first group (id 1).
+        var firstGroupLookupFails: Boolean = false,
     )
 
     private fun client(site: Site): RavelryApiClient {
@@ -82,7 +84,11 @@ class SyncLegIsolationTest {
                     ContentType.Application.Json,
                 )
                 path.contains("groups/search") -> ok(
-                    """{"groups":[{"id":1,"name":"Example Fiber Circle","permalink":"example-fiber-circle-2","forum_id":9}]}""",
+                    if (site.firstGroupLookupFails) {
+                        """{"groups":[]}"""
+                    } else {
+                        """{"groups":[{"id":1,"name":"Example Fiber Circle","permalink":"example-fiber-circle-2","forum_id":9}]}"""
+                    },
                     ContentType.Application.Json,
                 )
                 path.endsWith("/events/saved") -> ok(
@@ -287,6 +293,45 @@ class SyncLegIsolationTest {
         // From now on a new event in that group notifies.
         val later = secondSync(store, Site(secondGroup = true, secondGroupEvents = listOf("spare-event", "spare-new")))
         assertEquals(listOf("spare-new"), later.newEventNotifications.map { it.eventPermalink })
+    }
+
+    @Test
+    fun `a seed cycle where every group fails records all of them and notifies nothing`() = runTest {
+        val store = Store()
+        val site = { Site(groupEventsStatus = HttpStatusCode.Forbidden, secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden) }
+        val first = EventSyncRunner(client(site()), store, Settings()).sync(now, zone)
+        assertTrue(first.newEventNotifications.isEmpty())
+        assertEquals(setOf(1L, 2L), store.state!!.unseededEventGroups)
+        // Both pages work again: they are folded in silently.
+        val healed = secondSync(store, Site(secondGroup = true))
+        assertTrue(healed.newEventNotifications.isEmpty())
+        assertTrue(healed.newState.unseededEventGroups.isEmpty())
+        assertEquals(setOf("sunday-circle", "spare-event"), healed.newState.knownEvents.keys)
+    }
+
+    @Test
+    fun `an unseeded group that loads during an incomplete memberships cycle notifies its next new event`() = runTest {
+        val store = Store()
+        EventSyncRunner(client(Site(secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden)), store, Settings())
+            .sync(now, zone)
+        assertEquals(setOf(2L), store.state!!.unseededEventGroups)
+        // Group 1 cannot be looked up this cycle, so the list is partial. Group 2 loads.
+        val partial = secondSync(store, Site(secondGroup = true, firstGroupLookupFails = true))
+        assertTrue(partial.newEventNotifications.isEmpty())
+        assertTrue("spare-event" in partial.newState.knownEvents)
+        assertTrue(partial.newState.unseededEventGroups.isEmpty())
+        val later = secondSync(store, Site(secondGroup = true, secondGroupEvents = listOf("spare-event", "spare-new")))
+        assertEquals(listOf("spare-new"), later.newEventNotifications.map { it.eventPermalink })
+    }
+
+    @Test
+    fun `a group the user has left is dropped from the unseeded set on a complete cycle`() = runTest {
+        val store = Store()
+        EventSyncRunner(client(Site(secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden)), store, Settings())
+            .sync(now, zone)
+        assertEquals(setOf(2L), store.state!!.unseededEventGroups)
+        val left = secondSync(store, Site())
+        assertTrue(left.newState.unseededEventGroups.isEmpty())
     }
 
     @Test
