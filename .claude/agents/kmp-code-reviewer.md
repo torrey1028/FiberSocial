@@ -1,6 +1,6 @@
 ---
 name: kmp-code-reviewer
-description: Reviews a working-branch diff for FiberSocial's specific, high-cost failure modes before it ships — the PostDocument two-walker sync invariant, Ravelry sort/`created_` bugs, free-text-as-query-param, committed secrets, git-workflow violations, 403-as-session-expiry, missing MockEngine tests / coverage-gate trips, and wrong-working-directory commands. Use it as a final gate before opening or updating a PR, or when asked to "review my diff/branch for project-specific bugs". Examples — "review this branch before I push", "did I break any FiberSocial invariants?", "check my diff for the usual traps".
+description: Reviews a working-branch diff for FiberSocial's specific, high-cost failure modes before it ships — a second plain-text flattener, Ravelry sort/`created_` bugs, free-text-as-query-param, committed secrets, git-workflow violations, 403-as-session-expiry, missing MockEngine tests / coverage-gate trips, and wrong-working-directory commands. Use it as a final gate before opening or updating a PR, or when asked to "review my diff/branch for project-specific bugs". Examples — "review this branch before I push", "did I break any FiberSocial invariants?", "check my diff for the usual traps".
 tools: Bash, Read, Grep, Glob
 model: inherit
 ---
@@ -24,12 +24,10 @@ Read the changed files in full where a finding needs surrounding context — the
 
 ## The eight categories
 
-### (a) PostDocument two-walker sync invariant — HIGHEST RISK
-There are TWO independent flatteners that walk the same `PostDocument` tree and MUST collapse every node identically:
-- `fun PostDocument.previewInlines(maxLength=200)` in `src/common/logic/commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/html/PreviewInlines.kt`
-- `fun plainText(markdown)` (`blockPlainText`/`inlinePlainText`) in `src/common/logic/commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/html/MarkdownPostParser.kt`
+### (a) A second plain-text flattener — HIGHEST RISK
+`fun List<Inline>.toPlainText()` in `src/common/logic/commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/html/PlainText.kt` is the ONLY place that turns inlines into a `String`. `previewInlines()` (`PreviewInlines.kt`) shortens a document to a styled run; `messagePreviewText()` composes it with `toPlainText()`.
 
-**GOTCHA: `sealed` types force both `when`s to compile when a new `PostBlock`/`Inline` variant is added, but a *policy* change (how a node collapses — block separator, `HardBreak`→space, links→text, inline-emoji→alt, full photos→dropped) does NOT compile-break the other walker.** If the diff touches one walker's flatten policy, or adds an `Inline`/`PostBlock` variant handled in only one, that is a bug. Verify the mirror by reading BOTH files. Flag any edit to one walker with no matching edit to the other, and confirm the tests (`PreviewInlinesTest.kt`, `MarkdownPostParserTest.kt`) cover the new/changed policy. See the `feed-rendering` skill.
+Flag any new `Inline`-to-`String` walker, any regex tag-strip or hand-rolled entity decode used for a preview or notification, and any change to a node's flatten policy (HardBreak, inline emoji, photos) that is not made in BOTH `previewInlines()` and `toPlainText()`, with matching cases in `PreviewInlinesTest.kt` and `PlainTextTest.kt`. `previewInlines()` runs first on every preview path. See the `feed-rendering` skill.
 
 ### (b) Ravelry sort using plain `created` where newest-first is intended
 Ravelry sort params are ascending by default; a **trailing `_` reverses to descending**. "Newest first" REQUIRES `created_`; plain `created` silently buries recent items.

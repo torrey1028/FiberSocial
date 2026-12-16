@@ -14,6 +14,11 @@ import kotlin.test.assertTrue
 class MessagePreviewTest {
 
     @Test
+    fun `no-break spaces collapse to one space`() {
+        assertEquals("Hi there", messagePreviewText("<p>Hi&nbsp;&nbsp;there</p>"))
+    }
+
+    @Test
     fun `a plain paragraph previews as its text`() {
         assertEquals("Hello there", messagePreviewText("<p>Hello there</p>"))
     }
