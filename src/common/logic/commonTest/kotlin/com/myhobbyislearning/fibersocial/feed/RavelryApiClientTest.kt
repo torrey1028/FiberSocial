@@ -32,6 +32,7 @@ import com.myhobbyislearning.fibersocial.debug.DebugLog
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -1321,7 +1322,7 @@ class RavelryApiClientTest {
         var requestedUrl = ""
         val engine = MockEngine { request ->
             requestedUrl = request.url.toString()
-            respond("nope", HttpStatusCode.Forbidden,
+            respond("nope", HttpStatusCode.UnprocessableEntity,
                 headersOf("Content-Type", "text/html"))
         }
         val httpClient = HttpClient(engine) {
@@ -1333,6 +1334,20 @@ class RavelryApiClientTest {
 
         assertEquals(false, ok)
         assertEquals("https://www.ravelry.com/events/cozy-meetup/unattend", requestedUrl)
+    }
+
+    @Test
+    fun `setEventAttendance throws Forbidden on a 403 and SessionExpired on a 401`() = runTest {
+        // Intended change (web transport unification): both used to read as a plain false.
+        for ((status, expected) in listOf(
+            HttpStatusCode.Forbidden to ForbiddenException::class,
+            HttpStatusCode.Unauthorized to SessionExpiredException::class,
+        )) {
+            val httpClient = HttpClient(MockEngine { respond("nope", status) })
+            val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
+            val e = assertFails { client.setEventAttendance("cozy-meetup", attending = true, csrfToken = "t") }
+            assertEquals(expected, e::class)
+        }
     }
 
     @Test
@@ -1361,6 +1376,70 @@ class RavelryApiClientTest {
         assertFailsWith<SessionExpiredException> {
             htmlApiClient(engine).getStatesForCountry(229L, "FORM_TOKEN")
         }
+    }
+
+    @Test
+    fun `every web endpoint reads a 401 as session expiry`() = runTest {
+        // One POST per endpoint, answered by request (GET = token page, POST = 401), so each
+        // fails if its endpoint stopped going through postWebForm's status rules.
+        val calls: Map<String, suspend RavelryApiClient.() -> Unit> = mapOf(
+            "getStatesForCountry" to { getStatesForCountry(229L, "FORM_TOKEN") },
+            "createEvent" to { createEvent(NEW_EVENT_FORM, inPersonEventInput()) },
+            "membershipAction" to { joinGroup("cozy-group") },
+            "deletePost" to { deletePost(555L) },
+            "flagPost" to { flagPost(flagForm(), "spam", escalate = false) },
+        )
+        for ((name, call) in calls) {
+            val engine = MockEngine { request ->
+                if (request.method.value == "POST") respond("", HttpStatusCode.Unauthorized)
+                else respond(TOKEN_PAGE_HTML, HttpStatusCode.OK, headersOf("Content-Type", "text/html"))
+            }
+            val e = assertFails("$name must fail") { htmlApiClient(engine).call() }
+            assertEquals(SessionExpiredException::class, e::class, name)
+        }
+    }
+
+    @Test
+    fun `setEventVenue reads a 401 as session expiry`() = runTest {
+        // The venue POST is the second request of createEvent; the first (path /events)
+        // succeeds and serves the venue form.
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath == "/events") {
+                respond(EVENT_CREATE_RESPONSE_HTML, HttpStatusCode.OK,
+                    headersOf("Content-Type", ContentType.Text.Html.toString()))
+            } else {
+                respond("", HttpStatusCode.Unauthorized)
+            }
+        }
+        assertFailsWith<SessionExpiredException> {
+            htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
+        }
+    }
+
+    @Test
+    fun `getStatesForCountry throws ForbiddenException on a 403`() = runTest {
+        // Old contract: a 403 body fed parseStateOptions and read as an empty list.
+        val engine = MockEngine { respond("no", HttpStatusCode.Forbidden) }
+        assertFailsWith<ForbiddenException> {
+            htmlApiClient(engine).getStatesForCountry(229L, "FORM_TOKEN")
+        }
+    }
+
+    @Test
+    fun `a 401 on a token post drops the cached CSRF token`() = runTest {
+        var tokenGets = 0
+        val engine = MockEngine { request ->
+            if (request.method.value == "POST") {
+                respond("", HttpStatusCode.Unauthorized)
+            } else {
+                tokenGets++
+                respond(TOKEN_PAGE_HTML, HttpStatusCode.OK, headersOf("Content-Type", "text/html"))
+            }
+        }
+        val client = htmlApiClient(engine)
+        assertFailsWith<SessionExpiredException> { client.deletePost(555L) }
+        assertFailsWith<SessionExpiredException> { client.deletePost(555L) }
+        assertEquals(2, tokenGets)
     }
 
     @Test

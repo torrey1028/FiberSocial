@@ -8,8 +8,11 @@ import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugLog
 import com.myhobbyislearning.fibersocial.debug.describeException
+import com.myhobbyislearning.fibersocial.net.RAVELRY_WWW_URL
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
-import com.myhobbyislearning.fibersocial.net.forbiddenMessage
+import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
+import com.myhobbyislearning.fibersocial.net.WebFormOutcome
+import com.myhobbyislearning.fibersocial.net.WebXhr
 import com.myhobbyislearning.fibersocial.net.lenientJson
 import com.myhobbyislearning.fibersocial.events.EventAttendee
 import com.myhobbyislearning.fibersocial.events.EventDetail
@@ -45,30 +48,24 @@ import com.myhobbyislearning.fibersocial.projects.ProjectPhoto
 import com.myhobbyislearning.fibersocial.projects.ProjectSummary
 import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 import io.ktor.client.HttpClient
-import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
-import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.request
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
-import io.ktor.http.Url
 import io.ktor.http.isSuccess
 import io.ktor.http.parameters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -78,7 +75,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
 private const val BASE_URL = "https://api.ravelry.com"
-private const val WWW_URL = "https://www.ravelry.com"
+private const val WWW_URL = RAVELRY_WWW_URL
 
 /**
  * Topics requested per [RavelryApiClient.getGroupTopics] page. Tunable knob for feed
@@ -170,25 +167,8 @@ class RavelryApiClient(
     private val refreshToken: (suspend () -> Unit)? = null,
 ) {
     private val json = RavelryJsonTransport(httpClient, tokenStorage, refreshToken)
+    private val web = RavelryWebTransport(httpClient, tokenStorage)
 
-    private suspend fun sessionCookie(): String =
-        tokenStorage.load()?.sessionCookie ?: throw SessionExpiredException("No session cookie — re-login required")
-
-    /**
-     * Whether [response] is a redirect to Ravelry's login/account pages — how the website
-     * signals an expired session on its form POSTs. Ktor doesn't follow redirects for
-     * POST, so the 3xx surfaces directly, and the Location header is the only thing that
-     * distinguishes an expired session from a successful write's own redirect. Matched
-     * against the redirect's URL PATH, not a raw substring of the whole Location string —
-     * a real permalink containing "account"/"login" elsewhere (e.g. a group named
-     * "login-fanatics") must not false-positive as a session-expiry redirect.
-     */
-    private fun isLoginRedirect(response: HttpResponse): Boolean {
-        val redirectPath = response.headers[HttpHeaders.Location]
-            ?.let { runCatching { Url(it).encodedPath }.getOrDefault(it) }
-            .orEmpty()
-        return redirectPath.startsWith("/login") || redirectPath.startsWith("/account")
-    }
 
     /**
      * Returns the currently authenticated Ravelry user.
@@ -220,7 +200,7 @@ class RavelryApiClient(
      * @param username Ravelry username whose memberships to fetch.
      * @return Groups the user belongs to. Groups not found via search are silently omitted.
      * @throws ForbiddenException on 403 — valid session, but no permission for this page.
-     * @throws SessionExpiredException per [scrapeHtml]. This must throw rather than return
+     * @throws SessionExpiredException per [RavelryWebTransport.scrapeHtml]. This must throw rather than return
      *   an empty list for a dead session cookie: `Loaded.groups.isEmpty()` is what the feed
      *   trusts to mean "this user belongs to no groups" (it drives the no-groups
      *   onboarding, issue #431), and before this guard an expired cookie's login-page
@@ -237,7 +217,7 @@ class RavelryApiClient(
      * check [UserGroupsResult.complete] first.
      */
     suspend fun getUserGroupsResult(username: String): UserGroupsResult = coroutineScope {
-        val html = scrapeHtml(
+        val html = web.scrapeHtml(
             "https://www.ravelry.com/people/$username/groups/memberships",
             "/people/",
             "Group memberships",
@@ -310,7 +290,7 @@ class RavelryApiClient(
      */
     suspend fun getGroupActivityPage(groupPermalink: String, page: Int): ActivityPage {
         val types = ActivityType.allQueryKeys.joinToString("&") { "$it=1" }
-        val html = scrapeHtml(
+        val html = web.scrapeHtml(
             "$WWW_URL/groups/browse/activity/$groupPermalink?page=$page&$types",
             "/groups/",
             "Activity page $page for $groupPermalink",
@@ -336,7 +316,7 @@ class RavelryApiClient(
      * @throws IllegalStateException on any other non-2xx response.
      */
     suspend fun getGroupPage(groupPermalink: String): GroupPageInfo {
-        val html = scrapeHtml("https://www.ravelry.com/groups/$groupPermalink", "/groups/",
+        val html = web.scrapeHtml("https://www.ravelry.com/groups/$groupPermalink", "/groups/",
             "Group page for $groupPermalink")
         val info = GroupPageInfo(
             events = GroupEventsParser.parse(html),
@@ -361,7 +341,7 @@ class RavelryApiClient(
      * @throws IllegalStateException on any other non-2xx response.
      */
     suspend fun getEvent(eventPermalink: String): EventDetail? {
-        val html = scrapeHtml("https://www.ravelry.com/events/$eventPermalink", "/events/",
+        val html = web.scrapeHtml("https://www.ravelry.com/events/$eventPermalink", "/events/",
             "Event page for $eventPermalink")
         val detail = EventPageParser.parse(html)
         AppLog.d("getEvent -> ${if (detail != null) "found" else "NOT AN EVENT PAGE"}")
@@ -381,7 +361,7 @@ class RavelryApiClient(
      * @throws IllegalStateException on any other non-2xx response.
      */
     suspend fun getEventAttendees(eventPermalink: String): List<EventAttendee> {
-        val html = scrapeHtml("https://www.ravelry.com/events/$eventPermalink/people", "/events/",
+        val html = web.scrapeHtml("https://www.ravelry.com/events/$eventPermalink/people", "/events/",
             "Event people page for $eventPermalink")
         val attendees = EventPeopleParser.parse(html)
         AppLog.d("getEventAttendees -> ${attendees.size} attendees")
@@ -399,14 +379,14 @@ class RavelryApiClient(
      * consumer's job.
      *
      * @throws ForbiddenException on 403 — valid session, but no permission for this page.
-     * @throws SessionExpiredException per [scrapeHtml].
+     * @throws SessionExpiredException per [RavelryWebTransport.scrapeHtml].
      */
     suspend fun getSavedEvents(): List<SavedEvent> {
         // Exact prefix, unlike the permalink scrapers: there is no canonicalization
         // to tolerate for this fixed page, and a session-limited redirect to another
         // /events/* page (search, landing) renders similar markup that would
         // otherwise parse as a bogus RSVP list.
-        val html = scrapeHtml("https://www.ravelry.com/events/saved", "/events/saved",
+        val html = web.scrapeHtml("https://www.ravelry.com/events/saved", "/events/saved",
             "Saved events page")
         val saved = SavedEventsParser.parse(html)
         AppLog.d("getSavedEvents -> ${saved.size} saved events")
@@ -429,7 +409,7 @@ class RavelryApiClient(
      *   loaded but didn't contain the expected form.
      */
     suspend fun getNewEventForm(groupId: Long): NewEventForm {
-        val html = scrapeHtml("https://www.ravelry.com/events/new?group=$groupId", "/events/new",
+        val html = web.scrapeHtml("https://www.ravelry.com/events/new?group=$groupId", "/events/new",
             "New event form for group $groupId")
         return NewEventFormParser.parse(html)
             ?: error("New event form for group $groupId didn't contain the expected form")
@@ -454,17 +434,20 @@ class RavelryApiClient(
      *   rejected — the event exists, so callers must not blindly retry the whole call.
      */
     suspend fun createEvent(form: NewEventForm, input: NewEventInput): String {
-        val response = httpClient.post("$WWW_URL/events") {
-            header(HttpHeaders.Cookie, sessionCookie())
-            setBody(FormDataContent(buildEventFormParameters(form, input)))
-        }
-        if (isLoginRedirect(response)) {
-            throw SessionExpiredException("Event creation redirected to login")
-        }
-        if (response.status == HttpStatusCode.Forbidden) {
-            throw ForbiddenException(forbiddenMessage(response))
-        }
-        val result = EventCreateResponseParser.parse(response.bodyAsText())
+        val outcome = web.postWebForm(
+            "$WWW_URL/events",
+            buildEventFormParameters(form, input),
+            what = "Event creation",
+        )
+        // Ravelry answers a creation, accepted or rejected, with a page; a stray redirect
+        // has no page to parse and reads as a failed creation.
+        val result = EventCreateResponseParser.parse(
+            when (outcome) {
+                is WebFormOutcome.Ok -> outcome.body
+                is WebFormOutcome.Rejected -> outcome.body
+                is WebFormOutcome.Redirected -> ""
+            },
+        )
         // Never print $result: Success.venueForm.hiddenFields carries the CSRF authenticity_token.
         AppLog.d(
             "createEvent(groupId=${input.groupId}) -> " + when (result) {
@@ -513,40 +496,34 @@ class RavelryApiClient(
         input: NewEventInput,
     ) {
         val url = if (venueForm.action.startsWith("http")) venueForm.action else WWW_URL + venueForm.action
-        val response = httpClient.post(url) {
-            header(HttpHeaders.Cookie, sessionCookie())
-            setBody(
-                FormDataContent(
-                    Parameters.build {
-                        venueForm.hiddenFields.forEach { (name, value) -> append(name, value) }
-                        input.venueName?.let { append("event[venue_name]", it) }
-                        input.countryId?.let { append("event[country_id]", it.toString()) }
-                        input.stateId?.let { append("event[state_id]", it.toString()) }
-                        input.city?.let { append("event[city]", it) }
-                        input.address?.let { append("event[address]", it) }
-                    },
-                ),
-            )
+        val params = Parameters.build {
+            venueForm.hiddenFields.forEach { (name, value) -> append(name, value) }
+            input.venueName?.let { append("event[venue_name]", it) }
+            input.countryId?.let { append("event[country_id]", it.toString()) }
+            input.stateId?.let { append("event[state_id]", it.toString()) }
+            input.city?.let { append("event[city]", it) }
+            input.address?.let { append("event[address]", it) }
         }
-        AppLog.d("setEventVenue -> ${response.status}")
-        if (isLoginRedirect(response)) {
-            throw SessionExpiredException("Venue step for event $eventPermalink redirected to login")
-        }
-        if (response.status == HttpStatusCode.Forbidden) {
-            throw ForbiddenException(forbiddenMessage(response))
-        }
+        val outcome = web.postWebForm(url, params, what = "Venue step for event $eventPermalink")
         // Success is a redirect back to the event page; anything else means the venue was
         // NOT saved and the event won't be listed in the group — surface it rather than
         // silently returning as if the whole creation worked.
-        if (response.status.value in 300..399) return
-        val body = response.bodyAsText()
+        val (status, body) = when (outcome) {
+            is WebFormOutcome.Redirected -> {
+                AppLog.d("setEventVenue -> ${outcome.status}")
+                return
+            }
+            is WebFormOutcome.Ok -> outcome.status to outcome.body
+            is WebFormOutcome.Rejected -> outcome.status to outcome.body
+        }
+        AppLog.d("setEventVenue -> $status")
         val errors = EventCreateResponseParser.parseErrors(body)
         // Shape only: the re-rendered venue form embeds the CSRF authenticity_token.
         AppLog.d(
-            "setEventVenue rejected (${response.status}), " +
+            "setEventVenue rejected ($status), " +
                 "errors=$errors, bodyLength=${body.length}",
         )
-        val detail = if (errors.isNotEmpty()) errors.joinToString("; ") else "HTTP ${response.status.value}"
+        val detail = if (errors.isNotEmpty()) errors.joinToString("; ") else "HTTP ${status.value}"
         throw EventVenueException(
             eventPermalink,
             "The event was created, but Ravelry didn't accept its venue details ($detail). " +
@@ -605,41 +582,30 @@ class RavelryApiClient(
      *   `X-CSRF-Token` header to cover either verification path.
      */
     suspend fun getStatesForCountry(countryId: Long, authenticityToken: String): List<EventState> {
-        val response = httpClient.post("$WWW_URL/locations/states") {
-            header(HttpHeaders.Cookie, sessionCookie())
-            // request.xhr? gating: Prototype.js's own Ajax.Request sets this header
-            // automatically, and Rails renders the evalScripts response only for AJAX.
-            header("X-Requested-With", "XMLHttpRequest")
-            // Prototype's default Accept — text/javascript first, so Rails' format
-            // negotiation picks the JS (inline <script>) response over HTML.
-            header(HttpHeaders.Accept, "text/javascript, text/html, application/xml, text/xml, */*")
-            header("X-CSRF-Token", authenticityToken)
-            header(HttpHeaders.Origin, WWW_URL)
-            header(HttpHeaders.Referrer, "$WWW_URL/events/new")
-            setBody(
-                FormDataContent(
-                    Parameters.build {
-                        append("authenticity_token", authenticityToken)
-                        append("from", "event")
-                        append("country_id", countryId.toString())
-                    },
-                ),
-            )
-        }
-        // An expired session 302s this POST to the login page; without the check the
-        // login page's body fed parseStateOptions and rendered as "this country has
-        // no states" — a silent dead-end in a form the user has already typed into.
+        val outcome = web.postWebForm(
+            "$WWW_URL/locations/states",
+            Parameters.build {
+                append("authenticity_token", authenticityToken)
+                append("from", "event")
+                append("country_id", countryId.toString())
+            },
+            what = "States lookup for country $countryId",
+            xhr = WebXhr(referer = "$WWW_URL/events/new", csrfToken = authenticityToken),
+        )
+        // An expired session 302s this POST to the login page; web.postWebForm turns that
+        // into SessionExpiredException. Without it the login page's body fed
+        // parseStateOptions and rendered as "this country has no states" — a silent
+        // dead-end in a form the user has already typed into.
         // (NewEventViewModel.loadStates currently softens any failure to an empty
         // list, but the client must still tell the truth about why.)
-        if (isLoginRedirect(response)) {
-            throw SessionExpiredException("States lookup for country $countryId redirected to login")
+        val rawBody = when (outcome) {
+            is WebFormOutcome.Ok -> outcome.body
+            is WebFormOutcome.Rejected -> outcome.body
+            is WebFormOutcome.Redirected -> ""
         }
-        val rawBody = response.bodyAsText()
         // Shape only: the page body can carry the CSRF authenticity_token.
         AppLog.d(
-            "getStatesForCountry($countryId) raw (${response.status}); " +
-                "Location=${response.headers[HttpHeaders.Location]}; " +
-                "final path=${response.request.url.encodedPath}; bodyLength=${rawBody.length}",
+            "getStatesForCountry($countryId) raw; status=${outcome.status} bodyLength=${rawBody.length}",
         )
         val states = parseStateOptions(rawBody)
         AppLog.d("getStatesForCountry($countryId) -> ${states.size} states")
@@ -659,61 +625,6 @@ class RavelryApiClient(
             val id = option.value.toLongOrNull() ?: return@mapNotNull null
             if (option.label.isEmpty()) null else EventState(id, option.label)
         }
-    }
-
-    /**
-     * Fetches a `www.ravelry.com` page with the session cookie, failing loudly when the
-     * response is not an authenticated 200 — otherwise auth failures would be
-     * indistinguishable from a page that merely lacks the scraped markup.
-     *
-     * @throws ForbiddenException on 403 — the session is valid but lacks permission for
-     *   this page (e.g. a members-only group). Re-authenticating can't fix it, so callers
-     *   must surface an error instead of bouncing the user to login (issue #82).
-     * @throws SessionExpiredException on 401, or when the (Ktor-followed) redirect chain
-     *   lands outside [expectedPathPrefix] — an expired session cookie surfaces as a 302
-     *   to the login page, not an error status. Redirects within the prefix (permalink
-     *   canonicalization) are fine.
-     * @throws IllegalStateException on any other non-2xx response.
-     *
-     * @param ajax Requests the endpoint the way Ravelry's own Prototype.js
-     *   `Ajax.Request` would — `X-Requested-With` plus Prototype's `Accept` — for routes
-     *   that only render for XHR (Rails `request.xhr?` gating). The response is then a
-     *   JavaScript payload rather than a page; see [unescapeRjsPayload].
-     */
-    private suspend fun scrapeHtml(
-        url: String,
-        expectedPathPrefix: String,
-        what: String,
-        ajax: Boolean = false,
-    ): String {
-        val response = httpClient.get(url) {
-            header(HttpHeaders.Cookie, sessionCookie())
-            if (ajax) {
-                header("X-Requested-With", "XMLHttpRequest")
-                header(HttpHeaders.Accept, "text/javascript, text/html, application/xml, text/xml, */*")
-            } else {
-                header(HttpHeaders.Accept, "text/html")
-            }
-        }
-        when {
-            // 403 means the cookie is valid but this page is off-limits (permission), not
-            // an expired session — distinguish it so it doesn't force a needless re-login.
-            // forbiddenMessage() deliberately omits the literal status code: FeedErrorState
-            // pattern-matches "401"/"403" in error text to detect expired sessions, and a
-            // message containing "403" here would make this route back to that same
-            // session-expired UI text despite being classified as ForbiddenException.
-            response.status == HttpStatusCode.Forbidden ->
-                throw ForbiddenException(forbiddenMessage(response))
-            response.status == HttpStatusCode.Unauthorized ->
-                throw SessionExpiredException("$what returned ${response.status}")
-            !response.request.url.encodedPath.startsWith(expectedPathPrefix) ->
-                throw SessionExpiredException(
-                    "$what redirected to ${response.request.url.encodedPath}"
-                )
-            !response.status.isSuccess() ->
-                error("$what returned ${response.status}")
-        }
-        return response.bodyAsText()
     }
 
     /**
@@ -739,21 +650,17 @@ class RavelryApiClient(
         } else {
             "https://www.ravelry.com/events/$eventPermalink/unattend"
         }
-        val response = httpClient.post(url) {
-            header(HttpHeaders.Cookie, sessionCookie())
-            setBody(FormDataContent(Parameters.build { append("authenticity_token", csrfToken) }))
-        }
-        AppLog.d("setEventAttendance(attending=$attending) -> ${response.status}")
-        // Same expired-session shape as the other cookie-authed POSTs (deletePost,
-        // membershipAction, …): without this, an expired cookie read as a plain
-        // `false` and the caller's SessionExpiredException branch was dead code —
-        // the RSVP toggle just snapped back with no re-login prompt, forever.
-        if (isLoginRedirect(response)) {
-            throw SessionExpiredException(
-                "Attendance change for event $eventPermalink redirected to login",
-            )
-        }
-        return response.status == HttpStatusCode.OK
+        // An expired cookie throws SessionExpiredException (same shape as the other
+        // cookie-authed POSTs): read as a plain `false`, the caller's expiry branch was dead
+        // code and the RSVP toggle just snapped back with no re-login prompt, forever.
+        val outcome = web.postWebForm(
+            url,
+            Parameters.build { append("authenticity_token", csrfToken) },
+            what = "Attendance change for event $eventPermalink",
+        )
+        val accepted = outcome is WebFormOutcome.Ok && outcome.status == HttpStatusCode.OK
+        AppLog.d("setEventAttendance(attending=$attending) -> status=${outcome.status} accepted=$accepted")
+        return accepted
     }
 
     /**
@@ -791,29 +698,13 @@ class RavelryApiClient(
      * (`join` or `leave`). [verb] labels logs/errors.
      */
     private suspend fun membershipAction(permalink: String, action: String, verb: String) {
-        val token = fetchAuthenticityToken()
-        val cookie = sessionCookie()
-        val response = httpClient.submitForm(
-            url = "$WWW_URL/groups/$permalink/$action",
-            formParameters = parameters {
-                append("_method", "put")
-                append("authenticity_token", token)
-            },
-        ) {
-            header(HttpHeaders.Cookie, cookie)
-        }
-        AppLog.d("${verb}Group -> ${response.status}")
-        when {
-            isLoginRedirect(response) -> {
-                invalidateAuthenticityToken()
-                throw SessionExpiredException("$verb of group $permalink redirected to login")
-            }
-            response.status == HttpStatusCode.Forbidden -> throw ForbiddenException(forbiddenMessage(response))
-            response.status.isSuccess() || response.status.value in 300..399 -> Unit
-            else -> {
-                invalidateAuthenticityToken()
-                error("$verb of group $permalink rejected: HTTP ${response.status.value}")
-            }
+        val outcome = web.postWithAuthenticityToken(
+            "$WWW_URL/groups/$permalink/$action",
+            what = "$verb of group $permalink",
+        ) { append("_method", "put") }
+        AppLog.d("${verb}Group -> ${outcome.status}")
+        if (outcome is WebFormOutcome.Rejected) {
+            error("$verb of group $permalink rejected: HTTP ${outcome.status.value}")
         }
     }
 
@@ -1096,35 +987,19 @@ class RavelryApiClient(
      * @throws IllegalStateException if Ravelry rejects the deletion (non-2xx/3xx response).
      */
     suspend fun deletePost(postId: Long) {
-        val token = fetchAuthenticityToken()
-        val cookie = sessionCookie()
-        val response = httpClient.submitForm(
-            url = "$WWW_URL/forum_posts/$postId",
-            formParameters = parameters {
-                append("_method", "delete")
-                append("authenticity_token", token)
-            },
-        ) {
-            header(HttpHeaders.Cookie, cookie)
-        }
-        AppLog.d("deletePost($postId) -> ${response.status}")
         // A redirect is how BOTH outcomes look: success bounces back to the topic, an
-        // expired session bounces to the login page (see isLoginRedirect). Treating a
-        // login redirect as success would remove the post locally while it lives on at
-        // Ravelry.
-        when {
-            isLoginRedirect(response) -> {
-                invalidateAuthenticityToken()
-                throw SessionExpiredException("Delete of post $postId redirected to login")
-            }
-            response.status == HttpStatusCode.Forbidden -> throw ForbiddenException(forbiddenMessage(response))
-            response.status.isSuccess() || response.status.value in 300..399 -> Unit
-            else -> {
-                // The stale-token case rejects with 4xx; drop the cache so a retry
-                // re-scrapes a fresh one.
-                invalidateAuthenticityToken()
-                error("Delete rejected: HTTP ${response.status.value}")
-            }
+        // expired session bounces to the login page. web.postWithAuthenticityToken tells
+        // them apart; treating a login redirect as success would remove the post locally
+        // while it lives on at Ravelry.
+        val outcome = web.postWithAuthenticityToken(
+            "$WWW_URL/forum_posts/$postId",
+            what = "Delete of post $postId",
+        ) { append("_method", "delete") }
+        AppLog.d("deletePost($postId) -> ${outcome.status}")
+        if (outcome is WebFormOutcome.Rejected) {
+            // The stale-token case rejects with 4xx; the transport already dropped the
+            // cached token so a retry re-scrapes a fresh one.
+            error("Delete rejected: HTTP ${outcome.status.value}")
         }
     }
 
@@ -1151,7 +1026,7 @@ class RavelryApiClient(
      *   loaded but didn't contain the expected form.
      */
     suspend fun getFlagPostForm(postId: Long): FlagPostForm {
-        val body = scrapeHtml(
+        val body = web.scrapeHtml(
             "$WWW_URL/forum_posts/$postId/prepare_flag",
             "/forum_posts/",
             "Flag form for post $postId",
@@ -1174,7 +1049,7 @@ class RavelryApiClient(
         // page-level `meta[name=authenticity-token]` instead (as the delete flow does),
         // fill it in rather than posting a request Rails will bounce.
         return if (form.authenticityToken.isNullOrEmpty()) {
-            form.copy(fields = form.fields + ("authenticity_token" to fetchAuthenticityToken()))
+            form.copy(fields = form.fields + ("authenticity_token" to web.authenticityToken()))
         } else {
             form
         }
@@ -1213,10 +1088,9 @@ class RavelryApiClient(
         escalate: Boolean,
         comment: String = "",
     ): FlagPostResult {
-        val cookie = sessionCookie()
-        val response = httpClient.submitForm(
-            url = form.submitUrl,
-            formParameters = parameters {
+        val outcome = web.postWebForm(
+            form.submitUrl,
+            Parameters.build {
                 form.fields.forEach { (name, value) -> append(name, value) }
                 append(form.reasonFieldName, reasonId)
                 form.commentFieldName?.let { append(it, comment) }
@@ -1227,25 +1101,19 @@ class RavelryApiClient(
                     value?.let { append(field.name, it) }
                 }
             },
-        ) {
-            header(HttpHeaders.Cookie, cookie)
-            header("X-Requested-With", "XMLHttpRequest")
-            header(HttpHeaders.Accept, "text/javascript, text/html, application/xml, text/xml, */*")
-            form.authenticityToken?.let { header("X-CSRF-Token", it) }
-            header(HttpHeaders.Origin, WWW_URL)
-            header(HttpHeaders.Referrer, "$WWW_URL/forum_posts/${form.postId}")
-        }
-        if (isLoginRedirect(response)) {
-            throw SessionExpiredException("Flag of post ${form.postId} redirected to login")
-        }
-        if (response.status == HttpStatusCode.Forbidden) {
-            throw ForbiddenException(forbiddenMessage(response))
-        }
-        if (response.status.value in 300..399) {
-            AppLog.d("flagPost(postId=${form.postId}, reason=$reasonId, escalate=$escalate) -> ${response.status}")
+            what = "Flag of post ${form.postId}",
+            xhr = WebXhr(referer = "$WWW_URL/forum_posts/${form.postId}", csrfToken = form.authenticityToken),
+        )
+        if (outcome is WebFormOutcome.Redirected) {
+            AppLog.d("flagPost(postId=${form.postId}, reason=$reasonId, escalate=$escalate) -> ${outcome.status}")
             return FlagPostResult.Success
         }
-        val body = unescapeRjsPayload(response.bodyAsText())
+        val rawBody = when (outcome) {
+            is WebFormOutcome.Ok -> outcome.body
+            is WebFormOutcome.Rejected -> outcome.body
+            is WebFormOutcome.Redirected -> ""
+        }
+        val body = unescapeRjsPayload(rawBody)
         val errors = EventCreateResponseParser.parseErrors(body)
         // Shape of the 2xx body, not its content: a success here is inferred from the
         // *absence* of Ravelry's error banner, and whether an accepted report also
@@ -1254,48 +1122,17 @@ class RavelryApiClient(
         // free-text report back to them pre-filled.
         AppLog.d(
             "flagPost(postId=${form.postId}, reason=$reasonId, escalate=$escalate) -> " +
-                "${response.status} (${body.length} chars, errorBanner=${errors.isNotEmpty()}, " +
+                "${outcome.status} (${body.length} chars, errorBanner=${errors.isNotEmpty()}, " +
                 "redisplaysForm=${body.contains(form.reasonFieldName)})",
         )
-        if (response.status.isSuccess() && errors.isEmpty()) return FlagPostResult.Success
+        if (outcome is WebFormOutcome.Ok && errors.isEmpty()) return FlagPostResult.Success
         return FlagPostResult.ValidationFailed(
-            errors.ifEmpty { listOf("Ravelry rejected the report (HTTP ${response.status.value}).") },
+            errors.ifEmpty { listOf("Ravelry rejected the report (HTTP ${outcome.status.value}).") },
         )
-    }
-
-    /** A scraped CSRF token together with the session cookie it was scraped under. */
-    private class CachedAuthenticityToken(val cookie: String, val token: String)
-
-    private val authenticityMutex = Mutex()
-    private var cachedAuthenticityToken: CachedAuthenticityToken? = null
-
-    private suspend fun invalidateAuthenticityToken() {
-        authenticityMutex.withLock { cachedAuthenticityToken = null }
     }
 
     /** Forgets the scraped CSRF token. Call when the account logs out. */
-    suspend fun clearSessionCache() = invalidateAuthenticityToken()
-
-    /**
-     * Reads the session-stable CSRF token Ravelry embeds on every page as
-     * `<meta name="authenticity-token" content="...">`, cached per client so repeated
-     * deletes don't re-download the homepage. The cache is keyed on the session cookie, so
-     * a logout and re-login on the same client never reuses the old session's token.
-     * Extraction goes through [ScrapedForm.csrfToken], the same helper [EventPageParser]'s
-     * RSVP token scrape uses, so the two cannot differ.
-     */
-    private suspend fun fetchAuthenticityToken(): String = authenticityMutex.withLock {
-        val cookie = sessionCookie()
-        cachedAuthenticityToken?.takeIf { it.cookie == cookie }?.let { return@withLock it.token }
-        val html = httpClient.get(WWW_URL) {
-            header(HttpHeaders.Cookie, cookie)
-            header(HttpHeaders.Accept, "text/html")
-        }.bodyAsText()
-        val token = ScrapedForm.csrfToken(Ksoup.parse(html))
-        if (token.isNullOrEmpty()) error("No authenticity token found — re-login required")
-        cachedAuthenticityToken = CachedAuthenticityToken(cookie, token)
-        token
-    }
+    suspend fun clearSessionCache() = web.clearSessionCache()
 
     /**
      * Edits the current user's own forum post via the documented `forum_posts/update` endpoint.
