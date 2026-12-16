@@ -15,8 +15,9 @@ import com.myhobbyislearning.fibersocial.profile.UserProfileState
 import com.myhobbyislearning.fibersocial.profile.UserProfileViewModel
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -55,7 +56,7 @@ class SessionScopedViewModelsTest {
             }
             val feed = FeedViewModel(FeedRepository(api), this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
             feed.load()
-            advanceUntilIdle()
+            feed.state.first { it !is FeedState.Loading }
 
             feed.resetSession()
 
@@ -75,10 +76,9 @@ class SessionScopedViewModelsTest {
             }
             val messages = MessagesViewModel(api, this)
             messages.load("yarnie")
-            advanceUntilIdle()
+            messages.state.first { it is MessagesState.Loaded }
             messages.openThread(rootId = 1)
-            advanceUntilIdle()
-            assertIs<MessagesState.Loaded>(messages.state.value)
+            assertNotNull(messages.openThread.first { it != null })
 
             messages.resetSession()
 

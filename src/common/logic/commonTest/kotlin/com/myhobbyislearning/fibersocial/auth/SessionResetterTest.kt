@@ -146,7 +146,7 @@ class SessionResetterTest {
     }
 
     @Test
-    fun `resetSession can run twice, as when a logout follows an expiry`() = runTest {
+    fun `resetSession can run twice when a logout follows an expiry`() = runTest {
         val f = Fixture()
         f.seed(reminder)
 
