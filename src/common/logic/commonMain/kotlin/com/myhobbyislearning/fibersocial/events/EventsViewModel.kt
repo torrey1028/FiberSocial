@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
@@ -54,9 +55,12 @@ sealed class EventsState {
 class EventsViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<EventsState>(EventsState.Loading)
     private val sessionExpirySignal = SessionExpirySignal()
+
+    /** Counts account resets. A load that started before a reset is dropped when it ends. */
+    private var sessionGeneration = 0
 
     /** Observable events state. */
     val state: StateFlow<EventsState> = _state.asStateFlow()
@@ -69,10 +73,12 @@ class EventsViewModel(
      * The caller supplies the groups (the feed has already resolved them).
      */
     fun load(groups: List<Group>) {
+        val generation = sessionGeneration
         scope.launch {
+            if (generation != sessionGeneration) return@launch
             AppLog.d("EventsViewModel.load(${groups.size} groups)")
             _state.value = EventsState.Loading
-            _state.value = try {
+            val result = try {
                 val perGroup = coroutineScope {
                     groups.map { group ->
                         async { group to apiClient.getGroupPage(group.permalink) }
@@ -88,6 +94,7 @@ class EventsViewModel(
                 AppLog.d("EventsViewModel loaded ${events.size} events, moderates ${moderatedGroupIds.size} groups")
                 EventsState.Loaded(events, moderatedGroupIds)
             } catch (e: SessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("EventsViewModel.load session expired")
                 sessionExpirySignal.signal()
                 EventsState.Loading
@@ -95,7 +102,19 @@ class EventsViewModel(
                 AppLog.error("EventsViewModel.load failed", e)
                 EventsState.Error(e.message ?: "Couldn't load events")
             }
+            if (generation != sessionGeneration) return@launch
+            _state.value = result
         }
+    }
+
+    /**
+     * Drops the loaded events. A load still in flight is not cancelled, but its result is
+     * ignored. A [load] started after the reset is not affected.
+     */
+    override fun resetSession() {
+        sessionGeneration++
+        sessionExpirySignal.drain()
+        _state.value = EventsState.Loading
     }
 
     /**

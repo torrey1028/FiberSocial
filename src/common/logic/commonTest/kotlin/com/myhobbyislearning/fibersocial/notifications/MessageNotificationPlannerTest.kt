@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.messages.Message
+import com.myhobbyislearning.fibersocial.messages.messagePreviewText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -300,10 +301,37 @@ class MessageNotificationPlannerTest {
     }
 
     @Test
+    fun `numeric entities decode the same as in the app preview`() {
+        val html = "<p>It&#39;s Sam&#8217;s &quot;swap&quot;</p>"
+        val plan = MessageNotificationPlanner.plan(
+            knownMessages = seeded(10L),
+            inboxMessages = listOf(message(11L, contentHtml = html)),
+            currentUsername = ME,
+            nowMs = NOW_MS,
+        )
+        assertEquals("It's Sam\u2019s \"swap\"", plan.notifications.single().preview)
+        assertEquals(messagePreviewText(html), plan.notifications.single().preview)
+    }
+
+    @Test
     fun `a long body is truncated with an ellipsis`() {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(message(11L, contentHtml = "w".repeat(400))),
+            currentUsername = ME,
+            nowMs = NOW_MS,
+        )
+        val preview = plan.notifications.single().preview
+        assertEquals(140, preview.length)
+        assertTrue(preview.endsWith("…"))
+    }
+
+    @Test
+    fun `a long body with blank lines still ends with an ellipsis`() {
+        val html = "<p>" + (1..30).joinToString("<br />\n<br />\n") { "Line $it ok." } + "</p>"
+        val plan = MessageNotificationPlanner.plan(
+            knownMessages = seeded(10L),
+            inboxMessages = listOf(message(11L, contentHtml = html)),
             currentUsername = ME,
             nowMs = NOW_MS,
         )

@@ -47,16 +47,16 @@ val localProps = Properties().also { props ->
 android {
     namespace = "com.myhobbyislearning.fibersocial"
     // 36 required by Coil 3.5; 35+ by the Compose 1.11 artifacts that Compose Multiplatform 1.11 pins.
-    compileSdk = 36
+    compileSdk = libs.versions.compileSdk.get().toInt()
 
     defaultConfig {
         applicationId = "com.myhobbyislearning.fibersocial"
-        minSdk = 26
+        minSdk = libs.versions.minSdk.get().toInt()
         // Matches compileSdk: targeting 36 opts into edge-to-edge enforcement (Android 15+,
         // no opt-out), handled in MainActivity/SystemBarStyle. Predictive back is NOT opted
         // into (no android:enableOnBackInvokedCallback, no custom OnBackPressedCallback to
         // migrate) — this bump only affects edge-to-edge.
-        targetSdk = 36
+        targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = releaseTag?.let { (major, minor, patch) -> major * 1_000_000 + minor * 1_000 + patch } ?: 1
         versionName = releaseTag?.let { (major, minor, patch) -> "$major.$minor.$patch" } ?: gitVersionName()
         buildConfigField("String", "RAVELRY_CLIENT_ID", "\"${localProps.getProperty("ravelry.client_id", "")}\"")
@@ -135,17 +135,17 @@ dependencies {
     // Compose ui/material3/coil arrive as api() from :composeApp so both modules
     // stay on the single version set the multiplatform Compose plugin pins.
     implementation(project(":composeApp"))
-    implementation("androidx.activity:activity-compose:1.9.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.1")
-    implementation("androidx.security:security-crypto:1.0.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
-    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.ktx)
+    implementation(libs.androidx.security.crypto)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.work.runtime.ktx)
     // OkHttp-backed fetcher for the app-wide Coil ImageLoader (session-cookie interceptor).
-    implementation("io.coil-kt.coil3:coil-network-okhttp:3.5.0")
+    implementation(libs.coil.network.okhttp)
     testImplementation(kotlin("test"))
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.12.2")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
-    testImplementation("androidx.work:work-testing:2.9.1")
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.androidx.work.testing)
 }

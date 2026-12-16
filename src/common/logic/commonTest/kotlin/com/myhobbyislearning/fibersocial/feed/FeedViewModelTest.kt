@@ -85,6 +85,21 @@ class FeedViewModelTest {
     }
 
     @Test
+    fun `the account is selected before the feed state is Loaded`() = runTest(UnconfinedTestDispatcher()) {
+        val seen = mutableListOf<Pair<String, FeedState>>()
+        lateinit var vm: FeedViewModel
+        vm = FeedViewModel(
+            successRepo(), this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+            onUserKnown = { seen += it.accountKey to vm.state.value },
+        )
+        vm.load()
+        awaitChildren(coroutineContext[Job]!!)
+        assertIs<FeedState.Loaded>(vm.state.value)
+        assertEquals("42", seen.single().first)
+        assertTrue(seen.single().second !is FeedState.Loaded)
+    }
+
+    @Test
     fun `load transitions to Loaded on success`() = runTest(UnconfinedTestDispatcher()) {
         val vm = FeedViewModel(successRepo(), this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
         vm.load()
@@ -830,6 +845,30 @@ class FeedViewModelTest {
             val loaded = assertIs<FeedState.Loaded>(vm.state.value)
             assertEquals(10L, loaded.selectedGroup?.id)
             assertEquals(LastDestination.Group(10L), destinationStore.stored)
+        }
+
+    @Test
+    fun `a reset during a Refreshing switch drops the switch result`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val destinationStore = FakeLastDestinationStore()
+            val vm = FeedViewModel(
+                gatedRepo(gate), this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+                destinationStore,
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            val sock = Group(id = 11L, name = "Sock Society", permalink = "sock", forumId = 43L)
+
+            vm.selectGroup(sock)
+            assertIs<FeedState.Refreshing>(vm.state.value)
+            vm.resetSession()
+            assertIs<FeedState.Loading>(vm.state.value)
+
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            // The old account's parked switch must not land in the next account's feed.
+            assertIs<FeedState.Loading>(vm.state.value)
         }
 
     /**

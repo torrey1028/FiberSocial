@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.messages.Message
 import com.myhobbyislearning.fibersocial.messages.groupIntoThreads
+import com.myhobbyislearning.fibersocial.messages.messagePreviewText
 import kotlin.time.Duration.Companion.days
 import kotlinx.serialization.Serializable
 
@@ -247,22 +248,13 @@ private const val PREVIEW_MAX_CHARS = 140
 /**
  * A one-line plain-text preview of [message]'s body, or empty when it has none.
  *
- * Deliberately a crude tag-strip rather than a trip through the app's HTML parser: this
- * runs in a background sync where the body is usually absent anyway, and a notification
- * line needs no structure, links, or images — only readable text.
+ * It uses [messagePreviewText], the same text as the conversation row in the app, so
+ * entities such as `&#39;` and `&#8217;` decode the same way in both places.
  */
 private fun previewOf(message: Message): String {
     // `content` is write-only on Ravelry's API; reads carry only `content_html` (#366).
-    val body = message.contentHtml ?: return ""
-    val text = body
-        .replace(Regex("<br\\s*/?>|</p>|</div>", RegexOption.IGNORE_CASE), " ")
-        .replace(Regex("<[^>]*>"), "")
-        .replace("&nbsp;", " ")
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace(Regex("\\s+"), " ")
-        .trim()
+    // No read limit: collapsing whitespace can shrink the text below the budget, and a limit
+    // applied before the collapse could cut the text without an ellipsis.
+    val text = messagePreviewText(message.contentHtml, maxLength = Int.MAX_VALUE)
     return if (text.length <= PREVIEW_MAX_CHARS) text else text.take(PREVIEW_MAX_CHARS - 1).trimEnd() + "…"
 }

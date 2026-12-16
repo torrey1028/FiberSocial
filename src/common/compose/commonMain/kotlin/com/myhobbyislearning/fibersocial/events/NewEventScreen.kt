@@ -103,7 +103,7 @@ fun NewEventScreen(
     var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
     val attemptBack = { if (hasProgress) showDiscardConfirm = true else onBack() }
 
-    BackHandler(enabled = !sending, onBack = attemptBack)
+    BackHandler { if (!sending) attemptBack() }
 
     val created = state as? NewEventState.Created
     LaunchedEffect(created) {

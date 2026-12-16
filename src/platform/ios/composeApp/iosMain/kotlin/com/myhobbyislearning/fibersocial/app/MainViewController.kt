@@ -30,7 +30,6 @@ import com.myhobbyislearning.fibersocial.login.LoginScreen
 import com.myhobbyislearning.fibersocial.notifications.EventSync
 import com.myhobbyislearning.fibersocial.notifications.IosEventNotifier
 import com.myhobbyislearning.fibersocial.login.WebViewLoginScreen
-import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueSubscribedGroupsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationSettingsStore
@@ -41,7 +40,6 @@ import com.myhobbyislearning.fibersocial.settings.TermsAcceptance
 import com.myhobbyislearning.fibersocial.settings.ThemeMode
 import com.myhobbyislearning.fibersocial.settings.ThemeSettings
 import com.myhobbyislearning.fibersocial.settings.shouldShowTermsGate
-import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_STORE_NAME
 import com.myhobbyislearning.fibersocial.storage.LAST_DESTINATION_STORE_NAME
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_SETTINGS_STORE_NAME
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_STATE_STORE_NAME
@@ -236,13 +234,9 @@ private fun IosApp(authModel: IosAuthModel, feedModel: IosFeedModel) {
                             NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME),
                         )
                     }
-                    // Local blocked-users list (issue #410); see MainActivity's twin for
-                    // why this is `remember`, not `rememberSaveable`.
-                    val blockedUsersStore = remember {
-                        KeyValueBlockedUsersStore(
-                            NsUserDefaultsKeyValueStore(BLOCKED_USERS_STORE_NAME),
-                        )
-                    }
+                    // Local blocked-users list (issue #410): the one instance of the model,
+                    // see MainActivity's twin.
+                    val blockedUsersStore = feedModel.blockedUsersStore
                     // Last viewed feed destination (issue #381): FeedScreen reads and
                     // writes the Messages leg; IosModels wraps the same defaults
                     // namespace for the group / My Posts legs.
@@ -263,12 +257,12 @@ private fun IosApp(authModel: IosAuthModel, feedModel: IosFeedModel) {
                     // there's no LoginScreen flash (same as MainActivity).
                     LaunchedEffect(feedModel) {
                         feedModel.sessionExpired.collect {
-                            // Dismiss the ViewModel-held overlays so they can't
-                            // survive re-login into a different account's session.
-                            feedModel.projectPage.dismiss()
-                            feedModel.userProfile.dismiss()
-                            showWebView = true
-                            authModel.auth.logout()
+                            // The same reset as an explicit logout: nothing of this
+                            // account may survive re-login into another one.
+                            feedModel.sessionEnd.onSessionExpired(
+                                showLogin = { showWebView = true },
+                                logout = { authModel.auth.logout() },
+                            )
                         }
                     }
                     val pendingDeepLink by deepLink.collectAsState()
@@ -282,11 +276,8 @@ private fun IosApp(authModel: IosAuthModel, feedModel: IosFeedModel) {
                             viewModel = feedModel,
                             // Reset first: the models outlive the session, and a
                             // different account logging in next must not see this
-                            // one's feed.
-                            onLogout = {
-                                feedModel.reset()
-                                authModel.auth.logout()
-                            },
+                            // one's data.
+                            onLogout = { feedModel.sessionEnd.onExplicitLogout { authModel.auth.logout() } },
                             deepLink = pendingDeepLink,
                             onDeepLinkConsumed = { deepLink.value = null },
                             themeMode = themeMode,

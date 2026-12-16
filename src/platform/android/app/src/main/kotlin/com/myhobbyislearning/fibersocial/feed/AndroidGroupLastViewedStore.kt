@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.AccountDataStore
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.serialization.encodeToString
@@ -12,7 +13,7 @@ private val json = Json { ignoreUnknownKeys = true }
  * rationale as `AndroidGroupOrderStore`: public group IDs and when the user looked at
  * them — nothing sensitive.
  */
-class AndroidGroupLastViewedStore(private val prefs: SharedPreferences) : GroupLastViewedStore {
+class AndroidGroupLastViewedStore(private val prefs: SharedPreferences) : GroupLastViewedStore, AccountDataStore {
 
     constructor(context: Context) :
         this(context.getSharedPreferences("group_last_viewed", Context.MODE_PRIVATE))
@@ -24,6 +25,10 @@ class AndroidGroupLastViewedStore(private val prefs: SharedPreferences) : GroupL
 
     override suspend fun save(lastViewed: Map<Long, Long>) {
         prefs.edit().putString(KEY, json.encodeToString(lastViewed)).apply()
+    }
+
+    override suspend fun clearAccountData() {
+        prefs.edit().remove(KEY).apply()
     }
 
     private companion object {

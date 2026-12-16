@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
@@ -62,7 +63,7 @@ class UploadableImage(val fileName: String, val contentType: String, val bytes: 
 class ImageAttachmentViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<ImageAttachmentState>(ImageAttachmentState.Idle)
     private val sessionExpirySignal = SessionExpirySignal()
     private var uploadJob: Job? = null
@@ -150,6 +151,11 @@ class ImageAttachmentViewModel(
         uploadJob?.cancel()
         uploadJob = null
         _state.value = ImageAttachmentState.Idle
+    }
+
+    override fun resetSession() {
+        reset()
+        sessionExpirySignal.drain()
     }
 
     companion object {

@@ -185,9 +185,9 @@ fun NewMessageScreen(
         (replyTo == null && (subjectDraft.isNotBlank() || query.isNotBlank() || pickedRecipient != null))
     val attemptBack = { if (hasDraft) showDiscardConfirm = true else onBack() }
 
-    // Disabled while sending, exactly as NewTopicScreen: leaving now unmounts this screen's
+    // Ignored while sending, exactly as NewTopicScreen (always enabled, so Back stays inside the app): leaving now unmounts this screen's
     // observer, so a Sent/Error landing afterwards would never navigate or surface.
-    BackHandler(enabled = !sending, onBack = attemptBack)
+    BackHandler { if (!sending) attemptBack() }
 
     LaunchedEffect(sendState) { if (sendState is SendMessageState.Sent) onSent() }
 

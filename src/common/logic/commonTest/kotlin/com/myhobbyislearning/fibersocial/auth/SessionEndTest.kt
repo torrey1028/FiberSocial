@@ -1,0 +1,108 @@
+package com.myhobbyislearning.fibersocial.auth
+
+import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
+import com.myhobbyislearning.fibersocial.notifications.ScheduledReminder
+import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+
+/**
+ * The apps call [SessionEnd] from both ways to end a session. These tests run the two
+ * entry points that `MainActivity` and `MainViewController` call.
+ */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class SessionEndTest {
+
+    private class Fixture(failReset: Boolean = false) {
+        val calls = mutableListOf<String>()
+        val tokenStorage = FakeTokenStorage().apply {
+            seedToken(AuthToken("access", "refresh", Long.MAX_VALUE, "sess=1"))
+        }
+        private val stateStore = KeyValueNotificationStateStore(FakeKeyValueStore())
+        private val platform = object : SessionPlatform {
+            override suspend fun cancelBackgroundSync() { calls += "cancelBackgroundSync" }
+            override suspend fun cancelReminders(reminders: List<ScheduledReminder>) { calls += "cancelReminders" }
+            override suspend fun clearDeliveredNotifications() { calls += "clearDeliveredNotifications" }
+            override suspend fun clearWebSession() {
+                calls += "clearWebSession"
+                if (failReset) error("simulated failure")
+            }
+        }
+        val resetter = SessionResetter(
+            authRepository = AuthRepository(mockOAuthClient(TOKEN_JSON), tokenStorage),
+            viewModels = listOf(object : SessionScoped {
+                override fun resetSession() { calls += "viewModel" }
+            }),
+            accountStores = emptyList(),
+            notificationState = stateStore,
+            platform = platform,
+            clearApiCache = { calls += "apiCache" },
+        )
+    }
+
+    @Test
+    fun `the session expiry and the explicit logout run the same reset and then update the UI`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val expiry = Fixture()
+            val explicit = Fixture()
+            val ui = mutableListOf<String>()
+
+            SessionEnd(expiry.resetter, this).onSessionExpired(
+                showLogin = { ui += "showLogin: reset ran=${expiry.calls.isNotEmpty()}" },
+                logout = { ui += "logout" },
+            )
+            SessionEnd(explicit.resetter, this).onExplicitLogout { ui += "logout" }
+
+            assertEquals(expiry.calls, explicit.calls)
+            assertEquals(true, "clearWebSession" in explicit.calls)
+            assertNull(expiry.tokenStorage.load())
+            assertNull(explicit.tokenStorage.load())
+            assertEquals(listOf("showLogin: reset ran=true", "logout", "logout"), ui)
+        }
+
+    @Test
+    fun `the UI is updated even when a reset step fails`() = runTest(UnconfinedTestDispatcher()) {
+        val f = Fixture(failReset = true)
+        var loggedOut = false
+
+        SessionEnd(f.resetter, this).onExplicitLogout { loggedOut = true }
+
+        assertEquals(true, loggedOut)
+        assertNull(f.tokenStorage.load())
+    }
+
+    @Test
+    fun `a second call while a reset runs is ignored`() = runTest(UnconfinedTestDispatcher()) {
+        lateinit var end: SessionEnd
+        var first = 0
+        var second = 0
+        val resetter = SessionResetter(
+            authRepository = AuthRepository(mockOAuthClient(TOKEN_JSON), FakeTokenStorage()),
+            // A request that fails because of the reset asks for the end of the session again.
+            viewModels = listOf(object : SessionScoped {
+                override fun resetSession() = end.end { second++ }
+            }),
+            accountStores = emptyList(),
+            notificationState = KeyValueNotificationStateStore(FakeKeyValueStore()),
+            platform = object : SessionPlatform {
+                override suspend fun cancelBackgroundSync() {}
+                override suspend fun cancelReminders(reminders: List<ScheduledReminder>) {}
+                override suspend fun clearDeliveredNotifications() {}
+                override suspend fun clearWebSession() {}
+            },
+            clearApiCache = {},
+        )
+        end = SessionEnd(resetter, this)
+
+        end.end { first++ }
+
+        assertEquals(1, first)
+        assertEquals(0, second)
+        // When the reset has ended, the next call works again.
+        end.end { first++ }
+        assertEquals(2, first)
+    }
+}

@@ -1,6 +1,14 @@
 package com.myhobbyislearning.fibersocial.app
 
 import com.myhobbyislearning.fibersocial.auth.AuthViewModel
+import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_STORE_NAME
+import com.myhobbyislearning.fibersocial.notifications.KeyValueSubscribedGroupsStore
+import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
+import com.myhobbyislearning.fibersocial.notifications.IosSessionPlatform
+import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
+import com.myhobbyislearning.fibersocial.auth.SessionEnd
+import com.myhobbyislearning.fibersocial.auth.SessionResetter
+import com.myhobbyislearning.fibersocial.feed.sessionScopedViewModels
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.auth.RavelryAuthManager
 import com.myhobbyislearning.fibersocial.debug.DebugLog
@@ -103,7 +111,7 @@ class IosAuthModel(scope: CoroutineScope) {
  * iOS counterpart of `FeedAndroidViewModel`: the [FeedScreenModel] bundle over the
  * common ViewModels, with iOS stores behind them.
  */
-class IosFeedModel(scope: CoroutineScope) : FeedScreenModel {
+class IosFeedModel(private val scope: CoroutineScope) : FeedScreenModel {
 
     private val httpClient = ravelryHttpClient()
     internal val tokenStorage = KeyValueTokenStorage(KeychainKeyValueStore(AUTH_STORE_NAME))
@@ -116,6 +124,12 @@ class IosFeedModel(scope: CoroutineScope) : FeedScreenModel {
     private val apiClient = ravelryApiClient(httpClient, tokenStorage, authRepository)
     private val repository = FeedRepository(apiClient)
 
+    /**
+     * The one blocked-users store of the app. The feed selects the account of this store before
+     * it publishes the feed, the UI reads the same instance, and the session reset detaches it.
+     */
+    val blockedUsersStore = KeyValueBlockedUsersStore(NsUserDefaultsKeyValueStore(BLOCKED_USERS_STORE_NAME))
+
     override val feed = FeedViewModel(
         repository,
         scope,
@@ -124,6 +138,7 @@ class IosFeedModel(scope: CoroutineScope) : FeedScreenModel {
         // Last viewed feed destination (issue #381) — the same store MainViewController
         // hands FeedScreen for the Messages leg; both wrap the same defaults namespace.
         KeyValueLastDestinationStore(NsUserDefaultsKeyValueStore(LAST_DESTINATION_STORE_NAME)),
+        onUserKnown = { blockedUsersStore.selectAccount(it.accountKey) },
     )
     // Joining from the group browser changes membership, so the feed re-scrapes it and
     // the drawer picks the new group up without the user backing out and pulling to
@@ -221,13 +236,30 @@ class IosFeedModel(scope: CoroutineScope) : FeedScreenModel {
 
     fun load() = feed.load()
 
-    fun reset() {
-        feed.reset()
-        // Dismiss the model-held project page too: this model lives for the whole process
-        // (never recreated), so without this a re-logged-in (possibly different) user would
-        // see the previous session's project page over their feed. Mirrors Android's reset().
-        projectPage.dismiss()
-    }
+    private val sessionResetter = SessionResetter(
+        authRepository = authRepository,
+        viewModels = sessionScopedViewModels(),
+        accountStores = listOf(
+            KeyValueNotificationStateStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
+            KeyValueMutedTopicsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
+            KeyValueSubscribedGroupsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
+            KeyValueLastDestinationStore(NsUserDefaultsKeyValueStore(LAST_DESTINATION_STORE_NAME)),
+            KeyValueGroupOrderStore(NsUserDefaultsKeyValueStore(GROUP_ORDER_STORE_NAME)),
+            KeyValueGroupLastViewedStore(NsUserDefaultsKeyValueStore(GROUP_LAST_VIEWED_STORE_NAME)),
+        ),
+        // The blocked users stay on disk, one list for each account (Ravelry has no copy).
+        accountScopedStores = listOf(blockedUsersStore),
+        notificationState = KeyValueNotificationStateStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
+        platform = IosSessionPlatform(),
+        clearApiCache = { apiClient.clearSessionCache() },
+    )
+
+    /**
+     * Ends the session: clears everything that belongs to the account. The explicit logout
+     * and the session expiry both go through this (same as Android), so neither one can
+     * leave data behind.
+     */
+    val sessionEnd = SessionEnd(sessionResetter, scope)
 
     override suspend fun ravelrySessionCookie(): String? = tokenStorage.load()?.sessionCookie
 

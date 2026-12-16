@@ -84,11 +84,12 @@ fun FeedbackScreen(
     var details by rememberSaveable { mutableStateOf(deviceInfo) }
     val sending = state is FeedbackState.Sending
 
-    // Disabled while sending: leaving now would unmount this screen's collector on
+    // Ignored while sending (always enabled, so Back does not fall through to the Activity
+    // and background the app): leaving now would unmount this screen's collector on
     // FeedbackViewModel.state, so a Sent/Error result that lands after navigating
     // away would never surface (reset() is a no-op mid-send, but that only protects
     // the ViewModel's state — not whether anyone's still observing it).
-    BackHandler(enabled = !sending, onBack = onBack)
+    BackHandler { if (!sending) onBack() }
 
     InsertAttachmentEffect(
         attachment = attachment,

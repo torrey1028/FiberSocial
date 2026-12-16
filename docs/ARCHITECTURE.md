@@ -60,7 +60,7 @@ expiry means logging in again. Parsers live next to what they parse (e.g.
 `events/`, `feed/html/`); network code is tested with Ktor `MockEngine` against
 fixtures, never the live site.
 
-## Posts: `PostDocument` and the two walkers
+## Posts: `PostDocument` and plain-text previews
 
 Post bodies parse into a `PostDocument` (`feed/html/`), a tree of `PostBlock`s and
 `Inline`s. `HtmlPostParser` is the single HTML-to-document converter;
@@ -68,13 +68,14 @@ Post bodies parse into a `PostDocument` (`feed/html/`), a tree of `PostBlock`s a
 belongs in `HtmlPostParser`. `PostBody` (in `:composeApp`) renders the document, for feed
 cards and for full topics.
 
-**Two functions flatten a `PostDocument` to compact preview text and must agree on
-the visible text each node collapses to:** `previewInlines()` (keeps styling, returns
-`Inline`s) and `MarkdownPostParser.plainText()` (returns a plain `String`). The
-types are `sealed`, so adding a *new* variant breaks both at compile time, but
-changing how an *existing* node is flattened in one walker compiles fine and
-silently diverges from the other. If you change one, change the other by hand and
-update both `PreviewInlinesTest` and `MarkdownPostParserTest`.
+**One function turns inlines into plain text:** `List<Inline>.toPlainText()`
+(`feed/html/PlainText.kt`). `previewInlines()` shortens a `PostDocument` to a styled
+run, and `messagePreviewText()` (message rows and message notifications) composes it
+with `toPlainText()`. Do not write a second flattener. `previewInlines()` runs first on every
+preview path, so a change to how `HardBreak`, inline emoji or photos flatten goes in both
+`previewInlines()` and `toPlainText()`. A new `Inline` variant is a compile error in
+`toPlainText()`, but it must also be handled in `PreviewCollector.transform`, `PostBody`'s
+builder and `substituteEmoji`.
 
 ## Feature flags
 
