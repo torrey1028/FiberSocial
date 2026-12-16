@@ -347,6 +347,35 @@ class GroupPreviewViewModelTest {
             assertEquals(before, after.items.size)
         }
 
+    @Test
+    fun `a loadMore that hits session expiry clears the spinner`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val topicListCalls = RequestCounter()
+            val vm = GroupPreviewViewModel(
+                FeedRepository(
+                    routingApiClient { path ->
+                        if (path.contains("/topics.json")) {
+                            topicListCalls.increment()
+                            if (topicListCalls.count > 1) {
+                                throw com.myhobbyislearning.fibersocial.auth.SessionExpiredException("expired")
+                            }
+                            """{"topics":[{"id":100,"title":"T"}],"paginator":{"page":1,"page_count":2}}"""
+                        } else {
+                            """{"topic":{"id":100,"title":"T","posts_count":1,
+                                "created_by":{"username":"knitwit"}}}"""
+                        }
+                    },
+                ),
+                this,
+            )
+            vm.open(lace)
+            awaitChildren(coroutineContext[Job]!!)
+            vm.loadMore()
+            awaitChildren(coroutineContext[Job]!!)
+            val after = assertIs<GroupPreviewState.Loaded>(vm.state.value)
+            assertTrue(!after.loadingMore)
+        }
+
     /**
      * A session expiry must reach the host, which routes to the login screen.
      *

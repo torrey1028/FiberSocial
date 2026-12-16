@@ -397,7 +397,8 @@ class TopicDetailViewModel(
 
     /**
      * Submits [body] as a new reply to [topicId]. On success the created post is appended
-     * to the loaded thread and [replyState] becomes [ReplyState.Sent] (the UI acknowledges
+     * to the loaded thread when its last page is loaded (otherwise later pages bring it in
+     * order) and [replyState] becomes [ReplyState.Sent] (the UI acknowledges
      * via [acknowledgeReplySent]). Blank bodies and double-submits are ignored. On failure
      * the thread state is untouched so the composer can retry without losing text.
      *
@@ -417,7 +418,12 @@ class TopicDetailViewModel(
             operation = { apiClient.postReply(topicId, trimmed) },
             onSuccess = { post ->
                 val current = _state.value
-                if (current is TopicDetailState.Loaded) {
+                // Place the reply only when the last page is loaded. While later pages
+                // are still unloaded, the reply belongs after them: appending now would
+                // show it mid-topic. The server has it, so loadMore brings it in order.
+                if (current is TopicDetailState.Loaded && !current.hasMore &&
+                    current.posts.none { it.id == post.id }
+                ) {
                     _state.value = current.copy(posts = current.posts + post)
                 }
                 _replyState.value = ReplyState.Sent

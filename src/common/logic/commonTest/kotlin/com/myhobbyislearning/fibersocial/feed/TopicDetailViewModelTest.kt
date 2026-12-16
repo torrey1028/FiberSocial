@@ -1134,9 +1134,44 @@ class TopicDetailViewModelTest {
         vm.sendReply(42L, "My new reply")
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<TopicDetailState.Loaded>(vm.state.value)
-        assertEquals(listOf(1L, 2L, 99L), state.posts.map { it.id })
+        // The reply is not placed yet: later pages are unloaded, and it belongs after them.
+        assertEquals(listOf(1L, 2L), state.posts.map { it.id })
         assertTrue(state.hasMore)
     }
+
+    @Test
+    fun `a reply to a partly loaded topic lands last once the final page loads`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val engine = MockEngine { request ->
+                val path = request.url.encodedPath
+                val body = when {
+                    path.contains("/reply.json") -> replyResponseJson(id = 99L)
+                    // Keyed on the page parameter, never on arrival order.
+                    request.url.parameters["page"] == "2" -> postsPageJson(2, 2, 3L, 99L)
+                    else -> postsPageJson(1, 2, 1L, 2L)
+                }
+                respond(
+                    body,
+                    HttpStatusCode.OK,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            }
+            val http = HttpClient(engine) {
+                install(ContentNegotiation) {
+                    json(Json { ignoreUnknownKeys = true })
+                }
+            }
+            val vm = TopicDetailViewModel(RavelryApiClient(http, FakeFeedTokenStorage()), this)
+            vm.load(42L)
+            awaitChildren(coroutineContext[Job]!!)
+            vm.sendReply(42L, "My new reply")
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(listOf(1L, 2L), assertIs<TopicDetailState.Loaded>(vm.state.value).posts.map { it.id })
+            vm.loadMore()
+            awaitChildren(coroutineContext[Job]!!)
+            val state = assertIs<TopicDetailState.Loaded>(vm.state.value)
+            assertEquals(listOf(1L, 2L, 3L, 99L), state.posts.map { it.id })
+        }
 
     @Test
     fun `deletePost keeps hasMore so later pages stay reachable`() = runTest(UnconfinedTestDispatcher()) {

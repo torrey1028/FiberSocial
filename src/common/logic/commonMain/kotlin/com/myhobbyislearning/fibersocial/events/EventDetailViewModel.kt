@@ -104,6 +104,8 @@ class EventDetailViewModel(
                 } else {
                     EventDetailState.Loaded(detail)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: SessionExpiredException) {
                 AppLog.d("EventDetailViewModel.load session expired")
                 sessionExpirySignal.signal()
@@ -152,6 +154,8 @@ class EventDetailViewModel(
         scope.launch {
             val accepted = try {
                 apiClient.setEventAttendance(permalink, attending = target, csrfToken = token)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: SessionExpiredException) {
                 AppLog.d("EventDetailViewModel.toggleAttendance session expired")
                 sessionExpirySignal.signal()
