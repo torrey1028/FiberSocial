@@ -94,14 +94,14 @@ git diff origin/main...HEAD --stat -- 'src/common/logic/commonTest/**'   # did t
 Flag a new/changed endpoint with no corresponding test change. **Note the two coverage-gate FALSE POSITIVES** so you don't over-flag: (1) doc-comment line-number drift makes an unchanged method look "fully new"; (2) dead synthetic Kotlin defaults-bridge `<init>` constructors read as uncovered even in the baseline. If the "uncovered" code is pre-existing debt (misses in the baseline too), it is not this PR's regression. Coverage-gate exit code `2` = could-not-run (missing/corrupt report), NOT a regression. See the `test-and-coverage` skill.
 
 ### (h) Gradle / test commands with the wrong working directory
-**GOTCHA: the Gradle root is NOT the repo root.** Every `./gradlew`, `./deploy.sh`, and `test.sh` runs from `src/platform/android/` (the `src/` variants from `src/`). A command, script, or CI step in the diff that runs `./gradlew …` from the repo root, or `./test.sh` (mode 644, non-executable → "Permission denied"; use `bash common/test.sh && bash platform/android/test.sh` from `src/`), is a finding.
+**GOTCHA: the Gradle root is NOT the repo root.** Every `./gradlew`, `./deploy.sh`, and `test.sh` runs from `src/platform/android/` (the `src/` variants from `src/`). A command, script, or CI step in the diff that runs `./gradlew …` from the repo root, or `./test.sh` outside its own directory (use `./test.sh` from `src/`, or the per-module scripts), is a finding.
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
 git diff origin/main...HEAD | grep -nE '\./gradlew|\./deploy\.sh|\./test\.sh|test\.sh'
 ```
 
-Flag any such invocation whose stated/implied working directory isn't `src/platform/android/` (or `src/` for the split test scripts), and any `chmod +x` on the checked-in test scripts (dirties the diff under `core.filemode=true`). See the `build-and-run` and `test-and-coverage` skills.
+Flag any such invocation whose stated/implied working directory isn't `src/platform/android/` (or `src/` for the split test scripts). See the `build-and-run` and `test-and-coverage` skills.
 
 ## Output format
 

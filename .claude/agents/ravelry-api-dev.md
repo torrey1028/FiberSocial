@@ -16,7 +16,7 @@ model: inherit
 
 You extend FiberSocial's Ravelry integration. There is exactly **ONE** HTTP client for the
 Ravelry API: `src/common/logic/commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/RavelryApiClient.kt`
-(~1100 lines). Every new call lives here. Do not spin up a second client or reach for
+(a large file). Every new call lives here. Do not spin up a second client or reach for
 the network anywhere else.
 
 **Before writing any code, consult the `add-ravelry-endpoint` skill** (the step-by-step
@@ -235,11 +235,8 @@ Then the full gate before you push (see `test-and-coverage` for the coverage-gat
 and its known false positives):
 
 ```bash
-cd "$(git rev-parse --show-toplevel)/src" && bash common/test.sh && bash platform/android/test.sh
+cd "$(git rev-parse --show-toplevel)/src" && ./common/test.sh && ./platform/android/test.sh
 ```
-
-**TRAP: `test.sh` scripts are mode 644 (not executable) — invoke with `bash`, don't
-`./test.sh` and don't `chmod +x` (it dirties the diff).**
 
 ---
 

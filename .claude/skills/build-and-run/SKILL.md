@@ -9,7 +9,7 @@ Build, install, run, and observe FiberSocial (Kotlin Multiplatform: Android + iO
 
 **Working directory for all `./gradlew` / `./deploy.sh`:** `src/platform/android/` (the Gradle root is NOT the repo root). App id: `com.myhobbyislearning.fibersocial` (release); debug builds install as `com.myhobbyislearning.fibersocial.debug`.
 
-For starting new work in an isolated worktree, cutting PRs, and never editing the primary checkout, see the **fibersocial-git-workflow** skill. For the test suite + coverage gate, see the **fibersocial-testing** skill.
+For starting new work in an isolated worktree, cutting PRs, and never editing the primary checkout, see the **fibersocial-git-workflow** skill. For the test suite + coverage gate, see the **test-and-coverage** skill.
 
 ---
 

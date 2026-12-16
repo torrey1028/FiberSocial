@@ -2,3 +2,11 @@ __pycache__/
 
 # Local photo copies saved by scripts/ravelry_feedback_to_issues.py --photos-dir
 feedback_photos/
+
+# OS, Xcode user state and signing material: never commit
+.DS_Store
+*.xcuserstate
+*.p12
+*.mobileprovision
+*.p8
+.env

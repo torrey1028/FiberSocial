@@ -60,7 +60,7 @@ Ravelry login. It's labelled "FiberSocial Debug" with a dark icon.
 
 ## Tests
 
-From `src/` (not here), run `bash common/test.sh` and `bash platform/android/test.sh`;
+From `src/` (not here), run `./common/test.sh` and `./platform/android/test.sh`;
 see [`../../README.md`](../../README.md#tests). Directly:
 
 ```bash

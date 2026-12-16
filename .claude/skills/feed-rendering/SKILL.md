@@ -7,7 +7,7 @@ description: How Ravelry posts/topics parse into a PostDocument and render on fe
 
 All code below is in the `:common` and `:composeApp` Gradle modules. **GOTCHA: the Gradle
 root is `src/platform/android/`, NOT the repo root** — run every `./gradlew` from there. Source
-lives under `src/common/logic/` and `src/common/compose/` (see the fibersocial-build skill).
+lives under `src/common/logic/` and `src/common/compose/` (see the build-and-run skill).
 
 Key files (repo-relative):
 - `src/common/logic/commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/html/PostDocument.kt` — the model
@@ -29,7 +29,7 @@ cd src/platform/android
 ```
 
 Tests live in `src/common/logic/commonTest/kotlin/com/myhobbyislearning/fibersocial/feed/html/`. For the
-full gate before a PR run `bash common/test.sh` from `src/` (see the fibersocial-testing skill).
+full gate before a PR run `./common/test.sh` from `src/` (see the test-and-coverage skill).
 
 ## 1. The model (`PostDocument.kt`)
 
