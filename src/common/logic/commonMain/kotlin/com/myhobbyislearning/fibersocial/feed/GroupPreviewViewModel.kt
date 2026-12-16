@@ -6,12 +6,14 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** What the group preview is showing. */
@@ -66,10 +68,20 @@ class GroupPreviewViewModel(
     /** @see SessionExpirySignal.flow */
     val sessionExpired: Flow<Unit> = sessionExpirySignal.flow
 
+    /**
+     * Identifies the current preview. Bumped by every [open], [retry] and [close], so a
+     * load or page fetch started for an earlier preview can tell it is stale. The bump comes
+     * before the state write: a late result then fails either the generation check or the
+     * compare-and-set in [land].
+     */
+    @Volatile
+    private var generation = 0
+
     /** Opens [group] and loads its first page of topics. */
     fun open(group: Group) {
+        val gen = ++generation
         _state.value = GroupPreviewState.Loading(group)
-        scope.launch { load(group, page = 1) }
+        scope.launch { load(group, page = 1, gen) }
     }
 
     /** Retries the first page after an error. */
@@ -80,32 +92,48 @@ class GroupPreviewViewModel(
             is GroupPreviewState.Loaded -> s.group
             GroupPreviewState.Hidden -> return
         }
+        val gen = ++generation
         _state.value = GroupPreviewState.Loading(group)
-        scope.launch { load(group, page = 1) }
+        scope.launch { load(group, page = 1, gen) }
     }
 
-    private fun isLoading(group: Group): Boolean {
-        val current = _state.value
-        return current is GroupPreviewState.Loading && current.group.id == group.id
+    /**
+     * Applies [transform] to the state only if preview [gen] is still current.
+     *
+     * [MutableStateFlow.update] is a compare-and-set, so a [close] on another thread cannot
+     * slip between the check and the write. A plain `if (...) _state.value = x` could: the
+     * close landed in the gap and `Hidden` was overwritten by a late result.
+     */
+    private fun land(gen: Int, transform: (GroupPreviewState) -> GroupPreviewState) {
+        _state.update { if (gen == generation) transform(it) else it }
     }
 
-    private suspend fun load(group: Group, page: Int) {
+    private suspend fun load(group: Group, page: Int, gen: Int) {
         try {
             val result = repository.getFeedItemsPage(group, page)
             // Dropped if the user closed the preview (or opened another group) while this
             // was in flight — landing it would reopen a screen they already left.
-            if (!isLoading(group)) return
-            _state.value = GroupPreviewState.Loaded(
-                group = group,
-                items = result.items,
-                page = page,
-                hasMore = result.hasMore,
-            )
+            land(gen) {
+                if (it is GroupPreviewState.Loading && it.group.id == group.id) {
+                    GroupPreviewState.Loaded(
+                        group = group,
+                        items = result.items,
+                        page = page,
+                        hasMore = result.hasMore,
+                    )
+                } else {
+                    it
+                }
+            }
         } catch (e: SessionExpiredException) {
             sessionExpirySignal.signal()
             // Leave Loading behind: nothing else will ever resolve it. Retry works after sign-in.
-            if (isLoading(group)) {
-                _state.value = GroupPreviewState.Error(group, "Your session expired. Sign in again, then retry.")
+            land(gen) {
+                if (it is GroupPreviewState.Loading && it.group.id == group.id) {
+                    GroupPreviewState.Error(group, "Your session expired. Sign in again, then retry.")
+                } else {
+                    it
+                }
             }
         } catch (e: CancellationException) {
             // Same rethrow-before-generic-catch the sibling GroupSearchViewModel and
@@ -116,11 +144,16 @@ class GroupPreviewViewModel(
         } catch (e: Exception) {
             AppLog.error("group preview failed", e)
             // Same guard as success: a closed or replaced preview must not reopen as an error.
-            if (!isLoading(group)) return
-            _state.value = GroupPreviewState.Error(
-                group,
-                "Couldn't load ${group.name}. Check your connection and try again.",
-            )
+            land(gen) {
+                if (it is GroupPreviewState.Loading && it.group.id == group.id) {
+                    GroupPreviewState.Error(
+                        group,
+                        "Couldn't load ${group.name}. Check your connection and try again.",
+                    )
+                } else {
+                    it
+                }
+            }
         }
     }
 
@@ -128,6 +161,7 @@ class GroupPreviewViewModel(
     fun loadMore() {
         val loaded = _state.value as? GroupPreviewState.Loaded ?: return
         if (!loaded.hasMore || loaded.loadingMore) return
+        val gen = generation
         _state.value = loaded.copy(loadingMore = true)
         scope.launch {
             try {
@@ -135,22 +169,31 @@ class GroupPreviewViewModel(
                 // Re-read: the user may have closed the preview or opened a different
                 // group while this was in flight, and appending then would splice one
                 // group's topics onto another's.
-                val current = _state.value as? GroupPreviewState.Loaded ?: return@launch
-                if (current.group.id != loaded.group.id) return@launch
-                _state.value = current.copy(
-                    items = current.items + next.items,
-                    page = loaded.page + 1,
-                    hasMore = next.hasMore,
-                    loadingMore = false,
-                )
+                land(gen) {
+                    if (it is GroupPreviewState.Loaded && it.group.id == loaded.group.id) {
+                        it.copy(
+                            items = it.items + next.items,
+                            page = loaded.page + 1,
+                            hasMore = next.hasMore,
+                            loadingMore = false,
+                        )
+                    } else {
+                        it
+                    }
+                }
             } catch (e: SessionExpiredException) {
                 sessionExpirySignal.signal()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 AppLog.error("group preview page ${loaded.page + 1} failed", e)
-                val current = _state.value as? GroupPreviewState.Loaded ?: return@launch
-                _state.value = current.copy(loadingMore = false)
+                land(gen) {
+                    if (it is GroupPreviewState.Loaded && it.group.id == loaded.group.id) {
+                        it.copy(loadingMore = false)
+                    } else {
+                        it
+                    }
+                }
             }
         }
     }
@@ -162,6 +205,7 @@ class GroupPreviewViewModel(
 
     /** Closes the preview. */
     fun close() {
+        generation++
         _state.value = GroupPreviewState.Hidden
     }
 }

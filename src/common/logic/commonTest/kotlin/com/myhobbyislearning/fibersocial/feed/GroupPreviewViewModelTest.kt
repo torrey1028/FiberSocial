@@ -8,6 +8,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlinx.coroutines.flow.first
@@ -78,6 +79,59 @@ class GroupPreviewViewModelTest {
             this,
         )
         vm.open(lace)
+        vm.close()
+        release.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        assertIs<GroupPreviewState.Hidden>(vm.state.value)
+    }
+
+    @Test
+    fun `a load from a closed preview does not land on a reopened preview of the same group`() =
+        runTest(UnconfinedTestDispatcher()) {
+            // Same group id both times, so only the preview generation tells them apart.
+            val gates = listOf(CompletableDeferred<Unit>(), CompletableDeferred<Unit>())
+            var calls = 0
+            val vm = GroupPreviewViewModel(
+                FeedRepository(
+                    suspendableRoutingApiClient { url ->
+                        if (url.encodedPath.contains("/topics.json")) gates[calls++].await()
+                        """{"topics":[],"paginator":{"page":1,"page_count":1}}"""
+                    },
+                ),
+                this,
+            )
+            vm.open(lace)
+            vm.close()
+            vm.open(lace)
+            gates[0].complete(Unit)
+            runCurrent()
+            // The first load is stale; only the second one may resolve the reopened preview.
+            assertIs<GroupPreviewState.Loading>(vm.state.value)
+            gates[1].complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertIs<GroupPreviewState.Loaded>(vm.state.value)
+        }
+
+    @Test
+    fun `a page fetch from a closed preview is dropped`() = runTest(UnconfinedTestDispatcher()) {
+        val release = CompletableDeferred<Unit>()
+        var topicCalls = 0
+        val vm = GroupPreviewViewModel(
+            FeedRepository(
+                suspendableRoutingApiClient { url ->
+                    if (url.encodedPath.contains("/topics.json")) {
+                        if (topicCalls++ == 1) release.await()
+                        """{"topics":[],"paginator":{"page":1,"page_count":2}}"""
+                    } else {
+                        "{}"
+                    }
+                },
+            ),
+            this,
+        )
+        vm.open(lace)
+        awaitChildren(coroutineContext[Job]!!)
+        vm.loadMore()
         vm.close()
         release.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
