@@ -605,7 +605,7 @@ class RavelryApiClient(
         }
         // Shape only: the page body can carry the CSRF authenticity_token.
         AppLog.d(
-            "getStatesForCountry($countryId) raw; bodyLength=${rawBody.length}",
+            "getStatesForCountry($countryId) raw; status=${outcome.status} bodyLength=${rawBody.length}",
         )
         val states = parseStateOptions(rawBody)
         AppLog.d("getStatesForCountry($countryId) -> ${states.size} states")
@@ -659,7 +659,7 @@ class RavelryApiClient(
             what = "Attendance change for event $eventPermalink",
         )
         val accepted = outcome is WebFormOutcome.Ok && outcome.status == HttpStatusCode.OK
-        AppLog.d("setEventAttendance(attending=$attending) -> accepted=$accepted")
+        AppLog.d("setEventAttendance(attending=$attending) -> status=${outcome.status} accepted=$accepted")
         return accepted
     }
 
