@@ -32,6 +32,7 @@ import com.myhobbyislearning.fibersocial.debug.DebugLog
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -1321,7 +1322,7 @@ class RavelryApiClientTest {
         var requestedUrl = ""
         val engine = MockEngine { request ->
             requestedUrl = request.url.toString()
-            respond("nope", HttpStatusCode.Forbidden,
+            respond("nope", HttpStatusCode.UnprocessableEntity,
                 headersOf("Content-Type", "text/html"))
         }
         val httpClient = HttpClient(engine) {
@@ -1333,6 +1334,20 @@ class RavelryApiClientTest {
 
         assertEquals(false, ok)
         assertEquals("https://www.ravelry.com/events/cozy-meetup/unattend", requestedUrl)
+    }
+
+    @Test
+    fun `setEventAttendance throws Forbidden on a 403 and SessionExpired on a 401`() = runTest {
+        // Intended change (web transport unification): both used to read as a plain false.
+        for ((status, expected) in listOf(
+            HttpStatusCode.Forbidden to ForbiddenException::class,
+            HttpStatusCode.Unauthorized to SessionExpiredException::class,
+        )) {
+            val httpClient = HttpClient(MockEngine { respond("nope", status) })
+            val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
+            val e = assertFails { client.setEventAttendance("cozy-meetup", attending = true, csrfToken = "t") }
+            assertEquals(expected, e::class)
+        }
     }
 
     @Test
