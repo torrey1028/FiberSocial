@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -14,13 +15,6 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class GroupPreviewViewModelTest {
-
-    private suspend fun awaitChildren(job: Job) {
-        do {
-            job.children.toList().forEach { it.join() }
-        } while (job.children.any { it.isActive })
-    }
-
     private val lace = Group(id = 1L, name = "Lace Knitters", permalink = "lace-knitters", forumId = 11L)
 
     /** Topic list + per-topic detail, the two calls getFeedItemsPage makes. */

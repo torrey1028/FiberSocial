@@ -8,6 +8,7 @@ import com.myhobbyislearning.fibersocial.feed.nullMessageApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -20,9 +21,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ProjectPhotoPickerViewModelTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     private fun projectsApiClient(): RavelryApiClient = routingApiClient { path ->
         when {
             path.endsWith("/list.json") -> PROJECTS_JSON

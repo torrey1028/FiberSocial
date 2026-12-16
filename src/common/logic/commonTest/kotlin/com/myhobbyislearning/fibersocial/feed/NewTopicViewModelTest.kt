@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -21,9 +22,6 @@ import kotlinx.serialization.json.Json
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class NewTopicViewModelTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     @Test
     fun `initial state is Idle`() = runTest(UnconfinedTestDispatcher()) {
         val vm = NewTopicViewModel(routingApiClient { topicCreateResponseJson() }, this)

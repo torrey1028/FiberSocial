@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -77,9 +78,6 @@ private fun rsvpApiClient(
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EventDetailViewModelTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     @Test
     fun `initial state is Loading`() = runTest(UnconfinedTestDispatcher()) {
         val vm = EventDetailViewModel(routingApiClient { MINIMAL_EVENT_PAGE }, this)
@@ -144,9 +142,6 @@ class EventDetailViewModelTest {
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EventDetailViewModelToggleAttendanceTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     @Test
     fun `toggling posts to attend then unattend and flips state`() = runTest(UnconfinedTestDispatcher()) {
         val posted = mutableListOf<String>()

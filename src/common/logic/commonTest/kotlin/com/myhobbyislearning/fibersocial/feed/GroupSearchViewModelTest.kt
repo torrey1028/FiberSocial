@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -23,16 +24,6 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class GroupSearchViewModelTest {
-
-    // Drains repeatedly rather than joining a snapshot: a search launches, and a join
-    // launches onGroupsChanged as a further child after its own body runs, so one pass
-    // would miss the tail. Same helper shape as ProjectPageViewModelTest.
-    private suspend fun awaitChildren(job: Job) {
-        do {
-            job.children.toList().forEach { it.join() }
-        } while (job.children.any { it.isActive })
-    }
-
     private fun groupJson(id: Long, name: String, permalink: String) =
         """{"id":$id,"name":"$name","permalink":"$permalink","forum_id":${id + 1000}}"""
 

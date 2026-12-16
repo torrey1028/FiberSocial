@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.events
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.notifications.NotificationState
 import com.myhobbyislearning.fibersocial.notifications.NotificationStateStore
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -61,9 +62,6 @@ private fun inPersonInput() = NewEventInput(
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class NewEventViewModelTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     @Test
     fun `created event is pre-seeded into the notification sync's known events`() = runTest(UnconfinedTestDispatcher()) {
         val client = routingApiClient { path ->

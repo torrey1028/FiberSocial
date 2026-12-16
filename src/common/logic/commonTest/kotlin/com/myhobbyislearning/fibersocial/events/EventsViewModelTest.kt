@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.nullMessageApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -34,9 +35,6 @@ private fun eventBox(vararg events: Triple<String, String, String>) = buildStrin
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EventsViewModelTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     @Test
     fun `initial state is Loading`() = runTest(UnconfinedTestDispatcher()) {
         val vm = EventsViewModel(routingApiClient { eventBox() }, this)

@@ -6,6 +6,9 @@ import com.myhobbyislearning.fibersocial.feed.errorApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClientCapturing
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -79,9 +82,6 @@ private const val EMPTY_LIST_JSON =
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MessagesViewModelTest {
-
-    private suspend fun awaitChildren(job: Job) = job.children.toList().forEach { it.join() }
-
     @Test
     fun `initial state is Loading`() = runTest(UnconfinedTestDispatcher()) {
         val vm = MessagesViewModel(routingApiClientCapturing(onRequest = {}) { EMPTY_LIST_JSON }, this)
@@ -97,7 +97,7 @@ class MessagesViewModelTest {
      */
     @Test
     fun `load requests both the inbox and the sent folder`() = runTest(UnconfinedTestDispatcher()) {
-        val folders = mutableListOf<String>()
+        val folders = requestRecorder<String>()
         val client = routingApiClientCapturing(
             onRequest = { url -> url.parameters["folder"]?.let { folders += it } },
         ) { EMPTY_LIST_JSON }
@@ -256,7 +256,7 @@ class MessagesViewModelTest {
     @Test
     fun `loadMore stops requesting a folder that has no further pages`() =
         runTest(UnconfinedTestDispatcher()) {
-            val requested = mutableListOf<Pair<String, String>>()
+            val requested = requestRecorder<Pair<String, String>>()
             val client = suspendableRoutingApiClient { url ->
                 requested += (url.parameters["folder"] ?: "") to (url.parameters["page"] ?: "")
                 val page = url.parameters["page"]?.toInt() ?: 1
@@ -418,21 +418,21 @@ class MessagesViewModelTest {
     @Test
     fun `loadMore is a no-op when there are no further pages`() =
         runTest(UnconfinedTestDispatcher()) {
-            var requests = 0
+            val requests = RequestCounter()
             val client = suspendableRoutingApiClient { _ ->
-                requests++
+                requests.increment()
                 listJson(listOf(messageJson(id = 1)))
             }
 
             val vm = MessagesViewModel(client, this)
             vm.load("yarnie")
             awaitChildren(coroutineContext[Job]!!)
-            val afterLoad = requests
+            val afterLoad = requests.count
 
             vm.loadMore()
             awaitChildren(coroutineContext[Job]!!)
 
-            assertEquals(afterLoad, requests)
+            assertEquals(afterLoad, requests.count)
         }
 
     /** Bodies drive the row preview, so they must survive decoding off the list call. */
@@ -481,7 +481,7 @@ class MessagesViewModelTest {
     @Test
     fun `folders are requested by their lowercase wire names`() =
         runTest(UnconfinedTestDispatcher()) {
-            val urls = mutableListOf<Url>()
+            val urls = requestRecorder<Url>()
             val client = routingApiClientCapturing(onRequest = { urls += it }) { EMPTY_LIST_JSON }
 
             MessagesViewModel(client, this).load("yarnie")
@@ -543,7 +543,7 @@ class MessagesViewModelTest {
     @Test
     fun `opening a thread marks only the unread inbound messages read`() =
         runTest(UnconfinedTestDispatcher()) {
-            val urls = mutableListOf<Url>()
+            val urls = requestRecorder<Url>()
             val vm = MessagesViewModel(conversationClient(onRequest = { urls += it }), this)
             vm.load("yarnie")
             awaitChildren(coroutineContext[Job]!!)
@@ -634,7 +634,7 @@ class MessagesViewModelTest {
             // so the test waits for the POST to actually be in flight rather than assuming
             // launching openThread got it there.
             val postStarted = CompletableDeferred<Unit>()
-            val order = mutableListOf<String>()
+            val order = requestRecorder<String>()
             val client = conversationClient(
                 route = { url ->
                     if (!url.encodedPath.endsWith("/mark_read.json")) {
@@ -666,7 +666,7 @@ class MessagesViewModelTest {
     @Test
     fun `an already-read thread neither posts nor re-probes`() =
         runTest(UnconfinedTestDispatcher()) {
-            val urls = mutableListOf<Url>()
+            val urls = requestRecorder<Url>()
             var probes = 0
             val client = suspendableRoutingApiClient { url ->
                 urls += url
@@ -695,7 +695,7 @@ class MessagesViewModelTest {
     @Test
     fun `opening a thread backfills the bodies the list did not carry`() =
         runTest(UnconfinedTestDispatcher()) {
-            val urls = mutableListOf<Url>()
+            val urls = requestRecorder<Url>()
             val client = conversationClient(
                 bodies = null,
                 onRequest = { urls += it },
@@ -723,7 +723,7 @@ class MessagesViewModelTest {
     @Test
     fun `bodies already present cost no extra request`() =
         runTest(UnconfinedTestDispatcher()) {
-            val urls = mutableListOf<Url>()
+            val urls = requestRecorder<Url>()
             val vm = MessagesViewModel(conversationClient(onRequest = { urls += it }), this)
             vm.load("yarnie")
             awaitChildren(coroutineContext[Job]!!)
@@ -855,7 +855,7 @@ class MessagesViewModelTest {
     @Test
     fun `only the messages actually missing a body are re-fetched`() =
         runTest(UnconfinedTestDispatcher()) {
-            val urls = mutableListOf<Url>()
+            val urls = requestRecorder<Url>()
             val client = suspendableRoutingApiClient { url ->
                 urls += url
                 val id = messageIdIn(url)
@@ -903,7 +903,7 @@ class MessagesViewModelTest {
     @Test
     fun `a message of unknown direction is never marked read`() =
         runTest(UnconfinedTestDispatcher()) {
-            val urls = mutableListOf<Url>()
+            val urls = requestRecorder<Url>()
             val client = suspendableRoutingApiClient { url ->
                 urls += url
                 if (url.parameters["folder"] == "inbox") {

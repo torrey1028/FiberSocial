@@ -25,6 +25,7 @@ import io.ktor.http.headersOf
 import io.ktor.http.parseUrlEncodedParameters
 import io.ktor.serialization.kotlinx.json.json
 import com.myhobbyislearning.fibersocial.debug.DebugLog
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -949,9 +950,9 @@ class RavelryApiClientTest {
         // Issue #258: with no lock, N concurrent requests that all 401 at once would each
         // race their own doRefresh() call. Every request 401s until the token has actually
         // been swapped to "refreshed-token" — an unserialized refresh would let each of the
-        // 5 concurrent calls below run doRefresh() itself, since none of them would see the
+        // 2 concurrent calls below run doRefresh() itself, since none of them would see the
         // others' in-flight refresh.
-        var refreshCount = 0
+        val refreshCount = RequestCounter()
         val storage = FakeFeedTokenStorage()
         val first401Returned = CompletableDeferred<Unit>()
         val allowSecond401ToReturn = CompletableDeferred<Unit>()
@@ -974,7 +975,7 @@ class RavelryApiClientTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val client = RavelryApiClient(httpClient, storage, refreshToken = {
-            refreshCount++
+            refreshCount.increment()
             storage.save(AuthToken("refreshed-token", "test-refresh", Long.MAX_VALUE, "sess=test"))
             allowSecond401ToReturn.complete(Unit)
         })
@@ -983,7 +984,7 @@ class RavelryApiClientTest {
             List(2) { async { client.getCurrentUser() } }.awaitAll()
         }
 
-        assertEquals(1, refreshCount)
+        assertEquals(1, refreshCount.count)
     }
 
     @Test
@@ -994,7 +995,7 @@ class RavelryApiClientTest {
         // foreground UI deliberately spins up a concurrent background sync. A mutex scoped
         // to a single instance wouldn't stop two SEPARATE instances from racing their own
         // doRefresh() calls against each other; it has to be shared across every instance.
-        var refreshCount = 0
+        val refreshCount = RequestCounter()
         val storage = FakeFeedTokenStorage()
         val first401Returned = CompletableDeferred<Unit>()
         val allowSecond401ToReturn = CompletableDeferred<Unit>()
@@ -1017,7 +1018,7 @@ class RavelryApiClientTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val refreshToken: suspend () -> Unit = {
-            refreshCount++
+            refreshCount.increment()
             storage.save(AuthToken("refreshed-token", "test-refresh", Long.MAX_VALUE, "sess=test"))
             allowSecond401ToReturn.complete(Unit)
         }
@@ -1031,7 +1032,7 @@ class RavelryApiClientTest {
             ).awaitAll()
         }
 
-        assertEquals(1, refreshCount)
+        assertEquals(1, refreshCount.count)
     }
 
     @Test

@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.feed.nullMessageApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -18,15 +19,6 @@ import kotlinx.coroutines.test.runTest
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ProjectPageViewModelTest {
-    // Drains repeatedly: open() launches loadPattern/loadComments (and postComment
-    // appends) as further children after its own body runs, so a single snapshot-join
-    // would miss them.
-    private suspend fun awaitChildren(job: Job) {
-        do {
-            job.children.toList().forEach { it.join() }
-        } while (job.children.any { it.isActive })
-    }
-
     private val link = ProjectLink("yarnie", "autumn-socks")
 
     private fun projectApiClient(): RavelryApiClient = routingApiClient {

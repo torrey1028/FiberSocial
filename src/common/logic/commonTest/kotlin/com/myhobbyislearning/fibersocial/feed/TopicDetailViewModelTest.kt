@@ -7,6 +7,8 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.VoteType
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -32,9 +34,6 @@ import kotlinx.serialization.json.Json
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class TopicDetailViewModelTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     @Test
     fun `initial state is Loading`() = runTest(UnconfinedTestDispatcher()) {
         val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
@@ -207,7 +206,7 @@ class TopicDetailViewModelTest {
         val vm = TopicDetailViewModel(sessionExpiredApiClient(), this)
         vm.markRead(42L, 3)
         awaitChildren(coroutineContext[Job]!!)
-        vm.sessionExpired.first()
+        vm.sessionExpired.awaitSignal()
     }
 
     /** MockEngine that pages posts: page N returns [pageContents]`[N]`, plus a paginator. */
@@ -330,7 +329,7 @@ class TopicDetailViewModelTest {
         val loaded = assertIs<TopicDetailState.Loaded>(vm.state.value)
         assertFalse(loaded.isLoadingMore)
         assertEquals(listOf(1L, 2L), loaded.posts.map { it.id }) // failed page not appended
-        vm.sessionExpired.first()
+        vm.sessionExpired.awaitSignal()
     }
 
     @Test
@@ -455,7 +454,7 @@ class TopicDetailViewModelTest {
         vm.loadUntilPost(5)
         awaitChildren(coroutineContext[Job]!!)
         assertFalse(assertIs<TopicDetailState.Loaded>(vm.state.value).isLoadingMore)
-        vm.sessionExpired.first()
+        vm.sessionExpired.awaitSignal()
     }
 
     @Test
@@ -572,7 +571,7 @@ class TopicDetailViewModelTest {
             assertIs<TopicDetailState.Loading>(vm.state.value)
             // sessionExpired is filter{it}.map{} on a StateFlow, so first() returns
             // immediately without suspension when the flag is already true
-            vm.sessionExpired.first()
+            vm.sessionExpired.awaitSignal()
         }
 
     @Test
@@ -743,7 +742,7 @@ class TopicDetailViewModelTest {
         awaitChildren(coroutineContext[Job]!!)
 
         assertEquals(original, (vm.state.value as TopicDetailState.Loaded).posts[0])
-        vm.sessionExpired.first()
+        vm.sessionExpired.awaitSignal()
     }
 
     @Test
@@ -836,7 +835,7 @@ class TopicDetailViewModelTest {
             awaitChildren(coroutineContext[Job]!!)
 
             assertEquals(original, (vm.state.value as TopicDetailState.Loaded).posts[0])
-            vm.sessionExpired.first()
+            vm.sessionExpired.awaitSignal()
         }
 
     @Test
@@ -976,7 +975,7 @@ class TopicDetailViewModelTest {
         vm.deletePost(Post(id = 1L))
         awaitChildren(coroutineContext[Job]!!)
         assertIs<DeleteState.Idle>(vm.deleteState.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test
@@ -1062,7 +1061,7 @@ class TopicDetailViewModelTest {
         vm.editPost(Post(id = 1L), "text")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<EditState.Idle>(vm.editState.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test
@@ -1186,7 +1185,7 @@ class TopicDetailViewModelTest {
         vm.sendReply(42L, "My new reply")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ReplyState.Idle>(vm.replyState.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     /**
@@ -1243,7 +1242,7 @@ class TopicDetailViewModelTest {
         awaitChildren(coroutineContext[Job]!!)
 
         assertIs<ReplyState.Idle>(vm.replyState.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test
@@ -1543,7 +1542,7 @@ class TopicDetailViewModelTest {
             awaitChildren(coroutineContext[Job]!!)
 
             assertIs<DeleteState.Idle>(vm.deleteState.value)
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
         }
 
     @Test
@@ -1605,7 +1604,7 @@ class TopicDetailViewModelTest {
             awaitChildren(coroutineContext[Job]!!)
 
             assertIs<EditState.Idle>(vm.editState.value)
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
         }
 
     @Test
@@ -1944,7 +1943,7 @@ class TopicDetailViewModelTest {
             vm.openReportDialog(reportedPost)
             awaitChildren(coroutineContext[Job]!!)
             assertIs<ReportState.Idle>(vm.reportState.value)
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
         }
 
     @Test
@@ -2038,7 +2037,7 @@ class TopicDetailViewModelTest {
             val ready = assertIs<ReportState.Ready>(vm.reportState.value)
             assertFalse(ready.submitting)
             assertNull(ready.error)
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
         }
 
     @Test
@@ -2070,7 +2069,7 @@ class TopicDetailViewModelTest {
             // Not a validation failure: the pre-submit error clear must stick, not fall
             // back to whatever `ready.error` held before this submission started.
             assertNull(ready.error)
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
         }
 
     @Test

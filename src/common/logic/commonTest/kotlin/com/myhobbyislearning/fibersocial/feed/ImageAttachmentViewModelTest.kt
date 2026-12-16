@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -21,9 +22,6 @@ import kotlinx.serialization.json.Json
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ImageAttachmentViewModelTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     /** Client that serves the full three-step upload flow, ending in [attachmentStatus]. */
     private fun uploadFlowApiClient(attachmentStatus: HttpStatusCode = HttpStatusCode.OK): RavelryApiClient {
         val engine = MockEngine { request ->
