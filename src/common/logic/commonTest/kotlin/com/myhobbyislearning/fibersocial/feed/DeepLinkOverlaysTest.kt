@@ -2,6 +2,9 @@ package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.messages.MessagesViewModel
+import com.myhobbyislearning.fibersocial.projects.ProjectLink
+import com.myhobbyislearning.fibersocial.projects.ProjectPageState
+import com.myhobbyislearning.fibersocial.projects.ProjectPageViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -25,9 +28,31 @@ class DeepLinkOverlaysTest {
         coroutineContext[Job]!!.children.toList().forEach { it.join() }
         assertIs<GroupPreviewState.Loaded>(preview.state.value)
 
-        closeOverlaysForDeepLink(preview, messages)
+        closeOverlaysForDeepLink(preview, messages, ProjectPageViewModel(client, this))
 
         assertIs<GroupPreviewState.Hidden>(preview.state.value)
         assertNull(messages.openThread.value)
+    }
+
+    @Test
+    fun `closes every stacked project page so a notification tap is not covered`() = runTest(UnconfinedTestDispatcher()) {
+        val client = suspendableRoutingApiClient { url ->
+            val name = url.encodedPath.substringAfterLast('/').removeSuffix(".json")
+            if (url.encodedPath.endsWith("/comments.json")) """{"comments":[]}"""
+            else """{"project":{"id":1,"name":"$name","permalink":"$name"}}"""
+        }
+        val preview = GroupPreviewViewModel(FeedRepository(client), this)
+        val messages = MessagesViewModel(client, this)
+        val projectPage = ProjectPageViewModel(client, this)
+        projectPage.open(ProjectLink("yarnie", "a"))
+        coroutineContext[Job]!!.children.toList().forEach { it.join() }
+        projectPage.open(ProjectLink("yarnie", "b"))
+        coroutineContext[Job]!!.children.toList().forEach { it.join() }
+
+        closeOverlaysForDeepLink(preview, messages, projectPage)
+
+        assertIs<ProjectPageState.Hidden>(projectPage.state.value)
+        projectPage.dismiss()
+        assertIs<ProjectPageState.Hidden>(projectPage.state.value)
     }
 }

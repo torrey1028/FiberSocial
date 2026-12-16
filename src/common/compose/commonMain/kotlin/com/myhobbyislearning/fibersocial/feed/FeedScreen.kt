@@ -701,7 +701,7 @@ fun FeedScreen(
         showGroupSearch = false
         webPageUrl = null
         webPageUsername = null
-        closeOverlaysForDeepLink(viewModel.groupPreview, viewModel.messages)
+        closeOverlaysForDeepLink(viewModel.groupPreview, viewModel.messages, viewModel.projectPage)
         // The parks count as navigation state too: without this, a Topic link parked
         // while My Posts was still loading would resolve *after* a second tap sent the
         // user to an event, and the topic early return (which sits above the event one)
@@ -715,7 +715,6 @@ fun FeedScreen(
         viewModel.feedbackImage.reset()
         viewModel.newEvent.reset()
         viewModel.projectPicker.dismiss()
-        viewModel.projectPage.dismiss()
         viewModel.userProfile.dismiss()
     }
 

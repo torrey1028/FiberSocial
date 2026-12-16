@@ -174,18 +174,55 @@ class ProjectPageViewModel(
      * Opened project links, oldest first; the last one is on screen. Back pops one
      * (issue #539). Holds at most [MAX_STACK_DEPTH] links.
      */
-    private val stack = ArrayDeque<ProjectLink>()
+    private val stack = ArrayDeque<StackEntry>()
+
+    /** One page on the stack, with what it showed when the user left it. */
+    private class StackEntry(val link: ProjectLink) {
+        /** The loaded page as the user left it, or null if it never finished loading. */
+        var snapshot: Snapshot? = null
+    }
+
+    private class Snapshot(
+        val project: ProjectDetail,
+        val pattern: PatternInfo?,
+        val comments: ProjectCommentsState,
+    )
 
     /**
      * Opens the page for [link] and fetches its project (then pattern + comments). The
-     * previous page stays on the stack, so [dismiss] returns to it. Opening the link that
-     * is already on top does nothing.
+     * previous page stays on the stack, with a copy of what it showed, so [dismiss]
+     * returns to it without a fetch. If [link] is the page on top, nothing happens. The
+     * user name is compared without case, as Ravelry ignores it.
      */
     fun open(link: ProjectLink) {
-        if (stack.lastOrNull() == link && _state.value !is ProjectPageState.Hidden) return
-        stack.addLast(link)
+        val top = stack.lastOrNull()
+        if (top != null && top.link.sameProjectAs(link)) return
+        top?.snapshot = snapshotOfScreen()
+        stack.addLast(StackEntry(link))
         while (stack.size > MAX_STACK_DEPTH) stack.removeFirst()
         load(link)
+    }
+
+    private fun ProjectLink.sameProjectAs(other: ProjectLink) =
+        username.equals(other.username, ignoreCase = true) && permalink == other.permalink
+
+    private fun snapshotOfScreen(): Snapshot? {
+        val loaded = _state.value as? ProjectPageState.Loaded ?: return null
+        return Snapshot(loaded.project, _pattern.value, _commentsState.value)
+    }
+
+    /** Shows [entry] again from its [snapshot]. Fetches only what the snapshot lacks. */
+    private fun restore(entry: StackEntry, snapshot: Snapshot) {
+        val gen = ++generation
+        _state.value = ProjectPageState.Loaded(entry.link, snapshot.project)
+        _pattern.value = snapshot.pattern
+        _commentsState.value = snapshot.comments
+        _postState.value = CommentPostState.Idle
+        if (snapshot.pattern == null) loadPattern(snapshot.project, gen)
+        if (snapshot.comments !is ProjectCommentsState.Loaded) {
+            _commentsState.value = ProjectCommentsState.Loading
+            loadComments(entry.link, snapshot.project.id, gen)
+        }
     }
 
     private fun load(link: ProjectLink) {
@@ -207,14 +244,13 @@ class ProjectPageViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                AppLog.d("ProjectPageViewModel.open session expired")
+                AppLog.d("ProjectPageViewModel.load session expired")
                 if (gen == generation) {
-                    stack.clear()
-                    _state.value = ProjectPageState.Hidden
+                    close()
                     sessionExpirySignal.signal()
                 }
             } catch (e: Exception) {
-                AppLog.error("ProjectPageViewModel.open error", e)
+                AppLog.error("ProjectPageViewModel.load error", e)
                 if (gen == generation) {
                     _state.value = ProjectPageState.Error(link, e.message ?: "Couldn't load the project")
                 }
@@ -367,20 +403,32 @@ class ProjectPageViewModel(
     }
 
     /**
-     * Goes back one page. When an earlier project is on the stack, it loads again;
-     * otherwise the page closes. In-flight loads are ignored when they land.
+     * Goes back one page. If an earlier project is on the stack, it shows again as the
+     * user left it, with no fetch. If that page never finished loading, it loads. If no
+     * page is left, the page closes. In-flight loads are ignored when they land.
      */
     fun dismiss() {
         generation++
         if (stack.isNotEmpty()) stack.removeLast()
         val previous = stack.lastOrNull()
-        if (previous != null) load(previous) else _state.value = ProjectPageState.Hidden
+        val snapshot = previous?.snapshot
+        when {
+            previous == null -> _state.value = ProjectPageState.Hidden
+            snapshot != null -> restore(previous, snapshot)
+            else -> load(previous.link)
+        }
+    }
+
+    /** Closes the page and drops every stacked page. Use this for a deep link or logout. */
+    fun close() {
+        stack.clear()
+        generation++
+        _state.value = ProjectPageState.Hidden
     }
 
     override fun resetSession() {
         sessionExpirySignal.drain()
-        stack.clear()
-        dismiss()
+        close()
         _pattern.value = null
         _commentsState.value = ProjectCommentsState.Loading
         _postState.value = CommentPostState.Idle

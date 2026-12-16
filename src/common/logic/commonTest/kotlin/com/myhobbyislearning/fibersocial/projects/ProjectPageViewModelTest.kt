@@ -807,22 +807,134 @@ class ProjectPageViewModelTest {
     }
 
     @Test
-    fun `retry on the top page still refetches`() = runTest(UnconfinedTestDispatcher()) {
-        val calls = RequestCounter()
+    fun `retry of a failed page does not push a second entry`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = ProjectPageViewModel(
+            suspendableRoutingApiClient { url ->
+                val permalink = url.encodedPath.substringAfterLast('/').removeSuffix(".json")
+                when {
+                    url.encodedPath.endsWith("/comments.json") -> """{"comments":[]}"""
+                    permalink == "bb" && failB -> error("boom")
+                    else -> """{"project":{"id":${permalink.length},"name":"$permalink","permalink":"$permalink"}}"""
+                }
+            },
+            this,
+        )
+        failB = true
+        vm.open(ProjectLink("yarnie", "a"))
+        awaitChildren(coroutineContext[Job]!!)
+        vm.open(ProjectLink("yarnie", "bb"))
+        awaitChildren(coroutineContext[Job]!!)
+        assertIs<ProjectPageState.Error>(vm.state.value)
+        failB = false
+        vm.retry()
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals("bb", vm.shownName())
+        // One Back reaches A. A second retry-pushed entry would show B again here.
+        vm.dismiss()
+        assertEquals("a", vm.shownName())
+        vm.dismiss()
+        assertIs<ProjectPageState.Hidden>(vm.state.value)
+    }
+
+    private var failB = false
+
+    @Test
+    fun `close drops every stacked page and a later dismiss stays hidden`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = ProjectPageViewModel(namedProjectClient(), this)
+        vm.open(ProjectLink("yarnie", "a"))
+        awaitChildren(coroutineContext[Job]!!)
+        vm.open(ProjectLink("yarnie", "bb"))
+        awaitChildren(coroutineContext[Job]!!)
+        vm.close()
+        assertIs<ProjectPageState.Hidden>(vm.state.value)
+        vm.dismiss()
+        awaitChildren(coroutineContext[Job]!!)
+        assertIs<ProjectPageState.Hidden>(vm.state.value)
+    }
+
+    @Test
+    fun `Back shows the loaded page again at once with no new request`() = runTest(UnconfinedTestDispatcher()) {
+        val projectCalls = RequestCounter()
+        val vm = ProjectPageViewModel(
+            suspendableRoutingApiClient { url ->
+                val permalink = url.encodedPath.substringAfterLast('/').removeSuffix(".json")
+                when {
+                    url.encodedPath.endsWith("/comments.json") -> """{"comments":[{"id":5,"comment_html":"<p>Nice socks</p>"}]}"""
+                    else -> {
+                        projectCalls.increment()
+                        """{"project":{"id":${permalink.length},"name":"$permalink","permalink":"$permalink"}}"""
+                    }
+                }
+            },
+            this,
+        )
+        vm.open(ProjectLink("yarnie", "a"))
+        awaitChildren(coroutineContext[Job]!!)
+        vm.open(ProjectLink("yarnie", "bb"))
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals(2, projectCalls.count)
+
+        vm.dismiss()
+
+        // No awaiting: the page is back before any coroutine could have run.
+        assertEquals("a", vm.shownName())
+        val comments = assertIs<ProjectCommentsState.Loaded>(vm.commentsState.value)
+        assertEquals(listOf(5L), comments.comments.map { it.id })
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals(2, projectCalls.count)
+    }
+
+    @Test
+    fun `Back loads a page that never finished loading, and Back from its failure goes below it`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var attempts = 0
+            val gate = CompletableDeferred<Unit>()
+            val vm = ProjectPageViewModel(
+                suspendableRoutingApiClient { url ->
+                    val permalink = url.encodedPath.substringAfterLast('/').removeSuffix(".json")
+                    when {
+                        url.encodedPath.endsWith("/comments.json") -> """{"comments":[]}"""
+                        permalink == "a" -> {
+                            if (attempts++ == 0) gate.await()
+                            error("boom")
+                        }
+                        else -> """{"project":{"id":${permalink.length},"name":"$permalink","permalink":"$permalink"}}"""
+                    }
+                },
+                this,
+            )
+            vm.open(ProjectLink("yarnie", "z"))
+            awaitChildren(coroutineContext[Job]!!)
+            vm.open(ProjectLink("yarnie", "a")) // held at the gate: A has no snapshot
+            vm.open(ProjectLink("yarnie", "bb"))
+            gate.complete(Unit) // A's first load fails late, and is dropped
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals("bb", vm.shownName())
+
+            vm.dismiss() // A has no snapshot, so it loads, and fails
+            awaitChildren(coroutineContext[Job]!!)
+            assertIs<ProjectPageState.Error>(vm.state.value)
+
+            vm.dismiss() // Back from the failed page goes below it
+            assertEquals("z", vm.shownName())
+        }
+
+    @Test
+    fun `the same project with another user name case is the page on top`() = runTest(UnconfinedTestDispatcher()) {
+        val projectCalls = RequestCounter()
         val vm = ProjectPageViewModel(
             suspendableRoutingApiClient { url ->
                 if (url.encodedPath.endsWith("/comments.json")) return@suspendableRoutingApiClient """{"comments":[]}"""
-                calls.increment()
-                if (calls.count == 1) error("boom")
+                projectCalls.increment()
                 """{"project":{"id":7,"name":"Autumn Socks"}}"""
             },
             this,
         )
-        vm.open(link)
+        vm.open(ProjectLink("Yarnie", "socks"))
         awaitChildren(coroutineContext[Job]!!)
-        vm.retry()
+        vm.open(ProjectLink("yarnie", "socks"))
         awaitChildren(coroutineContext[Job]!!)
-        assertIs<ProjectPageState.Loaded>(vm.state.value)
+        assertEquals(1, projectCalls.count)
         vm.dismiss()
         assertIs<ProjectPageState.Hidden>(vm.state.value)
     }
