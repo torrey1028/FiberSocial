@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.net.redactedPath
 import com.myhobbyislearning.fibersocial.testing.requestMap
 import com.myhobbyislearning.fibersocial.testing.RequestMap
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
