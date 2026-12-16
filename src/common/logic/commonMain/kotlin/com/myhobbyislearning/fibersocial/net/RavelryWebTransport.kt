@@ -239,10 +239,22 @@ internal class RavelryWebTransport(
     suspend fun authenticityToken(): String = authenticityMutex.withLock {
         val cookie = sessionCookie()
         cachedAuthenticityToken?.takeIf { it.cookie == cookie }?.let { return@withLock it.token }
-        val html = httpClient.get(RAVELRY_WWW_URL) {
+        val response = httpClient.get(RAVELRY_WWW_URL) {
             header(HttpHeaders.Cookie, cookie)
             header(HttpHeaders.Accept, "text/html")
-        }.bodyAsText()
+        }
+        // A dead cookie lands on the login page, which carries a token of its own.
+        // Never cache that one: it belongs to no session.
+        val landedPath = response.request.url.encodedPath
+        when {
+            isLoginRedirect(response) || landedPath.startsWith("/login") || landedPath.startsWith("/account") ->
+                throw SessionExpiredException("Authenticity token fetch redirected to login")
+            response.status == HttpStatusCode.Unauthorized ->
+                throw SessionExpiredException("Authenticity token fetch returned ${response.status}")
+            response.status == HttpStatusCode.Forbidden -> throw ForbiddenException(forbiddenMessage(response))
+            !response.status.isSuccess() -> error("Authenticity token fetch returned ${response.status}")
+        }
+        val html = response.bodyAsText()
         val token = ScrapedForm.csrfToken(Ksoup.parse(html))
         if (token.isNullOrEmpty()) error("No authenticity token found — re-login required")
         cachedAuthenticityToken = CachedAuthenticityToken(cookie, token)

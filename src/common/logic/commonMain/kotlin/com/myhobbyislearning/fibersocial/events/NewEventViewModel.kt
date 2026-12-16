@@ -133,6 +133,11 @@ class NewEventViewModel(
                 apiClient.getStatesForCountry(countryId, form.authenticityToken)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: SessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
+                AppLog.d("NewEventViewModel.loadStates session expired")
+                sessionExpirySignal.signal()
+                null
             } catch (e: Exception) {
                 AppLog.error("NewEventViewModel.loadStates($countryId) failed", e)
                 null
@@ -163,6 +168,20 @@ class NewEventViewModel(
                 AppLog.d("NewEventViewModel.create session expired")
                 sessionExpirySignal.signal()
                 ready.copy(sending = false)
+            } catch (e: EventVenueSessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
+                // The event exists but the session died before the venue was saved. Show
+                // it as created, with a warning, and ask for a re-login. Landing back on
+                // the form would invite a duplicate submission.
+                AppLog.d("NewEventViewModel.create session expired at the venue step")
+                markEventKnown(e.permalink)
+                sessionExpirySignal.signal()
+                NewEventState.Created(
+                    e.permalink,
+                    venueWarning = "The event was created, but your Ravelry session expired before " +
+                        "its venue was saved. Until a venue is saved (e.g. by editing the event on " +
+                        "ravelry.com) it won't appear in the group's upcoming events.",
+                )
             } catch (e: EventVenueException) {
                 if (generation != sessionGeneration) return@launch
                 // The event exists — landing back on the form would invite a duplicate

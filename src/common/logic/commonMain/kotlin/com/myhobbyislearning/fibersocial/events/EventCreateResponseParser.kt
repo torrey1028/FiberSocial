@@ -28,6 +28,14 @@ data class EventVenueForm(
  */
 class EventVenueException(val permalink: String, message: String) : Exception(message)
 
+/**
+ * Thrown when the event was created but the venue step hit a session expiry (401 or a
+ * login redirect). The event exists, so the caller must not offer a blind re-submit.
+ *
+ * @property permalink The created event's slug, still valid despite the failure.
+ */
+class EventVenueSessionExpiredException(val permalink: String, message: String) : Exception(message)
+
 /** Result of submitting the "New Event" form (see [EventCreateResponseParser]). */
 sealed class EventCreateResult {
     /**

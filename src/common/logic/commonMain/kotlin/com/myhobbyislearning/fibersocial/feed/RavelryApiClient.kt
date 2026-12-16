@@ -23,6 +23,7 @@ import com.myhobbyislearning.fibersocial.events.EventCreateResponseParser
 import com.myhobbyislearning.fibersocial.events.EventCreateResult
 import com.myhobbyislearning.fibersocial.events.EventState
 import com.myhobbyislearning.fibersocial.events.EventVenueException
+import com.myhobbyislearning.fibersocial.events.EventVenueSessionExpiredException
 import com.myhobbyislearning.fibersocial.events.EventVenueForm
 import com.myhobbyislearning.fibersocial.events.GroupEventsParser
 import com.myhobbyislearning.fibersocial.events.GroupPageInfo
@@ -472,7 +473,11 @@ class RavelryApiClient(
                     "step" to "venue",
                 ),
             )
-            setEventVenue(success.permalink, venueForm, input)
+            try {
+                setEventVenue(success.permalink, venueForm, input)
+            } catch (e: SessionExpiredException) {
+                throw EventVenueSessionExpiredException(success.permalink, e.message ?: "Session expired")
+            }
         }
         return success.permalink
     }

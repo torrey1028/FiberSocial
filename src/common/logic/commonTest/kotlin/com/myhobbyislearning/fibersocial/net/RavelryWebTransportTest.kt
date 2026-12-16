@@ -230,6 +230,44 @@ class RavelryWebTransportTest {
     }
 
     @Test
+    fun `a login redirect on the token page is session expiry and nothing is cached`() = runTest {
+        var gets = 0
+        var dead = true
+        val t = transport {
+            gets++
+            if (dead) {
+                respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://www.ravelry.com/login"))
+            } else {
+                respond(pageWithToken, HttpStatusCode.OK)
+            }
+        }
+        assertFailsWith<SessionExpiredException> { t.authenticityToken() }
+        dead = false
+        assertEquals("tok-1", t.authenticityToken())
+        // The failed attempt cached nothing. The good one did.
+        assertEquals("tok-1", t.authenticityToken())
+        assertEquals(2, gets)
+    }
+
+    @Test
+    fun `a 401 on the token page is session expiry`() = runTest {
+        val t = transport { respond(pageWithToken, HttpStatusCode.Unauthorized) }
+        assertFailsWith<SessionExpiredException> { t.authenticityToken() }
+    }
+
+    @Test
+    fun `a server error on the token page is an error and its token is not cached`() = runTest {
+        var gets = 0
+        val t = transport {
+            gets++
+            respond(pageWithToken, HttpStatusCode.InternalServerError)
+        }
+        assertFailsWith<IllegalStateException> { t.authenticityToken() }
+        assertFailsWith<IllegalStateException> { t.authenticityToken() }
+        assertEquals(2, gets)
+    }
+
+    @Test
     fun `a changed session cookie gets its own CSRF token`() = runTest {
         val storage = storageWithCookie("sess=one")
         val cookiesSeen = mutableListOf<String?>()
