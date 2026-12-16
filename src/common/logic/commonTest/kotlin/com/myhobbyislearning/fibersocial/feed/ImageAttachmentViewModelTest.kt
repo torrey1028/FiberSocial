@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -94,7 +95,7 @@ class ImageAttachmentViewModelTest {
         vm.attach("photo.jpg", "image/jpeg", byteArrayOf(1))
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ImageAttachmentState.Idle>(vm.state.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test

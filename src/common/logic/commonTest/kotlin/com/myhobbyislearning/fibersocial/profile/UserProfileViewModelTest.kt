@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.profile
 
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
 import com.myhobbyislearning.fibersocial.feed.nullMessageApiClient
@@ -7,6 +8,7 @@ import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -78,12 +80,12 @@ class UserProfileViewModelTest {
 
     @Test
     fun `profile load failure reports the error and retry refetches`() = runTest(UnconfinedTestDispatcher()) {
-        var calls = 0
+        val calls = RequestCounter()
         val vm = UserProfileViewModel(
             suspendableRoutingApiClient { url ->
                 if (url.encodedPath == "/people/yarnie.json") {
-                    calls++
-                    if (calls == 1) error("boom") else """{"user":{"id":9,"username":"yarnie"}}"""
+                    calls.increment()
+                    if (calls.count == 1) error("boom") else """{"user":{"id":9,"username":"yarnie"}}"""
                 } else {
                     error("secondary")
                 }
@@ -120,7 +122,7 @@ class UserProfileViewModelTest {
         vm.open("yarnie")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<UserProfileState.Hidden>(vm.state.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test

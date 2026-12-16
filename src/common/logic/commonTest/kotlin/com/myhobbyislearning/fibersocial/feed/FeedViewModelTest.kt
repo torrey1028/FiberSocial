@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
@@ -789,15 +790,15 @@ class FeedViewModelTest {
     @Test
     fun `selectGroup signals sessionExpired and returns stale state when session expires`() =
         runTest(UnconfinedTestDispatcher()) {
-            var topicCallCount = 0
+            val topicCallCount = RequestCounter()
             val repo = FeedRepository(routingApiClient { path ->
                 when {
                     path.contains("/current_user") -> CURRENT_USER_JSON
                     path.contains("memberships") -> MEMBERSHIPS_HTML
                     path.contains("/groups/search") -> GROUPS_JSON
                     path.contains("/forums/") -> {
-                        topicCallCount++
-                        if (topicCallCount > 1) throw SessionExpiredException("expired")
+                        topicCallCount.increment()
+                        if (topicCallCount.count > 1) throw SessionExpiredException("expired")
                         topicsJson(100L)
                     }
                     path.contains("/topics/") -> topicDetailJson(100L)
@@ -917,13 +918,13 @@ class FeedViewModelTest {
             // on whether the underlying fetch happens to suspend for real — platform-
             // dependent (see the loadMore concurrency tests) and would make this flaky.
             val gate = CompletableDeferred<Unit>()
-            var tokenFetchCount = 0
+            val tokenFetchCount = RequestCounter()
             val repo = FeedRepository(
                 suspendableRoutingApiClient { url ->
                     val path = url.encodedPath
                     when {
                         path.isEmpty() || path == "/" -> {
-                            tokenFetchCount++
+                            tokenFetchCount.increment()
                             gate.await()
                             TOKEN_PAGE_HTML
                         }
@@ -948,7 +949,7 @@ class FeedViewModelTest {
 
             gate.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
-            assertEquals(1, tokenFetchCount)
+            assertEquals(1, tokenFetchCount.count)
             assertIs<JoinState.Idle>(vm.joinState.value)
         }
 
@@ -956,7 +957,7 @@ class FeedViewModelTest {
     fun `joinSupportGroup resolves the selected group from stale state while Refreshing`() =
         runTest(UnconfinedTestDispatcher()) {
             val gate = CompletableDeferred<Unit>()
-            var membershipFetchCount = 0
+            val membershipFetchCount = RequestCounter()
             val repo = FeedRepository(
                 suspendableRoutingApiClient { url ->
                     val path = url.encodedPath
@@ -965,11 +966,11 @@ class FeedViewModelTest {
                         path.isEmpty() || path == "/" -> TOKEN_PAGE_HTML
                         path.contains("/current_user") -> CURRENT_USER_JSON
                         path.contains("memberships") -> {
-                            membershipFetchCount++
+                            membershipFetchCount.increment()
                             // The first fetch (from refresh()) parks here so the test can
                             // observe FeedState.Refreshing; later fetches (from load()'s
                             // completion and joinSupportGroup's own reload) go straight through.
-                            if (membershipFetchCount == 2) gate.await()
+                            if (membershipFetchCount.count == 2) gate.await()
                             MEMBERSHIPS_HTML
                         }
                         path.contains("/groups/search") -> GROUPS_JSON
@@ -1138,15 +1139,15 @@ class FeedViewModelTest {
 
     /** Two-page repo for the single group above: page 1 has topic 100, page 2 has topic 200. */
     private fun twoPageRepo(): FeedRepository {
-        var forumCallCount = 0
+        val forumCallCount = RequestCounter()
         return FeedRepository(routingApiClient { path ->
             when {
                 path.contains("/current_user") -> CURRENT_USER_JSON
                 path.contains("memberships") -> MEMBERSHIPS_HTML
                 path.contains("/groups/search") -> GROUPS_JSON
                 path.contains("/forums/") -> {
-                    forumCallCount++
-                    if (forumCallCount == 1) {
+                    forumCallCount.increment()
+                    if (forumCallCount.count == 1) {
                         """{"topics":[{"id":100,"title":"Topic 100"}],
                             "paginator":{"page":1,"page_count":2,"results":2}}"""
                     } else {
@@ -1624,7 +1625,7 @@ class FeedViewModelTest {
             var clock = ms(july5)
             val gate = CompletableDeferred<Unit>()
             val groupTopicsGateMutex = Mutex()
-            var groupTopicsSeen = 0
+            val groupTopicsSeen = RequestCounter()
             val repo = FeedRepository(
                 suspendableRoutingApiClient { url ->
                     val path = url.encodedPath
@@ -1645,7 +1646,7 @@ class FeedViewModelTest {
                             // Hold ONLY the refresh's fan-out request for forum 43 (the
                             // first one the feed load doesn't make), opening the window.
                             val hold = groupTopicsGateMutex.withLock {
-                                (groupTopicsSeen == 0).also { groupTopicsSeen++ }
+                                (groupTopicsSeen.count == 0).also { groupTopicsSeen.increment() }
                             }
                             if (hold) gate.await()
                             """{"topics":[{"id":430,"title":"T","replied_at":"$july10"}]}"""
@@ -2021,17 +2022,17 @@ class FeedViewModelTest {
      * can be exercised; page 1 of 2 → hasMore.
      */
     private fun myPostsRepo(): FeedRepository {
-        var filteredCalls = 0
+        val filteredCalls = RequestCounter()
         return FeedRepository(routingApiClient { path ->
             when {
                 path.contains("/current_user") -> CURRENT_USER_JSON
                 path.contains("memberships") -> MEMBERSHIPS_HTML
                 path.contains("/groups/search") -> GROUPS_JSON
                 path.contains("filtered_topics") -> {
-                    filteredCalls++
-                    val id = if (filteredCalls == 1) 300L else 301L
+                    filteredCalls.increment()
+                    val id = if (filteredCalls.count == 1) 300L else 301L
                     """{"topics":[{"id":$id,"title":"Topic $id","forum_id":42}],
-                        "paginator":{"page":$filteredCalls,"page_count":2,"results":2}}"""
+                        "paginator":{"page":${filteredCalls.count},"page_count":2,"results":2}}"""
                 }
                 path.contains("/forums/") -> topicsJson(100L)
                 path.contains("/topics/") -> topicDetailJson(

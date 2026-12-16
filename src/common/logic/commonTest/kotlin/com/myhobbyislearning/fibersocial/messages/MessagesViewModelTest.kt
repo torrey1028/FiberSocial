@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.feed.routingApiClientCapturing
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
@@ -293,7 +294,7 @@ class MessagesViewModelTest {
             // flash would be misleading (matches FeedViewModel/EventsViewModel).
             assertIs<MessagesState.Loading>(vm.state.value)
             // The signal is a BUFFERED channel, so collecting after the fact still sees it.
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
         }
 
     /**

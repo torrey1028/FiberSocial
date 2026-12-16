@@ -1,7 +1,9 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -180,15 +182,15 @@ class GroupPreviewViewModelTest {
 
     @Test
     fun `retry from hidden does nothing`() = runTest(UnconfinedTestDispatcher()) {
-        var calls = 0
+        val calls = RequestCounter()
         val vm = GroupPreviewViewModel(
-            FeedRepository(routingApiClient { calls++; """{"topics":[]}""" }),
+            FeedRepository(routingApiClient { calls.increment(); """{"topics":[]}""" }),
             this,
         )
         vm.retry()
         awaitChildren(coroutineContext[Job]!!)
         assertIs<GroupPreviewState.Hidden>(vm.state.value)
-        assertEquals(0, calls)
+        assertEquals(0, calls.count)
     }
 
     @Test
@@ -237,13 +239,13 @@ class GroupPreviewViewModelTest {
     @Test
     fun `a failed loadMore clears the spinner and keeps what was already there`() =
         runTest(UnconfinedTestDispatcher()) {
-            var topicListCalls = 0
+            val topicListCalls = RequestCounter()
             val vm = GroupPreviewViewModel(
                 FeedRepository(
                     routingApiClient { path ->
                         if (path.contains("/topics.json")) {
-                            topicListCalls++
-                            if (topicListCalls > 1) throw RuntimeException("page 2 boom")
+                            topicListCalls.increment()
+                            if (topicListCalls.count > 1) throw RuntimeException("page 2 boom")
                             """{"topics":[{"id":100,"title":"T"}],"paginator":{"page":1,"page_count":2}}"""
                         } else {
                             """{"topic":{"id":100,"title":"T","posts_count":1,
@@ -287,6 +289,6 @@ class GroupPreviewViewModelTest {
             vm.open(lace)
             awaitChildren(coroutineContext[Job]!!)
 
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
         }
 }

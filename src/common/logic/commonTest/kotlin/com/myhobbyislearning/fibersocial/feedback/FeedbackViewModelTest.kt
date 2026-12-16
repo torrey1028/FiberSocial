@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.feed.topicCreateResponseJson
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -141,7 +142,7 @@ class FeedbackViewModelTest {
             vm.send("Hi", "hello", "")
             awaitChildren(coroutineContext[Job]!!)
             assertIs<FeedbackState.Idle>(vm.state.value)
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
         }
 
     @Test

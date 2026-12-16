@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
+import com.myhobbyislearning.fibersocial.testing.RequestRecorder
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import io.ktor.client.engine.mock.MockEngine
@@ -29,7 +31,7 @@ class GroupActivityApiTest {
     ) = respond(body, status, headersOf("Content-Type", ContentType.Text.Html.toString()))
 
     /** Captures the URL of the last request the client made. */
-    private fun capturingClient(body: String, captured: MutableList<Url>) =
+    private fun capturingClient(body: String, captured: RequestRecorder<Url>) =
         htmlClient(
             MockEngine { request ->
                 captured += request.url
@@ -45,7 +47,7 @@ class GroupActivityApiTest {
         // last chose on the Ravelry WEBSITE — sticky server-side, invisible in the URL — so
         // requesting it would silently inherit a browser preference and could drop seven of
         // the eight activity types with nothing indicating anything was missing.
-        val urls = mutableListOf<Url>()
+        val urls = requestRecorder<Url>()
         capturingClient(GROUP_ACTIVITY_PAGE_HTML, urls)
             .getGroupActivityPage("example-fiber-circle", page = 1)
 
@@ -58,7 +60,7 @@ class GroupActivityApiTest {
     fun `asks for all eight activity types`() = runTest {
         // An omitted type is content silently gone, so this is not a preference — it is
         // the difference between showing a member's feed and showing part of it.
-        val urls = mutableListOf<Url>()
+        val urls = requestRecorder<Url>()
         capturingClient(GROUP_ACTIVITY_PAGE_HTML, urls).getGroupActivityPage("g", page = 1)
 
         val params = urls.single().parameters
@@ -67,7 +69,7 @@ class GroupActivityApiTest {
 
     @Test
     fun `passes the page number through`() = runTest {
-        val urls = mutableListOf<Url>()
+        val urls = requestRecorder<Url>()
         capturingClient(GROUP_ACTIVITY_PAGE_HTML, urls).getGroupActivityPage("g", page = 7)
         assertEquals("7", urls.single().parameters["page"])
     }

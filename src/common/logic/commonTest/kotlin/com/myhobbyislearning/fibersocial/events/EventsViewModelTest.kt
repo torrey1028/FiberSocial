@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.feed.nullMessageApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -124,7 +125,7 @@ class EventsViewModelTest {
         // Loading, not Error: the app is about to navigate to login, so an error
         // flash would be misleading (matches FeedViewModel/TopicDetailViewModel).
         assertIs<EventsState.Loading>(vm.state.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     private suspend fun kotlinx.coroutines.CoroutineScope.loadedVm(): EventsViewModel {

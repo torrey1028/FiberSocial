@@ -1,7 +1,9 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -105,14 +107,14 @@ class GroupSearchViewModelTest {
 
     @Test
     fun `typing searches once the debounce elapses`() = runTest(UnconfinedTestDispatcher()) {
-        var calls = 0
+        val calls = RequestCounter()
         val vm = viewModel(this) {
-            calls++
+            calls.increment()
             searchJson(groupJson(2, "Sock Knitters", "sock-knitters"))
         }
         vm.onQueryChanged("sock")
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(1, calls)
+        assertEquals(1, calls.count)
         val state = vm.state.value as GroupSearchState.Loaded
         assertEquals("sock", state.query)
         assertEquals("Sock Knitters", state.groups.single().name)
@@ -122,9 +124,9 @@ class GroupSearchViewModelTest {
     fun `a burst of keystrokes costs one request for the final query`() = runTest(UnconfinedTestDispatcher()) {
         // Without the debounce this is one request per letter, and the responses can land
         // out of order — the whole reason onQueryChanged cancels the pending search.
-        var calls = 0
+        val calls = RequestCounter()
         val vm = viewModel(this) {
-            calls++
+            calls.increment()
             searchJson(groupJson(3, "Socks", "socks"))
         }
         vm.onQueryChanged("s")
@@ -132,7 +134,7 @@ class GroupSearchViewModelTest {
         vm.onQueryChanged("soc")
         vm.onQueryChanged("sock")
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(1, calls)
+        assertEquals(1, calls.count)
         assertEquals("sock", (vm.state.value as GroupSearchState.Loaded).query)
     }
 
@@ -170,16 +172,16 @@ class GroupSearchViewModelTest {
 
     @Test
     fun `loadMore is ignored when there is no further page`() = runTest(UnconfinedTestDispatcher()) {
-        var calls = 0
+        val calls = RequestCounter()
         val vm = viewModel(this) {
-            calls++
+            calls.increment()
             searchJson(groupJson(5, "Only Page", "only-page"), page = 1, pageCount = 1)
         }
         vm.start()
         awaitChildren(coroutineContext[Job]!!)
         vm.loadMore()
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(1, calls)
+        assertEquals(1, calls.count)
     }
 
     @Test
@@ -200,11 +202,11 @@ class GroupSearchViewModelTest {
 
     @Test
     fun `joining marks the group joined and tells the host membership changed`() = runTest(UnconfinedTestDispatcher()) {
-        var refreshed = 0
+        val refreshed = RequestCounter()
         val vm = joinableViewModel(
             this,
             searchBody = searchJson(groupJson(7, "Join Me", "join-me")),
-            onGroupsChanged = { refreshed++ },
+            onGroupsChanged = { refreshed.increment() },
         )
         vm.start()
         awaitChildren(coroutineContext[Job]!!)
@@ -214,7 +216,7 @@ class GroupSearchViewModelTest {
         awaitChildren(coroutineContext[Job]!!)
         assertTrue("join-me" in vm.joinedPermalinks.value)
         assertNull(vm.joiningPermalink.value)
-        assertEquals(1, refreshed)
+        assertEquals(1, refreshed.count)
         assertNull(vm.joinError.value)
     }
 
@@ -242,11 +244,11 @@ class GroupSearchViewModelTest {
 
     @Test
     fun `a second join of the same group is ignored`() = runTest(UnconfinedTestDispatcher()) {
-        var joins = 0
+        val joins = RequestCounter()
         val vm = joinableViewModel(
             this,
             searchBody = searchJson(groupJson(9, "Once", "once")),
-            onJoinPost = { joins++ },
+            onJoinPost = { joins.increment() },
         )
         vm.start()
         awaitChildren(coroutineContext[Job]!!)
@@ -255,7 +257,7 @@ class GroupSearchViewModelTest {
         awaitChildren(coroutineContext[Job]!!)
         vm.join(group)
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(1, joins)
+        assertEquals(1, joins.count)
     }
 
     @Test
@@ -273,16 +275,16 @@ class GroupSearchViewModelTest {
     fun `start is a no-op once a search has already run`() = runTest(UnconfinedTestDispatcher()) {
         // The screen calls start() on every entry; re-fetching what is already on screen
         // each time the user backs out of a group and returns would be pure waste.
-        var calls = 0
+        val calls = RequestCounter()
         val vm = viewModel(this) {
-            calls++
+            calls.increment()
             searchJson(groupJson(10, "Once Only", "once-only"))
         }
         vm.start()
         awaitChildren(coroutineContext[Job]!!)
         vm.start()
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(1, calls)
+        assertEquals(1, calls.count)
     }
 
     @Test
@@ -318,10 +320,10 @@ class GroupSearchViewModelTest {
     @Test
     fun `a failed loadMore clears the spinner and keeps the results`() =
         runTest(UnconfinedTestDispatcher()) {
-            var calls = 0
+            val calls = RequestCounter()
             val vm = viewModel(this) {
-                calls++
-                if (calls > 1) throw RuntimeException("page 2 boom")
+                calls.increment()
+                if (calls.count > 1) throw RuntimeException("page 2 boom")
                 searchJson(groupJson(12, "First", "first"), page = 1, pageCount = 2)
             }
             vm.start()
@@ -342,7 +344,7 @@ class GroupSearchViewModelTest {
         // has already run by the time the second tap arrives, the guard sees null, and the
         // second join proceeds — joins == 2. That is scheduling, not behaviour, and it is
         // what failed on CI while passing locally 8/8.
-        var joins = 0
+        val joins = RequestCounter()
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         val vm = joinableViewModel(
             this,
@@ -350,7 +352,7 @@ class GroupSearchViewModelTest {
                 groupJson(13, "One", "one"),
                 groupJson(14, "Two", "two"),
             ),
-            onJoinPost = { joins++ },
+            onJoinPost = { joins.increment() },
             joinGate = gate,
         )
         vm.start()
@@ -367,7 +369,7 @@ class GroupSearchViewModelTest {
         awaitChildren(coroutineContext[Job]!!)
         // The second tap was dropped — joining two groups from one gesture is never what
         // the user meant.
-        assertEquals(1, joins)
+        assertEquals(1, joins.count)
         assertEquals(setOf(groups[0].permalink), vm.joinedPermalinks.value)
     }
 
@@ -440,6 +442,6 @@ class GroupSearchViewModelTest {
             vm.start()
             awaitChildren(coroutineContext[Job]!!)
 
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
         }
 }

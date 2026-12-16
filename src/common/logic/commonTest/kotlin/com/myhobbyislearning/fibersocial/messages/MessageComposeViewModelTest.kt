@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
@@ -194,7 +195,7 @@ class MessageComposeViewModelTest {
             vm.searchRecipients("yarn")
             awaitChildren(coroutineContext[Job]!!)
 
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
             assertEquals(RecipientSearchState.Idle, vm.recipientSearch.value)
         }
 
@@ -630,7 +631,7 @@ class MessageComposeViewModelTest {
             vm.sendNewMessage("yarnbarn", "Hello", "Want to swap yarn?")
             awaitChildren(coroutineContext[Job]!!)
 
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
             assertEquals(SendMessageState.Idle, vm.sendState.value)
         }
 
