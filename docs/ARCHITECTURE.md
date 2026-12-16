@@ -71,8 +71,11 @@ cards and for full topics.
 **One function turns inlines into plain text:** `List<Inline>.toPlainText()`
 (`feed/html/PlainText.kt`). `previewInlines()` shortens a `PostDocument` to a styled
 run, and `messagePreviewText()` (message rows and message notifications) composes it
-with `toPlainText()`. Do not write a second flattener. The `when` over `Inline` has no
-`else`, so a new variant is a compile error in the one place that must handle it.
+with `toPlainText()`. Do not write a second flattener. `previewInlines()` runs first on every
+preview path, so a change to how `HardBreak`, inline emoji or photos flatten goes in both
+`previewInlines()` and `toPlainText()`. A new `Inline` variant is a compile error in
+`toPlainText()`, but it must also be handled in `PreviewCollector.transform`, `PostBody`'s
+builder and `substituteEmoji`.
 
 ## Feature flags
 

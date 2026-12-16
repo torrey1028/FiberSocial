@@ -325,6 +325,20 @@ class MessageNotificationPlannerTest {
         assertEquals(140, preview.length)
         assertTrue(preview.endsWith("…"))
     }
+
+    @Test
+    fun `a long body with blank lines still ends with an ellipsis`() {
+        val html = "<p>" + (1..30).joinToString("<br />\n<br />\n") { "Line $it ok." } + "</p>"
+        val plan = MessageNotificationPlanner.plan(
+            knownMessages = seeded(10L),
+            inboxMessages = listOf(message(11L, contentHtml = html)),
+            currentUsername = ME,
+            nowMs = NOW_MS,
+        )
+        val preview = plan.notifications.single().preview
+        assertEquals(140, preview.length)
+        assertTrue(preview.endsWith("…"))
+    }
 }
 
 class NotificationStateMessagesTest {

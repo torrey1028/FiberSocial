@@ -27,7 +27,7 @@ Read the changed files in full where a finding needs surrounding context — the
 ### (a) A second plain-text flattener — HIGHEST RISK
 `fun List<Inline>.toPlainText()` in `src/common/logic/commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/html/PlainText.kt` is the ONLY place that turns inlines into a `String`. `previewInlines()` (`PreviewInlines.kt`) shortens a document to a styled run; `messagePreviewText()` composes it with `toPlainText()`.
 
-Flag any new `Inline`-to-`String` walker, any regex tag-strip or hand-rolled entity decode used for a preview or notification, and any change to a node's flatten policy that is not made in `toPlainText()` with a matching case in `PlainTextTest.kt`. See the `feed-rendering` skill.
+Flag any new `Inline`-to-`String` walker, any regex tag-strip or hand-rolled entity decode used for a preview or notification, and any change to a node's flatten policy (HardBreak, inline emoji, photos) that is not made in BOTH `previewInlines()` and `toPlainText()`, with matching cases in `PreviewInlinesTest.kt` and `PlainTextTest.kt`. `previewInlines()` runs first on every preview path. See the `feed-rendering` skill.
 
 ### (b) Ravelry sort using plain `created` where newest-first is intended
 Ravelry sort params are ascending by default; a **trailing `_` reverses to descending**. "Newest first" REQUIRES `created_`; plain `created` silently buries recent items.

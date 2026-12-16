@@ -253,6 +253,8 @@ private const val PREVIEW_MAX_CHARS = 140
  */
 private fun previewOf(message: Message): String {
     // `content` is write-only on Ravelry's API; reads carry only `content_html` (#366).
-    val text = messagePreviewText(message.contentHtml)
+    // No read limit: collapsing whitespace can shrink the text below the budget, and a limit
+    // applied before the collapse could cut the text without an ellipsis.
+    val text = messagePreviewText(message.contentHtml, maxLength = Int.MAX_VALUE)
     return if (text.length <= PREVIEW_MAX_CHARS) text else text.take(PREVIEW_MAX_CHARS - 1).trimEnd() + "…"
 }

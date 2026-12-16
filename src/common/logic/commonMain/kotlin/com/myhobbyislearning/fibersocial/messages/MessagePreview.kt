@@ -5,13 +5,16 @@ import com.myhobbyislearning.fibersocial.feed.html.toPlainText
 import com.myhobbyislearning.fibersocial.feed.html.previewInlines
 
 /**
- * How many characters of body text a conversation row's preview asks for. The row renders
- * one ellipsized line, so this only bounds how much text is parsed and flattened — a few
- * dozen visible characters plus slack for whitespace collapsing.
+ * The default number of characters of body text a conversation row's preview asks for. The
+ * row renders one ellipsized line, so this only bounds how much text is parsed and
+ * flattened. The limit counts characters BEFORE whitespace collapse, so a caller that must
+ * know whether the collapsed text is longer than its own limit (a notification) passes
+ * [Int.MAX_VALUE] and truncates after the collapse.
  */
 private const val MESSAGE_PREVIEW_MAX_LENGTH = 160
 
-private val WHITESPACE_RUN = Regex("\\s+")
+// U+00A0 is what `&nbsp;` decodes to. `\s` does not match it on the JVM, so list it here.
+private val WHITESPACE_RUN = Regex("[\\s\u00A0]+")
 
 /**
  * Flattens a message body ([Message.contentHtml]) to the single line of plain text a
@@ -38,11 +41,12 @@ private val WHITESPACE_RUN = Regex("\\s+")
  *   — the list endpoint's `list` shape omits it; `output_format=full` supplies it (see
  *   `RavelryApiClient.getMessages`).
  *   A row with no preview is a degraded row, never a broken one.
+ * @param maxLength how many characters of body text to read before whitespace collapse.
  */
-fun messagePreviewText(contentHtml: String?): String {
+fun messagePreviewText(contentHtml: String?, maxLength: Int = MESSAGE_PREVIEW_MAX_LENGTH): String {
     if (contentHtml.isNullOrBlank()) return ""
     val document = HtmlPostParser.parse(contentHtml)
-    return document.previewInlines(MESSAGE_PREVIEW_MAX_LENGTH).toPlainText()
+    return document.previewInlines(maxLength).toPlainText()
         .replace(WHITESPACE_RUN, " ")
         .trim()
 }

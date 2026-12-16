@@ -96,8 +96,11 @@ the app and the notification show the same text (entities such as `&#39;` decode
 | `HardBreak` | one space |
 
 **Rule:** do not write another `Inline`-to-`String` walker or a regex tag-strip. Call `toPlainText()`.
-Its `when` has no `else`, so a new `Inline` variant is a compile error there. A change to how a node
-flattens goes in that one function, with a case in `PlainTextTest`.
+`previewInlines()` runs first on every preview path, so it also decides what `HardBreak`, inline
+emoji and photos become. A change to that flatten policy goes in BOTH `previewInlines()` and
+`toPlainText()`, with cases in `PreviewInlinesTest` and `PlainTextTest`. A new `Inline` variant is a
+compile error in `toPlainText()` (its `when` has no `else`); also handle it in `PreviewCollector.transform`,
+`PostBody`'s builder and `substituteEmoji`.
 
 ```bash
 cd src/platform/android
