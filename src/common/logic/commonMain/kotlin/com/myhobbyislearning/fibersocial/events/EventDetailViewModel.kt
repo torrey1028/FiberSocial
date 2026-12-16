@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
+
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
@@ -46,7 +48,7 @@ class EventDetailViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
     private val onAttendanceChanged: (() -> Unit)? = null,
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<EventDetailState>(EventDetailState.Loading)
     private val sessionExpirySignal = SessionExpirySignal()
 
@@ -114,6 +116,16 @@ class EventDetailViewModel(
             // older result would show the wrong event while RSVP targets loadedPermalink.
             if (loadId == detailLoadId) _state.value = result
         }
+    }
+
+    /** Forgets the loaded event. Bumping both tokens makes a fetch in flight drop its result. */
+    override fun resetSession() {
+        detailLoadId++
+        attendeesFetchId++
+        loadedPermalink = null
+        _state.value = EventDetailState.Loading
+        _attendees.value = null
+        sessionExpirySignal.drain()
     }
 
     /** Monotonic token: only the newest detail fetch may publish its result. */

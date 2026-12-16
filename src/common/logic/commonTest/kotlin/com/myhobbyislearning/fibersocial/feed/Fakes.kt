@@ -146,7 +146,7 @@ fun nullMessageApiClient(storage: TokenStorage = FakeFeedTokenStorage()): Ravelr
 }
 
 // Minimal fixture JSONs shared across test classes
-const val CURRENT_USER_JSON = """{"user":{"username":"yarnie","small_photo_url":"https://example.com/a.jpg"}}"""
+const val CURRENT_USER_JSON = """{"user":{"id":42,"username":"yarnie","small_photo_url":"https://example.com/a.jpg"}}"""
 const val GROUPS_JSON = """{"groups":[{"id":10,"name":"KAL Hub","permalink":"kal-hub","forum_id":42}]}"""
 const val MEMBERSHIPS_HTML = """<html><body>
 <a href="https://www.ravelry.com/groups/kal-hub">KAL Hub</a>

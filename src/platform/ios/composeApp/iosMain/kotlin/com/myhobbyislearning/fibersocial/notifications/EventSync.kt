@@ -67,6 +67,13 @@ object EventSync {
         }
     }
 
+    /** Stops the sync in flight and withdraws the background-refresh request. */
+    fun cancelAll() {
+        inFlight?.cancel()
+        inFlight = null
+        BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(REFRESH_TASK_IDENTIFIER)
+    }
+
     /** One sync cycle; returns false on failure. Skips (successfully) when logged out. */
     private suspend fun syncNow(): Boolean {
         println("FiberSocial: EventSync starting")

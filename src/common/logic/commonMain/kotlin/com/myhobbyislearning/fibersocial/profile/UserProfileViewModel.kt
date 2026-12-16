@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.profile
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
@@ -79,7 +80,7 @@ sealed class UserProfileState {
 class UserProfileViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<UserProfileState>(UserProfileState.Hidden)
     private val sessionExpirySignal = SessionExpirySignal()
 
@@ -156,6 +157,11 @@ class UserProfileViewModel(
     fun retry() {
         val current = _state.value
         if (current is UserProfileState.Error) open(current.username)
+    }
+
+    override fun resetSession() {
+        dismiss()
+        sessionExpirySignal.drain()
     }
 
     /** Closes the page. In-flight loads are ignored when they land. */

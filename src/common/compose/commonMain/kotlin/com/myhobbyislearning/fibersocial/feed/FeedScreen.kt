@@ -445,6 +445,9 @@ fun FeedScreen(
     // no host wires blockedUsersStore in previews/tests, hence the empty fallback State.
     val blockedUsernames by blockedUsersStore?.blockedUsernames?.collectAsState()
         ?: remember { mutableStateOf(emptySet<String>()) }
+    // The blocked list belongs to the signed-in account. The account is selected by
+    // FeedViewModel (onUserKnown) before the feed state is published, not here: an effect
+    // runs after the first frame, which would draw the feed once without the filter.
     // Same shape for the group subscriptions (issue #510) — collected, not read once, so
     // the subscribe control reflects a tap immediately.
     val subscribedGroupIds by subscribedGroupsStore?.subscribedGroupIds?.collectAsState()

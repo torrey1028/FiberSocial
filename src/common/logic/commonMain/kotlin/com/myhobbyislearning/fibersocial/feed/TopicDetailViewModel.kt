@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
+
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
@@ -161,7 +163,7 @@ data class ScrollPosition(val index: Int, val offset: Int) {
 class TopicDetailViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<TopicDetailState>(TopicDetailState.Loading)
     private val sessionExpirySignal = SessionExpirySignal()
     private val _topicDeleted = Channel<Unit>(Channel.BUFFERED)
@@ -434,6 +436,23 @@ class TopicDetailViewModel(
      * dialog was opened in the meantime, from clobbering that post's state instead.
      */
     private var reportRequestGeneration = 0
+
+    /**
+     * Forgets the open topic and every composer state. Bumping both generations makes a
+     * send, an edit, a delete or a report fetch that is still in flight drop its result.
+     */
+    override fun resetSession() {
+        topicGeneration++
+        reportRequestGeneration++
+        loadedTopicId = null
+        scrollPositions.clear()
+        _state.value = TopicDetailState.Loading
+        _replyState.value = ReplyState.Idle
+        _editState.value = EditState.Idle
+        _deleteState.value = DeleteState.Idle
+        _reportState.value = ReportState.Idle
+        sessionExpirySignal.drain()
+    }
 
     /** The topic [load] most recently targeted; distinguishes a new topic from a refresh. */
     private var loadedTopicId: Long? = null

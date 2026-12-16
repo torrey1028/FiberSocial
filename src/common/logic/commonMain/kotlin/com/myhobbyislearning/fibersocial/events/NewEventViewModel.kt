@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
@@ -64,9 +65,12 @@ class NewEventViewModel(
     private val scope: CoroutineScope,
     private val notificationStateStore: NotificationStateStore? = null,
     private val nowEpochMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<NewEventState>(NewEventState.Loading)
     private val sessionExpirySignal = SessionExpirySignal()
+
+    /** Counts account resets. A request that started before a reset is dropped when it ends. */
+    private var sessionGeneration = 0
 
     /** Observable composer state. */
     val state: StateFlow<NewEventState> = _state.asStateFlow()
@@ -87,13 +91,15 @@ class NewEventViewModel(
     fun loadForm(groupId: Long) {
         _state.value = NewEventState.Loading
         _states.value = emptyList()
+        val generation = sessionGeneration
         scope.launch {
             AppLog.d("NewEventViewModel.loadForm($groupId)")
-            _state.value = try {
+            val result = try {
                 NewEventState.Ready(apiClient.getNewEventForm(groupId))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("NewEventViewModel.loadForm session expired")
                 sessionExpirySignal.signal()
                 NewEventState.Loading
@@ -101,6 +107,8 @@ class NewEventViewModel(
                 AppLog.error("NewEventViewModel.loadForm failed", e)
                 NewEventState.LoadError(e.message ?: "Couldn't load the new event form")
             }
+            if (generation != sessionGeneration) return@launch
+            _state.value = result
         }
     }
 
@@ -119,16 +127,19 @@ class NewEventViewModel(
         // The states endpoint needs the form's CSRF token (see getStatesForCountry);
         // states are only loadable once the form context is.
         val form = (_state.value as? NewEventState.Ready)?.form ?: return
+        val generation = sessionGeneration
         scope.launch {
-            _states.value = try {
+            val result = try {
                 apiClient.getStatesForCountry(countryId, form.authenticityToken)
-                    .also { stateCache[countryId] = it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 AppLog.error("NewEventViewModel.loadStates($countryId) failed", e)
-                emptyList()
+                null
             }
+            if (generation != sessionGeneration) return@launch
+            if (result != null) stateCache[countryId] = result
+            _states.value = result ?: emptyList()
         }
     }
 
@@ -137,19 +148,23 @@ class NewEventViewModel(
         val ready = _state.value as? NewEventState.Ready ?: return
         if (ready.sending) return
         _state.value = ready.copy(sending = true, error = null)
+        val generation = sessionGeneration
         scope.launch {
-            _state.value = try {
+            val result = try {
                 val permalink = apiClient.createEvent(ready.form, input)
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("NewEventViewModel created event $permalink")
                 markEventKnown(permalink)
                 NewEventState.Created(permalink)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("NewEventViewModel.create session expired")
                 sessionExpirySignal.signal()
                 ready.copy(sending = false)
             } catch (e: EventVenueException) {
+                if (generation != sessionGeneration) return@launch
                 // The event exists — landing back on the form would invite a duplicate
                 // submission, so navigate into it but carry the warning along.
                 AppLog.error("NewEventViewModel.create venue step failed", e)
@@ -159,6 +174,8 @@ class NewEventViewModel(
                 AppLog.error("NewEventViewModel.create failed", e)
                 ready.copy(sending = false, error = e.message ?: "Failed to create event")
             }
+            if (generation != sessionGeneration) return@launch
+            _state.value = result
         }
     }
 
@@ -194,5 +211,18 @@ class NewEventViewModel(
         if (current is NewEventState.Ready && current.sending) return
         _state.value = NewEventState.Loading
         _states.value = emptyList()
+    }
+
+    /**
+     * Unlike [reset], also drops a request that is still in flight, and the state cache.
+     * The request itself is not cancelled. Its result is ignored, and a late event is not
+     * written to the notification state.
+     */
+    override fun resetSession() {
+        sessionGeneration++
+        sessionExpirySignal.drain()
+        _state.value = NewEventState.Loading
+        _states.value = emptyList()
+        stateCache.clear()
     }
 }

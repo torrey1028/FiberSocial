@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.AccountDataStore
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -11,7 +12,7 @@ private val json = Json { ignoreUnknownKeys = true }
  * as Android's `AndroidGroupLastViewedStore`, over the platform store instead of
  * `SharedPreferences`.
  */
-class KeyValueGroupLastViewedStore(private val store: KeyValueStore) : GroupLastViewedStore {
+class KeyValueGroupLastViewedStore(private val store: KeyValueStore) : GroupLastViewedStore, AccountDataStore {
 
     override suspend fun load(): Map<Long, Long>? {
         val raw = store.getString(KEY) ?: return null
@@ -20,6 +21,10 @@ class KeyValueGroupLastViewedStore(private val store: KeyValueStore) : GroupLast
 
     override suspend fun save(lastViewed: Map<Long, Long>) {
         store.putString(KEY, json.encodeToString(lastViewed))
+    }
+
+    override suspend fun clearAccountData() {
+        store.remove(KEY)
     }
 
     private companion object {

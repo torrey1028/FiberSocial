@@ -40,7 +40,6 @@ import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.notifications.EventNotifier
 import com.myhobbyislearning.fibersocial.notifications.toDeepLink
 import com.myhobbyislearning.fibersocial.notifications.EventSyncWorker
-import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueSubscribedGroupsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationSettingsStore
@@ -51,7 +50,6 @@ import com.myhobbyislearning.fibersocial.settings.TermsAcceptance
 import com.myhobbyislearning.fibersocial.settings.ThemeMode
 import com.myhobbyislearning.fibersocial.settings.ThemeSettings
 import com.myhobbyislearning.fibersocial.settings.shouldShowTermsGate
-import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.LAST_DESTINATION_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_SETTINGS_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_STATE_PREFS_NAME
@@ -229,17 +227,10 @@ class MainActivity : ComponentActivity() {
                                     plainKeyValueStore(this@MainActivity, NOTIFICATION_STATE_PREFS_NAME),
                                 )
                             }
-                            // Local blocked-users list (issue #410). remember, not
-                            // rememberSaveable — the store is a plain object wrapping a
-                            // SharedPreferences handle, not serializable state; its own
-                            // backing prefs file is what survives process death, and load()
-                            // below repopulates blockedUsernames from it on the fresh instance
-                            // a recreation produces.
-                            val blockedUsersStore = remember {
-                                KeyValueBlockedUsersStore(
-                                    plainKeyValueStore(this@MainActivity, BLOCKED_USERS_PREFS_NAME),
-                                )
-                            }
+                            // Local blocked-users list (issue #410). The one instance of the view
+                            // model: the feed selects the account of this store before it shows
+                            // the feed, and the session reset detaches the same object.
+                            val blockedUsersStore = feedVm.blockedUsersStore
                             // Last viewed feed destination (issue #381): FeedScreen reads
                             // and writes the Messages leg; FeedAndroidViewModel wraps the
                             // same prefs file for the group / My Posts legs.
@@ -261,12 +252,12 @@ class MainActivity : ComponentActivity() {
                             // LoginScreen flash between the state change and the WebView appearing.
                             LaunchedEffect(feedVm) {
                                 feedVm.sessionExpired.collect {
-                                    // Dismiss the ViewModel-held overlays so they can't
-                                    // survive re-login into a different account's session.
-                                    feedVm.projectPage.dismiss()
-                                    feedVm.userProfile.dismiss()
-                                    showWebView = true
-                                    authVm.auth.logout()
+                                    // The same reset as an explicit logout: nothing of this
+                                    // account may survive re-login into another one.
+                                    feedVm.sessionEnd.onSessionExpired(
+                                showLogin = { showWebView = true },
+                                logout = { authVm.auth.logout() },
+                            )
                                 }
                             }
                             val pendingDeepLink by deepLink.collectAsState()
@@ -279,11 +270,8 @@ class MainActivity : ComponentActivity() {
                             FeedScreen(
                                 viewModel = feedVm,
                                 // Reset first: the ViewModel outlives the session, and a
-                                // different account logging in next must not see this one's feed.
-                                onLogout = {
-                                    feedVm.reset()
-                                    authVm.auth.logout()
-                                },
+                                // different account logging in next must not see this one's data.
+                                onLogout = { feedVm.sessionEnd.onExplicitLogout { authVm.auth.logout() } },
                                 deepLink = pendingDeepLink,
                                 onDeepLinkConsumed = { deepLink.value = null },
                                 themeMode = themeMode,

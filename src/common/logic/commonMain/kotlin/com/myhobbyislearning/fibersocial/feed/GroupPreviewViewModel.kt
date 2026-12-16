@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
@@ -56,7 +57,7 @@ class GroupPreviewViewModel(
     private val repository: FeedRepository,
     private val scope: CoroutineScope,
     private val sessionExpirySignal: SessionExpirySignal = SessionExpirySignal(),
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<GroupPreviewState>(GroupPreviewState.Hidden)
 
     /** Observable preview state. */
@@ -152,6 +153,11 @@ class GroupPreviewViewModel(
                 _state.value = current.copy(loadingMore = false)
             }
         }
+    }
+
+    override fun resetSession() {
+        close()
+        sessionExpirySignal.drain()
     }
 
     /** Closes the preview. */

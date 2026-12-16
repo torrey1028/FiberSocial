@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.moderation
 
+import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import kotlinx.coroutines.coroutineScope
@@ -152,6 +153,102 @@ class ContainsUsernameTest {
     @Test
     fun `containsUsername is true for an exact match`() {
         assertTrue(setOf("someone").containsUsername("someone"))
+    }
+
+    @Test
+    fun `each account has its own list and a logout keeps every list`() = runTest {
+        val backing = FakeKeyValueStore()
+        val store = KeyValueBlockedUsersStore(backing)
+
+        store.selectAccount("Alice")
+        store.block("x")
+        store.detachAccount()
+        assertEquals(emptySet(), store.blockedUsernames.value)
+
+        // B logs in: A's block is not applied to B.
+        store.selectAccount("bob")
+        assertEquals(emptySet(), store.blockedUsernames.value)
+        store.block("y")
+        store.detachAccount()
+
+        // A logs in again: the block is back, B's block is not.
+        store.selectAccount("ALICE")
+        assertEquals(setOf("x"), store.blockedUsernames.value)
+    }
+
+    @Test
+    fun `a rename does not orphan the list when the account is keyed by the user id`() = runTest {
+        val store = KeyValueBlockedUsersStore(FakeKeyValueStore())
+        val before = RavelryUser(username = "OldName", id = 7L)
+        val renamed = RavelryUser(username = "NewName", id = 7L)
+
+        store.selectAccount(before.accountKey)
+        store.block("x")
+        store.detachAccount()
+        store.selectAccount(renamed.accountKey)
+
+        assertEquals(setOf("x"), store.blockedUsernames.value)
+    }
+
+    @Test
+    fun `the account key is the id and falls back to the lowercased username`() {
+        assertEquals("7", RavelryUser(username = "Alice", id = 7L).accountKey)
+        assertEquals("alice", RavelryUser(username = "Alice").accountKey)
+    }
+
+    @Test
+    fun `load shows the list of the account that was selected last`() = runTest {
+        val backing = FakeKeyValueStore()
+        KeyValueBlockedUsersStore(backing).run {
+            selectAccount("alice")
+            block("x")
+        }
+
+        val later = KeyValueBlockedUsersStore(backing)
+        later.load()
+        assertEquals(setOf("x"), later.blockedUsernames.value)
+
+        later.detachAccount()
+        val afterLogout = KeyValueBlockedUsersStore(backing)
+        afterLogout.load()
+        assertEquals(emptySet(), afterLogout.blockedUsernames.value)
+    }
+
+    @Test
+    fun `a list from before the update goes to the first account that signs in and to no other`() = runTest {
+        val backing = FakeKeyValueStore()
+        // The old version stored one list without an account.
+        KeyValueBlockedUsersStore(backing).block("old-block")
+
+        val store = KeyValueBlockedUsersStore(backing)
+        store.load()
+        assertEquals(setOf("old-block"), store.blockedUsernames.value)
+
+        store.selectAccount("Alice")
+        assertEquals(setOf("old-block"), store.blockedUsernames.value)
+        store.detachAccount()
+        store.selectAccount("bob")
+        assertEquals(emptySet(), store.blockedUsernames.value)
+        store.detachAccount()
+        store.selectAccount("alice")
+        assertEquals(setOf("old-block"), store.blockedUsernames.value)
+    }
+
+    @Test
+    fun `a list from before the update is merged into an account list that already exists`() = runTest {
+        val backing = FakeKeyValueStore()
+        KeyValueBlockedUsersStore(backing).run {
+            selectAccount("alice")
+            block("new")
+            detachAccount()
+        }
+        // An old list appears again (for example a restored backup).
+        backing.putString("blocked_usernames", "[\"Old\",\"NEW\"]")
+
+        val store = KeyValueBlockedUsersStore(backing)
+        store.selectAccount("alice")
+
+        assertEquals(setOf("new", "Old"), store.blockedUsernames.value)
     }
 
     @Test
