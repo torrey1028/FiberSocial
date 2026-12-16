@@ -19,6 +19,9 @@ internal class SourceRoots(private val repoRoot: File, private val roots: Map<St
             .mapValues { File(repoRoot, it.value) }
 
     companion object {
+        /** Every key of the file. */
+        fun keys(project: Project): Set<String> = load(project).roots.keys
+
         fun load(project: Project): SourceRoots {
             val file = project.rootProject.file("gradle/source-roots.properties")
             val props = Properties().also { p -> file.inputStream().use { p.load(it) } }
@@ -26,6 +29,29 @@ internal class SourceRoots(private val repoRoot: File, private val roots: Map<St
             val repoRoot = project.rootProject.projectDir.resolve("../../..").canonicalFile
             return SourceRoots(repoRoot, props.stringPropertyNames().associateWith { props.getProperty(it) })
         }
+    }
+}
+
+/**
+ * Fail for a key whose module prefix is no module that reads the file. Such a key is read by
+ * nobody, so its source set would silently lose its root. A reader is a module with the
+ * `fiberSocial` extension (`fibersocial.kmp-library`) or the Android app module.
+ * Runs once per build, from the first multiplatform module that asks.
+ */
+private fun checkModulePrefixes(project: Project) {
+    val root = project.rootProject
+    if (root.extensions.extraProperties.has("fiberSocialPrefixesChecked")) return
+    root.extensions.extraProperties["fiberSocialPrefixesChecked"] = true
+    val readers = root.subprojects
+        .filter { it.extensions.findByName("fiberSocial") != null || it.pluginManager.hasPlugin("com.android.application") }
+        .map { it.name }.toSet()
+    val bad = SourceRoots.keys(project).filter { it.substringBefore('.') !in readers }
+    if (bad.isNotEmpty()) {
+        throw GradleException(
+            "gradle/source-roots.properties has ${bad.joinToString()}, but no module reads a key with " +
+                "that prefix. Known modules: ${readers.sorted().joinToString()}. " +
+                "Check the spelling of the key prefix.",
+        )
     }
 }
 
@@ -91,12 +117,15 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
                 // late, so check once every project is evaluated.
                 gradle.projectsEvaluated {
                     val used = targets.flatMap { it.compilations }.flatMap { it.allKotlinSourceSets }.map { it.name }.toSet()
-                    roots.keys.firstOrNull { it !in used }?.let { key ->
+                    val unused = roots.keys.filter { it !in used }
+                    if (unused.isNotEmpty()) {
                         throw GradleException(
-                            "gradle/source-roots.properties lists $module.$key, but no compilation of $path " +
-                                "uses a source set named $key. Check the spelling of the key.",
+                            "gradle/source-roots.properties lists ${unused.joinToString { "$module.$it" }}, " +
+                                "but no compilation of $path uses a source set with that name. " +
+                                "Check the spelling of the key.",
                         )
                     }
+                    checkModulePrefixes(target)
                 }
             }
         }
