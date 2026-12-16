@@ -7,34 +7,35 @@ REPO_ROOT="$(cd "$COMMON_DIR/../.." && pwd)"
 # baseline fetch below deliberately swallows stderr.
 REPO="torrey1028/FiberSocial"
 
-# The report tasks depend on :common:jvmTest / :common:testDebugUnitTest, so
-# this runs the same tests as before and additionally produces Jacoco reports.
+# The JVM report task depends on :common:jvmTest, so this runs those tests and
+# produces the Jacoco report that the coverage gate reads. The Android unit
+# tests run the same commonTest suite on the Android target; they are run here
+# too, but only the JVM report is gated (the same split CI uses).
 cd "$COMMON_DIR/../platform/android"
-./gradlew :common:jvmCoverageReport :common:createDebugUnitTestCoverageReport
+./gradlew :common:jvmCoverageReport :common:testDebugUnitTest
 
 JVM_REPORT="$COMMON_DIR/logic/build/reports/jacoco/jvmCoverageReport/report.xml"
-ANDROID_REPORT="$COMMON_DIR/logic/build/reports/coverage/test/debug/report.xml"
 
+# The coverage gate cannot run without python3. Failing here (rather than
+# exiting 0) keeps a missing interpreter from passing the gate unchecked.
 if ! command -v python3 >/dev/null 2>&1; then
-    echo "WARNING: python3 not found — skipping coverage summary." >&2
-    exit 0
+    echo "ERROR: python3 not found — the coverage gate cannot run." >&2
+    exit 1
 fi
 
-for report in "$JVM_REPORT" "$ANDROID_REPORT"; do
-    if [ ! -f "$report" ]; then
-        echo "ERROR: expected coverage report not found: $report" >&2
-        echo "       (did a Gradle/AGP upgrade move the report output?)" >&2
-        exit 1
-    fi
-done
+if [ ! -f "$JVM_REPORT" ]; then
+    echo "ERROR: expected coverage report not found: $JVM_REPORT" >&2
+    echo "       (did a Gradle/AGP upgrade move the report output?)" >&2
+    exit 1
+fi
 
-# Fetch the coverage baselines CI compares against (published by the latest
+# Fetch the coverage baseline CI compares against (published by the latest
 # successful main-branch run of tests.yml). Downloads are cached per run ID —
 # the baseline only changes when a new main run succeeds. Skipped when gh is
-# unavailable/unauthenticated/offline or the artifacts don't exist yet.
+# unavailable/unauthenticated/offline or the artifact doesn't exist yet; the
+# absolute coverage floor is still checked then.
 BASELINE_DIR="$COMMON_DIR/logic/build/coverage-baseline"
 JVM_BASELINE=""
-ANDROID_BASELINE=""
 if command -v gh >/dev/null 2>&1; then
     LATEST=$(gh run list --repo "$REPO" --branch main --workflow tests.yml --status success \
         --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null || true)
@@ -44,23 +45,16 @@ if command -v gh >/dev/null 2>&1; then
             mkdir -p "$BASELINE_DIR"
             gh run download "$LATEST" --repo "$REPO" --name jvm-coverage-baseline \
                 --dir "$BASELINE_DIR/jvm" 2>/dev/null || true
-            gh run download "$LATEST" --repo "$REPO" --name android-coverage-baseline \
-                --dir "$BASELINE_DIR/android" 2>/dev/null || true
             echo "$LATEST" > "$BASELINE_DIR/run-id"
         fi
         if [ -f "$BASELINE_DIR/jvm/report.xml" ]; then
             JVM_BASELINE="$BASELINE_DIR/jvm/report.xml"
         fi
-        if [ -f "$BASELINE_DIR/android/report.xml" ]; then
-            ANDROID_BASELINE="$BASELINE_DIR/android/report.xml"
-        fi
     fi
 fi
 if [ -z "$JVM_BASELINE" ]; then
-    echo "No JVM coverage baseline available (gh missing/offline or no main run yet)."
-fi
-if [ -z "$ANDROID_BASELINE" ]; then
-    echo "No Android coverage baseline available (gh missing/offline or no main run yet)."
+    echo "WARNING: no JVM coverage baseline available (gh missing/offline or no main run yet)." >&2
+    echo "         Only the absolute coverage floor is checked." >&2
 fi
 
 echo ""
@@ -80,7 +74,6 @@ run_compare() {
     fi
 }
 run_compare "JVM" "$JVM_REPORT" "$JVM_BASELINE"
-run_compare "Android" "$ANDROID_REPORT" "$ANDROID_BASELINE"
 
 if [ "$SCRIPT_ERROR" -ne 0 ]; then
     echo ""

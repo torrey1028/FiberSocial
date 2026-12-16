@@ -30,7 +30,7 @@ notification, then tail the log once.
 | Script | Runs | Working dir it cd's into |
 |---|---|---|
 | `platform/android/test.sh` | `./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest` (Robolectric) | `src/platform/android/` |
-| `common/test.sh` | `./gradlew :common:jvmCoverageReport :common:createDebugUnitTestCoverageReport` then the Python coverage gate | `src/platform/android/` |
+| `common/test.sh` | `./gradlew :common:jvmCoverageReport :common:testDebugUnitTest` then the Python coverage gate (JVM report only) | `src/platform/android/` |
 
 `src/test.sh` just chains both (via `./`, so it hits the permission trap — use the
 two-command form above instead).
@@ -47,10 +47,10 @@ scripts re-runs those tests and additionally emits Jacoco XML.
 
 ## The coverage gate
 
-TWO independently-gated Jacoco reports — compare BOTH:
-
-- JVM: `src/common/logic/build/reports/jacoco/jvmCoverageReport/report.xml`
-- Android/Robolectric: `src/common/logic/build/reports/coverage/test/debug/report.xml`
+ONE gated Jacoco report, the JVM one:
+`src/common/logic/build/reports/jacoco/jvmCoverageReport/report.xml`. The Android unit
+tests run the same `commonTest` suite (`:common` has no Robolectric dependency), so
+they run in CI and in `common/test.sh` but have no coverage gate or baseline.
 
 `common/test.sh` invokes the same script CI uses:
 
@@ -64,17 +64,20 @@ python3 scripts/compare_coverage.py <LABEL> <report.xml> [baseline.xml]
 - Threshold `HIGH_COVERAGE_THRESHOLD = 0.85`: **below** it only a `0.001` rounding
   tolerance is allowed; **at/above** it a PR may regress by up to (not including)
   `0.01` (1 point).
+- **Absolute floor** (`COVERAGE_FLOORS`: INSTRUCTION 92.0 %, BRANCH 85.0 %), checked on
+  every run, with or without a baseline, so the 1-point allowance cannot erode coverage
+  one merge at a time. Raise it when coverage rises; never lower it to pass.
 - **Baseline = the artifact from the latest *successful* `main` run of `tests.yml`**
   (downloaded via `gh`), NOT current main's source. `common/test.sh` fetches it into
   `src/common/logic/build/coverage-baseline/`; if `gh` is offline/unauthenticated it runs
-  with no baseline (prints percentages, exit 0).
+  with no baseline (floor check only, plus a warning). CI does the same and emits `::warning::` when a successful main run has no baseline artifact.
 - **Pass/fail is decided on the report-wide AGGREGATE** `INSTRUCTION`/`BRANCH` ratio
   (total covered ÷ total, per metric) vs the baseline, within `allowed_drop`. The
   per-method `(class, method, line)` breakdown only feeds the *diagnostic printout*
   that fires **after** an aggregate regression is already detected — it never decides
   the gate. (This distinction is the key to false-positive #1 below.)
 
-TRAP: **exit codes — `0` = ok / no baseline, `1` = regression, `2` = could-not-run
+TRAP: **exit codes — `0` = ok / no baseline, `1` = regression or below floor, `2` = could-not-run
 (missing/corrupt report). NEVER treat `2` as a coverage regression.** `common/test.sh`
 already separates these (`SCRIPT_ERROR` vs `REGRESSED`); a `2` means fix the report,
 not the tests.

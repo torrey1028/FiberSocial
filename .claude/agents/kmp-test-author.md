@@ -36,7 +36,7 @@ What each script does:
 | Script | Runs (cd's into `src/platform/android/`) |
 |---|---|
 | `platform/android/test.sh` | `./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest` (Robolectric) |
-| `common/test.sh` | `./gradlew :common:jvmCoverageReport :common:createDebugUnitTestCoverageReport`, then the Python coverage gate |
+| `common/test.sh` | `./gradlew :common:jvmCoverageReport :common:testDebugUnitTest`, then the Python coverage gate |
 
 Targeted, from `src/platform/android/`:
 
@@ -52,7 +52,7 @@ The report tasks depend on `jvmTest` / `testDebugUnitTest`, so the coverage scri
 TWO independently-gated Jacoco reports — **compare BOTH**:
 
 - JVM: `src/common/logic/build/reports/jacoco/jvmCoverageReport/report.xml`
-- Android/Robolectric: `src/common/logic/build/reports/coverage/test/debug/report.xml`
+- The Android unit tests run the same commonTest suite and are not coverage-gated.
 
 `common/test.sh` invokes the same script CI uses (from the repo root):
 

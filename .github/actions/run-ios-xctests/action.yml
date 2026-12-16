@@ -1,0 +1,27 @@
+name: Build the iOS app and run hosted XCTests
+description: >-
+  Builds the Xcode project for the iOS simulator and runs the hosted XCTests
+  (the only coverage of the Keychain store against a real keychain daemon).
+  Shared by tests.yml and release-ios.yml.
+runs:
+  using: composite
+  steps:
+    - name: Build the iOS app and run hosted XCTests
+      shell: bash
+      working-directory: src/platform/ios
+      run: |
+        # pipefail: without it `| tail` masks xcodebuild's exit code and a failing
+        # XCTest leaves the step green (BLD-C1).
+        set -o pipefail
+        # Ad hoc signing + a keychain-access-groups entitlement (CLI-only, nothing in
+        # project.pbxproj) lets the simulator test host reach the keychain; unsigned
+        # builds fail every Keychain test with -34018.
+        # Wait until CoreSimulator is ready, then pick an iPhone by UDID. A name
+        # destination can fail when the service is not ready at query time.
+        SIM_UDID="$(../../../scripts/ios-sim-udid.sh)"
+        xcodebuild -project FiberSocial.xcodeproj -scheme FiberSocial \
+          -destination "platform=iOS Simulator,id=$SIM_UDID" \
+          -derivedDataPath build/DerivedData \
+          CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
+          CODE_SIGN_ENTITLEMENTS="$PWD/FiberSocialTests/TestHost.entitlements" \
+          test 2>&1 | tail -80
