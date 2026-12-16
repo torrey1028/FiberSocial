@@ -9,7 +9,7 @@ contains only the Xcode project, the two-file Swift host, and configuration.
 
 - A Mac with Xcode 26 (what CI uses; the Compose Multiplatform version needs its SDK) and an iOS 16+
   simulator runtime (the deployment target is iOS 16)
-- The Android SDK (platforms 34 and 36): the shared Gradle build also applies the Android
+- The Android SDK (platform 36): the shared Gradle build also applies the Android
   plugin. Put `sdk.dir=…` in `src/platform/android/local.properties` or export `ANDROID_HOME`
 - A JDK 17+ (the Xcode build phase probes `JAVA_HOME`, `/usr/libexec/java_home -v 17`,
   then homebrew's `openjdk@17`)

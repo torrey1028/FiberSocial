@@ -6,7 +6,7 @@ root for the whole project**, including the shared and iOS code.
 ## Prerequisites
 
 - **JDK 17**
-- **Android SDK** with platforms **34 and 36** (`platform-tools` for `adb`). Android
+- **Android SDK** with platform **36** (`platform-tools` for `adb`). Android
   Studio installs these; or with command-line tools:
   `sdkmanager "platform-tools" "platforms;android-36"`
   (Gradle downloads build-tools as needed).
