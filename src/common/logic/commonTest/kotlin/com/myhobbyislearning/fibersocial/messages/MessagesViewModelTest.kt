@@ -847,7 +847,7 @@ class MessagesViewModelTest {
             gate.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
 
-            assertNull(withTimeoutOrNull(1000) { vm.sessionExpired.first() })
+            assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
         }
 
     @Test
@@ -874,7 +874,7 @@ class MessagesViewModelTest {
             gate.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
 
-            assertNull(withTimeoutOrNull(1000) { vm.sessionExpired.first() })
+            assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
         }
 
     @Test
@@ -893,7 +893,7 @@ class MessagesViewModelTest {
             vm.sendNewMessage("friend", "Hello", "Body text")
             awaitChildren(coroutineContext[Job]!!)
 
-            assertNotNull(withTimeoutOrNull(1000) { vm.sessionExpired.first() })
+            assertNotNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
         }
 
     @Test
@@ -922,7 +922,7 @@ class MessagesViewModelTest {
             gate.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
 
-            assertNull(withTimeoutOrNull(1000) { vm.sessionExpired.first() })
+            assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
         }
 
     /** Same contract for the backfill: a late body lands in the list the user went back to. */

@@ -241,7 +241,7 @@ class TopicDetailViewModelTest {
         gate.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
 
-        assertNull(withTimeoutOrNull(1000) { vm.sessionExpired.first() })
+        assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
     }
 
     @Test
@@ -259,7 +259,7 @@ class TopicDetailViewModelTest {
         gate.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
 
-        assertNull(withTimeoutOrNull(1000) { vm.sessionExpired.first() })
+        assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
     }
 
     @Test
@@ -283,7 +283,7 @@ class TopicDetailViewModelTest {
         vm.resetSession()
         gate.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
-        assertNull(withTimeoutOrNull(1000) { vm.sessionExpired.first() })
+        assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
     }
 
     /** MockEngine that pages posts: page N returns [pageContents]`[N]`, plus a paginator. */
@@ -583,6 +583,37 @@ class TopicDetailViewModelTest {
                 url.parameters["page"] == "2" -> { gate.await(); postsPageJson(2, 2, 3L, 4L) }
                 else -> postsPageJson(1, 2, 1L, 2L)
             }
+        }
+
+    @Test
+    fun `a loadMore that outlives logout does not signal sessionExpired`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val started = CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<Unit>()
+            val vm = TopicDetailViewModel(
+                suspendableRoutingApiClient { url ->
+                    when {
+                        url.encodedPath.endsWith("/read.json") -> ""
+                        url.parameters["page"] == "2" -> {
+                            started.complete(Unit)
+                            gate.await()
+                            throw SessionExpiredException("expired")
+                        }
+                        else -> postsPageJson(1, 2, 1L, 2L)
+                    }
+                },
+                this,
+            )
+            vm.load(42L)
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.loadMore()
+            started.await()
+            vm.resetSession()
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
         }
 
     @Test

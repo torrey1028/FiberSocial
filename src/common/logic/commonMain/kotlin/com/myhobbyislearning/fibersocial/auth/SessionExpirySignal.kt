@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
  * @property flow Emits [Unit] on each [signal] call. Each emission is consumed exactly
  *   once — no replay on re-subscription. Repeated signals before collection collapse
  *   into one. Collect it to navigate to login.
+ *
+ * Call every member on the main thread. [generation] is a plain field with no lock.
  */
 class SessionExpirySignal {
     private val channel = Channel<Unit>(Channel.CONFLATED)
@@ -53,8 +55,9 @@ class SessionExpirySignal {
     }
 
     /**
-     * Notifies collectors of [flow] without a session check. Use it only where no request
-     * can outlive a logout; prefer [signal] with a [Token] from a launched coroutine.
+     * Notifies collectors of [flow] without a session check. This is the legacy overload.
+     * It stays only until the follow-up issue moves its callers to [signal] with a [Token].
+     * Do not use it in new code.
      */
     fun signal() {
         channel.trySend(Unit)
