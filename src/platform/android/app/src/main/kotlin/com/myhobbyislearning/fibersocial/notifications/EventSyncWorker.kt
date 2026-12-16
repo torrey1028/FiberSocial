@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import android.content.Context
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -9,24 +10,24 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import androidx.work.Constraints
-import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
-import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_PREFS_NAME
 import com.myhobbyislearning.fibersocial.BuildConfig
-import kotlinx.coroutines.CancellationException
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
+import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
 import com.myhobbyislearning.fibersocial.net.ravelryApiClient
 import com.myhobbyislearning.fibersocial.net.ravelryAuthRepository
 import com.myhobbyislearning.fibersocial.net.ravelryHttpClient
 import com.myhobbyislearning.fibersocial.storage.AUTH_PREFS_NAME
+import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_SETTINGS_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_STATE_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.encryptedKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.plainKeyValueStore
 import java.util.concurrent.TimeUnit
 import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.TimeZone
 
 /**
@@ -41,12 +42,12 @@ class EventSyncWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        println("FiberSocial: EventSyncWorker starting (attempt $runAttemptCount)")
+        AppLog.d("EventSyncWorker starting (attempt $runAttemptCount)")
         val httpClient = ravelryHttpClient()
         return try {
             val tokenStorage = KeyValueTokenStorage(encryptedKeyValueStore(applicationContext, AUTH_PREFS_NAME))
             if (tokenStorage.load() == null) {
-                println("FiberSocial: EventSyncWorker skipping — not logged in")
+                AppLog.d("EventSyncWorker skipping — not logged in")
                 return Result.success()
             }
             val authRepository = ravelryAuthRepository(
@@ -76,10 +77,10 @@ class EventSyncWorker(
             throw e
         } catch (e: SessionExpiredException) {
             // Re-login needs the WebView; polls resume after the user next signs in.
-            println("FiberSocial: EventSyncWorker skipping — session expired")
+            AppLog.d("EventSyncWorker skipping — session expired")
             Result.success()
         } catch (e: Exception) {
-            println("FiberSocial: EventSyncWorker failed: ${e.message}")
+            AppLog.error("EventSyncWorker failed", e)
             if (runAttemptCount < 2) Result.retry() else Result.failure()
         } finally {
             httpClient.close()
@@ -129,7 +130,7 @@ class EventSyncWorker(
                 ExistingPeriodicWorkPolicy.UPDATE,
                 request,
             )
-            println("FiberSocial: EventSyncWorker scheduled every ${hours}h ($cadence)")
+            AppLog.d("EventSyncWorker scheduled every ${hours}h ($cadence)")
         }
 
         /** Cancels the periodic sync and any one-time sync, queued or running. */

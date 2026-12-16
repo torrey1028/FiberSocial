@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.ui.ErrorText
 import com.myhobbyislearning.fibersocial.ui.SendingSpinner
 
@@ -163,7 +164,7 @@ internal fun ReportPostDialog(
                         TextButton(
                             onClick = {
                                 runCatching { uriHandler.openUri(RAVELRY_REPORT_VIOLATION_URL) }
-                                    .onFailure { println("FiberSocial: openUri failed: ${it.message}") }
+                                    .onFailure { AppLog.error("openUri failed", it) }
                             },
                             contentPadding = PaddingValues(0.dp),
                         ) {

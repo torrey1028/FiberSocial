@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.feed
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +37,7 @@ suspend fun readImageForUpload(context: Context, uri: Uri): UploadableImage? = w
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        println("FiberSocial: readImageForUpload($uri) failed: ${e.message}")
+        AppLog.error("readImageForUpload failed", e)
         null
     }
 }

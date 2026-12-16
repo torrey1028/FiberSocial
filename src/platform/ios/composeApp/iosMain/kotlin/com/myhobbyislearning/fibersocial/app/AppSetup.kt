@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.app
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.notifications.EventSync
@@ -16,9 +17,9 @@ import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIApplicationDidBecomeActiveNotification
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
+import platform.UserNotifications.UNNotification
 import platform.UserNotifications.UNNotificationPresentationOptionBanner
 import platform.UserNotifications.UNNotificationPresentationOptionSound
-import platform.UserNotifications.UNNotification
 import platform.UserNotifications.UNNotificationPresentationOptions
 import platform.UserNotifications.UNNotificationResponse
 import platform.UserNotifications.UNUserNotificationCenter
@@ -82,7 +83,7 @@ private class NotificationDelegate : NSObject(), UNUserNotificationCenterDelegat
     ) {
         val userInfo = didReceiveNotificationResponse.notification.request.content.userInfo
         val link = userInfo.toDeepLink()
-        println("FiberSocial: notification tapped, deep link = $link")
+        AppLog.d("notification tapped, deep link = $link")
         if (link != null) deepLink.value = link
         withCompletionHandler()
     }
