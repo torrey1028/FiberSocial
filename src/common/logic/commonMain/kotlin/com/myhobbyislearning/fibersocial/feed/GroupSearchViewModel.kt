@@ -13,7 +13,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.concurrent.Volatile
 
 /** How Ravelry orders the directory when the user has not typed a query. */
 private const val BROWSE_SORT = "favorites"
@@ -105,6 +107,12 @@ class GroupSearchViewModel(
     val joinError: StateFlow<String?> = _joinError.asStateFlow()
 
     private var searchJob: Job? = null
+    private var loadMoreJob: Job? = null
+
+    // Increased by every new search, retry and reset. A search or a load-more reads it when
+    // it starts and writes its result only if it is still current.
+    @Volatile
+    private var generation = 0
 
     /** Loads the browse listing. Safe to call on every entry to the screen. */
     fun start() {
@@ -127,20 +135,31 @@ class GroupSearchViewModel(
     fun retry() = search(_query.value)
 
     private fun search(query: String, debounce: Boolean = false) {
+        generation++
+        loadMoreJob?.cancel()
+        loadMoreJob = null
         searchJob?.cancel()
+        val myGeneration = generation
         searchJob = scope.launch {
             if (debounce) delay(GROUP_SEARCH_DEBOUNCE_MS)
             _state.value = GroupSearchState.Loading
             try {
                 val page = repository.searchGroups(query = query, sort = sortFor(query))
-                _state.value = GroupSearchState.Loaded(
-                    groups = page.groups,
-                    query = query,
-                    page = page.page,
-                    hasMore = page.hasMore,
-                )
+                // A reset while this request was in flight makes the result stale.
+                _state.update { current ->
+                    if (generation != myGeneration) {
+                        current
+                    } else {
+                        GroupSearchState.Loaded(
+                            groups = page.groups,
+                            query = query,
+                            page = page.page,
+                            hasMore = page.hasMore,
+                        )
+                    }
+                }
             } catch (e: SessionExpiredException) {
-                sessionExpirySignal.signal()
+                if (generation == myGeneration) sessionExpirySignal.signal()
             } catch (e: CancellationException) {
                 // Rethrow BEFORE the generic catch, the same shape FeedViewModel and
                 // FeedRepository use — and load-bearing here rather than boilerplate,
@@ -152,9 +171,11 @@ class GroupSearchViewModel(
                 throw e
             } catch (e: Exception) {
                 AppLog.error("searchGroups failed", e)
-                _state.value = GroupSearchState.Error(
-                    "Couldn't search groups. Check your connection and try again.",
-                )
+                if (generation == myGeneration) {
+                    _state.value = GroupSearchState.Error(
+                        "Couldn't search groups. Check your connection and try again.",
+                    )
+                }
             }
         }
     }
@@ -164,32 +185,47 @@ class GroupSearchViewModel(
         val loaded = _state.value as? GroupSearchState.Loaded ?: return
         if (!loaded.hasMore || loaded.loadingMore) return
         _state.value = loaded.copy(loadingMore = true)
-        scope.launch {
+        val myGeneration = generation
+        loadMoreJob = scope.launch {
             try {
                 val next = repository.searchGroups(
                     query = loaded.query,
                     sort = sortFor(loaded.query),
                     page = loaded.page + 1,
                 )
-                // Re-read rather than closing over `loaded`: a query change while this was
-                // in flight has already replaced the state, and appending to the old list
-                // would resurrect results for a query the user has moved on from.
-                val current = _state.value as? GroupSearchState.Loaded ?: return@launch
-                if (current.query != loaded.query) return@launch
-                _state.value = current.copy(
-                    groups = current.groups + next.groups,
-                    page = next.page,
-                    hasMore = next.hasMore,
-                    loadingMore = false,
-                )
+                // A new search, retry or reset increases the generation. Adding this page
+                // after that would append it to a list it does not belong to: twice onto
+                // the same query, or onto another account's browse list.
+                _state.update { current ->
+                    if (generation != myGeneration || current !is GroupSearchState.Loaded) {
+                        current
+                    } else {
+                        current.copy(
+                            groups = current.groups + next.groups,
+                            page = next.page,
+                            hasMore = next.hasMore,
+                            loadingMore = false,
+                        )
+                    }
+                }
             } catch (e: SessionExpiredException) {
-                sessionExpirySignal.signal()
+                clearLoadingMore(myGeneration)
+                if (generation == myGeneration) sessionExpirySignal.signal()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 AppLog.error("searchGroups page ${loaded.page + 1} failed", e)
-                val current = _state.value as? GroupSearchState.Loaded ?: return@launch
-                _state.value = current.copy(loadingMore = false)
+                clearLoadingMore(myGeneration)
+            }
+        }
+    }
+
+    private fun clearLoadingMore(myGeneration: Int) {
+        _state.update { current ->
+            if (generation == myGeneration && current is GroupSearchState.Loaded) {
+                current.copy(loadingMore = false)
+            } else {
+                current
             }
         }
     }
@@ -231,6 +267,9 @@ class GroupSearchViewModel(
     /** Cancels the search and returns to the not-yet-started state. */
     override fun resetSession() {
         sessionExpirySignal.drain()
+        generation++
+        loadMoreJob?.cancel()
+        loadMoreJob = null
         searchJob?.cancel()
         searchJob = null
         _state.value = GroupSearchState.Loading
