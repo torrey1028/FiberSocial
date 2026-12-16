@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import com.myhobbyislearning.fibersocial.debug.AppLog
 
 /**
  * Schedules event reminders as exact alarms.
@@ -38,12 +39,12 @@ class ReminderScheduler(private val context: Context) {
                 pendingIntent(reminder),
             )
         }
-        println("FiberSocial: ReminderScheduler scheduled ${reminder.kind} for ${reminder.eventPermalink} (exact=$exactAllowed)")
+        AppLog.d("ReminderScheduler scheduled ${reminder.kind} for ${reminder.eventPermalink} (exact=$exactAllowed)")
     }
 
     fun cancel(reminder: ScheduledReminder) {
         alarmManager.cancel(pendingIntent(reminder))
-        println("FiberSocial: ReminderScheduler cancelled ${reminder.kind} for ${reminder.eventPermalink}")
+        AppLog.d("ReminderScheduler cancelled ${reminder.kind} for ${reminder.eventPermalink}")
     }
 
     /**

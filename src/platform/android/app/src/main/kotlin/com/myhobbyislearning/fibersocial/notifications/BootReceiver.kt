@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.notifications
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_STATE_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.plainKeyValueStore
 import kotlinx.coroutines.CoroutineScope
@@ -27,11 +28,11 @@ class BootReceiver : BroadcastReceiver() {
                 val now = System.currentTimeMillis()
                 val future = state.scheduledReminders.filter { it.fireAtEpochMs > now }
                 future.forEach { scheduler.schedule(it) }
-                println("FiberSocial: BootReceiver rescheduled ${future.size} reminders")
+                AppLog.d("BootReceiver rescheduled ${future.size} reminders")
             } catch (e: Exception) {
                 // A scheduling failure must degrade to a missed reminder, not an
                 // app crash on every boot while the state still holds the entry.
-                println("FiberSocial: BootReceiver failed to reschedule: ${e.message}")
+                AppLog.error("BootReceiver failed", e)
             } finally {
                 pending.finish()
             }

@@ -2,6 +2,7 @@
 
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
@@ -29,7 +30,7 @@ private const val NSUUID_STRING_LENGTH = 36
 suspend fun readPickedImage(path: String): UploadableImage? = withContext(Dispatchers.Default) {
     try {
         val data = NSData.dataWithContentsOfFile(path) ?: run {
-            println("FiberSocial: readPickedImage($path) — file unreadable")
+            AppLog.d("readPickedImage($path) — file unreadable")
             return@withContext null
         }
         // The picker writes the tmp file as "<NSUUID>-<original name>" (see rememberImagePicker).
@@ -45,7 +46,7 @@ suspend fun readPickedImage(path: String): UploadableImage? = withContext(Dispat
             "gif" -> UploadableImage(fileName, "image/gif", data.toByteArray())
             else -> {
                 val image = UIImage.imageWithData(data) ?: run {
-                    println("FiberSocial: readPickedImage($path) — undecodable image ($extension)")
+                    AppLog.d("readPickedImage($path) — undecodable image ($extension)")
                     return@withContext null
                 }
                 val jpeg = UIImageJPEGRepresentation(image, 0.9) ?: return@withContext null

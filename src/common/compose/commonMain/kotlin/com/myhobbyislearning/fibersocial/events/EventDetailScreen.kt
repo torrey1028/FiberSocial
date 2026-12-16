@@ -38,6 +38,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.profile.UsernameLink
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -268,7 +269,7 @@ private fun VenueCard(venue: EventVenue) {
                         // A device with no browser/Maps handler throws instead of
                         // opening; a dead tap beats a crash.
                         runCatching { uriHandler.openUri(mapsUrl) }
-                            .onFailure { println("FiberSocial: openUri failed: ${it.message}") }
+                            .onFailure { AppLog.error("openUri failed", it) }
                     }
                 } else {
                     base

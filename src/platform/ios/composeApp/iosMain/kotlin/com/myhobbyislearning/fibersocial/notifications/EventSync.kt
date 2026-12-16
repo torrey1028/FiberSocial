@@ -1,16 +1,17 @@
 package com.myhobbyislearning.fibersocial.notifications
 
-import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
-import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_STORE_NAME
 import com.myhobbyislearning.fibersocial.app.ravelryClientId
 import com.myhobbyislearning.fibersocial.app.ravelryClientSecret
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
+import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
 import com.myhobbyislearning.fibersocial.net.ravelryApiClient
 import com.myhobbyislearning.fibersocial.net.ravelryAuthRepository
 import com.myhobbyislearning.fibersocial.net.ravelryHttpClient
 import com.myhobbyislearning.fibersocial.storage.AUTH_STORE_NAME
+import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_STORE_NAME
 import com.myhobbyislearning.fibersocial.storage.KeychainKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_SETTINGS_STORE_NAME
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_STATE_STORE_NAME
@@ -76,12 +77,12 @@ object EventSync {
 
     /** One sync cycle; returns false on failure. Skips (successfully) when logged out. */
     private suspend fun syncNow(): Boolean {
-        println("FiberSocial: EventSync starting")
+        AppLog.d("EventSync starting")
         val httpClient = ravelryHttpClient()
         return try {
             val tokenStorage = KeyValueTokenStorage(KeychainKeyValueStore(AUTH_STORE_NAME))
             if (tokenStorage.load() == null) {
-                println("FiberSocial: EventSync skipping — not logged in")
+                AppLog.d("EventSync skipping — not logged in")
                 return true
             }
             val authRepository = ravelryAuthRepository(
@@ -107,10 +108,10 @@ object EventSync {
             throw e
         } catch (e: SessionExpiredException) {
             // Re-login needs the WebView; syncs resume after the user next signs in.
-            println("FiberSocial: EventSync skipping — session expired")
+            AppLog.d("EventSync skipping — session expired")
             true
         } catch (e: Exception) {
-            println("FiberSocial: EventSync failed: ${e.message}")
+            AppLog.error("EventSync failed", e)
             false
         } finally {
             httpClient.close()
@@ -152,7 +153,7 @@ object EventSync {
     }
 
     private fun handleBackgroundRefresh(task: BGAppRefreshTask) {
-        println("FiberSocial: BGAppRefreshTask granted")
+        AppLog.d("BGAppRefreshTask granted")
         // The OS grants one launch per submitted request; ask for the next one first
         // so a crash mid-sync doesn't silently end all future background refreshes.
         scheduleBackgroundRefresh()
@@ -161,7 +162,7 @@ object EventSync {
             task.setTaskCompletedWithSuccess(ok)
         }
         task.expirationHandler = {
-            println("FiberSocial: BGAppRefreshTask expired before the sync finished")
+            AppLog.d("BGAppRefreshTask expired before the sync finished")
             job.cancel()
             task.setTaskCompletedWithSuccess(false)
         }
@@ -191,11 +192,11 @@ object EventSync {
                 val error = alloc<ObjCObjectVar<NSError?>>()
                 val submitted = BGTaskScheduler.sharedScheduler.submitTaskRequest(request, error.ptr)
                 if (submitted) {
-                    println("FiberSocial: background refresh requested, earliest in ${hours}h ($effective)")
+                    AppLog.d("background refresh requested, earliest in ${hours}h ($effective)")
                 } else {
                     // Expected on the simulator (unsupported) and when the user disabled
                     // Background App Refresh; foreground syncs still cover them.
-                    println("FiberSocial: background refresh request failed: ${error.value?.localizedDescription}")
+                    AppLog.d("background refresh request failed: ${error.value?.localizedDescription}")
                 }
             }
         }
