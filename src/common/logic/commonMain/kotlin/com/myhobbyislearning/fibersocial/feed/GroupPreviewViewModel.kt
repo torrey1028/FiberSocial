@@ -171,7 +171,6 @@ class GroupPreviewViewModel(
         val loaded = _state.value as? GroupPreviewState.Loaded ?: return
         if (!loaded.hasMore || loaded.loadingMore) return
         val gen = generation
-        val expiryToken = sessionExpirySignal.token()
         var started = false
         _state.update {
             started = gen == generation && it === loaded
@@ -182,6 +181,7 @@ class GroupPreviewViewModel(
             }
         }
         if (!started) return
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             try {
                 val next = repository.getFeedItemsPage(loaded.group, loaded.page + 1)

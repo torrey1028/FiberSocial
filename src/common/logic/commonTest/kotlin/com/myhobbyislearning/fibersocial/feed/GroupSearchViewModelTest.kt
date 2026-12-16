@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
@@ -71,7 +72,7 @@ class GroupSearchViewModelTest {
                     // happens to resolve without suspending.
                     joinGate?.await()
                     onJoinPost()
-                    if (expireJoin) throw com.myhobbyislearning.fibersocial.auth.SessionExpiredException("Token expired")
+                    if (expireJoin) throw SessionExpiredException("Token expired")
                     if (failJoin) {
                         respond("no", HttpStatusCode.InternalServerError, headersOf("Content-Type", "text/html"))
                     } else {
@@ -388,10 +389,12 @@ class GroupSearchViewModelTest {
     @Test
     fun `a join that fails with 401 after resetSession does not signal`() = runTest(UnconfinedTestDispatcher()) {
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val joins = RequestCounter()
         val vm = joinableViewModel(
             this,
             searchBody = searchJson(groupJson(13, "One", "one")),
             expireJoin = true,
+            onJoinPost = { joins.increment() },
             joinGate = gate,
         )
         vm.start()
@@ -403,6 +406,8 @@ class GroupSearchViewModelTest {
         gate.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
 
+        // Positive control: the join POST was reached, so the silence below is the guard.
+        assertEquals(1, joins.count)
         assertNull(kotlinx.coroutines.withTimeoutOrNull(50) { vm.sessionExpired.first() })
     }
 

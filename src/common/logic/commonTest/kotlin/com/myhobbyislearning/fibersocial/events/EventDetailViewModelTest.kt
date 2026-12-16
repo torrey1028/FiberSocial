@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
@@ -313,10 +314,12 @@ class EventDetailViewModelToggleAttendanceTest {
     @Test
     fun `a toggle that fails with 401 after resetSession does not signal`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
+        val posts = RequestCounter()
         val engine = MockEngine { request ->
             if (request.method == HttpMethod.Post) {
+                posts.increment()
                 gate.await()
-                throw com.myhobbyislearning.fibersocial.auth.SessionExpiredException("Token expired")
+                throw SessionExpiredException("Token expired")
             }
             respond(EVENT_PAGE_WITH_TOKEN, HttpStatusCode.OK,
                 headersOf("Content-Type", ContentType.Text.Html.toString()))
@@ -336,6 +339,8 @@ class EventDetailViewModelToggleAttendanceTest {
         awaitChildren(coroutineContext[Job]!!)
         testScheduler.runCurrent()
 
+        // Positive control: the RSVP POST was reached, so the silence below is the guard.
+        assertEquals(1, posts.count)
         assertNull(withTimeoutOrNull(50) { vm.sessionExpired.first() })
     }
 
@@ -630,11 +635,11 @@ class EventDetailViewModelToggleAttendanceTest {
     }
 }
 
-/** Serves the tokened event page on GET but throws [com.myhobbyislearning.fibersocial.auth.SessionExpiredException] on POST. */
+/** Serves the tokened event page on GET but throws [SessionExpiredException] on POST. */
 private fun sessionExpiredThenPageApiClient(): RavelryApiClient {
     val engine = MockEngine { request ->
         if (request.method == HttpMethod.Post) {
-            throw com.myhobbyislearning.fibersocial.auth.SessionExpiredException("Token expired")
+            throw SessionExpiredException("Token expired")
         }
         respond(EVENT_PAGE_WITH_TOKEN, HttpStatusCode.OK,
             headersOf("Content-Type", ContentType.Text.Html.toString()))

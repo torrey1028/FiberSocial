@@ -245,7 +245,7 @@ class ProjectPageViewModel(
         if (snapshot.pattern == null) loadPattern(snapshot.project, gen)
         if (snapshot.comments !is ProjectCommentsState.Loaded) {
             _commentsState.value = ProjectCommentsState.Loading
-            loadComments(entry.link, snapshot.project.id, gen)
+            loadComments(entry.link, snapshot.project.id, gen, sessionExpirySignal.token())
         }
     }
 
@@ -321,7 +321,12 @@ class ProjectPageViewModel(
         }
     }
 
-    private fun loadComments(link: ProjectLink, projectId: Long, gen: Int, expiryToken: SessionExpirySignal.Token = sessionExpirySignal.token()) {
+    private fun loadComments(
+        link: ProjectLink,
+        projectId: Long,
+        gen: Int,
+        expiryToken: SessionExpirySignal.Token,
+    ) {
         scope.launch {
             try {
                 val comments = apiClient.getProjectComments(link.username, projectId)

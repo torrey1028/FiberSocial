@@ -285,6 +285,7 @@ class FeedViewModel(
                     selectedGroupId = viewing?.selectedGroup?.id,
                     myPosts = viewing?.myPosts ?: false,
                     generation = generation,
+                    expiryToken = expiryToken,
                 )
                 if (generation != sessionGeneration) return@launch
                 _state.value = fetched
@@ -323,6 +324,7 @@ class FeedViewModel(
                     selectedGroupId = newSelection?.id,
                     myPosts = current.myPosts,
                     generation = generation,
+                    expiryToken = expiryToken,
                 )
                 if (generation != sessionGeneration) return@launch
                 _state.value = fetched
@@ -396,6 +398,7 @@ class FeedViewModel(
 
     fun load() {
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             if (generation != sessionGeneration) return@launch
             AppLog.d("FeedViewModel.load() starting")
@@ -407,7 +410,7 @@ class FeedViewModel(
             if (generation != sessionGeneration) return@launch
             AppLog.d("FeedViewModel.load() restored destination: $restored")
             val result = when (restored) {
-                is LastDestination.Group -> fetchFeed(selectedGroupId = restored.id, generation = generation)
+                is LastDestination.Group -> fetchFeed(selectedGroupId = restored.id, generation = generation, expiryToken = expiryToken)
                 // myPostsNeedsGroups: a zero-groups user who once tapped Posts must not
                 // relaunch into the blank My Posts page forever (issue #456) — with no
                 // groups the restore falls back to the group feed, where the no-groups
@@ -419,6 +422,7 @@ class FeedViewModel(
                         myPosts = true,
                         myPostsNeedsGroups = true,
                         generation = generation,
+                        expiryToken = expiryToken,
                     )
                 // Messages is a screen-level flag restored by FeedScreen; the feed
                 // underneath it — like a missing/corrupt destination — opens the default
@@ -426,7 +430,12 @@ class FeedViewModel(
                 // restored Messages overlay it isn't, and marking it would clear its
                 // activity dot for topics the user never saw.
                 LastDestination.Messages, null ->
-                    fetchFeed(selectedGroupId = null, markViewed = restored == null, generation = generation)
+                    fetchFeed(
+                        selectedGroupId = null,
+                        markViewed = restored == null,
+                        generation = generation,
+                        expiryToken = expiryToken,
+                    )
             }
             if (generation != sessionGeneration) return@launch
             _state.value = result
@@ -503,6 +512,7 @@ class FeedViewModel(
     fun refresh() {
         val current = _state.value as? FeedState.Loaded ?: return
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         switchJob = scope.launch {
             if (generation != sessionGeneration) return@launch
             AppLog.d("FeedViewModel.refresh()")
@@ -511,6 +521,7 @@ class FeedViewModel(
                 selectedGroupId = current.selectedGroup?.id,
                 myPosts = current.myPosts,
                 generation = generation,
+                expiryToken = expiryToken,
             )
             if (generation != sessionGeneration) return@launch
             _state.value = result
@@ -893,7 +904,7 @@ class FeedViewModel(
         // meantime, this writes nothing to the stores and does not signal an expiry.
         generation: Int,
         // Taken when fetchFeed starts, so a reset that runs later makes it stale.
-        expiryToken: SessionExpirySignal.Token = sessionExpirySignal.token(),
+        expiryToken: SessionExpirySignal.Token,
     ): FeedState = try {
         val user = repository.getCurrentUser()
         AppLog.d("fetched user=${user.username}")
