@@ -1,10 +1,8 @@
 import java.util.Properties
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
+    // SDK levels, Java 17, the Kotlin and Compose plugins: build-logic/.../AndroidAppConventionPlugin.kt
+    id("fibersocial.android-app")
 }
 
 fun gitVersionName(): String {
@@ -46,17 +44,9 @@ val localProps = Properties().also { props ->
 
 android {
     namespace = "com.myhobbyislearning.fibersocial"
-    // 36 required by Coil 3.5; 35+ by the Compose 1.11 artifacts that Compose Multiplatform 1.11 pins.
-    compileSdk = libs.versions.compileSdk.get().toInt()
 
     defaultConfig {
         applicationId = "com.myhobbyislearning.fibersocial"
-        minSdk = libs.versions.minSdk.get().toInt()
-        // Matches compileSdk: targeting 36 opts into edge-to-edge enforcement (Android 15+,
-        // no opt-out), handled in MainActivity/SystemBarStyle. Predictive back is NOT opted
-        // into (no android:enableOnBackInvokedCallback, no custom OnBackPressedCallback to
-        // migrate) — this bump only affects edge-to-edge.
-        targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = releaseTag?.let { (major, minor, patch) -> major * 1_000_000 + minor * 1_000 + patch } ?: 1
         versionName = releaseTag?.let { (major, minor, patch) -> "$major.$minor.$patch" } ?: gitVersionName()
         buildConfigField("String", "RAVELRY_CLIENT_ID", "\"${localProps.getProperty("ravelry.client_id", "")}\"")
@@ -107,26 +97,9 @@ android {
         }
     }
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
-    }
-
-    testOptions {
-        unitTests {
-            isIncludeAndroidResources = true
-        }
-    }
-}
-
-kotlin {
-    compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 

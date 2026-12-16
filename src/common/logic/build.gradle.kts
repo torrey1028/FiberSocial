@@ -1,43 +1,24 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 
 plugins {
-    kotlin("multiplatform")
-    id("com.android.library")
-    kotlin("plugin.serialization")
+    // Kotlin Multiplatform, Android library settings, source roots: build-logic/.../KmpLibraryConventionPlugin.kt
+    id("fibersocial.kmp-library")
+    id("fibersocial.kotlin-serialization")
     id("jacoco")
 }
 
 kotlin {
     jvm()
-    androidTarget {
-        compilerOptions {
-            jvmTarget.set(JvmTarget.JVM_17)
-        }
-    }
+    androidTarget()
 
     // Exported as an XCFramework for the Xcode project (#117). Static linking:
     // a single consumer, no dynamic-framework embedding needed.
     val xcFramework = XCFramework("FiberSocialCommon")
-    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
-        target.binaries.framework {
-            baseName = "FiberSocialCommon"
-            isStatic = true
-            xcFramework.add(this)
-        }
-    }
+    fiberSocial.iosFramework("FiberSocialCommon") { xcFramework.add(this) }
 
     sourceSets {
-        // Issue #217: this module's projectDir is src/common/logic/ (see
-        // ../../platform/android/settings.gradle.kts). Kotlin's default convention
-        // would still look for sources under <projectDir>/src/<sourceSetName>/kotlin —
-        // i.e. src/common/logic/src/commonMain/kotlin — reintroducing the redundant
-        // "src" segment the flatten was meant to remove. commonMain/commonTest/jvmMain
-        // stay under this module's own tree; androidMain/iosMain are overridden further
-        // below to point out at src/platform/<platform>/common/ instead, since platform
-        // actuals don't belong inside "common" (issue #217 point 2).
+        // Source directories: gradle/source-roots.properties (added by the convention plugin).
         commonMain {
-            kotlin.setSrcDirs(listOf("commonMain/kotlin"))
             dependencies {
                 implementation(libs.ksoup)
                 implementation(libs.jetbrains.markdown)
@@ -56,7 +37,6 @@ kotlin {
             }
         }
         commonTest {
-            kotlin.setSrcDirs(listOf("commonTest/kotlin"))
             dependencies {
                 implementation(kotlin("test"))
                 implementation(libs.kotlinx.coroutines.test)
@@ -64,24 +44,16 @@ kotlin {
             }
         }
         androidMain {
-            // Moved out to platform/android/common/ (issue #217 point 2) — platform
-            // actuals don't belong inside "common". Path relative to this module's
-            // projectDir (src/common/logic/).
-            kotlin.setSrcDirs(listOf("../../platform/android/common/androidMain/kotlin"))
             dependencies {
                 implementation(libs.ktor.client.android)
             }
         }
         iosMain {
-            // Moved out to platform/ios/common/ (issue #217 point 2), same reasoning
-            // as androidMain above.
-            kotlin.setSrcDirs(listOf("../../platform/ios/common/iosMain/kotlin"))
             dependencies {
                 implementation(libs.ktor.client.darwin)
             }
         }
         jvmMain {
-            kotlin.setSrcDirs(listOf("jvmMain/kotlin"))
             dependencies {
                 // Only used by the jvm() target's `ravelryHttpClient()` actual, which
                 // exists solely so :common:jvmTest can compile — the jvm() target isn't
@@ -94,18 +66,10 @@ kotlin {
 
 android {
     namespace = "com.myhobbyislearning.fibersocial.common"
-    compileSdk = libs.versions.compileSdk.get().toInt()
-    defaultConfig {
-        minSdk = libs.versions.minSdk.get().toInt()
-    }
     buildTypes {
         debug {
             enableUnitTestCoverage = true
         }
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
     }
 }
 
@@ -114,7 +78,7 @@ android {
 tasks.register<JacocoReport>("jvmCoverageReport") {
     dependsOn("jvmTest")
     executionData.setFrom(layout.buildDirectory.file("jacoco/jvmTest.exec"))
-    sourceDirectories.setFrom(files("commonMain/kotlin"))
+    sourceDirectories.setFrom(files(fiberSocial.sourceRoot("commonMain")))
     classDirectories.setFrom(
         fileTree(layout.buildDirectory.dir("classes/kotlin/jvm/main")) {
             exclude("**/*\$\$serializer.class")

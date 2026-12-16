@@ -34,23 +34,33 @@ import re
 import sys
 from collections import defaultdict
 
-# Source roots that all compile into the one debug APK, grouped by Gradle module. A
-# top-level type FQN appearing in two *different* modules here is a dex collision.
-# `:common`'s jvmMain (the jvm() target) and any *Test / future ios/native sets don't
-# ship in the APK, so they're intentionally excluded.
-MODULE_ROOTS = {
-    ":common": [
-        "src/common/logic/commonMain/kotlin",
-        "src/platform/android/common/androidMain/kotlin",
-    ],
-    ":composeApp": [
-        "src/common/compose/commonMain/kotlin",
-        "src/platform/android/composeApp/androidMain/kotlin",
-    ],
-    ":app": [
-        "src/platform/android/app/src/main/kotlin",
-    ],
+# The source roots come from the one list the Gradle build also reads (see that file's header).
+SOURCE_ROOTS_FILE = "src/platform/android/gradle/source-roots.properties"
+
+# Source sets that compile into the one debug APK, per Gradle module. A top-level type FQN
+# appearing in two *different* modules here is a dex collision. `:common`'s jvmMain (the jvm()
+# target) and any *Test / ios sets don't ship in the APK, so they're intentionally excluded.
+APK_SOURCE_SETS = {
+    ":common": ["commonMain", "androidMain"],
+    ":composeApp": ["commonMain", "androidMain"],
+    ":app": ["main"],
 }
+
+
+def load_module_roots(repo_root):
+    """Return {module: [root, ...]} from the properties file. Raise OSError or KeyError if it can't."""
+    roots = {}
+    with open(os.path.join(repo_root, SOURCE_ROOTS_FILE), encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                roots[key.strip()] = value.strip()
+    return {
+        module: [roots[f"{module.lstrip(':')}.{source_set}"] for source_set in sets]
+        for module, sets in APK_SOURCE_SETS.items()
+    }
+
 
 PACKAGE_RE = re.compile(r"^\s*package\s+([A-Za-z0-9_.]+)")
 # A top-level type declaration. Leading soft/hard modifiers are optional and unordered;
@@ -102,14 +112,22 @@ def declared_types(root):
 def main(argv):
     repo_root = argv[1] if len(argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+    try:
+        module_roots = load_module_roots(repo_root)
+    except (OSError, KeyError) as error:
+        print(f"ERROR: cannot read the source roots from {SOURCE_ROOTS_FILE}: {error!r}\n"
+              f"  Update APK_SOURCE_SETS in {os.path.basename(__file__)} or the properties file.",
+              file=sys.stderr)
+        return 2
+
     # fqn -> {module -> [paths]}
     seen = defaultdict(lambda: defaultdict(list))
-    for module, roots in MODULE_ROOTS.items():
+    for module, roots in module_roots.items():
         for rel_root in roots:
             root = os.path.join(repo_root, rel_root)
             if not os.path.isdir(root):
                 print(f"ERROR: source root not found: {rel_root}\n"
-                      f"  The repo layout changed; update MODULE_ROOTS in {os.path.basename(__file__)}.",
+                      f"  The repo layout changed; update {SOURCE_ROOTS_FILE}, or {os.path.basename(__file__)}.",
                       file=sys.stderr)
                 return 2
             for fqn, path in declared_types(root):
@@ -120,7 +138,7 @@ def main(argv):
     total = len(seen)
     if not collisions:
         print(f"OK: {total} top-level type name(s) scanned across "
-              f"{', '.join(MODULE_ROOTS)} — no cross-module collisions.")
+              f"{', '.join(module_roots)} — no cross-module collisions.")
         return 0
 
     print(f"FAIL: {len(collisions)} cross-module type-name collision(s) found "
