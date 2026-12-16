@@ -63,8 +63,12 @@ sealed class ReplyState {
     /** Reply is being submitted. */
     object Sending : ReplyState()
 
-    /** Reply was accepted and appended to the thread; UI should clear its composer. */
-    object Sent : ReplyState()
+    /**
+     * Reply was accepted; UI should clear its composer.
+     * @property offscreen True when the reply is not in the loaded list yet because
+     *   later pages are unloaded. The UI should say so, so the user does not send again.
+     */
+    data class Sent(val offscreen: Boolean = false) : ReplyState()
 
     /**
      * Submission failed; the composer should keep its text so nothing is lost.
@@ -240,6 +244,7 @@ class TopicDetailViewModel(
             _deleteState.value = DeleteState.Idle
             _reportState.value = ReportState.Idle
         }
+        pendingReply = null
         val generation = topicGeneration
         scope.launch {
             AppLog.d("TopicDetailViewModel.load(topicId=$topicId)")
@@ -288,12 +293,18 @@ class TopicDetailViewModel(
                 // Dedup by id: a post inserted between page fetches can shift Ravelry's
                 // paging window and repeat a post across two pages.
                 val existing = loaded.posts.mapTo(HashSet()) { it.id }
-                val appended = loaded.posts + page.posts.filter { it.id !in existing }
+                val appended = withPendingReply(
+                    loaded.posts + page.posts.filter { it.id !in existing },
+                    page.hasMore,
+                )
                 _state.value = loaded.copy(
                     posts = appended,
                     hasMore = page.hasMore,
                     isLoadingMore = false,
                 )
+            } catch (e: CancellationException) {
+                // Scope teardown: not a failure. Swallowing it would also hide the cancel.
+                throw e
             } catch (e: SessionExpiredException) {
                 AppLog.d("TopicDetailViewModel.loadMore session expired")
                 if (generation == topicGeneration) clearLoadingMore()
@@ -329,7 +340,10 @@ class TopicDetailViewModel(
                     if (generation != topicGeneration) return@launch
                     loadedPage = page.page
                     val existing = loaded.posts.mapTo(HashSet()) { it.id }
-                    val appended = loaded.posts + page.posts.filter { it.id !in existing }
+                    val appended = withPendingReply(
+                        loaded.posts + page.posts.filter { it.id !in existing },
+                        page.hasMore,
+                    )
                     _state.value = loaded.copy(posts = appended, hasMore = page.hasMore, isLoadingMore = true)
                     // Yield between pages so a long deep-load doesn't monopolize the main
                     // thread — keeps scrolling smooth while the jump loads in (issue #205).
@@ -345,6 +359,22 @@ class TopicDetailViewModel(
                 if (generation == topicGeneration) clearLoadingMore()
             }
         }
+    }
+
+    /**
+     * A reply the server accepted while later pages were unloaded. It belongs after the
+     * last page, so [withPendingReply] appends it once a page lands with no more pages.
+     * This covers a page fetch that was already in flight when the reply succeeded: that
+     * page may predate the reply.
+     */
+    private var pendingReply: Post? = null
+
+    /** Appends [pendingReply] to [posts] when the last page has loaded; skips duplicates by id. */
+    private fun withPendingReply(posts: List<Post>, hasMore: Boolean): List<Post> {
+        val reply = pendingReply
+        if (hasMore || reply == null) return posts
+        pendingReply = null
+        return if (posts.any { it.id == reply.id }) posts else posts + reply
     }
 
     /** Clears [TopicDetailState.Loaded.isLoadingMore] if the thread is still loaded. */
@@ -421,12 +451,14 @@ class TopicDetailViewModel(
                 // Place the reply only when the last page is loaded. While later pages
                 // are still unloaded, the reply belongs after them: appending now would
                 // show it mid-topic. The server has it, so loadMore brings it in order.
+                val offscreen = current is TopicDetailState.Loaded && current.hasMore
                 if (current is TopicDetailState.Loaded && !current.hasMore &&
                     current.posts.none { it.id == post.id }
                 ) {
                     _state.value = current.copy(posts = current.posts + post)
                 }
-                _replyState.value = ReplyState.Sent
+                pendingReply = if (offscreen) post else null
+                _replyState.value = ReplyState.Sent(offscreen)
             },
             onSessionExpired = { _replyState.value = ReplyState.Idle },
             onError = { message -> _replyState.value = ReplyState.Error(message ?: "Failed to post reply") },
@@ -457,6 +489,7 @@ class TopicDetailViewModel(
         topicGeneration++
         reportRequestGeneration++
         loadedTopicId = null
+        pendingReply = null
         scrollPositions.clear()
         _state.value = TopicDetailState.Loading
         _replyState.value = ReplyState.Idle

@@ -46,6 +46,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -240,7 +242,19 @@ fun TopicDetailScreen(
     val editingPost = (displayState as? TopicDetailState.Loaded)
         ?.posts?.firstOrNull { it.id == editingPostId }
 
+    // A reply to a partly loaded topic is not in the list yet. Without a message the user
+    // sees only an empty composer and may send it again. The message is launched in its own
+    // scope: replyState flips to Idle at once, which would cancel an effect keyed on it.
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    LaunchedEffect(replyState) {
+        if (replyState is ReplyState.Sent && replyState.offscreen) {
+            snackbarScope.launch { snackbarHostState.showSnackbar(REPLY_OFFSCREEN_MESSAGE) }
+        }
+    }
+
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(topic.groupName) },
@@ -1113,3 +1127,6 @@ internal fun ReplyComposer(
         )
     }
 }
+
+/** Snackbar text for a reply that went out but is not in the loaded list yet. */
+internal const val REPLY_OFFSCREEN_MESSAGE = "Reply posted. It appears at the end of the topic."

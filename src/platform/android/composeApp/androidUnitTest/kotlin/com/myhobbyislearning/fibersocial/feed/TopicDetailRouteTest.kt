@@ -45,7 +45,7 @@ class TopicDetailRouteTest {
         assertFalse(trackReplySent(repliedThisVisit = false, replyState = ReplyState.Idle))
         assertFalse(trackReplySent(repliedThisVisit = false, replyState = ReplyState.Sending))
         assertFalse(trackReplySent(repliedThisVisit = false, replyState = ReplyState.Error("boom")))
-        assertTrue(trackReplySent(repliedThisVisit = false, replyState = ReplyState.Sent))
+        assertTrue(trackReplySent(repliedThisVisit = false, replyState = ReplyState.Sent()))
     }
 
     @Test
@@ -75,7 +75,7 @@ class TopicDetailRouteTest {
             )
         }
 
-        compose.runOnIdle { replyState = ReplyState.Sent }
+        compose.runOnIdle { replyState = ReplyState.Sent() }
         // The composer acknowledges Sent and flips it back to Idle almost immediately —
         // the refresh decision must survive that flip.
         compose.waitForIdle()
