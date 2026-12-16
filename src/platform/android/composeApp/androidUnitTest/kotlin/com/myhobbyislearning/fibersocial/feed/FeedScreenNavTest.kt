@@ -12,17 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import com.myhobbyislearning.fibersocial.auth.AuthToken
-import com.myhobbyislearning.fibersocial.auth.TokenStorage
-import com.myhobbyislearning.fibersocial.events.EventDetailViewModel
-import com.myhobbyislearning.fibersocial.events.EventsViewModel
-import com.myhobbyislearning.fibersocial.events.NewEventViewModel
-import com.myhobbyislearning.fibersocial.feedback.FeedbackViewModel
-import com.myhobbyislearning.fibersocial.messages.MessagesViewModel
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
-import com.myhobbyislearning.fibersocial.profile.UserProfileViewModel
-import com.myhobbyislearning.fibersocial.projects.ProjectPageViewModel
-import com.myhobbyislearning.fibersocial.projects.ProjectPhotoPickerViewModel
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -56,30 +46,11 @@ class FeedScreenNavTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     @After
     fun tearDown() {
         scope.cancel()
-    }
-
-    private class MemoryTokens : TokenStorage {
-        private var token: AuthToken? = AuthToken("t", "r", Long.MAX_VALUE, "sess=test")
-        override suspend fun save(token: AuthToken) { this.token = token }
-        override suspend fun load(): AuthToken? = token
-        override suspend fun clear() { token = null }
-    }
-
-    private class MemoryOrder : GroupOrderStore {
-        private var order: List<Long>? = null
-        override suspend fun load() = order
-        override suspend fun save(order: List<Long>) { this.order = order }
-    }
-
-    private class MemoryLastViewed : GroupLastViewedStore {
-        private var map: Map<Long, Long>? = null
-        override suspend fun load() = map
-        override suspend fun save(lastViewed: Map<Long, Long>) { map = lastViewed }
     }
 
     private fun apiClient(): RavelryApiClient {
@@ -109,34 +80,6 @@ class FeedScreenNavTest {
         return RavelryApiClient(client, MemoryTokens())
     }
 
-    private inner class FakeModel : FeedScreenModel {
-        private val api = apiClient()
-        private val repository = FeedRepository(api)
-        override val feed = FeedViewModel(repository, scope, MemoryOrder(), MemoryLastViewed())
-        override val groupSearch = GroupSearchViewModel(repository, scope)
-        override val groupPreview = GroupPreviewViewModel(repository, scope)
-        override val topicDetail = TopicDetailViewModel(api, scope)
-        override val newTopic = NewTopicViewModel(api, scope)
-        override val newTopicImage = ImageAttachmentViewModel(api, scope)
-        override val replyImage = ImageAttachmentViewModel(api, scope)
-        override val projectPicker = ProjectPhotoPickerViewModel(api, scope)
-        override val projectPage = ProjectPageViewModel(api, scope)
-        override val userProfile = UserProfileViewModel(api, scope)
-        override val feedback = FeedbackViewModel(api, scope)
-        override val feedbackImage = ImageAttachmentViewModel(api, scope)
-        override val events = EventsViewModel(api, scope)
-        override val eventDetail = EventDetailViewModel(api, scope)
-        override val newEvent = NewEventViewModel(api, scope)
-        override val messages = MessagesViewModel(api, scope)
-
-        override fun attachNewTopicImage(uri: String) = Unit
-        override fun attachReplyImage(uri: String) = Unit
-        override fun attachFeedbackImage(uri: String) = Unit
-        override suspend fun ravelrySessionCookie(): String? = null
-        override fun debugForceSessionExpiry() = Unit
-        override fun debugForceFeedError() = Unit
-    }
-
     private fun waitForText(text: String) {
         compose.waitUntil(timeoutMillis = 10_000) {
             compose.onAllNodesWithTextCount(text) > 0
@@ -162,7 +105,7 @@ class FeedScreenNavTest {
 
     @Test
     fun `opening a topic then Back returns to the feed`() {
-        val model = FakeModel()
+        val model = FakeFeedScreenModel(apiClient(), scope)
         model.feed.load()
         compose.setContent { FeedScreen(viewModel = model, onLogout = {}) }
 
@@ -179,7 +122,7 @@ class FeedScreenNavTest {
 
     @Test
     fun `a deep link over an open topic shows the deep link target`() {
-        val model = FakeModel()
+        val model = FakeFeedScreenModel(apiClient(), scope)
         model.feed.load()
         var deepLink by mutableStateOf<DeepLink?>(null)
         compose.setContent {
@@ -201,7 +144,7 @@ class FeedScreenNavTest {
 
     @Test
     fun `a rotation like recreation keeps the open destination`() {
-        val model = FakeModel()
+        val model = FakeFeedScreenModel(apiClient(), scope)
         model.feed.load()
         val restoration = StateRestorationTester(compose)
         restoration.setContent { FeedScreen(viewModel = model, onLogout = {}) }

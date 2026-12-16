@@ -5,19 +5,37 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
-import java.io.File
-import javax.imageio.ImageIO
+import com.myhobbyislearning.fibersocial.feed.FakeFeedScreenModel
+import com.myhobbyislearning.fibersocial.feed.FeedScreen
+import com.myhobbyislearning.fibersocial.feed.MemoryTokens
+import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.serialization.json.Json
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import javax.imageio.ImageIO
 
 /**
  * Back from project B to project A shows A as the user left it, with no spinner (#539).
@@ -88,31 +106,65 @@ class ProjectPageBackTest {
         (1L..30L).map { ProjectComment(id = it, commentHtml = "<p>Comment number $it</p>") },
     )
 
-    /** Stands in for the ViewModel: one offset per stack entry, handed back through [ProjectPageState.Loaded.scroll]. */
+    /**
+     * The public [FeedScreen] over the real view models and a MockEngine client. It renders the
+     * real `ProjectRoute`, so its `onScrollChanged` wiring to `saveScroll` is covered with no
+     * mirror. If `saveScroll`, the saved offset on Back or that wiring breaks, this test fails.
+     */
     @Test
     fun `A scrolled to the bottom is still there after A then B then A again and Back twice`() {
-        val offsets = mutableListOf(0)  // one offset per stack entry; the last entry is on screen
-        var state by mutableStateOf<ProjectPageState>(ProjectPageState.Loaded(linkA, projectA))
-        show(many, onScrollChanged = { _, offset -> offsets[offsets.lastIndex] = offset }) { state }
-        compose.onNodeWithText("Comment number 30").performScrollTo()  // A, to the bottom
-        compose.waitForIdle()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        try {
+            val model = FakeFeedScreenModel(RavelryApiClient(mockClient(), MemoryTokens()), scope)
+            val vm = model.projectPage
+            compose.setContent { MaterialTheme { FeedScreen(viewModel = model, onLogout = {}) } }
+            fun awaitText(text: String) = compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+            }
 
-        offsets += 0; state = ProjectPageState.Loaded(linkB, projectB)  // open B
-        compose.waitForIdle()
-        offsets += 0; state = ProjectPageState.Loading(linkA)           // open A again
-        compose.waitForIdle()
-        state = ProjectPageState.Loaded(linkA, projectA)
-        compose.waitForIdle()
-        compose.onNodeWithText("Comment number 30").assertIsNotDisplayed() // A' starts at the top
-        compose.onNodeWithText("Comment number 5").performScrollTo()       // a little way down
-        compose.waitForIdle()
+            vm.open(linkA)
+            awaitText("Comment number 30")
+            compose.onNodeWithText("Comment number 30").performScrollTo()  // A, to the bottom
+            compose.waitForIdle()
 
-        offsets.removeAt(offsets.lastIndex); state = ProjectPageState.Loaded(linkB, projectB, offsets.last())  // Back
-        compose.waitForIdle()
-        offsets.removeAt(offsets.lastIndex); state = ProjectPageState.Loaded(linkA, projectA, offsets.last())  // Back
-        compose.waitForIdle()
+            vm.open(linkB)
+            awaitText("Granny Blanket")
+            compose.waitUntil(10_000) { (vm.commentsState.value as? ProjectCommentsState.Loaded)?.comments?.isEmpty() == true }
+            vm.open(linkA)                                                 // A again, a new page
+            awaitText("Comment number 5")
+            compose.onNodeWithText("Comment number 30").assertIsNotDisplayed() // A' starts at the top
+            compose.onNodeWithText("Comment number 5").performScrollTo()       // a little way down
+            compose.waitForIdle()
 
-        compose.onNodeWithText("Comment number 30").assertIsDisplayed()
+            vm.dismiss()
+            awaitText("Granny Blanket")
+            vm.dismiss()
+            awaitText("Autumn Socks")
+            compose.waitForIdle()
+
+            compose.onNodeWithText("Comment number 30").assertIsDisplayed()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /** Routes are keyed by method and path, never by arrival order. */
+    private fun mockClient(): HttpClient {
+        val thirty = (1..30).joinToString(",") { """{"id":$it,"comment_html":"<p>Comment number $it</p>"}""" }
+        val engine = MockEngine { request ->
+            val body = when (request.method.value + " " + request.url.encodedPath) {
+                "GET /projects/exampleknitter/autumn-socks.json" ->
+                    """{"project":{"id":1,"name":"Autumn Socks","permalink":"autumn-socks","status_name":"In progress","craft_name":"Knitting","progress":60,"notes":"Cozy socks in an example yarn."}}"""
+                "GET /projects/examplecrocheter/granny-blanket.json" ->
+                    """{"project":{"id":2,"name":"Granny Blanket","permalink":"granny-blanket","status_name":"Finished","craft_name":"Crochet","progress":100}}"""
+                "GET /projects/exampleknitter/1/comments.json" -> """{"comments":[$thirty]}"""
+                "GET /projects/examplecrocheter/2/comments.json" -> """{"comments":[]}"""
+                else -> return@MockEngine respond("{}", HttpStatusCode.NotFound,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()))
+            }
+            respond(body, HttpStatusCode.OK, headersOf("Content-Type", ContentType.Application.Json.toString()))
+        }
+        return HttpClient(engine) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
     }
 
     @Test
