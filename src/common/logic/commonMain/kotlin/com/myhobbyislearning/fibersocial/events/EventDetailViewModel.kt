@@ -95,6 +95,7 @@ class EventDetailViewModel(
         if (!isSameEvent) _attendees.value = null
         scope.launch { refreshAttendees(eventPermalink) }
         val loadId = ++detailLoadId
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             AppLog.d("EventDetailViewModel.load($eventPermalink)")
             val result = try {
@@ -111,7 +112,7 @@ class EventDetailViewModel(
                 // A reset or newer load() made this fetch stale: signalling now would log
                 // the user out again after the next login.
                 if (loadId != detailLoadId) return@launch
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
                 EventDetailState.Loading
             } catch (e: Exception) {
                 AppLog.error("EventDetailViewModel.load failed", e)
@@ -154,6 +155,7 @@ class EventDetailViewModel(
         val optimistic = EventDetailState.Loaded(original.copy(attending = target))
         _state.value = optimistic
 
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             val accepted = try {
                 apiClient.setEventAttendance(permalink, attending = target, csrfToken = token)
@@ -161,7 +163,7 @@ class EventDetailViewModel(
                 throw e
             } catch (e: SessionExpiredException) {
                 AppLog.d("EventDetailViewModel.toggleAttendance session expired")
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
                 false
             } catch (e: Exception) {
                 AppLog.error("EventDetailViewModel.toggleAttendance error", e)

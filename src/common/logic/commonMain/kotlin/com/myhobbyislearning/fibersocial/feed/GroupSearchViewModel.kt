@@ -140,6 +140,7 @@ class GroupSearchViewModel(
         loadMoreJob = null
         searchJob?.cancel()
         val myGeneration = generation
+        val expiryToken = sessionExpirySignal.token()
         searchJob = scope.launch {
             if (debounce) delay(GROUP_SEARCH_DEBOUNCE_MS)
             _state.value = GroupSearchState.Loading
@@ -159,7 +160,7 @@ class GroupSearchViewModel(
                     }
                 }
             } catch (e: SessionExpiredException) {
-                if (generation == myGeneration) sessionExpirySignal.signal()
+                if (generation == myGeneration) sessionExpirySignal.signal(expiryToken)
             } catch (e: CancellationException) {
                 // Rethrow BEFORE the generic catch, the same shape FeedViewModel and
                 // FeedRepository use — and load-bearing here rather than boilerplate,
@@ -186,6 +187,7 @@ class GroupSearchViewModel(
         if (!loaded.hasMore || loaded.loadingMore) return
         _state.value = loaded.copy(loadingMore = true)
         val myGeneration = generation
+        val expiryToken = sessionExpirySignal.token()
         loadMoreJob = scope.launch {
             try {
                 val next = repository.searchGroups(
@@ -210,7 +212,7 @@ class GroupSearchViewModel(
                 }
             } catch (e: SessionExpiredException) {
                 clearLoadingMore(myGeneration)
-                if (generation == myGeneration) sessionExpirySignal.signal()
+                if (generation == myGeneration) sessionExpirySignal.signal(expiryToken)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -239,13 +241,14 @@ class GroupSearchViewModel(
         if (group.permalink in _joinedPermalinks.value) return
         _joiningPermalink.value = group.permalink
         _joinError.value = null
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             try {
                 repository.joinGroup(group.permalink)
                 _joinedPermalinks.value = _joinedPermalinks.value + group.permalink
                 onGroupsChanged()
             } catch (e: SessionExpiredException) {
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
             } catch (e: CancellationException) {
                 // The finally below still clears the spinner, so cancelling a join mid
                 // flight leaves the row tappable rather than stuck.

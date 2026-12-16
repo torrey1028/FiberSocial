@@ -88,6 +88,7 @@ class FeedbackViewModel(
         val body = feedbackBody(desc, details)
         _state.value = FeedbackState.Sending
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             try {
                 val topic = apiClient.createTopic(SupportGroup.FORUM_ID, topicTitle, body)
@@ -100,7 +101,7 @@ class FeedbackViewModel(
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("FeedbackViewModel.send session expired")
                 _state.value = FeedbackState.Idle
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
             } catch (e: ForbiddenException) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("FeedbackViewModel.send forbidden — needs group membership")

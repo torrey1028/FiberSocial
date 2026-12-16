@@ -12,9 +12,9 @@ class SessionExpirySignalTest {
     @Test
     fun `signals before collection collapse into one`() = runTest {
         val signal = SessionExpirySignal()
-        signal.signal()
-        signal.signal()
-        signal.signal()
+        signal.signal(signal.token())
+        signal.signal(signal.token())
+        signal.signal(signal.token())
         assertEquals(Unit, signal.flow.first())
         // A buffered channel would still hold two more signals here.
         assertNull(withTimeoutOrNull(100) { signal.flow.first() })
@@ -23,7 +23,7 @@ class SessionExpirySignalTest {
     @Test
     fun `drain discards a pending signal`() = runTest {
         val signal = SessionExpirySignal()
-        signal.signal()
+        signal.signal(signal.token())
         signal.drain()
         assertNull(withTimeoutOrNull(100) { signal.flow.first() })
     }
@@ -31,9 +31,9 @@ class SessionExpirySignalTest {
     @Test
     fun `a signal after drain is still delivered`() = runTest {
         val signal = SessionExpirySignal()
-        signal.signal()
+        signal.signal(signal.token())
         signal.drain()
-        signal.signal()
+        signal.signal(signal.token())
         assertEquals(Unit, signal.flow.first())
     }
 

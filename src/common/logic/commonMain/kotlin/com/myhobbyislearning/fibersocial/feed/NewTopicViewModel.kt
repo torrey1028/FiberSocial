@@ -74,6 +74,7 @@ class NewTopicViewModel(
         if (trimmedTitle.isEmpty() || trimmedBody.isEmpty() || _state.value is NewTopicState.Sending) return
         _state.value = NewTopicState.Sending
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             try {
                 val topic = apiClient.createTopic(forumId, trimmedTitle, trimmedBody, trimmedSummary)
@@ -86,7 +87,7 @@ class NewTopicViewModel(
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("NewTopicViewModel.create session expired")
                 _state.value = NewTopicState.Idle
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
             } catch (e: Exception) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.error("NewTopicViewModel.create error", e)

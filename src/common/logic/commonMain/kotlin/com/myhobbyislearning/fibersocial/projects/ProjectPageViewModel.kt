@@ -278,6 +278,7 @@ class ProjectPageViewModel(
         _commentsState.value = ProjectCommentsState.Loading
         _postState.value = CommentPostState.Idle
         val gen = ++generation
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             try {
                 val project = apiClient.getProjectDetail(link.username, link.permalink)
@@ -287,14 +288,14 @@ class ProjectPageViewModel(
                 // Pattern info and comments are secondary: their failure must not fail
                 // the page, so they load after (and independently of) the project.
                 loadPattern(project, gen)
-                loadComments(link, project.id, gen)
+                loadComments(link, project.id, gen, expiryToken)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
                 AppLog.d("ProjectPageViewModel.load session expired")
                 if (gen == generation) {
                     close()
-                    sessionExpirySignal.signal()
+                    sessionExpirySignal.signal(expiryToken)
                 }
             } catch (e: Exception) {
                 AppLog.error("ProjectPageViewModel.load error", e)
@@ -320,7 +321,7 @@ class ProjectPageViewModel(
         }
     }
 
-    private fun loadComments(link: ProjectLink, projectId: Long, gen: Int) {
+    private fun loadComments(link: ProjectLink, projectId: Long, gen: Int, expiryToken: SessionExpirySignal.Token = sessionExpirySignal.token()) {
         scope.launch {
             try {
                 val comments = apiClient.getProjectComments(link.username, projectId)
@@ -330,7 +331,7 @@ class ProjectPageViewModel(
             } catch (e: SessionExpiredException) {
                 if (gen == generation) {
                     _commentsState.value = ProjectCommentsState.Loading
-                    sessionExpirySignal.signal()
+                    sessionExpirySignal.signal(expiryToken)
                 }
             } catch (e: Exception) {
                 AppLog.error("ProjectPageViewModel.loadComments($projectId) failed", e)
@@ -353,6 +354,7 @@ class ProjectPageViewModel(
         if (_postState.value is CommentPostState.Sending) return
         _postState.value = CommentPostState.Sending
         val gen = generation
+        val expiryToken = sessionExpirySignal.token()
         val epoch = sessionEpoch
         scope.launch {
             try {
@@ -380,7 +382,7 @@ class ProjectPageViewModel(
                 AppLog.d("ProjectPageViewModel.postComment session expired")
                 if (gen == generation) {
                     _postState.value = CommentPostState.Idle
-                    sessionExpirySignal.signal()
+                    sessionExpirySignal.signal(expiryToken)
                 }
             } catch (e: Exception) {
                 AppLog.error("ProjectPageViewModel.postComment error", e)
@@ -405,6 +407,7 @@ class ProjectPageViewModel(
         // while one is in flight for that id.
         if (!deletingIds.add(comment.id)) return
         val gen = generation
+        val expiryToken = sessionExpirySignal.token()
         val epoch = sessionEpoch
         val projectId = (_state.value as? ProjectPageState.Loaded)?.project?.id
         scope.launch {
@@ -435,7 +438,7 @@ class ProjectPageViewModel(
                 failure = COMMENT_DELETE_FORBIDDEN_MESSAGE
             } catch (e: SessionExpiredException) {
                 AppLog.d("ProjectPageViewModel.deleteComment session expired")
-                if (gen == generation) sessionExpirySignal.signal()
+                if (gen == generation) sessionExpirySignal.signal(expiryToken)
             } catch (e: Exception) {
                 AppLog.error("ProjectPageViewModel.deleteComment error", e)
                 failure = e.message ?: "Couldn't delete the comment"

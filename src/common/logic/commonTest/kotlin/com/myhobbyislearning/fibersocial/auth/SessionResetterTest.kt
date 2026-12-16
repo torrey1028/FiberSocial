@@ -93,7 +93,7 @@ class SessionResetterTest {
     fun `resetSession clears the account data and keeps the device settings`() = runTest {
         val f = Fixture()
         f.seed(reminder)
-        f.signal.signal()
+        f.signal.signal(f.signal.token())
 
         f.resetter.resetSession()
 

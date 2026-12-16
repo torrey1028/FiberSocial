@@ -91,6 +91,7 @@ class ImageAttachmentViewModel(
     fun attach(loadImage: suspend () -> UploadableImage?) {
         if (_state.value is ImageAttachmentState.Uploading) return
         _state.value = ImageAttachmentState.Uploading
+        val expiryToken = sessionExpirySignal.token()
         uploadJob = scope.launch {
             val image = loadImage()
             when {
@@ -98,12 +99,12 @@ class ImageAttachmentViewModel(
                     _state.value = ImageAttachmentState.Error("Couldn't read that image from your device.")
                 image.bytes.size > MAX_UPLOAD_BYTES ->
                     _state.value = ImageAttachmentState.Error("That image is larger than Ravelry's 50 MB upload limit.")
-                else -> upload(image)
+                else -> upload(image, expiryToken)
             }
         }
     }
 
-    private suspend fun upload(image: UploadableImage) {
+    private suspend fun upload(image: UploadableImage, expiryToken: SessionExpirySignal.Token) {
         try {
             val imagePath = apiClient.uploadForumImage(image.fileName, image.contentType, image.bytes)
             AppLog.d("ImageAttachmentViewModel uploaded ${image.fileName} -> $imagePath")
@@ -113,7 +114,7 @@ class ImageAttachmentViewModel(
         } catch (e: SessionExpiredException) {
             AppLog.d("ImageAttachmentViewModel.attach session expired")
             _state.value = ImageAttachmentState.Idle
-            sessionExpirySignal.signal()
+            sessionExpirySignal.signal(expiryToken)
         } catch (e: ForbiddenException) {
             // Attachment hosting is a Ravelry Extras feature; the API answers 403
             // for accounts without the subscription.

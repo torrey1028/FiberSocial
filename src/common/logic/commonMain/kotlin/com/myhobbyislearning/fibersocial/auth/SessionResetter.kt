@@ -28,10 +28,8 @@ interface SessionPlatform {
  *
  * Each view model drains its own [SessionExpirySignal] in [SessionScoped.resetSession]. The
  * view models are reset before the CSRF cache and the web session are cleared. A request
- * that fails in that short time can still send an expiry signal after the reset of its view
- * model. A new reset is then started, and it ends the session again.
- * This applies only to callers of the no-token [SessionExpirySignal.signal]. A request that
- * took a token before the reset is ignored by the signal.
+ * that fails in that short time took its [SessionExpirySignal.Token] before the reset. The
+ * signal ignores that token, so the failure cannot start a second reset.
  *
  * Data that belongs to the account is cleared: the token, the notification baselines, the
  * muted topics, the subscribed groups, the group order, the last-viewed

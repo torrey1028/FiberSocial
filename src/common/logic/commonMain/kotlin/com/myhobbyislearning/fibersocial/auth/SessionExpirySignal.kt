@@ -53,13 +53,4 @@ class SessionExpirySignal {
     fun signal(token: Token) {
         if (token.generation == generation) channel.trySend(Unit)
     }
-
-    /**
-     * Notifies collectors of [flow] without a session check. This is the legacy overload.
-     * It stays only until the follow-up issue moves its callers to [signal] with a [Token].
-     * Do not use it in new code.
-     */
-    fun signal() {
-        channel.trySend(Unit)
-    }
 }
