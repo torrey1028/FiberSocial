@@ -51,7 +51,7 @@ class ReplyComposerTest {
         var state by mutableStateOf<ReplyState>(ReplyState.Idle)
         compose.setContent { StatefulReplyComposer(replyState = state, onSend = {}, onSent = { acknowledged++ }) }
         compose.onNodeWithText("Write a reply…").performTextInput("Hello!")
-        compose.runOnIdle { state = ReplyState.Sent }
+        compose.runOnIdle { state = ReplyState.Sent() }
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(1, acknowledged) }
         // Placeholder visible again means the field was cleared.

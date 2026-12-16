@@ -1134,9 +1134,137 @@ class TopicDetailViewModelTest {
         vm.sendReply(42L, "My new reply")
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<TopicDetailState.Loaded>(vm.state.value)
-        assertEquals(listOf(1L, 2L, 99L), state.posts.map { it.id })
+        // The reply is not placed yet: later pages are unloaded, and it belongs after them.
+        assertEquals(listOf(1L, 2L), state.posts.map { it.id })
         assertTrue(state.hasMore)
+        // The UI is told, so it can say the reply went out.
+        assertEquals(ReplyState.Sent(offscreen = true), vm.replyState.value)
     }
+
+    @Test
+    fun `sendReply to a fully loaded topic is not marked offscreen`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = TopicDetailViewModel(
+            routingApiClient { path ->
+                if (path.contains("/reply.json")) replyResponseJson(id = 99L) else postsPageJson(1, 1, 1L)
+            },
+            this,
+        )
+        vm.load(42L)
+        awaitChildren(coroutineContext[Job]!!)
+        vm.sendReply(42L, "My new reply")
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals(ReplyState.Sent(offscreen = false), vm.replyState.value)
+    }
+
+    @Test
+    fun `a reply sent while the last page loads is placed once that page lands`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val vm = TopicDetailViewModel(
+                suspendableRoutingApiClient { url ->
+                    when {
+                        url.encodedPath.contains("/reply.json") -> replyResponseJson(id = 99L)
+                        // The last page was read before the reply existed, so it lacks the reply.
+                        url.parameters["page"] == "2" -> { gate.await(); postsPageJson(2, 2, 3L) }
+                        else -> postsPageJson(1, 2, 1L, 2L)
+                    }
+                },
+                this,
+            )
+            vm.load(42L)
+            awaitChildren(coroutineContext[Job]!!)
+            vm.loadMore()
+            vm.sendReply(42L, "My new reply")
+            // Let the reply finish while the page fetch is still held back.
+            while (vm.replyState.value is ReplyState.Sending) kotlinx.coroutines.yield()
+            assertEquals(ReplyState.Sent(offscreen = true), vm.replyState.value)
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            val state = assertIs<TopicDetailState.Loaded>(vm.state.value)
+            assertEquals(listOf(1L, 2L, 3L, 99L), state.posts.map { it.id })
+            assertFalse(state.hasMore)
+            assertFalse(state.isLoadingMore)
+        }
+
+    @Test
+    fun `a pending reply is not added twice when the last page already has it`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val vm = TopicDetailViewModel(
+                suspendableRoutingApiClient { url ->
+                    when {
+                        url.encodedPath.contains("/reply.json") -> replyResponseJson(id = 99L)
+                        url.parameters["page"] == "2" -> { gate.await(); postsPageJson(2, 2, 3L, 99L) }
+                        else -> postsPageJson(1, 2, 1L, 2L)
+                    }
+                },
+                this,
+            )
+            vm.load(42L)
+            awaitChildren(coroutineContext[Job]!!)
+            vm.loadMore()
+            vm.sendReply(42L, "My new reply")
+            while (vm.replyState.value is ReplyState.Sending) kotlinx.coroutines.yield()
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            val state = assertIs<TopicDetailState.Loaded>(vm.state.value)
+            assertEquals(listOf(1L, 2L, 3L, 99L), state.posts.map { it.id })
+        }
+
+    @Test
+    fun `a cancelled loadMore does not count as a failure`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val scope = kotlinx.coroutines.CoroutineScope(Job() + UnconfinedTestDispatcher(testScheduler))
+        val vm = TopicDetailViewModel(
+            suspendableRoutingApiClient { url ->
+                if (url.parameters["page"] == "2") { gate.await(); postsPageJson(2, 2, 3L) }
+                else postsPageJson(1, 2, 1L, 2L)
+            },
+            scope,
+        )
+        vm.load(42L)
+        awaitChildren(scope.coroutineContext[Job]!!)
+        vm.loadMore()
+        scope.coroutineContext[Job]!!.cancel()
+        scope.coroutineContext[Job]!!.join()
+        // The old catch treated the cancellation as an error and cleared the flag.
+        // The scope is gone, so the state is left as it was.
+        assertTrue(assertIs<TopicDetailState.Loaded>(vm.state.value).isLoadingMore)
+    }
+
+    @Test
+    fun `a reply to a partly loaded topic lands last once the final page loads`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val engine = MockEngine { request ->
+                val path = request.url.encodedPath
+                val body = when {
+                    path.contains("/reply.json") -> replyResponseJson(id = 99L)
+                    // Keyed on the page parameter, never on arrival order.
+                    request.url.parameters["page"] == "2" -> postsPageJson(2, 2, 3L, 99L)
+                    else -> postsPageJson(1, 2, 1L, 2L)
+                }
+                respond(
+                    body,
+                    HttpStatusCode.OK,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            }
+            val http = HttpClient(engine) {
+                install(ContentNegotiation) {
+                    json(Json { ignoreUnknownKeys = true })
+                }
+            }
+            val vm = TopicDetailViewModel(RavelryApiClient(http, FakeFeedTokenStorage()), this)
+            vm.load(42L)
+            awaitChildren(coroutineContext[Job]!!)
+            vm.sendReply(42L, "My new reply")
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(listOf(1L, 2L), assertIs<TopicDetailState.Loaded>(vm.state.value).posts.map { it.id })
+            vm.loadMore()
+            awaitChildren(coroutineContext[Job]!!)
+            val state = assertIs<TopicDetailState.Loaded>(vm.state.value)
+            assertEquals(listOf(1L, 2L, 3L, 99L), state.posts.map { it.id })
+        }
 
     @Test
     fun `deletePost keeps hasMore so later pages stay reachable`() = runTest(UnconfinedTestDispatcher()) {

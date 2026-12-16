@@ -197,12 +197,15 @@ class GroupPreviewViewModel(
                         it
                     }
                 }
-            } catch (e: SessionExpiredException) {
-                if (gen == generation) sessionExpirySignal.signal()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                AppLog.error("group preview page ${loaded.page + 1} failed", e)
+                if (e is SessionExpiredException) {
+                    if (gen == generation) sessionExpirySignal.signal()
+                } else {
+                    AppLog.error("group preview page ${loaded.page + 1} failed", e)
+                }
+                // Every exit that keeps the preview clears the footer spinner.
                 land(gen) {
                     if (it is GroupPreviewState.Loaded && it.group.id == loaded.group.id) {
                         it.copy(loadingMore = false)
