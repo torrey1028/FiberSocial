@@ -53,7 +53,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -61,6 +60,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,6 +106,7 @@ fun ProjectPageScreen(
     onDeleteComment: (ProjectComment) -> Unit = {},
     onPostAcknowledged: () -> Unit = {},
     blockedUsernames: Set<String> = emptySet(),
+    onScrollChanged: (ProjectLink, Int) -> Unit = { _, _ -> },
 ) {
     if (state is ProjectPageState.Hidden) return
     val link = when (state) {
@@ -115,11 +116,6 @@ fun ProjectPageScreen(
         is ProjectPageState.Hidden -> return
     }
     val uriHandler = LocalUriHandler.current
-    // Scroll offsets of pages the user left, by project. Back from B to A swaps one Loaded
-    // page for another, so A's offset is read back here (issue #580). Any fresh load passes
-    // through Loading or Error, which drop the entry, so a page opened anew starts at the top.
-    val savedScroll = remember { mutableMapOf<String, Int>() }
-    val scrollKey = "${link.username.lowercase()}/${link.permalink}"
 
     BackHandler(onBack = onBack)
     Scaffold(
@@ -136,7 +132,6 @@ fun ProjectPageScreen(
             )
         },
     ) { padding ->
-        if (state !is ProjectPageState.Loaded) savedScroll.remove(scrollKey)
         when (state) {
             is ProjectPageState.Loading -> Box(
                 modifier = Modifier.fillMaxSize().padding(padding),
@@ -173,8 +168,7 @@ fun ProjectPageScreen(
                 onDeleteComment = onDeleteComment,
                 onPostAcknowledged = onPostAcknowledged,
                 blockedUsernames = blockedUsernames,
-                initialScroll = savedScroll[scrollKey] ?: 0,
-                onLeave = { savedScroll[scrollKey] = it },
+                onScrollChanged = { onScrollChanged(state.link, it) },
                 modifier = Modifier.padding(padding),
                 )
             }
@@ -197,13 +191,14 @@ private fun ProjectContent(
     onDeleteComment: (ProjectComment) -> Unit,
     onPostAcknowledged: () -> Unit,
     blockedUsernames: Set<String> = emptySet(),
-    initialScroll: Int = 0,
-    onLeave: (Int) -> Unit = {},
+    onScrollChanged: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val project = loaded.project
-    val scrollState = rememberScrollState(initialScroll)
-    DisposableEffect(scrollState) { onDispose { onLeave(scrollState.value) } }
+    // The host keeps the offset per stack entry (issue #580) and hands it back in
+    // loaded.scroll when Back returns here.
+    val scrollState = rememberScrollState(loaded.scroll)
+    LaunchedEffect(scrollState) { snapshotFlow { scrollState.value }.collect(onScrollChanged) }
     val uriHandler = LocalUriHandler.current
     // rememberSaveable so an open full-screen photo survives rotation, matching the
     // composer text below (which is also saveable).

@@ -87,8 +87,12 @@ sealed class ProjectPageState {
     /** Fetching [link]'s project. */
     data class Loading(val link: ProjectLink) : ProjectPageState()
 
-    /** Project loaded and displayable. The linked pattern (if any) loads separately. */
-    data class Loaded(val link: ProjectLink, val project: ProjectDetail) : ProjectPageState()
+    /**
+     * Project loaded and displayable. The linked pattern (if any) loads separately.
+     * @property scroll Vertical scroll offset, in pixels, to show the page at. It is nonzero
+     * only when Back returns to a page the user left scrolled (issue #580).
+     */
+    data class Loaded(val link: ProjectLink, val project: ProjectDetail, val scroll: Int = 0) : ProjectPageState()
 
     /**
      * The fetch failed — commonly a private/deleted project or a permissions wall.
@@ -167,6 +171,13 @@ class ProjectPageViewModel(
     /** A monotonically increasing token; results from a dismissed page may not surface. */
     private var generation = 0
 
+    /**
+     * Counts login sessions. [resetSession] bumps it. A comment change that ends after
+     * the user left its page is applied only if this has not changed, so one account's
+     * late result never reaches another account's view.
+     */
+    private var sessionEpoch = 0
+
     /** Comment ids with a delete in flight, to drop a double-tapped repeat delete. */
     private val deletingIds = mutableSetOf<Long>()
 
@@ -180,6 +191,9 @@ class ProjectPageViewModel(
     private class StackEntry(val link: ProjectLink) {
         /** The loaded page as the user left it, or null if it never finished loading. */
         var snapshot: Snapshot? = null
+
+        /** The scroll offset the page had when the user last scrolled it. */
+        var scroll = 0
     }
 
     private class Snapshot(
@@ -211,10 +225,20 @@ class ProjectPageViewModel(
         return Snapshot(loaded.project, _pattern.value, _commentsState.value)
     }
 
+    /**
+     * Records [offset] as the scroll position of the page for [link]. It applies only if
+     * that page is on top of the stack, so a page that is leaving cannot overwrite the
+     * offset of another page that shows the same project.
+     */
+    fun saveScroll(link: ProjectLink, offset: Int) {
+        val top = stack.lastOrNull() ?: return
+        if (top.link.sameProjectAs(link)) top.scroll = offset
+    }
+
     /** Shows [entry] again from its [snapshot]. Fetches only what the snapshot lacks. */
     private fun restore(entry: StackEntry, snapshot: Snapshot) {
         val gen = ++generation
-        _state.value = ProjectPageState.Loaded(entry.link, snapshot.project)
+        _state.value = ProjectPageState.Loaded(entry.link, snapshot.project, entry.scroll)
         _pattern.value = snapshot.pattern
         _commentsState.value = snapshot.comments
         _postState.value = CommentPostState.Idle
@@ -232,7 +256,8 @@ class ProjectPageViewModel(
      * project. A saved copy is updated, not reloaded on Back, so Back stays instant and
      * the result is kept even if Back comes before the request ends.
      */
-    private fun applyLateCommentChange(projectId: Long, change: (List<ProjectComment>) -> List<ProjectComment>) {
+    private fun applyLateCommentChange(projectId: Long, epoch: Int, change: (List<ProjectComment>) -> List<ProjectComment>) {
+        if (epoch != sessionEpoch) return
         val live = _state.value as? ProjectPageState.Loaded
         val liveComments = _commentsState.value
         if (live?.project?.id == projectId && liveComments is ProjectCommentsState.Loaded) {
@@ -328,11 +353,12 @@ class ProjectPageViewModel(
         if (_postState.value is CommentPostState.Sending) return
         _postState.value = CommentPostState.Sending
         val gen = generation
+        val epoch = sessionEpoch
         scope.launch {
             try {
                 val comment = apiClient.postProjectComment(current.project.id, trimmed)
                 if (gen != generation) {
-                    applyLateCommentChange(current.project.id) { list ->
+                    applyLateCommentChange(current.project.id, epoch) { list ->
                         if (list.any { it.id == comment.id }) list else list + comment
                     }
                     return@launch
@@ -379,6 +405,7 @@ class ProjectPageViewModel(
         // while one is in flight for that id.
         if (!deletingIds.add(comment.id)) return
         val gen = generation
+        val epoch = sessionEpoch
         val projectId = (_state.value as? ProjectPageState.Loaded)?.project?.id
         scope.launch {
             // Failure message set by the catch blocks; applied once, gen-guarded, below —
@@ -388,7 +415,7 @@ class ProjectPageViewModel(
                 apiClient.deleteComment(comment.id)
                 if (gen != generation) {
                     if (projectId != null) {
-                        applyLateCommentChange(projectId) { list -> list.filterNot { it.id == comment.id } }
+                        applyLateCommentChange(projectId, epoch) { list -> list.filterNot { it.id == comment.id } }
                     }
                     return@launch
                 }
@@ -461,6 +488,7 @@ class ProjectPageViewModel(
 
     override fun resetSession() {
         sessionExpirySignal.drain()
+        sessionEpoch++
         close()
         _pattern.value = null
         _commentsState.value = ProjectCommentsState.Loading

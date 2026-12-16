@@ -1008,4 +1008,42 @@ class ProjectPageViewModelTest {
         val comments = assertIs<ProjectCommentsState.Loaded>(vm.commentsState.value)
         assertEquals(listOf(5L, 99L), comments.comments.map { it.id })
     }
+
+    @Test
+    fun `a late post from before logout is not applied to the same project of the next login`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val arrived = CompletableDeferred<Unit>()
+        val vm = ProjectPageViewModel(leavingClient(gate, arrived), this)
+        vm.open(ProjectLink("yarnie", "a"))
+        awaitChildren(coroutineContext[Job]!!)
+        vm.postComment("mine")
+        arrived.await()                         // the request reached the server and waits
+        vm.resetSession()                       // logout
+        vm.open(ProjectLink("yarnie", "a"))     // the next account opens the same project
+        vm.commentsState.first { it is ProjectCommentsState.Loaded }
+        gate.complete(Unit)                     // the first account's post ends now
+        awaitChildren(coroutineContext[Job]!!)
+        val comments = assertIs<ProjectCommentsState.Loaded>(vm.commentsState.value)
+        assertEquals(listOf(5L), comments.comments.map { it.id })
+    }
+
+    @Test
+    fun `each stack entry keeps its own scroll offset`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = ProjectPageViewModel(routingApiClient { """{"project":{"id":1,"name":"x"}}""" }, this)
+        val a = ProjectLink("yarnie", "a")
+        val b = ProjectLink("yarnie", "bb")
+        vm.open(a)
+        awaitChildren(coroutineContext[Job]!!)
+        vm.saveScroll(a, 900)
+        vm.open(b)
+        awaitChildren(coroutineContext[Job]!!)
+        vm.open(a)                              // A again, on top of B
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals(0, assertIs<ProjectPageState.Loaded>(vm.state.value).scroll)
+        vm.saveScroll(a, 40)
+        vm.dismiss()
+        assertEquals(0, assertIs<ProjectPageState.Loaded>(vm.state.value).scroll)
+        vm.dismiss()
+        assertEquals(900, assertIs<ProjectPageState.Loaded>(vm.state.value).scroll)
+    }
 }

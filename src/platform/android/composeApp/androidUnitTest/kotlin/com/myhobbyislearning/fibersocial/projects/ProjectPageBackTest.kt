@@ -7,9 +7,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.performScrollTo
 import java.io.File
 import javax.imageio.ImageIO
 import org.junit.Rule
@@ -46,7 +46,11 @@ class ProjectPageBackTest {
         listOf(ProjectComment(id = 5L, commentHtml = "<p>Lovely colours!</p>")),
     )
 
-    private fun show(comments: ProjectCommentsState = commentsA, state: () -> ProjectPageState) {
+    private fun show(
+        comments: ProjectCommentsState = commentsA,
+        onScrollChanged: (ProjectLink, Int) -> Unit = { _, _ -> },
+        state: () -> ProjectPageState,
+    ) {
         compose.setContent {
             MaterialTheme {
                 ProjectPageScreen(
@@ -61,6 +65,7 @@ class ProjectPageBackTest {
                     onPostErrorShown = {},
                     onDeleteComment = {},
                     blockedUsernames = emptySet(),
+                    onScrollChanged = onScrollChanged,
                 )
             }
         }
@@ -79,21 +84,32 @@ class ProjectPageBackTest {
         compose.onNodeWithText("Lovely colours!").assertIsDisplayed()
     }
 
-    @Test
-    fun `Back from B shows A at the scroll position the user left`() {
-        val many = ProjectCommentsState.Loaded(
-            (1L..30L).map { ProjectComment(id = it, commentHtml = "<p>Comment number $it</p>") },
-        )
-        var state by mutableStateOf<ProjectPageState>(ProjectPageState.Loaded(linkA, projectA))
-        show(many) { state }
-        compose.onNodeWithText("Comment number 30").assertIsNotDisplayed()
-        compose.onNodeWithText("Comment number 30").performScrollTo()
-        compose.onNodeWithText("Comment number 30").assertIsDisplayed()
+    private val many = ProjectCommentsState.Loaded(
+        (1L..30L).map { ProjectComment(id = it, commentHtml = "<p>Comment number $it</p>") },
+    )
 
-        state = ProjectPageState.Loaded(linkB, projectB)
+    /** Stands in for the ViewModel: one offset per stack entry, handed back through [ProjectPageState.Loaded.scroll]. */
+    @Test
+    fun `A scrolled to the bottom is still there after A then B then A again and Back twice`() {
+        val offsets = mutableListOf(0)  // one offset per stack entry; the last entry is on screen
+        var state by mutableStateOf<ProjectPageState>(ProjectPageState.Loaded(linkA, projectA))
+        show(many, onScrollChanged = { _, offset -> offsets[offsets.lastIndex] = offset }) { state }
+        compose.onNodeWithText("Comment number 30").performScrollTo()  // A, to the bottom
         compose.waitForIdle()
-        compose.onNodeWithText("Granny Blanket").assertIsDisplayed()
+
+        offsets += 0; state = ProjectPageState.Loaded(linkB, projectB)  // open B
+        compose.waitForIdle()
+        offsets += 0; state = ProjectPageState.Loading(linkA)           // open A again
+        compose.waitForIdle()
         state = ProjectPageState.Loaded(linkA, projectA)
+        compose.waitForIdle()
+        compose.onNodeWithText("Comment number 30").assertIsNotDisplayed() // A' starts at the top
+        compose.onNodeWithText("Comment number 5").performScrollTo()       // a little way down
+        compose.waitForIdle()
+
+        offsets.removeAt(offsets.lastIndex); state = ProjectPageState.Loaded(linkB, projectB, offsets.last())  // Back
+        compose.waitForIdle()
+        offsets.removeAt(offsets.lastIndex); state = ProjectPageState.Loaded(linkA, projectA, offsets.last())  // Back
         compose.waitForIdle()
 
         compose.onNodeWithText("Comment number 30").assertIsDisplayed()
@@ -101,13 +117,10 @@ class ProjectPageBackTest {
 
     @Test
     fun `a page opened anew starts at the top even if it was left scrolled`() {
-        val many = ProjectCommentsState.Loaded(
-            (1L..30L).map { ProjectComment(id = it, commentHtml = "<p>Comment number $it</p>") },
-        )
         var state by mutableStateOf<ProjectPageState>(ProjectPageState.Loaded(linkA, projectA))
         show(many) { state }
         compose.onNodeWithText("Comment number 30").performScrollTo()
-        state = ProjectPageState.Loaded(linkB, projectB) // A left scrolled; Back pops it for good
+        state = ProjectPageState.Loaded(linkB, projectB)
         compose.waitForIdle()
         state = ProjectPageState.Loading(linkA)           // A opened anew: always loads first
         compose.waitForIdle()
@@ -149,16 +162,15 @@ class ProjectPageBackTest {
     @Test
     fun `render scrolled A after Back`() {
         if (System.getenv("FIBERSOCIAL_RENDER_DIR") == null) return
-        val many = ProjectCommentsState.Loaded(
-            (1L..30L).map { ProjectComment(id = it, commentHtml = "<p>Comment number $it</p>") },
-        )
+        var offset = 0
         var state by mutableStateOf<ProjectPageState>(ProjectPageState.Loaded(linkA, projectA))
-        show(many) { state }
+        show(many, onScrollChanged = { _, o -> offset = o }) { state }
         compose.onNodeWithText("Comment number 30").performScrollTo()
+        compose.waitForIdle()
         snapshot("4-A-scrolled")
         state = ProjectPageState.Loaded(linkB, projectB)
         compose.waitForIdle()
-        state = ProjectPageState.Loaded(linkA, projectA)
+        state = ProjectPageState.Loaded(linkA, projectA, offset)
         snapshot("5-A-after-back")
     }
 }
