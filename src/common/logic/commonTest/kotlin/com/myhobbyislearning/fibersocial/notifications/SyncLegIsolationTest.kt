@@ -35,6 +35,8 @@ class SyncLegIsolationTest {
         var groupEventsStatus: HttpStatusCode = HttpStatusCode.OK,
         var savedEventStatus: HttpStatusCode = HttpStatusCode.OK,
         var membershipsStatus: HttpStatusCode = HttpStatusCode.OK,
+        var currentUserThrows: Throwable? = null,
+        var inbox: String = "",
         var myTopicsStatus: HttpStatusCode = HttpStatusCode.OK,
         var myTopicsThrows: Throwable? = null,
         var newGroupEvent: Boolean = false,
@@ -54,8 +56,11 @@ class SyncLegIsolationTest {
                         site.myTopicsStatus,
                     )
                 }
-                path.contains("/messages/list") -> ok("""{"messages":[]}""", ContentType.Application.Json)
-                path.contains("current_user") -> ok("""{"user":{"username":"yarnie"}}""", ContentType.Application.Json)
+                path.contains("/messages/list") -> ok("""{"messages":[${site.inbox}]}""", ContentType.Application.Json)
+                path.contains("current_user") -> {
+                    site.currentUserThrows?.let { throw it }
+                    ok("""{"user":{"username":"yarnie"}}""", ContentType.Application.Json)
+                }
                 path.contains("memberships") -> ok(
                     """<a href="https://www.ravelry.com/groups/example-fiber-circle-2">K</a>""",
                     ContentType.Text.Html,
@@ -174,6 +179,60 @@ class SyncLegIsolationTest {
         assertEquals(seed.knownGroups, plan.newState.knownGroups)
         assertEquals(seed.knownMessages, plan.newState.knownMessages)
         assertTrue(plan.newEventNotifications.isEmpty())
+    }
+
+    private val newMessage = """{"id":2,"subject":"Hi","read_message":false,"sender":{"username":"bob"}}"""
+
+    @Test
+    fun `a failed memberships scrape does not stop the messages leg`() = runTest {
+        val (store, seed) = seeded()
+        store.state = seed.copy(knownMessages = KnownMessages(newestMessageId = 1, lastSeenMs = now.toEpochMilliseconds()))
+        val plan = secondSync(
+            store,
+            Site(membershipsStatus = HttpStatusCode.InternalServerError, inbox = newMessage),
+        )
+        assertTrue(SyncLeg.MESSAGES !in plan.failedLegs)
+        assertEquals(listOf(2L), plan.newMessageNotifications.map { it.messageId })
+    }
+
+    @Test
+    fun `a failed current user call still notifies the reply and keeps the other baselines`() = runTest {
+        val (store, seed) = seeded()
+        val mark = KnownMessages(newestMessageId = 1, lastSeenMs = now.toEpochMilliseconds())
+        store.state = seed.copy(knownMessages = mark)
+        val plan = secondSync(
+            store,
+            Site(
+                topicPosts = 5,
+                currentUserThrows = RuntimeException("network unreachable"),
+                newGroupEvent = true,
+                inbox = newMessage,
+            ),
+        )
+        assertEquals(1, plan.newReplyNotifications.size)
+        assertEquals(setOf(SyncLeg.CURRENT_USER), plan.failedLegs)
+        assertEquals(seed.knownEvents, plan.newState.knownEvents)
+        assertEquals(seed.knownGroups, plan.newState.knownGroups)
+        assertEquals(mark, plan.newState.knownMessages)
+        assertTrue(plan.newEventNotifications.isEmpty())
+        assertTrue(plan.newMessageNotifications.isEmpty())
+        // The user call works again: the events and messages legs resume from their baselines.
+        val healed = secondSync(store, Site(topicPosts = 5, newGroupEvent = true, inbox = newMessage))
+        assertEquals(listOf("fresh-event"), healed.newEventNotifications.map { it.eventPermalink })
+        assertEquals(listOf(2L), healed.newMessageNotifications.map { it.messageId })
+    }
+
+    @Test
+    fun `a failed group page during the seeding sync does not announce its events later`() = runTest {
+        val store = Store()
+        val first = EventSyncRunner(client(Site(groupEventsStatus = HttpStatusCode.ServiceUnavailable)), store, Settings())
+            .sync(now, zone)
+        assertEquals(setOf(SyncLeg.GROUP_EVENTS), first.failedLegs)
+        assertTrue(store.state!!.knownEvents.isEmpty())
+        // The page works again: this is the seeding cycle, so nothing is announced.
+        val healed = secondSync(store, Site())
+        assertTrue(healed.newEventNotifications.isEmpty())
+        assertEquals(setOf("sunday-circle"), healed.newState.knownEvents.keys)
     }
 
     @Test

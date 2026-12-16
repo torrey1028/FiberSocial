@@ -128,7 +128,7 @@ class EventSyncRunner(
             Result.success(null)
         }
         val currentUser = currentUserResult.getOrNull()
-        if (currentUserResult.isFailure) failedLegs += SyncLeg.MEMBERSHIPS
+        if (currentUserResult.isFailure) failedLegs += SyncLeg.CURRENT_USER
         // Groups feed the new-event scrape, reply attribution and the group-posts leg;
         // fetch them only when at least one of those kinds is on.
         val groupsWanted = settings.newGroupEventsEnabled ||
@@ -144,7 +144,7 @@ class EventSyncRunner(
         val groups = userGroups.groups
         // Without the user or the groups, the legs below that depend on them have nothing
         // to work from. They keep their saved baseline instead of being treated as empty.
-        val identityKnown = SyncLeg.MEMBERSHIPS !in failedLegs
+        val identityKnown = SyncLeg.CURRENT_USER !in failedLegs && SyncLeg.MEMBERSHIPS !in failedLegs
         val upcoming: List<GroupEvent> = if (settings.newGroupEventsEnabled) {
             // One group's failed page skips only that group. Its events stay in the saved
             // known set (the planner keeps entries it does not see), so they are not
@@ -271,8 +271,9 @@ class EventSyncRunner(
             MyPostsPlan(notifications = emptyList(), newKnownTopics = emptyMap())
         }
         val inboxResult = inboxDeferred.await()
-        val messagesPlan = if (messagesWanted && (inboxResult.isFailure || !identityKnown)) {
+        val messagesPlan = if (messagesWanted && (inboxResult.isFailure || currentUser == null)) {
             // Failed leg (or no user to tell inbound from outbound): keep the saved mark.
+            // Messages need only the user name, so a failed memberships scrape must not stop them.
             if (inboxResult.isFailure) failedLegs += SyncLeg.MESSAGES
             MessagesPlan(notifications = emptyList(), newKnownMessages = state?.knownMessages)
         } else if (messagesWanted) {
@@ -347,7 +348,13 @@ class EventSyncRunner(
             failedLegs = failedLegs.toSet(),
             newState = eventPlan.newState.copy(
                 // Same clear-so-re-enable-seeds-silently rule for the new-event kind.
-                knownEvents = if (settings.newGroupEventsEnabled) eventPlan.newState.knownEvents else emptyMap(),
+                knownEvents = when {
+                    !settings.newGroupEventsEnabled -> emptyMap()
+                    // A seeding cycle with a failed group page must not save a partial
+                    // seed: the next healthy cycle would announce that group's events.
+                    SyncLeg.GROUP_EVENTS in failedLegs && state?.knownEvents.isNullOrEmpty() -> emptyMap()
+                    else -> eventPlan.newState.knownEvents
+                },
                 knownTopics = myPostsPlan.newKnownTopics,
                 knownMessages = messagesPlan.newKnownMessages,
                 knownGroups = groupPostsPlan.newKnownGroups,
