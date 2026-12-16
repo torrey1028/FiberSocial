@@ -36,9 +36,6 @@ kotlin {
             }
         }
         androidMain {
-            // srcDir, not setSrcDirs — see commonMain's comment above; the Compose
-            // Resources plugin also registers a generated actual-resource-collectors
-            // dir on androidMain.
             dependencies {
                 // Image picker actual (rememberLauncherForActivityResult).
                 implementation(libs.androidx.activity.compose)
@@ -86,8 +83,8 @@ android {
 compose.resources {
     packageOfResClass = "com.myhobbyislearning.fibersocial.composeapp.resources"
     // Compose's resource-file discovery is hardcoded to <projectDir>/src/<sourceSet>/
-    // composeResources — it isn't derived from kotlin.srcDirs at all, so the srcDir
-    // overrides above (which fixed this for regular Kotlin sources) don't help here.
+    // composeResources — it isn't derived from kotlin.srcDirs at all, so the source
+    // roots in gradle/source-roots.properties don't help here.
     // customDirectory is the plugin's own escape hatch for a relocated source set.
     customDirectory(
         sourceSetName = "commonMain",

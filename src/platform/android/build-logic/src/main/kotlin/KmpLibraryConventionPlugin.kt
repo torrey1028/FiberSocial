@@ -1,5 +1,6 @@
 import java.io.File
 import java.util.Properties
+import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.getByType
@@ -60,7 +61,8 @@ open class FiberSocialExtension internal constructor(
  * The rule is `kotlin.srcDir(...)`, never `setSrcDirs(...)`. `srcDir` adds a directory. `setSrcDirs`
  * replaces the whole list, and that wipes the directories other plugins register on the same
  * source set (the Compose Resources plugin does). The default `src/<set>/kotlin` stays on the list
- * and stays empty, because no module has a `src/` directory of its own.
+ * and stays empty: the plugin fails if the module has a `src/` directory. It also fails for a listed
+ * key that names no source set of any compilation.
  */
 class KmpLibraryConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {
@@ -68,6 +70,12 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
             pluginManager.apply("org.jetbrains.kotlin.multiplatform")
             pluginManager.apply("fibersocial.android-library")
             val module = name
+            if (file("src").exists()) {
+                throw GradleException(
+                    "$path has a src/ directory. A multiplatform module keeps its Kotlin in the roots of " +
+                        "gradle/source-roots.properties, not in src/<set>/kotlin. Move the files there.",
+                )
+            }
             val roots = SourceRoots.load(this).forModule(module)
             extensions.create("fiberSocial", FiberSocialExtension::class.java, this, roots)
             extensions.getByType<KotlinMultiplatformExtension>().apply {
@@ -78,6 +86,18 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
                 // KGP creates the intermediate iOS sets (iosMain, iosTest) only when something asks
                 // for them. Ask once the module declared its targets, so every listed root lands.
                 afterEvaluate { roots.keys.forEach { sourceSets.maybeCreate(it) } }
+                // A misspelt key would make an orphan source set: no compilation builds it, so
+                // its tests would never run. Fail instead. KGP links the source sets (dependsOn)
+                // late, so check once every project is evaluated.
+                gradle.projectsEvaluated {
+                    val used = targets.flatMap { it.compilations }.flatMap { it.allKotlinSourceSets }.map { it.name }.toSet()
+                    roots.keys.firstOrNull { it !in used }?.let { key ->
+                        throw GradleException(
+                            "gradle/source-roots.properties lists $module.$key, but no compilation of $path " +
+                                "uses a source set named $key. Check the spelling of the key.",
+                        )
+                    }
+                }
             }
         }
     }
