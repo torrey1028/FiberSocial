@@ -53,9 +53,6 @@ kotlin {
                 implementation(libs.ktor.client.darwin)
             }
         }
-        jvmTest {
-            kotlin.setSrcDirs(listOf("jvmTest/kotlin"))
-        }
         jvmMain {
             dependencies {
                 // Only used by the jvm() target's `ravelryHttpClient()` actual, which

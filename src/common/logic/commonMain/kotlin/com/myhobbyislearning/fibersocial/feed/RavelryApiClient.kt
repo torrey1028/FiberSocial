@@ -1,8 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
-import com.myhobbyislearning.fibersocial.auth.HttpException
-import com.myhobbyislearning.fibersocial.auth.OAuthRejectedException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.fleeksoft.ksoup.Ksoup
@@ -10,6 +8,9 @@ import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugLog
 import com.myhobbyislearning.fibersocial.debug.describeException
+import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
+import com.myhobbyislearning.fibersocial.net.forbiddenMessage
+import com.myhobbyislearning.fibersocial.net.lenientJson
 import com.myhobbyislearning.fibersocial.events.EventAttendee
 import com.myhobbyislearning.fibersocial.events.EventDetail
 import com.myhobbyislearning.fibersocial.events.EventPageParser
@@ -48,7 +49,6 @@ import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
 import io.ktor.client.request.forms.submitForm
-import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -69,10 +69,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.time.Clock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -134,13 +132,6 @@ private val NON_USER_SEARCH_TYPES = listOf(
     "PatternAuthor", "PatternSource", "Pattern", "YarnCompany", "Yarn",
     "Group", "Event", "Project", "Page", "Topic", "Shop",
 )
-// coerceInputValues: a defensive safety net for when Ravelry returns an explicit JSON null
-// for a field our model declares non-nullable-with-default. kotlinx.serialization applies a
-// field default only when the key is ABSENT — an explicit null otherwise throws — so this
-// coerces such nulls back to the default. (The known offender, forum_post.editable, is now
-// modelled as nullable because its null carries meaning; see Post.editable. This flag stays
-// on to guard the remaining non-null fields, e.g. a null body_html/body.)
-private val lenientJson = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
 // Ravelry has no API endpoint for "groups this user is a member of".
 // We scrape the memberships page on www.ravelry.com using the session cookie
@@ -168,7 +159,7 @@ private val TRAILING_DISAMBIGUATOR_REGEX = Regex("""-\d+$""")
  * @param tokenStorage Source of the Bearer token and session cookie.
  * @param refreshToken Suspend callback that refreshes the access token and saves the
  *   new token to [tokenStorage]. Called on 401 responses, on a 403 whose body identifies
- *   an invalid/expired/revoked OAuth token (see [isInvalidOAuthTokenBody]), and proactively
+ *   an invalid/expired/revoked OAuth token (see [RavelryJsonTransport]), and proactively
  *   when the token is within 60 seconds of expiry. Pass `null` to disable auto-refresh.
  *   Any other 403 is a valid token without permission, which refreshing cannot fix, and
  *   surfaces as [ForbiddenException] instead.
@@ -178,97 +169,10 @@ class RavelryApiClient(
     private val tokenStorage: TokenStorage,
     private val refreshToken: (suspend () -> Unit)? = null,
 ) {
-    private suspend fun accessToken(): String =
-        tokenStorage.load()?.accessToken ?: throw SessionExpiredException("Not authenticated")
+    private val json = RavelryJsonTransport(httpClient, tokenStorage, refreshToken)
 
     private suspend fun sessionCookie(): String =
         tokenStorage.load()?.sessionCookie ?: throw SessionExpiredException("No session cookie — re-login required")
-
-    private suspend fun authenticatedRequest(block: suspend () -> HttpResponse): String {
-        // Proactive: refresh if token expires within 60 seconds (best-effort; 401 path handles failures)
-        tokenStorage.load()?.let { token ->
-            val now = Clock.System.now().toEpochMilliseconds()
-            if (token.refreshToken.isNotEmpty() && token.expiresAt - now < 60_000L) {
-                try {
-                    tryRefresh(token.accessToken)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // Best-effort: the request below runs anyway; a 401 retries the refresh.
-                }
-            }
-        }
-
-        val response = block()
-        if (response.status == HttpStatusCode.Forbidden) {
-            val bodyText = response.bodyAsText()
-            // Logged unconditionally (both branches below) so a future 403 that doesn't
-            // match isInvalidOAuthTokenBody's known phrasing is diagnosable straight from
-            // device logcat instead of needing a fresh live API probe like the one that
-            // root-caused this (see isInvalidOAuthTokenBody's doc). Bodies here are Ravelry
-            // server error text, never request/response auth headers, so this is safe to log.
-            AppLog.d("403 for ${redactedPath(response.request.url.encodedPath)} (${bodyText.length} chars)")
-            // Most 403s mean the token is valid but lacks permission (e.g. missing OAuth
-            // scope, moderator-only action) — refreshing or re-logging-in cannot fix that,
-            // so it must not be classified as session expiry (issue #82). But Ravelry's
-            // OAuth gateway itself also answers an invalid/expired/revoked Bearer token
-            // with a 403 (not the 401 the OAuth spec would suggest), distinguishable by a
-            // plain-text "OAuth 2 token is not valid" body instead of the JSON `errors` body
-            // a genuine in-app permission 403 returns. That flavor of 403 is exactly a
-            // session expiry, so it's routed through the same refresh-and-retry path as 401.
-            if (!isInvalidOAuthTokenBody(bodyText)) {
-                throw ForbiddenException(forbiddenMessage(response), bodyText.take(200))
-            }
-            return retryAfterAuthFailure(response, block)
-        }
-        if (response.status == HttpStatusCode.Unauthorized) {
-            return retryAfterAuthFailure(response, block)
-        }
-        return successBody(response)
-    }
-
-    /**
-     * The body of [response], or an [HttpException] when the status is not a success. This
-     * stops a JSON error body from decoding to an empty page, and an HTML error page from
-     * reaching the JSON decoder.
-     */
-    private suspend fun successBody(response: HttpResponse): String {
-        if (!response.status.isSuccess()) {
-            val path = redactedPath(response.request.url.encodedPath)
-            AppLog.d("HTTP ${response.status.value} for $path")
-            throw HttpException(response.status.value, path)
-        }
-        return response.bodyAsText()
-    }
-
-    private suspend fun retryAfterAuthFailure(
-        response: HttpResponse,
-        block: suspend () -> HttpResponse,
-    ): String {
-        val tokenUsedForFailedRequest = response.request.headers[HttpHeaders.Authorization]
-            ?.removePrefix("Bearer ")
-            ?.takeIf { it.isNotBlank() }
-            ?: (tokenStorage.load()?.accessToken ?: throw SessionExpiredException("Session expired"))
-        tryRefresh(tokenUsedForFailedRequest)
-        val retried = block()
-        if (retried.status == HttpStatusCode.Unauthorized) {
-            throw SessionExpiredException("Session expired")
-        }
-        if (retried.status == HttpStatusCode.Forbidden) {
-            val retriedBody = retried.bodyAsText()
-            AppLog.d("403 on retry for ${redactedPath(retried.request.url.encodedPath)} (${retriedBody.length} chars)")
-            if (isInvalidOAuthTokenBody(retriedBody)) {
-                throw SessionExpiredException("Session expired")
-            }
-            throw ForbiddenException(forbiddenMessage(retried), retriedBody.take(200))
-        }
-        return successBody(retried)
-    }
-
-    // Deliberately avoids the literal status code: parts of the UI pattern-match
-    // "401"/"403" in error messages to detect expired sessions.
-    private fun forbiddenMessage(response: HttpResponse): String =
-        "Permission denied for ${redactedPath(response.request.url.encodedPath)}"
 
     /**
      * Whether [response] is a redirect to Ravelry's login/account pages — how the website
@@ -286,57 +190,13 @@ class RavelryApiClient(
         return redirectPath.startsWith("/login") || redirectPath.startsWith("/account")
     }
 
-    // Confirmed against the live API: a request with a garbage Bearer token comes back
-    // as `403` with this exact plain-text body (content-type text/html), issued by
-    // Ravelry's OAuth gateway before the request ever reaches the JSON API layer — unlike
-    // a genuine in-app permission 403, which returns a JSON `errors` body instead.
-    //
-    // Matches the full "oauth 2 token is not valid" phrase, not just "oauth 2 token":
-    // a genuine permission 403 for a stale token *scope* (issue #367's
-    // withMessagingForbiddenMessage cause (b) — a token minted before message-write was
-    // added to SCOPE) is exactly the kind of body that could plausibly also mention
-    // "OAuth 2 token" (e.g. "this OAuth 2 token doesn't have the required scope") without
-    // being the gateway's invalid-token case. Refreshing can't fix a scope problem, so
-    // misclassifying that as session expiry would route it into the full forced-logout
-    // flow instead of withMessagingForbiddenMessage's friendly in-context message. The
-    // narrower phrase is what the live-confirmed gateway body actually contains, so it
-    // stays a precise match rather than a broader, riskier one.
-    private fun isInvalidOAuthTokenBody(bodyText: String): Boolean =
-        bodyText.contains("oauth 2 token is not valid", ignoreCase = true)
-
-    private suspend fun tryRefresh(tokenUsedForRequest: String) {
-        val doRefresh = refreshToken ?: throw SessionExpiredException("Session expired")
-        refreshMutex.withLock {
-            // If some other caller already refreshed away from the token that was used by
-            // the request that triggered this path, nothing more to do here.
-            val currentToken = tokenStorage.load()?.accessToken
-            if (currentToken != null && currentToken != tokenUsedForRequest) return
-            try {
-                doRefresh()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SessionExpiredException) {
-                throw e
-            } catch (e: OAuthRejectedException) {
-                // The token endpoint refused the refresh token: the session is really over.
-                // Any other failure (network, timeout, 5xx) is transient and propagates as is,
-                // so a network blip does not log the user out.
-                throw SessionExpiredException("Token refresh rejected: ${e.message}")
-            }
-        }
-    }
-
     /**
      * Returns the currently authenticated Ravelry user.
      *
      * @return [RavelryUser] for the owner of the stored Bearer token.
      */
     suspend fun getCurrentUser(): RavelryUser {
-        val raw = authenticatedRequest {
-            httpClient.get("$BASE_URL/current_user.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-            }
-        }
+        val raw = json.get("/current_user.json")
         return lenientJson.decodeFromString<CurrentUserResponse>(raw).user
     }
 
@@ -346,11 +206,7 @@ class RavelryApiClient(
      * @param username Ravelry username; the profile endpoint accepts it as the `{id}`.
      */
     suspend fun getUserProfile(username: String): UserProfile {
-        val raw = authenticatedRequest {
-            httpClient.get("$BASE_URL/people/$username.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-            }
-        }
+        val raw = json.get("/people/$username.json")
         return lenientJson.decodeFromString<UserProfileResponse>(raw).user
     }
 
@@ -1026,18 +882,13 @@ class RavelryApiClient(
         page: Int = 1,
         pageSize: Int = DEFAULT_FEED_PAGE_SIZE,
     ): GroupsPage {
-        val raw = authenticatedRequest {
-            httpClient.get("$BASE_URL/groups/search.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                url.parameters.apply {
-                    // Ravelry treats an empty query as "no filter", but sending the
-                    // parameter at all with an empty value has no upside — omit it.
-                    if (query.isNotBlank()) append("query", query)
-                    if (sort.isNotBlank()) append("sort", sort)
-                    append("page", page.toString())
-                    append("page_size", pageSize.toString())
-                }
-            }
+        // Ravelry treats an empty query as "no filter", but sending the
+        // parameter at all with an empty value has no upside — omit it.
+        val raw = json.get("/groups/search.json") {
+            if (query.isNotBlank()) append("query", query)
+            if (sort.isNotBlank()) append("sort", sort)
+            append("page", page.toString())
+            append("page_size", pageSize.toString())
         }
         val response = lenientJson.decodeFromString<GroupsSearchResponse>(raw)
         val paginator = response.paginator
@@ -1062,14 +913,9 @@ class RavelryApiClient(
         page: Int = 1,
         pageSize: Int = DEFAULT_FEED_PAGE_SIZE,
     ): TopicsPage {
-        val raw = authenticatedRequest {
-            httpClient.get("$BASE_URL/forums/$forumId/topics.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                url.parameters.apply {
-                    append("page", page.toString())
-                    append("page_size", pageSize.toString())
-                }
-            }
+        val raw = json.get("/forums/$forumId/topics.json") {
+            append("page", page.toString())
+            append("page_size", pageSize.toString())
         }
         val response = lenientJson.decodeFromString<TopicsResponse>(raw)
         val paginator = response.paginator
@@ -1109,16 +955,11 @@ class RavelryApiClient(
         page: Int = 1,
         pageSize: Int = DEFAULT_FEED_PAGE_SIZE,
     ): TopicsPage {
-        val raw = authenticatedRequest {
-            httpClient.get("$BASE_URL/forums/filtered_topics.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                url.parameters.apply {
-                    append("status", "posting")
-                    append("sort", "replied")
-                    append("page", page.toString())
-                    append("page_size", pageSize.toString())
-                }
-            }
+        val raw = json.get("/forums/filtered_topics.json") {
+            append("status", "posting")
+            append("sort", "replied")
+            append("page", page.toString())
+            append("page_size", pageSize.toString())
         }
         val response = lenientJson.decodeFromString<TopicsResponse>(raw)
         val paginator = response.paginator
@@ -1150,15 +991,10 @@ class RavelryApiClient(
         page: Int = 1,
         pageSize: Int = DEFAULT_POSTS_PAGE_SIZE,
     ): PostsPage {
-        val raw = authenticatedRequest {
-            httpClient.get("$BASE_URL/topics/$topicId/posts.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                url.parameters.apply {
-                    append("include", "vote_totals user_votes")
-                    append("page", page.toString())
-                    append("page_size", pageSize.toString())
-                }
-            }
+        val raw = json.get("/topics/$topicId/posts.json") {
+            append("include", "vote_totals user_votes")
+            append("page", page.toString())
+            append("page_size", pageSize.toString())
         }
         val response = lenientJson.decodeFromString<PostsResponse>(raw)
         // Unlike forum_posts/vote, this endpoint doesn't nest vote_totals/user_votes inside
@@ -1188,14 +1024,9 @@ class RavelryApiClient(
      * @return The post's updated vote totals and the current user's vote types.
      */
     suspend fun voteOnPost(postId: Long, type: VoteType, voted: Boolean): VoteResult {
-        val raw = authenticatedRequest {
-            httpClient.post("$BASE_URL/forum_posts/$postId/vote.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                url.parameters.apply {
-                    append("type", type.wireValue)
-                    append("vote", if (voted) "1" else "0")
-                }
-            }
+        val raw = json.post("/forum_posts/$postId/vote.json") {
+            append("type", type.wireValue)
+            append("vote", if (voted) "1" else "0")
         }
         val response = lenientJson.decodeFromString<VoteResponse>(raw)
         return VoteResult(voteTotals = response.voteTotals, userVotes = response.userVotes)
@@ -1209,14 +1040,9 @@ class RavelryApiClient(
      * @return The newly created post as returned by Ravelry.
      */
     suspend fun postReply(topicId: Long, body: String): Post {
-        val raw = authenticatedRequest {
-            httpClient.post("$BASE_URL/topics/$topicId/reply.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                // Form body, not a query parameter: free text can be multi-KB (URLs
-                // have request-line limits, 414s) and would land in server logs.
-                setBody(FormDataContent(Parameters.build { append("body", body) }))
-            }
-        }
+        // Form body, not a query parameter: free text can be multi-KB (URLs
+        // have request-line limits, 414s) and would land in server logs.
+        val raw = json.post("/topics/$topicId/reply.json", form = Parameters.build { append("body", body) })
         return try {
             lenientJson.decodeFromString<ForumPostResponse>(raw).forumPost
         } catch (e: Exception) {
@@ -1236,23 +1062,17 @@ class RavelryApiClient(
      * @return The newly created topic as returned by Ravelry.
      */
     suspend fun createTopic(forumId: Long, title: String, body: String, summary: String? = null): Topic {
-        val raw = authenticatedRequest {
-            httpClient.post("$BASE_URL/topics/create.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                // Form body, not query parameters — same reasoning as postReply.
-                setBody(
-                    FormDataContent(
-                        Parameters.build {
-                            append("forum_id", forumId.toString())
-                            append("title", title)
-                            append("body", body)
-                            // Optional: only sent when the author wrote one.
-                            summary?.takeIf { it.isNotBlank() }?.let { append("summary", it) }
-                        },
-                    ),
-                )
-            }
-        }
+        // Form body, not query parameters — same reasoning as postReply.
+        val raw = json.post(
+            "/topics/create.json",
+            form = Parameters.build {
+                append("forum_id", forumId.toString())
+                append("title", title)
+                append("body", body)
+                // Optional: only sent when the author wrote one.
+                summary?.takeIf { it.isNotBlank() }?.let { append("summary", it) }
+            },
+        )
         return try {
             lenientJson.decodeFromString<TopicCreateResponse>(raw).topic
         } catch (e: CancellationException) {
@@ -1485,14 +1305,9 @@ class RavelryApiClient(
      * @return The updated post as returned by Ravelry.
      */
     suspend fun editPost(postId: Long, body: String): Post {
-        val raw = authenticatedRequest {
-            httpClient.post("$BASE_URL/forum_posts/$postId.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                // Form body for the same reasons as postReply: multi-KB free text
-                // breaks URL length limits and leaks into server logs.
-                setBody(FormDataContent(Parameters.build { append("body", body) }))
-            }
-        }
+        // Form body for the same reasons as postReply: multi-KB free text
+        // breaks URL length limits and leaks into server logs.
+        val raw = json.post("/forum_posts/$postId.json", form = Parameters.build { append("body", body) })
         return try {
             lenientJson.decodeFromString<ForumPostResponse>(raw).forumPost
         } catch (e: Exception) {
@@ -1507,11 +1322,7 @@ class RavelryApiClient(
      * @param topicId Ravelry topic ID.
      */
     suspend fun getTopicDetail(topicId: Long): Topic {
-        val raw = authenticatedRequest {
-            httpClient.get("$BASE_URL/topics/$topicId.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-            }
-        }
+        val raw = json.get("/topics/$topicId.json")
         return lenientJson.decodeFromString<TopicDetailResponse>(raw).topic
     }
 
@@ -1525,12 +1336,7 @@ class RavelryApiClient(
      * @param lastRead Post number to mark read up to (typically the topic's latest post).
      */
     suspend fun markTopicRead(topicId: Long, lastRead: Int) {
-        authenticatedRequest {
-            httpClient.post("$BASE_URL/topics/$topicId/read.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                setBody(FormDataContent(Parameters.build { append("last_read", lastRead.toString()) }))
-            }
-        }
+        json.post("/topics/$topicId/read.json", form = Parameters.build { append("last_read", lastRead.toString()) })
     }
 
     /**
@@ -1584,19 +1390,14 @@ class RavelryApiClient(
         full: Boolean = false,
     ): MessagesPage {
         val raw = withMessageReadScopeMessage {
-            authenticatedRequest {
-                httpClient.get("$BASE_URL/messages/list.json") {
-                    header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                    url.parameters.apply {
-                        append("folder", folder.wireName)
-                        append("sort", "time_")
-                        append("page", page.toString())
-                        append("page_size", pageSize.toString())
-                        if (unreadOnly) append("unread_only", "1")
-                        // Only `output_format` — NOT `format`, which is Rails-reserved. See KDoc.
-                        if (full) append("output_format", "full")
-                    }
-                }
+            // Only `output_format` — NOT `format`, which is Rails-reserved. See KDoc.
+            json.get("/messages/list.json") {
+                append("folder", folder.wireName)
+                append("sort", "time_")
+                append("page", page.toString())
+                append("page_size", pageSize.toString())
+                if (unreadOnly) append("unread_only", "1")
+                if (full) append("output_format", "full")
             }
         }
         val response = lenientJson.decodeFromString<MessagesResponse>(raw)
@@ -1617,11 +1418,7 @@ class RavelryApiClient(
      */
     suspend fun getMessage(messageId: Long): Message {
         val raw = withMessageReadScopeMessage {
-            authenticatedRequest {
-                httpClient.get("$BASE_URL/messages/$messageId.json") {
-                    header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                }
-            }
+            json.get("/messages/$messageId.json")
         }
         return lenientJson.decodeFromString<MessageResponse>(raw).message
     }
@@ -1640,11 +1437,7 @@ class RavelryApiClient(
      */
     suspend fun markMessageRead(messageId: Long) {
         withMessageReadScopeMessage {
-            authenticatedRequest {
-                httpClient.post("$BASE_URL/messages/$messageId/mark_read.json") {
-                    header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                }
-            }
+            json.post("/messages/$messageId/mark_read.json")
         }
     }
 
@@ -1656,11 +1449,7 @@ class RavelryApiClient(
      */
     suspend fun markMessageUnread(messageId: Long) {
         withMessageReadScopeMessage {
-            authenticatedRequest {
-                httpClient.post("$BASE_URL/messages/$messageId/mark_unread.json") {
-                    header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                }
-            }
+            json.post("/messages/$messageId/mark_unread.json")
         }
     }
 
@@ -1689,12 +1478,7 @@ class RavelryApiClient(
      */
     suspend fun sendMessage(recipientUsername: String, subject: String, content: String): Message {
         val raw = withMessagingForbiddenMessage {
-            authenticatedRequest {
-                httpClient.post("$BASE_URL/messages/create.json") {
-                    header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                    setBody(messageBody(subject, content, recipientUsername))
-                }
-            }
+            json.post("/messages/create.json", form = messageBody(subject, content, recipientUsername))
         }
         return lenientJson.decodeFromString<MessageResponse>(raw).message
     }
@@ -1725,14 +1509,8 @@ class RavelryApiClient(
      */
     suspend fun replyToMessage(messageId: Long, subject: String, content: String): Message {
         val raw = withMessagingForbiddenMessage {
-            authenticatedRequest {
-                // reply.json, NOT create.json — this path is what sets parent_message_id.
-                httpClient.post("$BASE_URL/messages/$messageId/reply.json") {
-                    header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                    // No recipient: the endpoint derives it from the parent message.
-                    setBody(messageBody(subject, content, recipientUsername = null))
-                }
-            }
+            // No recipient: the endpoint derives it from the parent message.
+            json.post("/messages/$messageId/reply.json", form = messageBody(subject, content, recipientUsername = null))
         }
         return lenientJson.decodeFromString<MessageResponse>(raw).message
     }
@@ -1790,13 +1568,11 @@ class RavelryApiClient(
      *   the row itself and the one third-party clients use.
      */
     private fun messageBody(subject: String, content: String, recipientUsername: String?) =
-        FormDataContent(
-            Parameters.build {
-                recipientUsername?.let { append("recipient_username", it) }
-                append("subject", subject)
-                append("content", content)
-            },
-        )
+        Parameters.build {
+            recipientUsername?.let { append("recipient_username", it) }
+            append("subject", subject)
+            append("content", content)
+        }
 
     /**
      * Replaces the generic "Permission denied for /path" text on a messaging 403 with copy
@@ -1813,7 +1589,7 @@ class RavelryApiClient(
      *      until the user signs out and back in. Here re-authenticating is the ONLY fix.
      *
      * Both arrive as a bare 403. Ravelry sends explanatory `errors` in the body for (a),
-     * but [authenticatedRequest] discards the body when it throws, so the client genuinely
+     * but [RavelryJsonTransport] discards the body when it throws, so the client genuinely
      * cannot classify these — hence copy that names both rather than guessing one and
      * being confidently wrong half the time.
      *
@@ -1823,7 +1599,7 @@ class RavelryApiClient(
      * succeeds. A silent archive of any message the user already has distinguishes them
      * without asking the user anything.
      *
-     * WHAT MUST NOT HAPPEN: neither cause is session expiry. [authenticatedRequest] already
+     * WHAT MUST NOT HAPPEN: neither cause is session expiry. [RavelryJsonTransport] already
      * gets this right — 403 becomes [ForbiddenException] and is never retried or refreshed
      * into [SessionExpiredException] (issue #82) — and the message below deliberately
      * contains no "403"/"401" digits, because `FeedErrorState` pattern-matches those in
@@ -1893,11 +1669,7 @@ class RavelryApiClient(
      *   filing your own mail).
      */
     suspend fun archiveMessage(messageId: Long) {
-        authenticatedRequest {
-            httpClient.post("$BASE_URL/messages/$messageId/archive.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-            }
-        }
+        json.post("/messages/$messageId/archive.json")
     }
 
     /**
@@ -1908,11 +1680,7 @@ class RavelryApiClient(
      * @throws ForbiddenException when the token lacks `message-write`.
      */
     suspend fun unarchiveMessage(messageId: Long) {
-        authenticatedRequest {
-            httpClient.post("$BASE_URL/messages/$messageId/unarchive.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-            }
-        }
+        json.post("/messages/$messageId/unarchive.json")
     }
 
     /**
@@ -1930,11 +1698,7 @@ class RavelryApiClient(
      *   isn't the user's to delete.
      */
     suspend fun deleteMessage(messageId: Long) {
-        authenticatedRequest {
-            httpClient.delete("$BASE_URL/messages/$messageId.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-            }
-        }
+        json.delete("/messages/$messageId.json")
     }
 
     /**
@@ -1973,15 +1737,10 @@ class RavelryApiClient(
      *   usable username are dropped — an unaddressable row is worse than a missing one.
      */
     suspend fun searchUsers(query: String, limit: Int = DEFAULT_USER_SEARCH_LIMIT): List<UserSearchResult> {
-        val raw = authenticatedRequest {
-            httpClient.get("$BASE_URL/search.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                url.parameters.apply {
-                    append("query", query)
-                    append("types", "User")
-                    append("limit", limit.toString())
-                }
-            }
+        val raw = json.get("/search.json") {
+            append("query", query)
+            append("types", "User")
+            append("limit", limit.toString())
         }
         return lenientJson.decodeFromString<SearchResponse>(raw).results
             .filterNot { result ->
@@ -2019,14 +1778,11 @@ class RavelryApiClient(
      * @param username Ravelry username whose projects to list.
      */
     suspend fun getProjects(username: String): List<ProjectSummary> {
-        val raw = authenticatedRequest {
-            httpClient.get("$BASE_URL/projects/$username/list.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                // Newest first: the photo someone wants to share is usually on a
-                // recent project. Ravelry reverses a sort with a trailing "_", so
-                // "created_" is descending (newest first); plain "created" is oldest first.
-                url.parameters.append("sort", "created_")
-            }
+        // Newest first: the photo someone wants to share is usually on a
+        // recent project. Ravelry reverses a sort with a trailing "_", so
+        // "created_" is descending (newest first); plain "created" is oldest first.
+        val raw = json.get("/projects/$username/list.json") {
+            append("sort", "created_")
         }
         return lenientJson.decodeFromString<ProjectsListResponse>(raw).projects
     }
@@ -2050,11 +1806,7 @@ class RavelryApiClient(
      *   resolved without a search round-trip.
      */
     suspend fun getProjectDetail(username: String, idOrPermalink: String): ProjectDetail {
-        val raw = authenticatedRequest {
-            httpClient.get("$BASE_URL/projects/$username/$idOrPermalink.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-            }
-        }
+        val raw = json.get("/projects/$username/$idOrPermalink.json")
         return lenientJson.decodeFromString<ProjectDetailResponse>(raw).project
     }
 
@@ -2065,15 +1817,12 @@ class RavelryApiClient(
      * @param projectId Ravelry project ID.
      */
     suspend fun getProjectComments(username: String, projectId: Long): List<ProjectComment> {
-        val raw = authenticatedRequest {
-            httpClient.get("$BASE_URL/projects/$username/$projectId/comments.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                url.parameters.append("sort", "time")
-                // Ravelry paginates comments at page_size=25 (max 100). Only the first
-                // page is fetched, so ask for the max — a project with >100 comments
-                // would still truncate; full pagination is a follow-up.
-                url.parameters.append("page_size", "100")
-            }
+        // Ravelry paginates comments at page_size=25 (max 100). Only the first
+        // page is fetched, so ask for the max — a project with >100 comments
+        // would still truncate; full pagination is a follow-up.
+        val raw = json.get("/projects/$username/$projectId/comments.json") {
+            append("sort", "time")
+            append("page_size", "100")
         }
         return lenientJson.decodeFromString<ProjectCommentsResponse>(raw).comments
     }
@@ -2089,20 +1838,14 @@ class RavelryApiClient(
      *   predate the scope, so the caller surfaces a re-login prompt.
      */
     suspend fun postProjectComment(projectId: Long, body: String): ProjectComment {
-        val raw = authenticatedRequest {
-            httpClient.post("$BASE_URL/comments/create.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                setBody(
-                    FormDataContent(
-                        Parameters.build {
-                            append("type", "project")
-                            append("commented_id", projectId.toString())
-                            append("body", body)
-                        },
-                    ),
-                )
-            }
-        }
+        val raw = json.post(
+            "/comments/create.json",
+            form = Parameters.build {
+                append("type", "project")
+                append("commented_id", projectId.toString())
+                append("body", body)
+            },
+        )
         return try {
             lenientJson.decodeFromString<ProjectCommentResponse>(raw).comment
         } catch (e: CancellationException) {
@@ -2122,11 +1865,7 @@ class RavelryApiClient(
      *   isn't the user's to delete.
      */
     suspend fun deleteComment(commentId: Long) {
-        authenticatedRequest {
-            httpClient.delete("$BASE_URL/comments/$commentId.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-            }
-        }
+        json.delete("/comments/$commentId.json")
     }
 
     /**
@@ -2138,11 +1877,7 @@ class RavelryApiClient(
      * @param patternId Ravelry pattern ID (from [ProjectDetail.patternId]).
      */
     suspend fun getPatternInfo(patternId: Long): PatternInfo {
-        val raw = authenticatedRequest {
-            httpClient.get("$BASE_URL/patterns/$patternId.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-            }
-        }
+        val raw = json.get("/patterns/$patternId.json")
         return lenientJson.decodeFromString<PatternResponse>(raw).patternOrThrow
     }
 
@@ -2163,11 +1898,7 @@ class RavelryApiClient(
      */
     suspend fun uploadForumImage(fileName: String, contentType: String, bytes: ByteArray): String {
         val tokenRaw = try {
-            authenticatedRequest {
-                httpClient.post("$BASE_URL/upload/request_token.json") {
-                    header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                }
-            }
+            json.post("/upload/request_token.json")
         } catch (e: ForbiddenException) {
             // Only create_attachment's 403 means "no Extras subscription" (which callers
             // map to an upsell message); a 403 here is some other authorization problem
@@ -2176,7 +1907,7 @@ class RavelryApiClient(
         }
         val uploadToken = runCatching { lenientJson.decodeFromString<UploadTokenResponse>(tokenRaw).uploadToken }
             .getOrElse {
-                // authenticatedRequest throws HttpException for non-2xx statuses, so this is
+                // the JSON transport throws HttpException for non-2xx statuses, so this is
                 // a 2xx body of the wrong shape; the raw SerializationException text must
                 // not reach the composer.
                 //
@@ -2193,7 +1924,7 @@ class RavelryApiClient(
                 error("Unexpected Ravelry response requesting an upload token.")
             }
 
-        // Deliberately NOT via authenticatedRequest: the docs state upload/image takes no
+        // Deliberately NOT via the JSON transport: the docs state upload/image takes no
         // OAuth headers — the one-time upload_token alone authorizes it — so a 401/403
         // here can't be fixed by a token refresh and must not be treated as one.
         val uploadResponse = httpClient.post("$BASE_URL/upload/image.json") {
@@ -2223,12 +1954,7 @@ class RavelryApiClient(
         }
         val imageId = parseUploadedImageId(uploadResponse.bodyAsText())
 
-        val attachmentRaw = authenticatedRequest {
-            httpClient.post("$BASE_URL/extras/create_attachment.json") {
-                header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-                setBody(FormDataContent(Parameters.build { append("image_id", imageId.toString()) }))
-            }
-        }
+        val attachmentRaw = json.post("/extras/create_attachment.json", form = Parameters.build { append("image_id", imageId.toString()) })
         return runCatching { lenientJson.decodeFromString<AttachmentResponse>(attachmentRaw).imagePath }
             .getOrElse {
                 AppLog.d("uploadForumImage unexpected attachment response (${attachmentRaw.length} chars)")
@@ -2324,19 +2050,6 @@ class RavelryApiClient(
     ) {
         val patternOrThrow: PatternInfo get() = pattern ?: patterns ?: error("No pattern in response")
     }
-
-    companion object {
-        // Process-wide, not per-instance: the foreground UI and a background sync
-        // (EventSyncWorker/EventSync) each construct their OWN RavelryApiClient against
-        // the SAME underlying token storage — e.g. toggling event attendance in the
-        // foreground UI deliberately spins up a concurrent background sync while the
-        // foreground client is still in active use. A per-instance mutex only serializes
-        // refreshes within one instance, so two instances could still race doRefresh()
-        // against each other with the same (possibly single-use/rotating) refresh token.
-        // Sharing one mutex across every instance is what actually delivers "only one
-        // refresh runs" app-wide, not just within whichever client happened to originate it.
-        private val refreshMutex = Mutex()
-    }
 }
 
 /**
@@ -2410,11 +2123,3 @@ data class MessagesPage(
  *   joined.
  */
 data class UserGroupsResult(val groups: List<Group>, val complete: Boolean)
-
-/**
- * Replaces the username in a `/people/<name>/...` or `/projects/<name>/...` path so a log
- * line never carries it.
- */
-internal fun redactedPath(path: String): String =
-    path.replace(Regex("^/people/[^/]+"), "/people/<user>")
-        .replace(Regex("^/projects/[^/]+"), "/projects/<user>")
