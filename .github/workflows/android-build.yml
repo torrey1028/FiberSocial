@@ -161,8 +161,10 @@ jobs:
         working-directory: src/platform/android
         run: ./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest
 
-      # New lint issues fail the build; known ones live in app/lint-baseline.xml.
-      # Runs on :app and, via checkDependencies, :common and :composeApp.
+      # A new error-severity issue fails the build; known ones live in app/lint-baseline.xml.
+      # Warnings and hints are only reported (see #613).
+      # Runs on :app and, via checkDependencies, the androidMain source of :common and
+      # :composeApp. It does not see their commonMain source (see #612).
       - name: Run Android Lint
         working-directory: src/platform/android
         run: ./gradlew :app:lintDebug
