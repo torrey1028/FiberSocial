@@ -170,8 +170,25 @@ class ProjectPageViewModel(
     /** Comment ids with a delete in flight, to drop a double-tapped repeat delete. */
     private val deletingIds = mutableSetOf<Long>()
 
-    /** Opens the page for [link] and fetches its project (then pattern + comments). */
+    /**
+     * Opened project links, oldest first; the last one is on screen. Back pops one
+     * (issue #539). Holds at most [MAX_STACK_DEPTH] links.
+     */
+    private val stack = ArrayDeque<ProjectLink>()
+
+    /**
+     * Opens the page for [link] and fetches its project (then pattern + comments). The
+     * previous page stays on the stack, so [dismiss] returns to it. Opening the link that
+     * is already on top does nothing.
+     */
     fun open(link: ProjectLink) {
+        if (stack.lastOrNull() == link && _state.value !is ProjectPageState.Hidden) return
+        stack.addLast(link)
+        while (stack.size > MAX_STACK_DEPTH) stack.removeFirst()
+        load(link)
+    }
+
+    private fun load(link: ProjectLink) {
         _state.value = ProjectPageState.Loading(link)
         _pattern.value = null
         _commentsState.value = ProjectCommentsState.Loading
@@ -192,6 +209,7 @@ class ProjectPageViewModel(
             } catch (e: SessionExpiredException) {
                 AppLog.d("ProjectPageViewModel.open session expired")
                 if (gen == generation) {
+                    stack.clear()
                     _state.value = ProjectPageState.Hidden
                     sessionExpirySignal.signal()
                 }
@@ -345,17 +363,23 @@ class ProjectPageViewModel(
     /** Refetches after an [ProjectPageState.Error]. No-op in other states. */
     fun retry() {
         val current = _state.value
-        if (current is ProjectPageState.Error) open(current.link)
+        if (current is ProjectPageState.Error) load(current.link)
     }
 
-    /** Closes the page. In-flight loads are ignored when they land. */
+    /**
+     * Goes back one page. When an earlier project is on the stack, it loads again;
+     * otherwise the page closes. In-flight loads are ignored when they land.
+     */
     fun dismiss() {
         generation++
-        _state.value = ProjectPageState.Hidden
+        if (stack.isNotEmpty()) stack.removeLast()
+        val previous = stack.lastOrNull()
+        if (previous != null) load(previous) else _state.value = ProjectPageState.Hidden
     }
 
     override fun resetSession() {
         sessionExpirySignal.drain()
+        stack.clear()
         dismiss()
         _pattern.value = null
         _commentsState.value = ProjectCommentsState.Loading
@@ -364,6 +388,9 @@ class ProjectPageViewModel(
     }
 
     companion object {
+        /** The most project pages kept for Back. The oldest are dropped past this. */
+        const val MAX_STACK_DEPTH = 20
+
         /** Shown when a comment POST 403s — the token lacks the message-write scope. */
         const val COMMENT_PERMISSION_MESSAGE =
             "Log out and back in to enable commenting (your session predates comment permission)."
