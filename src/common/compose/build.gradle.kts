@@ -49,13 +49,13 @@ kotlin {
                 api(compose.ui)
                 implementation(compose.components.resources)
                 // Multiplatform BackHandler (replaces androidx.activity.compose.BackHandler).
-                implementation("org.jetbrains.compose.ui:ui-backhandler:1.11.1")
+                implementation(libs.compose.ui.backhandler)
                 // Final release of the KMP icons artifact (discontinued upstream; the icons
                 // are plain ImageVectors, independent of the Compose version). Newer
                 // material3 no longer pulls icons in transitively. api: the app module's
                 // MainActivity also renders icons.
-                api("org.jetbrains.compose.material:material-icons-core:1.7.3")
-                api("io.coil-kt.coil3:coil-compose:3.5.0")
+                api(libs.compose.material.icons.core)
+                api(libs.coil.compose)
             }
         }
         androidMain {
@@ -65,7 +65,7 @@ kotlin {
             kotlin.srcDir("../../platform/android/composeApp/androidMain/kotlin")
             dependencies {
                 // Image picker actual (rememberLauncherForActivityResult).
-                implementation("androidx.activity:activity-compose:1.9.0")
+                implementation(libs.androidx.activity.compose)
             }
         }
         iosMain {
@@ -74,7 +74,7 @@ kotlin {
             dependencies {
                 // Coil has no built-in network fetcher; on iOS it rides the Ktor 2 Darwin
                 // engine :common already uses (Android keeps its OkHttp fetcher in :app).
-                implementation("io.coil-kt.coil3:coil-network-ktor2:3.5.0")
+                implementation(libs.coil.network.ktor2)
             }
         }
         commonTest {
@@ -82,16 +82,16 @@ kotlin {
             kotlin.srcDir("commonTest/kotlin")
             dependencies {
                 implementation(kotlin("test"))
-                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
+                implementation(libs.kotlinx.coroutines.test)
             }
         }
         androidUnitTest {
             kotlin.srcDir("../../platform/android/composeApp/androidUnitTest/kotlin")
             dependencies {
-                implementation("junit:junit:4.13.2")
-                implementation("org.robolectric:robolectric:4.16")
+                implementation(libs.junit)
+                implementation(libs.robolectric)
                 // androidx version matching the Compose version CMP 1.11.1 pins.
-                implementation("androidx.compose.ui:ui-test-junit4:1.11.2")
+                implementation(libs.compose.ui.test.junit4)
             }
         }
         iosTest {
@@ -105,15 +105,15 @@ kotlin {
 
 dependencies {
     // Registers the test ComponentActivity that createAndroidComposeRule launches.
-    debugImplementation("androidx.compose.ui:ui-test-manifest:1.11.2")
+    debugImplementation(libs.compose.ui.test.manifest)
 }
 
 android {
     namespace = "com.myhobbyislearning.fibersocial.composeapp"
     // 36 required by Coil 3.5; 35+ by the Compose 1.11 artifacts that Compose Multiplatform 1.11 pins.
-    compileSdk = 36
+    compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig {
-        minSdk = 26
+        minSdk = libs.versions.minSdk.get().toInt()
     }
     // For this module's own generated BuildConfig.DEBUG, which FeatureFlags.android.kt reads —
     // this module's debug/release variant always matches :app's (Gradle resolves the matching

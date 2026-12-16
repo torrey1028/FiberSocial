@@ -148,12 +148,12 @@ runs:
       run: |
         robolectric=$(
           {
-            grep -rhoE --include=build.gradle.kts 'org\.robolectric:robolectric:[0-9.]+' src
+            grep -hE '^robolectric = ' src/platform/android/gradle/libs.versions.toml
             grep -rhE --include=robolectric.properties '^sdk' src
             grep -rhoE --include=*.kt '@Config\([^)]*sdk[^)]*\)' src
           } | sort -u | sha256sum | cut -c1-16
         )
-        kotlin=$(grep -hoE 'kotlin\("multiplatform"\) version "[^"]+"' src/platform/android/build.gradle.kts | grep -oE '[0-9][^"]*')
+        kotlin=$(grep -hE '^kotlin = ' src/platform/android/gradle/libs.versions.toml | grep -oE '[0-9][^"]*')
         echo "robolectric=$robolectric" >> "$GITHUB_OUTPUT"
         echo "kotlin=${kotlin:-unknown}" >> "$GITHUB_OUTPUT"
 

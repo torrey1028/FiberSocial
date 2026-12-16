@@ -6,9 +6,9 @@ root for the whole project**, including the shared and iOS code.
 ## Prerequisites
 
 - **JDK 17**
-- **Android SDK** with platforms **34 and 36** (`platform-tools` for `adb`). Android
+- **Android SDK** with platform **36** (`platform-tools` for `adb`). Android
   Studio installs these; or with command-line tools:
-  `sdkmanager "platform-tools" "platforms;android-34" "platforms;android-36"`
+  `sdkmanager "platform-tools" "platforms;android-36"`
   (Gradle downloads build-tools as needed).
 - Tell Gradle where the SDK is: export `ANDROID_HOME`, or put
   `sdk.dir=/path/to/Android/Sdk` in `local.properties`.
