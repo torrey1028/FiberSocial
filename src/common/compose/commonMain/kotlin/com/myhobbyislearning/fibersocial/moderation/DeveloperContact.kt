@@ -8,7 +8,7 @@ import io.ktor.http.encodeURLParameter
  * Where every "contact the developer" mailto in the app is addressed — the report-post
  * and block-user drafts below, and the About screen's child-safety report wired above.
  */
-internal const val DEVELOPER_EMAIL = "myhobbyislearning@gmail.com"
+private const val DEVELOPER_EMAIL = "myhobbyislearning@gmail.com"
 
 /**
  * Builds the pre-addressed "report to app developer" mailto URI for [post] in [topic]
