@@ -885,7 +885,7 @@ class ProjectPageViewModelTest {
     }
 
     @Test
-    fun `Back loads a page that never finished loading, and Back from its failure goes below it`() =
+    fun `Back loads a page that never finished loading and Back from its failure goes below it`() =
         runTest(UnconfinedTestDispatcher()) {
             var attempts = 0
             val gate = CompletableDeferred<Unit>()
