@@ -6,7 +6,6 @@ import com.myhobbyislearning.fibersocial.auth.OAuthRejectedException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.debug.AppLog
-import com.myhobbyislearning.fibersocial.feed.redactedPath
 import io.ktor.client.HttpClient
 import io.ktor.client.request.delete
 import io.ktor.client.request.forms.FormDataContent
@@ -75,10 +74,6 @@ internal class RavelryJsonTransport(
             }
         }
 
-    /** GET [path] and decode the body as [T]. */
-    suspend inline fun <reified T> getJson(path: String, noinline query: ParametersBuilder.() -> Unit = {}): T =
-        lenientJson.decodeFromString<T>(get(path, query))
-
     /**
      * POST [path]. [query] goes in the URL. [form], when given, goes in a form body — use it
      * for free text, which can be multi-KB and must stay out of URLs and server logs.
@@ -94,10 +89,6 @@ internal class RavelryJsonTransport(
             form?.let { setBody(FormDataContent(it)) }
         }
     }
-
-    /** POST [form] to [path] and decode the body as [T]. */
-    suspend inline fun <reified T> postFormJson(path: String, form: Parameters): T =
-        lenientJson.decodeFromString<T>(post(path, form))
 
     /** DELETE [path]. */
     suspend fun delete(path: String): String = authenticatedRequest {

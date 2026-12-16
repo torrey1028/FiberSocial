@@ -22,10 +22,16 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.yield
+import kotlinx.coroutines.withContext
 
 /** Direct tests for [RavelryJsonTransport]: status mapping, the Bearer header and refresh. */
 class RavelryJsonTransportTest {
@@ -67,14 +73,6 @@ class RavelryJsonTransportTest {
         assertEquals("body=hi+there", seen[2].body.toByteArray().decodeToString())
         // Free text goes in the body, never the URL.
         assertEquals(null, seen[2].url.parameters["body"])
-    }
-
-    @Test
-    fun `getJson decodes with unknown keys ignored`() = runTest {
-        @kotlinx.serialization.Serializable
-        data class Thing(val name: String)
-        val t = transport { respond("""{"name":"yarn","extra":1}""", HttpStatusCode.OK) }
-        assertEquals(Thing("yarn"), t.getJson<Thing>("/t.json"))
     }
 
     @Test
@@ -212,21 +210,44 @@ class RavelryJsonTransportTest {
         assertEquals(listOf<String?>("Bearer new"), auths)
     }
 
+    // Contention is certain, not timing-dependent: the handler holds every "Bearer old"
+    // request until all [expected] have arrived, then answers 401 to all of them together.
+    // So every caller reaches tryRefresh with the stale token. Checked by mutation: with
+    // refreshMutex.withLock removed, both concurrency tests below fail. With the mutex made
+    // per-instance, the cross-instance test fails.
+    private class Barrier(private val expected: Int) {
+        private val gate = CompletableDeferred<Unit>()
+        private val lock = Mutex()
+        private var arrived = 0
+
+        suspend fun await() {
+            lock.withLock { if (++arrived == expected) gate.complete(Unit) }
+            gate.await()
+        }
+    }
+
+    // Real-time pause (not virtual): keeps the refresh in flight long enough that an
+    // unlocked second caller must overlap it, whatever thread it resumes on.
+    private suspend fun slowRefreshWindow() = withContext(Dispatchers.Default) { delay(50) }
+
+    private fun contendedHandler(barrier: Barrier): suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = {
+        if (it.headers[HttpHeaders.Authorization] == "Bearer old") {
+            barrier.await()
+            respond("", HttpStatusCode.Unauthorized)
+        } else {
+            respond("ok", HttpStatusCode.OK)
+        }
+    }
+
     @Test
     fun `concurrent 401s run one refresh`() = runTest {
         val storage = FakeFeedTokenStorage(AuthToken("old", "r", farFuture))
         var refreshes = 0
         val t = transport(storage, refresh = {
             refreshes++
-            yield()
+            slowRefreshWindow()
             storage.save(AuthToken("new", "r", farFuture))
-        }) {
-            if (it.headers[HttpHeaders.Authorization] == "Bearer old") {
-                respond("", HttpStatusCode.Unauthorized)
-            } else {
-                respond("ok", HttpStatusCode.OK)
-            }
-        }
+        }, handler = contendedHandler(Barrier(8)))
         val results = (1..8).map { async { t.get("/x$it.json") } }.awaitAll()
         assertEquals(List(8) { "ok" }, results)
         assertEquals(1, refreshes)
@@ -238,19 +259,58 @@ class RavelryJsonTransportTest {
         var refreshes = 0
         val refresh: suspend () -> Unit = {
             refreshes++
-            yield()
+            slowRefreshWindow()
             storage.save(AuthToken("new", "r", farFuture))
         }
-        val handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = {
-            if (it.headers[HttpHeaders.Authorization] == "Bearer old") {
-                respond("", HttpStatusCode.Unauthorized)
-            } else {
-                respond("ok", HttpStatusCode.OK)
-            }
-        }
+        val handler = contendedHandler(Barrier(2))
         val a = transport(storage, refresh, handler)
         val b = transport(storage, refresh, handler)
         listOf(async { a.get("/a.json") }, async { b.get("/b.json") }).awaitAll()
         assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun `a cancellation from the refresh callback is rethrown and not session expiry`() = runTest {
+        val t = transport(refresh = { throw CancellationException("cancelled") }) {
+            respond("", HttpStatusCode.Unauthorized)
+        }
+        assertFailsWith<CancellationException> { t.get("/x.json") }
+    }
+
+    @Test
+    fun `a cancellation from the proactive refresh is rethrown and sends nothing`() = runTest {
+        var calls = 0
+        val t = transport(FakeFeedTokenStorage(AuthToken("old", "r", 0L)), refresh = { throw CancellationException("cancelled") }) {
+            calls++
+            respond("ok", HttpStatusCode.OK)
+        }
+        assertFailsWith<CancellationException> { t.get("/x.json") }
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun `a failing proactive refresh is swallowed and the request still runs`() = runTest {
+        val auths = mutableListOf<String?>()
+        val t = transport(FakeFeedTokenStorage(AuthToken("old", "r", 0L)), refresh = { throw IllegalStateException("network down") }) {
+            auths += it.headers[HttpHeaders.Authorization]
+            respond("ok", HttpStatusCode.OK)
+        }
+        assertEquals("ok", t.get("/x.json"))
+        assertEquals(listOf<String?>("Bearer old"), auths)
+    }
+
+    @Test
+    fun `a non-2xx status on the retried request is HttpException`() = runTest {
+        val storage = FakeFeedTokenStorage(AuthToken("old", "r", farFuture))
+        val t = transport(storage, refresh = { storage.save(AuthToken("new", "r", farFuture)) }) {
+            if (it.headers[HttpHeaders.Authorization] == "Bearer old") {
+                respond("", HttpStatusCode.Unauthorized)
+            } else {
+                respond("oops", HttpStatusCode.InternalServerError)
+            }
+        }
+        val e = assertFailsWith<HttpException> { t.get("/people/alice/x.json") }
+        assertEquals(500, e.status)
+        assertEquals("/people/<user>/x.json", e.path)
     }
 }
