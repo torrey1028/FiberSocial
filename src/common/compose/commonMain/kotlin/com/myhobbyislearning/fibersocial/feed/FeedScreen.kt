@@ -4,121 +4,43 @@ package com.myhobbyislearning.fibersocial.feed
 
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.backhandler.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.materialIcon
-import androidx.compose.material.icons.materialPath
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import com.myhobbyislearning.fibersocial.about.AboutScreen
 import com.myhobbyislearning.fibersocial.app.ForegroundActivations
 import com.myhobbyislearning.fibersocial.auth.isAllowedAccountDeletionNavigation
@@ -135,14 +57,8 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.projects.ProjectPageScreen
 import com.myhobbyislearning.fibersocial.projects.ProjectPageState
-import com.myhobbyislearning.fibersocial.projects.ProjectCommentsState
-import com.myhobbyislearning.fibersocial.projects.CommentPostState
-import com.myhobbyislearning.fibersocial.projects.ProjectPhotoPickerDialog
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
-import com.myhobbyislearning.fibersocial.feed.models.VoteType
-import com.myhobbyislearning.fibersocial.composeapp.resources.Res
-import com.myhobbyislearning.fibersocial.composeapp.resources.app_logo_content_description
 import com.myhobbyislearning.fibersocial.messages.MessageThread
 import com.myhobbyislearning.fibersocial.messages.MessageThreadScreen
 import com.myhobbyislearning.fibersocial.messages.MessagesScreen
@@ -152,7 +68,10 @@ import com.myhobbyislearning.fibersocial.messages.ReplyContext
 import com.myhobbyislearning.fibersocial.messages.replySubject
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersScreen
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
+import com.myhobbyislearning.fibersocial.moderation.CHILD_SAFETY_REPORT_EMAIL_URI
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
+import com.myhobbyislearning.fibersocial.moderation.blockUserEmailUri
+import com.myhobbyislearning.fibersocial.moderation.reportPostEmailUri
 import com.myhobbyislearning.fibersocial.profile.UserProfileScreen
 import com.myhobbyislearning.fibersocial.profile.UserProfileState
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
@@ -165,18 +84,11 @@ import com.myhobbyislearning.fibersocial.feedback.FeedbackScreen
 import com.myhobbyislearning.fibersocial.feedback.SupportGroup
 import com.myhobbyislearning.fibersocial.settings.SettingsScreen
 import com.myhobbyislearning.fibersocial.settings.ThemeMode
-import com.myhobbyislearning.fibersocial.ui.AppBranding
-import com.myhobbyislearning.fibersocial.ui.GroupBadge
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
-import com.myhobbyislearning.fibersocial.ui.appLogoResource
 import com.myhobbyislearning.fibersocial.ui.WebPageScreen
-import com.myhobbyislearning.fibersocial.ui.UserAvatar
-import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.jetbrains.compose.resources.painterResource
-import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -925,12 +837,7 @@ fun FeedScreen(
             // param KDoc on AboutScreen. Also reported to NCMEC/Ravelry per
             // legal/child-safety-standards.html; this is just the in-app entry point.
             onReportChildSafetyConcern = {
-                uriHandler.openUri(
-                    "mailto:$DEVELOPER_EMAIL" +
-                        "?subject=FiberSocial%20child%20safety%20concern" +
-                        "&body=Please%20describe%20what%20you%20observed%2C%20including%20a%20" +
-                        "Ravelry%20username%2C%20group%2C%20or%20topic%20link%20if%20possible.",
-                )
+                uriHandler.openUri(CHILD_SAFETY_REPORT_EMAIL_URI)
             },
         )
         return
@@ -1792,218 +1699,6 @@ fun FeedScreen(
             onDismiss = { showDebugPanel = false },
         )
     }
-}
-
-/**
- * Wraps [TopicDetailScreen] with tracking of whether a reply was successfully sent during
- * this visit to the topic. If so, navigating back also invokes [onRefreshFeed] so the feed
- * catches up with the new latest-reply/bump-to-top the website would show (issue #88).
- *
- * The refresh is skipped when the user only browsed the thread and backed out without
- * replying, so a plain back-navigation doesn't trigger an unnecessary network call/spinner
- * flash on the feed.
- */
-@Composable
-internal fun TopicDetailRoute(
-    topic: FeedItem,
-    postsState: TopicDetailState,
-    replyState: ReplyState,
-    onVote: (Post, VoteType) -> Unit,
-    onSendReply: (String) -> Unit,
-    onReplySent: () -> Unit,
-    onBack: () -> Unit,
-    onRefreshFeed: () -> Unit,
-    onRefresh: () -> Unit,
-    onLoadMore: () -> Unit = {},
-    onLoadUntil: (Int) -> Unit = {},
-    onMarkRead: (Int) -> Unit = {},
-    isMuted: Boolean = false,
-    onToggleMute: () -> Unit = {},
-    currentUsername: String? = null,
-    deleteState: DeleteState = DeleteState.Idle,
-    onDeletePost: (Post) -> Unit = {},
-    onDeleteErrorShown: () -> Unit = {},
-    editState: EditState = EditState.Idle,
-    onEditPost: (Post, String) -> Unit = { _, _ -> },
-    onEditErrorShown: () -> Unit = {},
-    reportState: ReportState = ReportState.Idle,
-    onReportPost: (Post) -> Unit = {},
-    onSubmitReport: (reasonId: String, escalate: Boolean, comment: String) -> Unit = { _, _, _ -> },
-    onDismissReport: () -> Unit = {},
-    onReportSent: () -> Unit = {},
-    onReportToDeveloper: (Post) -> Unit = {},
-    blockedUsernames: Set<String> = emptySet(),
-    onBlockUser: (post: Post, notifyDeveloper: Boolean) -> Unit = { _, _ -> },
-    attachment: ImageAttachmentState = ImageAttachmentState.Idle,
-    onImagePicked: (String) -> Unit = {},
-    onAttachmentInserted: () -> Unit = {},
-    onPickFromProjects: (() -> Unit)? = null,
-    initialScrollPosition: ScrollPosition = ScrollPosition.TOP,
-    onScrollPositionChanged: (index: Int, offset: Int) -> Unit = { _, _ -> },
-) {
-    // ReplyState is transient — it flips Sent -> Idle again as soon as the composer
-    // acknowledges it (see ReplyComposer/acknowledgeReplySent) — so whether a reply went
-    // out has to be latched here rather than read directly off replyState at onBack time.
-    // Updated inline during composition, not via LaunchedEffect: an effect only runs in a
-    // later apply-changes phase, leaving a window where onBack (composed in the same pass
-    // that observed Sent) could read the not-yet-updated latch if back-navigation happens
-    // before that effect gets a chance to run.
-    var repliedThisVisit by remember { mutableStateOf(false) }
-    repliedThisVisit = trackReplySent(repliedThisVisit, replyState)
-    TopicDetailScreen(
-        topic = topic,
-        postsState = postsState,
-        onBack = {
-            if (repliedThisVisit) onRefreshFeed()
-            onBack()
-        },
-        onVote = onVote,
-        replyState = replyState,
-        onSendReply = onSendReply,
-        onReplySent = onReplySent,
-        onRefresh = onRefresh,
-        onLoadMore = onLoadMore,
-        onLoadUntil = onLoadUntil,
-        onMarkRead = onMarkRead,
-        isMuted = isMuted,
-        onToggleMute = onToggleMute,
-        currentUsername = currentUsername,
-        deleteState = deleteState,
-        onDeletePost = onDeletePost,
-        onDeleteErrorShown = onDeleteErrorShown,
-        editState = editState,
-        onEditPost = onEditPost,
-        onEditErrorShown = onEditErrorShown,
-        reportState = reportState,
-        onReportPost = onReportPost,
-        onSubmitReport = onSubmitReport,
-        onDismissReport = onDismissReport,
-        onReportSent = onReportSent,
-        onReportToDeveloper = onReportToDeveloper,
-        blockedUsernames = blockedUsernames,
-        onBlockUser = onBlockUser,
-        attachment = attachment,
-        onImagePicked = onImagePicked,
-        onAttachmentInserted = onAttachmentInserted,
-        onPickFromProjects = onPickFromProjects,
-        initialScrollPosition = initialScrollPosition,
-        onScrollPositionChanged = onScrollPositionChanged,
-    )
-}
-
-/**
- * Renders the pick-a-project-photo dialog for whichever composer is on screen and
- * routes the picked photo's markdown into that composer's attachment flow ([target]).
- * The dialog state lives in [FeedScreenModel.projectPicker]; only one composer
- * is ever visible at a time, so a single picker instance is safe to share.
- */
-@Composable
-private fun ProjectPhotoPickerHost(viewModel: FeedScreenModel, target: ImageAttachmentViewModel) {
-    val pickerState by viewModel.projectPicker.state.collectAsState()
-    ProjectPhotoPickerDialog(
-        state = pickerState,
-        onProjectSelected = { viewModel.projectPicker.selectProject(it) },
-        onPhotoPicked = { project, photo ->
-            viewModel.projectPicker.markdownFor(project, photo)?.let { target.insertExisting(it) }
-            viewModel.projectPicker.dismiss()
-        },
-        onBackToProjects = { viewModel.projectPicker.backToProjects() },
-        onDismiss = { viewModel.projectPicker.dismiss() },
-    )
-}
-
-/**
- * Pure decision function backing [TopicDetailRoute]'s latch: once a reply has been sent
- * during a visit, it stays "true" regardless of later [replyState] transitions (e.g. the
- * Sent -> Idle flip that follows acknowledgement) until the composable is torn down.
- */
-internal fun trackReplySent(repliedThisVisit: Boolean, replyState: ReplyState): Boolean =
-    repliedThisVisit || replyState is ReplyState.Sent
-
-/**
- * Where every "contact the developer" mailto in the app is addressed — the report-post
- * and block-user drafts below, and the About screen's child-safety report wired above.
- */
-private const val DEVELOPER_EMAIL = "myhobbyislearning@gmail.com"
-
-/**
- * Builds the pre-addressed "report to app developer" mailto URI for [post] in [topic]
- * (issue #409's secondary reporting channel — the same private-mailto mechanism as
- * [com.myhobbyislearning.fibersocial.about.AboutScreen]'s onReportChildSafetyConcern,
- * wired the same way in [FeedScreen] rather than triggering any network call itself).
- *
- * Neither [FeedItem] nor [Post] carries a Ravelry permalink of its own, so [groupPermalink]
- * (resolved from whichever groups the feed already has loaded) is best-effort: when it's
- * known, the body includes a real `www.ravelry.com/discuss/{group}/{topicId}` link
- * (matching the URL shape `EventPageParser` scrapes back out of similar links elsewhere);
- * when it's null, the body still identifies the post by group name, topic title, and post
- * ID/author so the report is still actionable without one.
- */
-internal fun reportPostEmailUri(topic: FeedItem, post: Post, groupPermalink: String?): String {
-    val subject = "FiberSocial post report: ${topic.title}".encodeURLParameter()
-    val link = groupPermalink?.let { "https://www.ravelry.com/discuss/$it/${topic.id}" }
-    val body = listOfNotNull(
-        "Please describe what's objectionable about this post.",
-        "",
-        "Group: ${topic.groupName}",
-        "Topic: ${topic.title}",
-        link?.let { "Topic link: $it" },
-        "Post author: ${post.user?.username ?: "unknown"}",
-        "Post ID: ${post.id}",
-    ).joinToString("\n").encodeURLParameter()
-    return "mailto:$DEVELOPER_EMAIL?subject=$subject&body=$body"
-}
-
-/**
- * Builds the pre-addressed "notify the developer" mailto URI for blocking [username]
- * (issue #410's developer-notification step — the same drafts-only mechanism as
- * [reportPostEmailUri] and [com.myhobbyislearning.fibersocial.about.AboutScreen]'s
- * child-safety report). Never auto-sent: this only builds the URI, the caller opens it,
- * and the user still has to tap send themself, keeping the About screen's "nothing you do
- * in FiberSocial is sent to the developer" statement true.
- *
- * @param topic The topic the block was initiated from, if any (null when blocked from the
- *   profile screen rather than a post's overflow menu). Mirrors [reportPostEmailUri]'s
- *   best-effort context: identifying details when known, a plain block notice otherwise.
- * @param post The specific post that prompted the block, if any.
- * @param groupPermalink Same best-effort permalink [reportPostEmailUri] resolves, for a
- *   real topic link when [topic] is supplied and the group is known.
- */
-internal fun blockUserEmailUri(
-    username: String,
-    topic: FeedItem? = null,
-    post: Post? = null,
-    groupPermalink: String? = null,
-): String {
-    val subject = "FiberSocial user block: $username".encodeURLParameter()
-    val link = if (topic != null && groupPermalink != null) {
-        "https://www.ravelry.com/discuss/$groupPermalink/${topic.id}"
-    } else {
-        null
-    }
-    val body = listOfNotNull(
-        "Please describe why you blocked this user, if you'd like to.",
-        "",
-        "Blocked user: @$username",
-        topic?.let { "Topic: ${it.title}" },
-        link?.let { "Topic link: $it" },
-        post?.let { "Post ID: ${it.id}" },
-    ).joinToString("\n").encodeURLParameter()
-    return "mailto:$DEVELOPER_EMAIL?subject=$subject&body=$body"
-}
-
-/**
- * A small filled dot marking unread activity — the drawer's unread indicator, shown via
- * [IconWithUnreadDot] on a "Posts" / group row whose posts have unread replies.
- */
-@Composable
-internal fun UnreadDot(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(9.dp)
-            .background(MaterialTheme.colorScheme.primary, CircleShape)
-            .semantics { contentDescription = "Unread posts" },
-    )
 }
 
 /**

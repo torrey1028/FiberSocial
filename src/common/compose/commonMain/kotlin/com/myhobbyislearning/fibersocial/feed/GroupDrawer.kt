@@ -80,6 +80,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.ui.GroupBadge
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
+import com.myhobbyislearning.fibersocial.ui.UnreadDot
 import com.myhobbyislearning.fibersocial.ui.UserAvatar
 import kotlinx.coroutines.launch
 
