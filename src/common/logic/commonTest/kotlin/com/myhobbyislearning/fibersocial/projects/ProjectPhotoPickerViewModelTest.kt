@@ -8,6 +8,8 @@ import com.myhobbyislearning.fibersocial.feed.nullMessageApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -20,9 +22,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ProjectPhotoPickerViewModelTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     private fun projectsApiClient(): RavelryApiClient = routingApiClient { path ->
         when {
             path.endsWith("/list.json") -> PROJECTS_JSON
@@ -112,7 +111,7 @@ class ProjectPhotoPickerViewModelTest {
         vm.open("yarnie")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ProjectPickerState.Hidden>(vm.state.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test
@@ -226,7 +225,7 @@ class ProjectPhotoPickerViewModelTest {
         vm.selectProject(projects.first())
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ProjectPickerState.Hidden>(vm.state.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test

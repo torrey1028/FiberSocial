@@ -5,6 +5,10 @@ import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.RequestRecorder
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -42,7 +46,7 @@ private data class Recorded(val path: String, val body: String)
  * the reply's derived `Re:` subject is only observable there.
  */
 private fun composeApiClient(
-    recorded: MutableList<Recorded>,
+    recorded: RequestRecorder<Recorded>,
     storage: TokenStorage = FakeFeedTokenStorage(),
     status: (path: String) -> HttpStatusCode = { HttpStatusCode.OK },
     route: (path: String) -> String,
@@ -110,27 +114,6 @@ private fun inboxWithOneInboundMessage() = listJson(messageJson(id = 1))
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MessageComposeViewModelTest {
-
-    /**
-     * Drains every coroutine the ViewModel spawned, repeatedly until none are left.
-     *
-     * NOT `awaitChildren(coroutineContext[Job]!!)`. Ktor's [MockEngine] dispatches request handling via
-     * `withContext(Dispatchers.IO)` regardless of the calling coroutine's dispatcher, so a
-     * mocked request genuinely runs on a real background thread that virtual time knows
-     * nothing about — advancing the scheduler returns long before the response lands. Joining
-     * the jobs waits for the real work AND lets `runTest` advance the debounce delay.
-     *
-     * Loops until the child list is empty because a send spawns work that spawns more (this
-     * is `FeedViewModelTest.awaitChildren`'s fix, #387, for the same reason).
-     */
-    private suspend fun awaitChildren(job: Job) {
-        while (true) {
-            val children = job.children.toList()
-            if (children.isEmpty()) return
-            children.forEach { it.join() }
-        }
-    }
-
     /** Asserts the session-expiry signal did NOT fire. Virtual time, so it costs nothing. */
     private suspend fun assertNoSignOut(vm: MessagesViewModel) = assertNull(
         withTimeoutOrNull(1_000) { vm.sessionExpired.first() },
@@ -142,7 +125,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `recipient search debounces to one request for the final query`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 composeApiClient(recorded) { searchJson("yarnbarn") },
                 this,
@@ -160,7 +143,7 @@ class MessageComposeViewModelTest {
 
     @Test
     fun `recipient search maps results into the picker`() = runTest(UnconfinedTestDispatcher()) {
-        val recorded = mutableListOf<Recorded>()
+        val recorded = requestRecorder<Recorded>()
         val vm = MessagesViewModel(composeApiClient(recorded) { searchJson("yarnbarn", "yarnly") }, this)
         vm.searchRecipients("yarn")
         awaitChildren(coroutineContext[Job]!!)
@@ -173,7 +156,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `a query shorter than the minimum never reaches the network`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(composeApiClient(recorded) { searchJson("yarnbarn") }, this)
             vm.searchRecipients("y")
             vm.searchRecipients("   ")
@@ -212,7 +195,7 @@ class MessageComposeViewModelTest {
             vm.searchRecipients("yarn")
             awaitChildren(coroutineContext[Job]!!)
 
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
             assertEquals(RecipientSearchState.Idle, vm.recipientSearch.value)
         }
 
@@ -221,7 +204,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `sending a new message posts to create with the chosen recipient`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 composeApiClient(recorded) { path ->
                     if (path == "/messages/create.json") {
@@ -249,7 +232,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `a sent message appears in the list without a refetch`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 composeApiClient(recorded) { path ->
                     if (path == "/messages/create.json") {
@@ -278,7 +261,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `a sent message with no timestamp still sorts to the top of the mailbox`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 apiClient = composeApiClient(recorded) { path ->
                     if (path == "/messages/create.json") {
@@ -308,7 +291,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `an unnamed sender on the create response is still attributed to the user`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 composeApiClient(recorded) { path ->
                     if (path == "/messages/create.json") {
@@ -339,7 +322,7 @@ class MessageComposeViewModelTest {
 
     @Test
     fun `replying posts to reply and never to create`() = runTest(UnconfinedTestDispatcher()) {
-        val recorded = mutableListOf<Recorded>()
+        val recorded = requestRecorder<Recorded>()
         val vm = MessagesViewModel(
             composeApiClient(recorded) { path ->
                 if (path == "/messages/1/reply.json") {
@@ -368,7 +351,7 @@ class MessageComposeViewModelTest {
 
     @Test
     fun `a reply carries the root subject prefixed once`() = runTest(UnconfinedTestDispatcher()) {
-        val recorded = mutableListOf<Recorded>()
+        val recorded = requestRecorder<Recorded>()
         val vm = MessagesViewModel(
             composeApiClient(recorded) { path ->
                 if (path == "/messages/1/reply.json") {
@@ -396,7 +379,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `a reply appears in its open thread without a refetch`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 composeApiClient(recorded) { path ->
                     if (path == "/messages/1/reply.json") {
@@ -427,7 +410,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `replying to a conversation with nothing inbound explains rather than using create`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 // Only an OUTBOUND message: we wrote first and nobody has answered, so
                 // Ravelry has nothing we are allowed to reply to.
@@ -451,7 +434,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `replying to an unknown conversation reports it and sends nothing`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(composeApiClient(recorded) { EMPTY_LIST_JSON }, this)
             vm.load(ME)
             awaitChildren(coroutineContext[Job]!!)
@@ -467,7 +450,7 @@ class MessageComposeViewModelTest {
 
     @Test
     fun `a blank subject blocks the send`() = runTest(UnconfinedTestDispatcher()) {
-        val recorded = mutableListOf<Recorded>()
+        val recorded = requestRecorder<Recorded>()
         val vm = MessagesViewModel(composeApiClient(recorded) { EMPTY_LIST_JSON }, this)
 
         vm.sendNewMessage("yarnbarn", "   ", "A real body")
@@ -479,7 +462,7 @@ class MessageComposeViewModelTest {
 
     @Test
     fun `a blank body blocks the send`() = runTest(UnconfinedTestDispatcher()) {
-        val recorded = mutableListOf<Recorded>()
+        val recorded = requestRecorder<Recorded>()
         val vm = MessagesViewModel(composeApiClient(recorded) { EMPTY_LIST_JSON }, this)
 
         vm.sendNewMessage("yarnbarn", "A subject", "  \n ")
@@ -491,7 +474,7 @@ class MessageComposeViewModelTest {
 
     @Test
     fun `a missing recipient blocks the send`() = runTest(UnconfinedTestDispatcher()) {
-        val recorded = mutableListOf<Recorded>()
+        val recorded = requestRecorder<Recorded>()
         val vm = MessagesViewModel(composeApiClient(recorded) { EMPTY_LIST_JSON }, this)
 
         vm.sendNewMessage("", "A subject", "A real body")
@@ -503,7 +486,7 @@ class MessageComposeViewModelTest {
 
     @Test
     fun `a blank reply body blocks the send`() = runTest(UnconfinedTestDispatcher()) {
-        val recorded = mutableListOf<Recorded>()
+        val recorded = requestRecorder<Recorded>()
         val vm = MessagesViewModel(composeApiClient(recorded) { inboxWithOneInboundMessage() }, this)
         vm.load(ME)
         awaitChildren(coroutineContext[Job]!!)
@@ -519,7 +502,7 @@ class MessageComposeViewModelTest {
 
     @Test
     fun `a second send is ignored while one is in flight`() = runTest(UnconfinedTestDispatcher()) {
-        val recorded = mutableListOf<Recorded>()
+        val recorded = requestRecorder<Recorded>()
         val gate = CompletableDeferred<Unit>()
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
@@ -554,7 +537,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `a messaging refusal surfaces its own copy and never signs the user out`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 composeApiClient(
                     recorded,
@@ -584,7 +567,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `a refused reply is reported the same way as a refused new message`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 composeApiClient(
                     recorded,
@@ -611,7 +594,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `a network failure while sending keeps the composer usable`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 composeApiClient(
                     recorded,
@@ -648,7 +631,7 @@ class MessageComposeViewModelTest {
             vm.sendNewMessage("yarnbarn", "Hello", "Want to swap yarn?")
             awaitChildren(coroutineContext[Job]!!)
 
-            assertEquals(Unit, vm.sessionExpired.first())
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
             assertEquals(SendMessageState.Idle, vm.sendState.value)
         }
 
@@ -657,7 +640,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `resetCompose clears a finished send and the picker`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(composeApiClient(recorded) { searchJson("yarnbarn") }, this)
             vm.searchRecipients("yarn")
             awaitChildren(coroutineContext[Job]!!)
@@ -671,7 +654,7 @@ class MessageComposeViewModelTest {
 
     @Test
     fun `acknowledgeSent clears only a completed send`() = runTest(UnconfinedTestDispatcher()) {
-        val recorded = mutableListOf<Recorded>()
+        val recorded = requestRecorder<Recorded>()
         val vm = MessagesViewModel(
             composeApiClient(recorded) { path ->
                 if (path == "/messages/create.json") {
@@ -705,7 +688,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `a reply still finds its conversation after the thread is closed`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 composeApiClient(recorded) { path ->
                     if (path == "/messages/1/reply.json") {
@@ -737,7 +720,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `an unrepliable conversation with no named counterpart still explains itself`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 composeApiClient(recorded) {
                     listJson(messageJson(id = 1, sender = ME, recipient = null))
@@ -760,7 +743,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `a reply on a subjectless conversation sends a subject anyway`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 composeApiClient(recorded) { path ->
                     if (path == "/messages/1/reply.json") {
@@ -786,7 +769,7 @@ class MessageComposeViewModelTest {
 
     @Test
     fun `a second reply is ignored while one is in flight`() = runTest(UnconfinedTestDispatcher()) {
-        val recorded = mutableListOf<Recorded>()
+        val recorded = requestRecorder<Recorded>()
         val gate = CompletableDeferred<Unit>()
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
@@ -831,7 +814,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `an unparseable timestamp on the create response is replaced`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 apiClient = composeApiClient(recorded) { path ->
                     if (path == "/messages/create.json") {
@@ -861,7 +844,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `a send with no known username leaves the sender unattributed`() =
         runTest(UnconfinedTestDispatcher()) {
-            val recorded = mutableListOf<Recorded>()
+            val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 composeApiClient(recorded) { path ->
                     if (path == "/messages/create.json") {

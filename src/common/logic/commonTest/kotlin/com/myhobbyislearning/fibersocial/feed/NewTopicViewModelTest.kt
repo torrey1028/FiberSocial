@@ -1,5 +1,9 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -21,9 +25,6 @@ import kotlinx.serialization.json.Json
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class NewTopicViewModelTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     @Test
     fun `initial state is Idle`() = runTest(UnconfinedTestDispatcher()) {
         val vm = NewTopicViewModel(routingApiClient { topicCreateResponseJson() }, this)
@@ -42,7 +43,7 @@ class NewTopicViewModelTest {
 
     @Test
     fun `create forwards a trimmed summary to the api and drops a blank one`() = runTest(UnconfinedTestDispatcher()) {
-        val sentSummaries = mutableListOf<String?>()
+        val sentSummaries = requestRecorder<String?>()
         val engine = MockEngine { request ->
             sentSummaries += (request.body as FormDataContent).formData["summary"]
             respond(
@@ -94,9 +95,9 @@ class NewTopicViewModelTest {
     @Test
     fun `double submits and mid-send resets are ignored while Sending`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
-        var requests = 0
+        val requests = RequestCounter()
         val engine = MockEngine { _ ->
-            requests++
+            requests.increment()
             gate.await()
             respond(
                 content = topicCreateResponseJson(),
@@ -118,7 +119,7 @@ class NewTopicViewModelTest {
         gate.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
         assertIs<NewTopicState.Created>(vm.state.value)
-        assertEquals(1, requests)
+        assertEquals(1, requests.count)
     }
 
     @Test
@@ -139,7 +140,7 @@ class NewTopicViewModelTest {
         vm.create(42L, "title", "body")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<NewTopicState.Idle>(vm.state.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -23,10 +24,6 @@ import kotlinx.serialization.json.Json
 // the test until the real IO work finishes — dispatcher-agnostic.
 @OptIn(ExperimentalCoroutinesApi::class)
 class AuthViewModelTest {
-
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     @Test
     fun `initial state is Unauthenticated`() = runTest(UnconfinedTestDispatcher()) {
         val vm = AuthViewModel(AuthRepository(mockOAuthClient(TOKEN_JSON), FakeTokenStorage()), this)

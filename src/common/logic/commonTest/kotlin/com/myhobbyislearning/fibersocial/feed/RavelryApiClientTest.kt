@@ -1,5 +1,8 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.testing.requestMap
+import com.myhobbyislearning.fibersocial.testing.RequestMap
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
@@ -25,6 +28,7 @@ import io.ktor.http.headersOf
 import io.ktor.http.parseUrlEncodedParameters
 import io.ktor.serialization.kotlinx.json.json
 import com.myhobbyislearning.fibersocial.debug.DebugLog
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -200,7 +204,7 @@ class RavelryApiClientTest {
         </body></html>"""
         val targetGroupJson =
             """{"groups":[{"id":99,"name":"Example Fiber Circle","permalink":"example-fiber-circle-2","forum_id":77}]}"""
-        val queriesSeen = mutableListOf<String>()
+        val queriesSeen = requestRecorder<String>()
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
             val body = when {
@@ -645,10 +649,10 @@ class RavelryApiClientTest {
 
     @Test
     fun `on 401 retries request after successful token refresh`() = runTest {
-        var callCount = 0
+        val callCount = RequestCounter()
         val engine = MockEngine {
-            callCount++
-            if (callCount == 1) respond("", HttpStatusCode.Unauthorized, headersOf())
+            callCount.increment()
+            if (callCount.count == 1) respond("", HttpStatusCode.Unauthorized, headersOf())
             else respond(CURRENT_USER_JSON, HttpStatusCode.OK,
                 headersOf("Content-Type", ContentType.Application.Json.toString()))
         }
@@ -661,7 +665,7 @@ class RavelryApiClientTest {
         val user = client.getCurrentUser()
         assertEquals("yarnie", user.username)
         assertTrue(refreshCalled)
-        assertEquals(2, callCount)
+        assertEquals(2, callCount.count)
     }
 
     @Test
@@ -725,12 +729,12 @@ class RavelryApiClientTest {
     @Test
     fun `the csrf token is not reused after the session cookie changes`() = runTest {
         val storage = FakeFeedTokenStorage()
-        var tokenGets = 0
+        val tokenGets = RequestCounter()
         val engine = MockEngine { request ->
             if (request.method.value == "POST") {
                 respond("ok", HttpStatusCode.OK, headersOf("Content-Type", "text/html"))
             } else {
-                tokenGets++
+                tokenGets.increment()
                 respond(TOKEN_PAGE_HTML, HttpStatusCode.OK, headersOf("Content-Type", "text/html"))
             }
         }
@@ -740,17 +744,17 @@ class RavelryApiClientTest {
         val client = RavelryApiClient(httpClient, storage)
         client.deletePost(1L)
         client.deletePost(2L)
-        assertEquals(1, tokenGets)
+        assertEquals(1, tokenGets.count)
         storage.save(AuthToken("t2", "r2", Long.MAX_VALUE, "sess=other"))
         client.deletePost(3L)
-        assertEquals(2, tokenGets)
+        assertEquals(2, tokenGets.count)
     }
 
     @Test
     fun `on 403 throws ForbiddenException without refreshing or retrying`() = runTest {
-        var callCount = 0
+        val callCount = RequestCounter()
         val engine = MockEngine {
-            callCount++
+            callCount.increment()
             respond("", HttpStatusCode.Forbidden, headersOf())
         }
         val httpClient = HttpClient(engine) {
@@ -761,7 +765,7 @@ class RavelryApiClientTest {
             refreshToken = { refreshCalled = true })
         assertFailsWith<ForbiddenException> { client.getCurrentUser() }
         assertFalse(refreshCalled)
-        assertEquals(1, callCount)
+        assertEquals(1, callCount.count)
     }
 
     @Test
@@ -771,10 +775,10 @@ class RavelryApiClientTest {
         // the OAuth spec would suggest. It must be treated as a session-expiry signal and
         // retried after a refresh, same as a real 401 — not misclassified as a permission
         // problem a refresh can't fix.
-        var callCount = 0
+        val callCount = RequestCounter()
         val engine = MockEngine {
-            callCount++
-            if (callCount == 1) {
+            callCount.increment()
+            if (callCount.count == 1) {
                 respond("403 Forbidden. OAuth 2 token is not valid.", HttpStatusCode.Forbidden,
                     headersOf("Content-Type", ContentType.Text.Html.toString()))
             } else {
@@ -791,7 +795,7 @@ class RavelryApiClientTest {
         val user = client.getCurrentUser()
         assertEquals("yarnie", user.username)
         assertTrue(refreshCalled)
-        assertEquals(2, callCount)
+        assertEquals(2, callCount.count)
     }
 
     @Test
@@ -804,9 +808,9 @@ class RavelryApiClientTest {
             // says "is not valid"), so the match must not be a bare "oauth 2 token"
             // substring check or this would be misclassified as session expiry and routed
             // into the full forced-logout flow instead of the friendly in-context message.
-            var callCount = 0
+            val callCount = RequestCounter()
             val engine = MockEngine {
-                callCount++
+                callCount.increment()
                 respond(
                     """{"errors":["This OAuth 2 token doesn't have the required scope"]}""",
                     HttpStatusCode.Forbidden,
@@ -821,15 +825,15 @@ class RavelryApiClientTest {
                 refreshToken = { refreshCalled = true })
             assertFailsWith<ForbiddenException> { client.getCurrentUser() }
             assertFalse(refreshCalled)
-            assertEquals(1, callCount)
+            assertEquals(1, callCount.count)
         }
 
     @Test
     fun `on 403 with the invalid OAuth token body in a different case still retries after refresh`() = runTest {
-        var callCount = 0
+        val callCount = RequestCounter()
         val engine = MockEngine {
-            callCount++
-            if (callCount == 1) {
+            callCount.increment()
+            if (callCount.count == 1) {
                 respond("403 FORBIDDEN. OAUTH 2 TOKEN IS NOT VALID.", HttpStatusCode.Forbidden,
                     headersOf("Content-Type", ContentType.Text.Html.toString()))
             } else {
@@ -846,7 +850,7 @@ class RavelryApiClientTest {
         val user = client.getCurrentUser()
         assertEquals("yarnie", user.username)
         assertTrue(refreshCalled)
-        assertEquals(2, callCount)
+        assertEquals(2, callCount.count)
     }
 
     @Test
@@ -894,10 +898,10 @@ class RavelryApiClientTest {
 
     @Test
     fun `on 401 when retry returns 403 throws ForbiddenException`() = runTest {
-        var callCount = 0
+        val callCount = RequestCounter()
         val engine = MockEngine {
-            callCount++
-            if (callCount == 1) respond("", HttpStatusCode.Unauthorized, headersOf())
+            callCount.increment()
+            if (callCount.count == 1) respond("", HttpStatusCode.Unauthorized, headersOf())
             else respond("", HttpStatusCode.Forbidden, headersOf())
         }
         val httpClient = HttpClient(engine) {
@@ -949,9 +953,9 @@ class RavelryApiClientTest {
         // Issue #258: with no lock, N concurrent requests that all 401 at once would each
         // race their own doRefresh() call. Every request 401s until the token has actually
         // been swapped to "refreshed-token" — an unserialized refresh would let each of the
-        // 5 concurrent calls below run doRefresh() itself, since none of them would see the
+        // 2 concurrent calls below run doRefresh() itself, since none of them would see the
         // others' in-flight refresh.
-        var refreshCount = 0
+        val refreshCount = RequestCounter()
         val storage = FakeFeedTokenStorage()
         val first401Returned = CompletableDeferred<Unit>()
         val allowSecond401ToReturn = CompletableDeferred<Unit>()
@@ -974,7 +978,7 @@ class RavelryApiClientTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val client = RavelryApiClient(httpClient, storage, refreshToken = {
-            refreshCount++
+            refreshCount.increment()
             storage.save(AuthToken("refreshed-token", "test-refresh", Long.MAX_VALUE, "sess=test"))
             allowSecond401ToReturn.complete(Unit)
         })
@@ -983,7 +987,7 @@ class RavelryApiClientTest {
             List(2) { async { client.getCurrentUser() } }.awaitAll()
         }
 
-        assertEquals(1, refreshCount)
+        assertEquals(1, refreshCount.count)
     }
 
     @Test
@@ -994,7 +998,7 @@ class RavelryApiClientTest {
         // foreground UI deliberately spins up a concurrent background sync. A mutex scoped
         // to a single instance wouldn't stop two SEPARATE instances from racing their own
         // doRefresh() calls against each other; it has to be shared across every instance.
-        var refreshCount = 0
+        val refreshCount = RequestCounter()
         val storage = FakeFeedTokenStorage()
         val first401Returned = CompletableDeferred<Unit>()
         val allowSecond401ToReturn = CompletableDeferred<Unit>()
@@ -1017,7 +1021,7 @@ class RavelryApiClientTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val refreshToken: suspend () -> Unit = {
-            refreshCount++
+            refreshCount.increment()
             storage.save(AuthToken("refreshed-token", "test-refresh", Long.MAX_VALUE, "sess=test"))
             allowSecond401ToReturn.complete(Unit)
         }
@@ -1031,7 +1035,7 @@ class RavelryApiClientTest {
             ).awaitAll()
         }
 
-        assertEquals(1, refreshCount)
+        assertEquals(1, refreshCount.count)
     }
 
     @Test
@@ -1535,7 +1539,7 @@ class RavelryApiClientTest {
     @Test
     fun `deletePost fetches csrf token then posts _method=delete override`() = runTest {
         data class Captured(val method: String, val path: String, val form: io.ktor.http.Parameters?)
-        val requests = mutableListOf<Captured>()
+        val requests = requestRecorder<Captured>()
         val engine = MockEngine { request ->
             val form = (request.body as? io.ktor.client.request.forms.FormDataContent)?.formData
             requests += Captured(request.method.value, request.url.encodedPath, form)
@@ -1684,7 +1688,7 @@ class RavelryApiClientTest {
     @Test
     fun `joinGroup fetches the csrf token then PUT-overrides to the group join endpoint`() = runTest {
         data class Captured(val method: String, val path: String, val form: io.ktor.http.Parameters?)
-        val requests = mutableListOf<Captured>()
+        val requests = requestRecorder<Captured>()
         val engine = MockEngine { request ->
             val form = (request.body as? io.ktor.client.request.forms.FormDataContent)?.formData
             requests += Captured(request.method.value, request.url.encodedPath, form)
@@ -1709,7 +1713,7 @@ class RavelryApiClientTest {
         // Issue #231: same web form as joinGroup but posted to /leave (per the group page's
         // "Leave group" control), not /join.
         data class Captured(val method: String, val path: String, val form: io.ktor.http.Parameters?)
-        val requests = mutableListOf<Captured>()
+        val requests = requestRecorder<Captured>()
         val engine = MockEngine { request ->
             val form = (request.body as? io.ktor.client.request.forms.FormDataContent)?.formData
             requests += Captured(request.method.value, request.url.encodedPath, form)
@@ -1897,12 +1901,12 @@ class RavelryApiClientTest {
 
     @Test
     fun `deletePost reuses the cached csrf token across deletes`() = runTest {
-        var tokenPageFetches = 0
+        val tokenPageFetches = RequestCounter()
         val engine = MockEngine { request ->
             if (request.method.value == "POST") {
                 respond("ok", HttpStatusCode.OK, headersOf("Content-Type", "text/html"))
             } else {
-                tokenPageFetches++
+                tokenPageFetches.increment()
                 respond(TOKEN_PAGE_HTML, HttpStatusCode.OK,
                     headersOf("Content-Type", "text/html"))
             }
@@ -1914,7 +1918,7 @@ class RavelryApiClientTest {
         client.deletePost(1L)
         client.deletePost(2L)
         // The token is session-stable; the homepage must not be re-downloaded per delete.
-        assertEquals(1, tokenPageFetches)
+        assertEquals(1, tokenPageFetches.count)
     }
 
     @Test
@@ -2351,7 +2355,7 @@ class RavelryApiClientTest {
         uploadStatus: HttpStatusCode = HttpStatusCode.OK,
         attachmentStatus: HttpStatusCode = HttpStatusCode.OK,
         attachmentBody: String = """{"image_path":"/attached/yarnie/16.jpg"}""",
-        capture: MutableMap<String, HttpRequestData> = mutableMapOf(),
+        capture: RequestMap<String, HttpRequestData> = requestMap(),
     ): RavelryApiClient {
         val engine = MockEngine { request ->
             capture[request.url.encodedPath] = request
@@ -2379,7 +2383,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `uploadForumImage chains token then multipart upload then attachment`() = runTest {
-        val capture = mutableMapOf<String, HttpRequestData>()
+        val capture = requestMap<String, HttpRequestData>()
         val client = uploadApiClient(capture = capture)
         val imagePath = client.uploadForumImage("photo.jpg", "image/jpeg", byteArrayOf(1, 2, 3))
         assertEquals("/attached/yarnie/16.jpg", imagePath)
@@ -2395,7 +2399,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `uploadForumImage authenticates token and attachment requests but not the upload itself`() = runTest {
-        val capture = mutableMapOf<String, HttpRequestData>()
+        val capture = requestMap<String, HttpRequestData>()
         uploadApiClient(capture = capture).uploadForumImage("p.png", "image/png", byteArrayOf(1))
         assertEquals(
             "Bearer test-token",
@@ -2433,7 +2437,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `uploadForumImage strips quotes from the multipart filename`() = runTest {
-        val capture = mutableMapOf<String, HttpRequestData>()
+        val capture = requestMap<String, HttpRequestData>()
         uploadApiClient(capture = capture).uploadForumImage("""my "best" photo.jpg""", "image/jpeg", byteArrayOf(1))
         val multipart = capture.getValue("/upload/image.json").body.toByteArray().decodeToString()
         assertTrue("filename=\"my best photo.jpg\"" in multipart, "quotes not stripped: $multipart")
@@ -2444,7 +2448,7 @@ class RavelryApiClientTest {
         // A hostile provider's DISPLAY_NAME with CR/LF would make Ktor's header
         // validation throw before any request is made; backslashes would escape the
         // quoted header parameter.
-        val capture = mutableMapOf<String, HttpRequestData>()
+        val capture = requestMap<String, HttpRequestData>()
         uploadApiClient(capture = capture).uploadForumImage("bad\r\nname\\photo.jpg", "image/jpeg", byteArrayOf(1))
         val multipart = capture.getValue("/upload/image.json").body.toByteArray().decodeToString()
         assertTrue("filename=\"badnamephoto.jpg\"" in multipart, "control chars not stripped: $multipart")
@@ -2735,8 +2739,8 @@ class RavelryApiClientTest {
 
     @Test
     fun `createEvent completes the venue step by replaying the response's embedded form`() = runTest {
-        val paths = mutableListOf<String>()
-        val bodies = mutableListOf<String>()
+        val paths = requestRecorder<String>()
+        val bodies = requestRecorder<String>()
         val engine = MockEngine { request ->
             paths.add(request.url.encodedPath)
             bodies.add(request.body.toByteArray().decodeToString())
@@ -2781,7 +2785,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `createEvent skips the venue step for online events`() = runTest {
-        val paths = mutableListOf<String>()
+        val paths = requestRecorder<String>()
         val engine = MockEngine { request ->
             paths.add(request.url.encodedPath)
             respond(
@@ -2811,7 +2815,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `createEvent falls back to the documented venue-form shape when the response lacks one`() = runTest {
-        val bodies = mutableListOf<String>()
+        val bodies = requestRecorder<String>()
         val engine = MockEngine { request ->
             bodies.add(request.body.toByteArray().decodeToString())
             when (request.url.encodedPath) {
@@ -2946,7 +2950,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `createEvent posts optional fields when set and omits them when blank`() = runTest {
-        val bodies = mutableListOf<String>()
+        val bodies = requestRecorder<String>()
         val engine = MockEngine { request ->
             bodies.add(request.body.toByteArray().decodeToString())
             when (request.url.encodedPath) {
@@ -3076,7 +3080,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `createEvent surfaces creation validation errors without attempting the venue step`() = runTest {
-        val paths = mutableListOf<String>()
+        val paths = requestRecorder<String>()
         val engine = MockEngine { request ->
             paths.add(request.url.encodedPath)
             respond(
@@ -3419,10 +3423,10 @@ class RavelryApiClientTest {
         // out to "fix" something logging out cannot fix. Issue #82 put this rule in
         // authenticatedRequest; this asserts it still holds on the messaging path, and that
         // no refresh or retry is attempted.
-        var callCount = 0
+        val callCount = RequestCounter()
         var refreshCalled = false
         val engine = MockEngine {
-            callCount++
+            callCount.increment()
             respond("""{"errors":["messaging is disabled"]}""", HttpStatusCode.Forbidden, headersOf())
         }
         val httpClient = HttpClient(engine) {
@@ -3436,7 +3440,7 @@ class RavelryApiClientTest {
         }
 
         assertFalse(refreshCalled)
-        assertEquals(1, callCount)
+        assertEquals(1, callCount.count)
         val message = e.message ?: ""
         // FeedErrorState pattern-matches "401"/"403" in error text to detect expiry, so
         // leaking the digits here would route a permission error into the logout UI.
@@ -3540,8 +3544,8 @@ class RavelryApiClientTest {
     fun `archiveMessage and unarchiveMessage post to their own paths`() = runTest {
         // Distinct endpoints rather than one toggle: posting archive twice is not an
         // unarchive, so mixing them up leaves a message stuck out of the inbox.
-        val paths = mutableListOf<String>()
-        val methods = mutableListOf<String>()
+        val paths = requestRecorder<String>()
+        val methods = requestRecorder<String>()
         val engine = MockEngine { request ->
             paths += request.url.encodedPath
             methods += request.method.value

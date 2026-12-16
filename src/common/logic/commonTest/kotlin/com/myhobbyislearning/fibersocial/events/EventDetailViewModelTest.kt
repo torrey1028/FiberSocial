@@ -1,10 +1,15 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
+import com.myhobbyislearning.fibersocial.testing.RequestRecorder
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -53,7 +58,7 @@ private fun peoplePage(vararg usernames: String) = buildString {
  * [postedUrls].
  */
 private fun rsvpApiClient(
-    postedUrls: MutableList<String>,
+    postedUrls: RequestRecorder<String>,
     postStatus: () -> HttpStatusCode = { HttpStatusCode.OK },
     pageHtml: () -> String = { EVENT_PAGE_WITH_TOKEN },
     peopleHtml: () -> String = { peoplePage("knitter_alpha") },
@@ -77,9 +82,6 @@ private fun rsvpApiClient(
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EventDetailViewModelTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     @Test
     fun `initial state is Loading`() = runTest(UnconfinedTestDispatcher()) {
         val vm = EventDetailViewModel(routingApiClient { MINIMAL_EVENT_PAGE }, this)
@@ -121,7 +123,7 @@ class EventDetailViewModelTest {
         // Loading, not Error: the app is about to navigate to login, so an error
         // flash would be misleading (matches FeedViewModel/TopicDetailViewModel).
         assertIs<EventDetailState.Loading>(vm.state.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test
@@ -144,12 +146,9 @@ class EventDetailViewModelTest {
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EventDetailViewModelToggleAttendanceTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     @Test
     fun `toggling posts to attend then unattend and flips state`() = runTest(UnconfinedTestDispatcher()) {
-        val posted = mutableListOf<String>()
+        val posted = requestRecorder<String>()
         val vm = EventDetailViewModel(rsvpApiClient(posted), this)
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
@@ -173,7 +172,7 @@ class EventDetailViewModelToggleAttendanceTest {
 
     @Test
     fun `an accepted toggle emits an attendance change with the new state`() = runTest(UnconfinedTestDispatcher()) {
-        val vm = EventDetailViewModel(rsvpApiClient(mutableListOf()), this)
+        val vm = EventDetailViewModel(rsvpApiClient(requestRecorder()), this)
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
 
@@ -189,7 +188,7 @@ class EventDetailViewModelToggleAttendanceTest {
     @Test
     fun `a rejected toggle emits no attendance change`() = runTest(UnconfinedTestDispatcher()) {
         val vm = EventDetailViewModel(
-            rsvpApiClient(mutableListOf(), postStatus = { HttpStatusCode.Forbidden }),
+            rsvpApiClient(requestRecorder(), postStatus = { HttpStatusCode.Forbidden }),
             this,
         )
         vm.load("cozy-meetup")
@@ -203,7 +202,7 @@ class EventDetailViewModelToggleAttendanceTest {
     @Test
     fun `a rejected toggle reverts the optimistic flip`() = runTest(UnconfinedTestDispatcher()) {
         val vm = EventDetailViewModel(
-            rsvpApiClient(mutableListOf(), postStatus = { HttpStatusCode.Forbidden }),
+            rsvpApiClient(requestRecorder(), postStatus = { HttpStatusCode.Forbidden }),
             this,
         )
         vm.load("cozy-meetup")
@@ -262,7 +261,7 @@ class EventDetailViewModelToggleAttendanceTest {
         vm.toggleAttendance()
         awaitChildren(coroutineContext[Job]!!)
         assertEquals(false, assertIs<EventDetailState.Loaded>(vm.state.value).detail.attending)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test
@@ -280,7 +279,7 @@ class EventDetailViewModelToggleAttendanceTest {
     @Test
     fun `a successful toggle invokes onAttendanceChanged`() = runTest(UnconfinedTestDispatcher()) {
         var changes = 0
-        val vm = EventDetailViewModel(rsvpApiClient(mutableListOf()), this, onAttendanceChanged = { changes++ })
+        val vm = EventDetailViewModel(rsvpApiClient(requestRecorder()), this, onAttendanceChanged = { changes++ })
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
 
@@ -297,7 +296,7 @@ class EventDetailViewModelToggleAttendanceTest {
     fun `a rejected toggle does not invoke onAttendanceChanged`() = runTest(UnconfinedTestDispatcher()) {
         var changes = 0
         val vm = EventDetailViewModel(
-            rsvpApiClient(mutableListOf(), postStatus = { HttpStatusCode.Forbidden }),
+            rsvpApiClient(requestRecorder(), postStatus = { HttpStatusCode.Forbidden }),
             this,
             onAttendanceChanged = { changes++ },
         )
@@ -327,7 +326,7 @@ class EventDetailViewModelToggleAttendanceTest {
 
     @Test
     fun `toggle before anything is loaded is a no-op`() = runTest(UnconfinedTestDispatcher()) {
-        val vm = EventDetailViewModel(rsvpApiClient(mutableListOf()), this)
+        val vm = EventDetailViewModel(rsvpApiClient(requestRecorder()), this)
         vm.toggleAttendance()
         awaitChildren(coroutineContext[Job]!!)
         assertIs<EventDetailState.Loading>(vm.state.value)
@@ -335,7 +334,7 @@ class EventDetailViewModelToggleAttendanceTest {
 
     @Test
     fun `load also fetches the attendee list`() = runTest(UnconfinedTestDispatcher()) {
-        val vm = EventDetailViewModel(rsvpApiClient(mutableListOf()), this)
+        val vm = EventDetailViewModel(rsvpApiClient(requestRecorder()), this)
         assertEquals(null, vm.attendees.value)
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
@@ -346,7 +345,7 @@ class EventDetailViewModelToggleAttendanceTest {
     fun `a successful toggle refreshes the attendee list`() = runTest(UnconfinedTestDispatcher()) {
         var people = peoplePage("knitter_alpha")
         val vm = EventDetailViewModel(
-            rsvpApiClient(mutableListOf(), peopleHtml = { people }),
+            rsvpApiClient(requestRecorder(), peopleHtml = { people }),
             this,
         )
         vm.load("cozy-meetup")
@@ -363,7 +362,7 @@ class EventDetailViewModelToggleAttendanceTest {
     fun `a failed refresh keeps the last good attendee list`() = runTest(UnconfinedTestDispatcher()) {
         var failPeople = false
         val vm = EventDetailViewModel(
-            rsvpApiClient(mutableListOf(), peopleHtml = {
+            rsvpApiClient(requestRecorder(), peopleHtml = {
                 if (failPeople) error("transient network error") else peoplePage("knitter_alpha")
             }),
             this,
@@ -388,7 +387,7 @@ class EventDetailViewModelToggleAttendanceTest {
         // triggers (a second load() of the same event), silently emptying the list.
         var failPeople = false
         val vm = EventDetailViewModel(
-            rsvpApiClient(mutableListOf(), peopleHtml = {
+            rsvpApiClient(requestRecorder(), peopleHtml = {
                 if (failPeople) error("transient network error") else peoplePage("knitter_alpha")
             }),
             this,
@@ -407,7 +406,7 @@ class EventDetailViewModelToggleAttendanceTest {
     fun `loading a different event does not carry over the previous event's attendee list on failure`() = runTest(UnconfinedTestDispatcher()) {
         var currentEvent = "cozy-meetup"
         val vm = EventDetailViewModel(
-            rsvpApiClient(mutableListOf(), peopleHtml = {
+            rsvpApiClient(requestRecorder(), peopleHtml = {
                 if (currentEvent == "cozy-meetup") peoplePage("knitter_alpha") else error("transient network error")
             }),
             this,
@@ -464,14 +463,14 @@ class EventDetailViewModelToggleAttendanceTest {
         // waits for it to reach the engine before toggling.
         val firstFetchStarted = CompletableDeferred<Unit>()
         val releaseFirst = CompletableDeferred<Unit>()
-        var peopleCalls = 0
+        val peopleCalls = RequestCounter()
         val engine = MockEngine { request ->
             if (request.method == HttpMethod.Post) {
                 respond("R.popover.close();", HttpStatusCode.OK,
                     headersOf("Content-Type", "text/javascript"))
             } else if (request.url.encodedPath.endsWith("/people")) {
-                peopleCalls++
-                if (peopleCalls == 1) {
+                peopleCalls.increment()
+                if (peopleCalls.count == 1) {
                     firstFetchStarted.complete(Unit)
                     releaseFirst.await()
                     respond(peoplePage("knitter_alpha"), HttpStatusCode.OK,
@@ -517,7 +516,7 @@ class EventDetailViewModelToggleAttendanceTest {
         val vm = EventDetailViewModel(sessionExpiredApiClient(), this)
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
         assertEquals(null, withTimeoutOrNull(1_000) { vm.sessionExpired.first() })
     }
 
@@ -531,7 +530,7 @@ class EventDetailViewModelToggleAttendanceTest {
 
     @Test
     fun `toggle in an error state is a no-op`() = runTest(UnconfinedTestDispatcher()) {
-        val posted = mutableListOf<String>()
+        val posted = requestRecorder<String>()
         val vm = EventDetailViewModel(rsvpApiClient(posted, pageHtml = { "<html>gone</html>" }), this)
         vm.load("deleted-event")
         awaitChildren(coroutineContext[Job]!!)
