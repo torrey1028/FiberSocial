@@ -126,7 +126,7 @@ looking for the library — it isn't there.
 | `src/common/logic/build.gradle.kts` | KMP targets, coverage report tasks |
 | `src/common/compose/build.gradle.kts` | Compose MP source sets |
 | `src/common/logic/.../net/RavelryClients.kt` | manual DI factories |
-| `src/common/logic/.../feed/RavelryApiClient.kt` | THE central API client (~1100 lines; JSON + scraping) |
+| `src/common/logic/.../feed/RavelryApiClient.kt` | THE central API client (large; JSON + scraping) |
 | `src/common/logic/.../feed/models/` | `@Serializable` domain models (`Topic`, `Post`, `Group`, ...) |
 | `src/common/logic/.../feed/html/` | `PostDocument` + `HtmlPostParser` / `MarkdownPostParser` |
 | `src/common/logic/.../auth/` | OAuth PKCE, `AuthRepository`, token storage |
@@ -142,8 +142,8 @@ looking for the library — it isn't there.
 - **Build / install / run on device or simulator** (gradle from
   `src/platform/android`, `local.properties`, BuildConfig-inlining trap,
   background builds) → the **build-and-run** skill.
-- **Run tests / satisfy the coverage gate** (from `src/`: `bash common/test.sh &&
-  bash platform/android/test.sh`, mode-644 trap, Jacoco baseline, false
+- **Run tests / satisfy the coverage gate** (from `src/`: `./common/test.sh &&
+  ./platform/android/test.sh`, Jacoco baseline, false
   positives) → the **test-and-coverage** skill.
 - **Add a Ravelry endpoint or scraping action** (JSON recipe vs web-protocol
   pattern, models, `authenticatedRequest`, `MockEngine` tests) → the

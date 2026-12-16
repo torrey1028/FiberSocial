@@ -13,13 +13,11 @@ in from there). See each platform's README for prerequisites and build steps, an
 
 ## Tests
 
-Run from this directory, with `bash` (the scripts aren't executable):
+Run from this directory:
 
 | Script | Runs |
 |---|---|
-| `bash common/test.sh` | Shared-logic tests (JVM + Android unit tests), then the coverage gate against the latest `main` baseline |
-| `bash platform/android/test.sh` | Compose UI tests (Robolectric) and the Android app module's tests |
+| `./common/test.sh` | Shared-logic tests (JVM + Android unit tests), then the coverage gate against the latest `main` baseline |
+| `./platform/android/test.sh` | Compose UI tests (Robolectric) and the Android app module's tests |
 
-`test.sh` in this directory chains both, but calls them as `./…`, so it fails with
-"Permission denied" unless the scripts are made executable. Run the two commands above
-instead. iOS tests: see [the iOS README](platform/ios/README.md).
+`./test.sh` in this directory runs both. iOS tests: see [the iOS README](platform/ios/README.md).

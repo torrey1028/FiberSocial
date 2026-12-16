@@ -29,7 +29,7 @@ cd src/platform/android
 ```
 
 Tests live in `src/common/logic/commonTest/kotlin/com/myhobbyislearning/fibersocial/feed/html/`. For the
-full gate before a PR run `bash common/test.sh` from `src/` (see the fibersocial-testing skill).
+full gate before a PR run `./common/test.sh` from `src/` (see the test-and-coverage skill).
 
 ## 1. The model (`PostDocument.kt`)
 

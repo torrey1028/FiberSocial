@@ -1,3 +1,5 @@
+> **Historical — superseded.** This list is early planning. Biometric login was not built. See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the current app.
+
 # Features
 Prioritized list of features. 
 

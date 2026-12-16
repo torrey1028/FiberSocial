@@ -2,7 +2,7 @@
 # Tags and pushes a release version, triggering release-android.yml and
 # release-ios.yml to build signed release-candidate builds, run the
 # automated test suites against them, and push them to a QA testing channel
-# (Play Console testing track / TestFlight external group). Going fully live
+# (Play Console testing track / TestFlight internal group). Going fully live
 # needs a reviewer's approval afterward — see the printed instructions below.
 #
 # Usage: scripts/release.sh 1.2.0   (or v1.2.0 - the "v" prefix is optional)

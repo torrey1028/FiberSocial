@@ -10,15 +10,12 @@ For branch/PR mechanics see the fibersocial-git-workflow skill.
 
 ## Fast path
 
-TRAP: **the three `test.sh` are mode 644 (not executable).** `./test.sh` fails
-`Permission denied`, and `src/test.sh` internally runs `./common/test.sh` +
-`./platform/android/test.sh` (same failure). Invoke them with `bash`, and do NOT
-`chmod +x` (dirties the diff under `core.filemode=true`).
+The three `test.sh` scripts are executable. `src/test.sh` runs the other two.
 
 ```bash
 # from src/  — full suite (unit tests + coverage gate)
 cd src
-bash common/test.sh && bash platform/android/test.sh
+./common/test.sh && ./platform/android/test.sh
 ```
 
 Run this in the background (see fibersocial-build skill); a silent long foreground

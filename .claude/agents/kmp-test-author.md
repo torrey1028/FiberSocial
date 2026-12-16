@@ -21,12 +21,12 @@ For the full reference consult the **test-and-coverage** skill; this agent is th
 
 ## Run the suite — the `bash` invocation
 
-**TRAP: the `test.sh` scripts are mode 644 (NOT executable).** `./test.sh` fails `Permission denied`, and `src/test.sh` chains `./common/test.sh` + `./platform/android/test.sh` (same failure). Invoke with `bash`, and do NOT `chmod +x` (dirties the diff under `core.filemode=true`).
+The `test.sh` scripts are executable. `src/test.sh` runs `common/test.sh` and then `platform/android/test.sh`.
 
 ```bash
 # from src/ — full suite: unit tests + coverage gate
 cd "$(git rev-parse --show-toplevel)/src"
-bash common/test.sh && bash platform/android/test.sh
+./common/test.sh && ./platform/android/test.sh
 ```
 
 Run this in the **background** (a silent long foreground run reads as "stuck"). **GOTCHA — after firing a background run, do NOT poll it with `until`/`while` loops — they hang.** Wait for the completion notification, then tail the log once.

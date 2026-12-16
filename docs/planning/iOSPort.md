@@ -1,3 +1,5 @@
+> **Historical — superseded.** The iOS app has shipped. This is the plan from before the port. See [`src/platform/ios/README.md`](../../src/platform/ios/README.md).
+
 # iOS Port Plan
 
 Status: planning (2026-07-03). Audit run against main @ `cb5b352`.
