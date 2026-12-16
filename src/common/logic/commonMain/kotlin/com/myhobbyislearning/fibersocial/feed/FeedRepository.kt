@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Group
@@ -208,7 +209,7 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            println("FiberSocial: getDrawerUnread: skipping the messages leg (${e.message})")
+            AppLog.error("getDrawerUnread: skipping the messages leg", e)
             false
         }
 
@@ -266,9 +267,7 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            println(
-                                "FiberSocial: getGroupActivity: skipping group ${group.id} (${e.message})",
-                            )
+                            AppLog.error("getGroupActivity: skipping group ${group.id}", e)
                             null
                         }
                     }
@@ -328,7 +327,7 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
                             apiClient.getTopicDetail(topic.id)
                                 .toFeedItem(group?.id ?: 0L, group?.name.orEmpty())
                         }.onFailure {
-                            println("FiberSocial: getMyPostsPage: skipping topic ${topic.id} (${it.message})")
+                            AppLog.error("getMyPostsPage: skipping topic ${topic.id}", it)
                         }.getOrNull()
                     }
                 }

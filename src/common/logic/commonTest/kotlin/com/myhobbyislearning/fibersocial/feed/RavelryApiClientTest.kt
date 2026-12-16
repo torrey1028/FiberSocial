@@ -2775,6 +2775,7 @@ class RavelryApiClientTest {
     @Test
     fun `redactedPath hides the username in a people path`() {
         assertEquals("/people/<user>/groups/memberships", redactedPath("/people/yarnie/groups/memberships"))
+        assertEquals("/projects/<user>/12345.json", redactedPath("/projects/yarnie/12345.json"))
         assertEquals("/groups/search.json", redactedPath("/groups/search.json"))
     }
 

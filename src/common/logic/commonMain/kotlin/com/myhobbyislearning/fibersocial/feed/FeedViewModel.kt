@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
@@ -256,11 +257,11 @@ class FeedViewModel(
                 )
                 _joinState.value = JoinState.Idle
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: joinSupportGroup session expired")
+                AppLog.d("joinSupportGroup session expired")
                 _joinState.value = JoinState.Idle
                 sessionExpirySignal.signal()
             } catch (e: Exception) {
-                println("FiberSocial: joinSupportGroup error: ${e.message}")
+                AppLog.error("joinSupportGroup error", e)
                 _joinState.value = JoinState.Error(e.message ?: "Couldn't join the group")
             }
         }
@@ -282,10 +283,10 @@ class FeedViewModel(
                 val newSelection = if (current.selectedGroup?.id == group.id) null else current.selectedGroup
                 _state.value = fetchFeed(selectedGroupId = newSelection?.id, myPosts = current.myPosts)
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: leaveGroup session expired")
+                AppLog.d("leaveGroup session expired")
                 sessionExpirySignal.signal()
             } catch (e: Exception) {
-                println("FiberSocial: leaveGroup error: ${e.message}")
+                AppLog.error("leaveGroup error", e)
                 _leaveError.value = e.message ?: "Couldn't leave the group"
             } finally {
                 _leavingGroupId.value = null
@@ -323,13 +324,13 @@ class FeedViewModel(
 
     fun load() {
         scope.launch {
-            println("FiberSocial: FeedViewModel.load() starting")
+            AppLog.d("FeedViewModel.load() starting")
             _state.value = FeedState.Loading
             // Restoring here — as part of the initial fetch — is what keeps notification
             // deep links safe (issue #381): FeedScreen's deep-link effect only routes once
             // the feed is loaded, so it always runs after this and the tap still wins.
             val restored = consumeRestoredDestination()
-            println("FiberSocial: FeedViewModel.load() restored destination: $restored")
+            AppLog.d("FeedViewModel.load() restored destination: $restored")
             _state.value = when (restored) {
                 is LastDestination.Group -> fetchFeed(selectedGroupId = restored.id)
                 // myPostsNeedsGroups: a zero-groups user who once tapped Posts must not
@@ -347,7 +348,7 @@ class FeedViewModel(
                 LastDestination.Messages, null ->
                     fetchFeed(selectedGroupId = null, markViewed = restored == null)
             }
-            println("FiberSocial: FeedViewModel.load() -> ${_state.value::class.simpleName}")
+            AppLog.d("FeedViewModel.load() -> ${_state.value::class.simpleName}")
         }
     }
 
@@ -386,18 +387,18 @@ class FeedViewModel(
                 val dots = result.unread.unreadGroupForumIds - forumsViewedDuringRefresh
                 _drawerUnread.value = result.unread.copy(unreadGroupForumIds = dots)
                 persistGroupLastViewed(result.groupLastViewed)
-                println(
-                    "FiberSocial: drawer unread -> ${dots.size} " +
+                AppLog.d(
+                    "drawer unread -> ${dots.size} " +
                         "of ${groups.size} group(s), yourPosts=${result.unread.yourPostsHasUnread}, " +
                         "messages=${result.unread.messagesHaveUnread}",
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: drawer unread refresh session expired")
+                AppLog.d("drawer unread refresh session expired")
                 sessionExpirySignal.signal()
             } catch (e: Exception) {
-                println("FiberSocial: drawer unread refresh failed: ${e.message}")
+                AppLog.error("drawer unread refresh failed", e)
             }
         }
     }
@@ -416,10 +417,10 @@ class FeedViewModel(
     fun refresh() {
         val current = _state.value as? FeedState.Loaded ?: return
         scope.launch {
-            println("FiberSocial: FeedViewModel.refresh()")
+            AppLog.d("FeedViewModel.refresh()")
             _state.value = FeedState.Refreshing(current)
             _state.value = fetchFeed(selectedGroupId = current.selectedGroup?.id, myPosts = current.myPosts)
-            println("FiberSocial: FeedViewModel.refresh() -> ${_state.value::class.simpleName}")
+            AppLog.d("FeedViewModel.refresh() -> ${_state.value::class.simpleName}")
         }
     }
 
@@ -486,17 +487,17 @@ class FeedViewModel(
                 _drawerUnread.value = _drawerUnread.value.copy(
                     yourPostsHasUnread = repository.getYourPostsUnread(),
                 )
-                println(
-                    "FiberSocial: your-posts dot after reading -> " +
+                AppLog.d(
+                    "your-posts dot after reading -> " +
                         "${_drawerUnread.value.yourPostsHasUnread}",
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: your-posts dot refresh session expired")
+                AppLog.d("your-posts dot refresh session expired")
                 sessionExpirySignal.signal()
             } catch (e: Exception) {
-                println("FiberSocial: your-posts dot refresh failed: ${e.message}")
+                AppLog.error("your-posts dot refresh failed", e)
             }
         }
     }
@@ -538,17 +539,17 @@ class FeedViewModel(
                 _drawerUnread.value = _drawerUnread.value.copy(
                     messagesHaveUnread = repository.getMessagesUnread(),
                 )
-                println(
-                    "FiberSocial: messages dot after reading -> " +
+                AppLog.d(
+                    "messages dot after reading -> " +
                         "${_drawerUnread.value.messagesHaveUnread}",
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: messages dot refresh session expired")
+                AppLog.d("messages dot refresh session expired")
                 sessionExpirySignal.signal()
             } catch (e: Exception) {
-                println("FiberSocial: messages dot refresh failed: ${e.message}")
+                AppLog.error("messages dot refresh failed", e)
             }
         }
     }
@@ -564,7 +565,7 @@ class FeedViewModel(
         // the next launch should land.
         persistLastDestination(LastDestination.Group(group.id))
         val current = _state.value as? FeedState.Loaded ?: return
-        println("FiberSocial: FeedViewModel.selectGroup(${group.name})")
+        AppLog.d("FeedViewModel.selectGroup(${group.name})")
         // Opening a group is what clears its activity dot (issue #350 part 3).
         markGroupViewed(group)
         // Switch to the new group immediately (issue #214): show it selected in the chrome
@@ -585,7 +586,7 @@ class FeedViewModel(
         scope.launch {
             _state.value = try {
                 val page = repository.getFeedItemsPage(group, page = 1)
-                println("FiberSocial: selectGroup loaded ${page.items.size} items")
+                AppLog.d("selectGroup loaded ${page.items.size} items")
                 FeedState.Loaded(
                     user = current.user,
                     groups = current.groups,
@@ -594,11 +595,11 @@ class FeedViewModel(
                     hasMore = page.hasMore,
                 )
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: selectGroup session expired")
+                AppLog.d("selectGroup session expired")
                 sessionExpirySignal.signal()
                 current
             } catch (e: Exception) {
-                println("FiberSocial: selectGroup error: ${e.message}")
+                AppLog.error("selectGroup error", e)
                 current
             }
         }
@@ -620,7 +621,7 @@ class FeedViewModel(
         persistLastDestination(LastDestination.MyPosts)
         val current = _state.value as? FeedState.Loaded ?: return
         if (current.myPosts) return
-        println("FiberSocial: FeedViewModel.selectMyPosts()")
+        AppLog.d("FeedViewModel.selectMyPosts()")
         _state.value = FeedState.Refreshing(
             current.copy(
                 selectedGroup = null,
@@ -634,7 +635,7 @@ class FeedViewModel(
         scope.launch {
             _state.value = try {
                 val page = repository.getMyPostsPage(current.groups, page = 1)
-                println("FiberSocial: selectMyPosts loaded ${page.items.size} items")
+                AppLog.d("selectMyPosts loaded ${page.items.size} items")
                 FeedState.Loaded(
                     user = current.user,
                     groups = current.groups,
@@ -644,11 +645,11 @@ class FeedViewModel(
                     hasMore = page.hasMore,
                 )
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: selectMyPosts session expired")
+                AppLog.d("selectMyPosts session expired")
                 sessionExpirySignal.signal()
                 current
             } catch (e: Exception) {
-                println("FiberSocial: selectMyPosts error: ${e.message}")
+                AppLog.error("selectMyPosts error", e)
                 current
             }
         }
@@ -668,14 +669,14 @@ class FeedViewModel(
         val loading = current.copy(loadingMore = true)
         _state.value = loading
         scope.launch {
-            println("FiberSocial: FeedViewModel.loadMore() page=${current.nextPage}")
+            AppLog.d("FeedViewModel.loadMore() page=${current.nextPage}")
             val next = try {
                 val page = if (group != null) {
                     repository.getFeedItemsPage(group, page = current.nextPage)
                 } else {
                     repository.getMyPostsPage(current.groups, page = current.nextPage)
                 }
-                println("FiberSocial: loadMore appended ${page.items.size} items, hasMore=${page.hasMore}")
+                AppLog.d("loadMore appended ${page.items.size} items, hasMore=${page.hasMore}")
                 loading.copy(
                     items = loading.items + page.items,
                     hasMore = page.hasMore,
@@ -683,11 +684,11 @@ class FeedViewModel(
                     nextPage = loading.nextPage + 1,
                 )
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: loadMore session expired")
+                AppLog.d("loadMore session expired")
                 sessionExpirySignal.signal()
                 loading.copy(loadingMore = false)
             } catch (e: Exception) {
-                println("FiberSocial: loadMore error: ${e.message}")
+                AppLog.error("loadMore error", e)
                 loading.copy(loadingMore = false)
             }
             // The state may have moved on (group switch, refresh, another loadMore) while
@@ -709,10 +710,10 @@ class FeedViewModel(
         val current = _state.value as? FeedState.Loaded ?: return
         val sameSize = orderedGroups.size == current.groups.size
         if (!sameSize || orderedGroups.map { it.id }.toSet() != current.groups.map { it.id }.toSet()) {
-            println("FiberSocial: FeedViewModel.reorderGroups ignored — not a permutation of the current groups")
+            AppLog.d("FeedViewModel.reorderGroups ignored — not a permutation of the current groups")
             return
         }
-        println("FiberSocial: FeedViewModel.reorderGroups(${orderedGroups.map { it.name }})")
+        AppLog.d("FeedViewModel.reorderGroups(${orderedGroups.map { it.name }})")
         _state.value = current.copy(groups = orderedGroups)
         scope.launch { groupOrderStore.save(orderedGroups.map { it.id }) }
     }
@@ -738,9 +739,9 @@ class FeedViewModel(
         markViewed: Boolean = true,
     ): FeedState = try {
         val user = repository.getCurrentUser()
-        println("FiberSocial: fetched user=${user.username}")
+        AppLog.d("fetched user=${user.username}")
         val fetched = repository.getUserGroups(user.username)
-        println("FiberSocial: fetched ${fetched.size} groups: ${fetched.map { it.name }}")
+        AppLog.d("fetched ${fetched.size} groups: ${fetched.map { it.name }}")
         val storedOrder = groupOrderStore.load()
         val groups = reconcileGroupOrder(fetched, storedOrder)
         // Persisting the reconciled result seeds the order on first run and applies the
@@ -749,7 +750,7 @@ class FeedViewModel(
         if (reconciledIds != storedOrder) groupOrderStore.save(reconciledIds)
         if (myPosts && !(myPostsNeedsGroups && groups.isEmpty())) {
             val page = repository.getMyPostsPage(groups, page = 1)
-            println("FiberSocial: fetched ${page.items.size} my-posts items")
+            AppLog.d("fetched ${page.items.size} my-posts items")
             FeedState.Loaded(
                 user = user,
                 groups = groups,
@@ -769,7 +770,7 @@ class FeedViewModel(
             if (markViewed) selected?.let { markGroupViewed(it) }
             val page = selected?.let { repository.getFeedItemsPage(it, page = 1) }
             val items = page?.items ?: emptyList()
-            println("FiberSocial: fetched ${items.size} feed items")
+            AppLog.d("fetched ${items.size} feed items")
             FeedState.Loaded(
                 user = user,
                 groups = groups,
@@ -779,11 +780,11 @@ class FeedViewModel(
             )
         }
     } catch (e: SessionExpiredException) {
-        println("FiberSocial: fetchFeed session expired — navigating to login")
+        AppLog.d("fetchFeed session expired — navigating to login")
         sessionExpirySignal.signal()
         FeedState.Loading
     } catch (e: Exception) {
-        println("FiberSocial: fetchFeed error: ${e.message}")
+        AppLog.error("fetchFeed error", e)
         FeedState.Error(e.message ?: "Failed to load feed")
     }
 }

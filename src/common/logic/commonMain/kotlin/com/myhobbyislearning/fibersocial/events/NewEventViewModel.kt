@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
@@ -87,17 +88,17 @@ class NewEventViewModel(
         _state.value = NewEventState.Loading
         _states.value = emptyList()
         scope.launch {
-            println("FiberSocial: NewEventViewModel.loadForm($groupId)")
+            AppLog.d("NewEventViewModel.loadForm($groupId)")
             _state.value = try {
                 NewEventState.Ready(apiClient.getNewEventForm(groupId))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: NewEventViewModel.loadForm session expired")
+                AppLog.d("NewEventViewModel.loadForm session expired")
                 sessionExpirySignal.signal()
                 NewEventState.Loading
             } catch (e: Exception) {
-                println("FiberSocial: NewEventViewModel.loadForm failed: ${e.message}")
+                AppLog.error("NewEventViewModel.loadForm failed", e)
                 NewEventState.LoadError(e.message ?: "Couldn't load the new event form")
             }
         }
@@ -125,7 +126,7 @@ class NewEventViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                println("FiberSocial: NewEventViewModel.loadStates($countryId) failed: ${e.message}")
+                AppLog.error("NewEventViewModel.loadStates($countryId) failed", e)
                 emptyList()
             }
         }
@@ -139,23 +140,23 @@ class NewEventViewModel(
         scope.launch {
             _state.value = try {
                 val permalink = apiClient.createEvent(ready.form, input)
-                println("FiberSocial: NewEventViewModel created event $permalink")
+                AppLog.d("NewEventViewModel created event $permalink")
                 markEventKnown(permalink)
                 NewEventState.Created(permalink)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: NewEventViewModel.create session expired")
+                AppLog.d("NewEventViewModel.create session expired")
                 sessionExpirySignal.signal()
                 ready.copy(sending = false)
             } catch (e: EventVenueException) {
                 // The event exists — landing back on the form would invite a duplicate
                 // submission, so navigate into it but carry the warning along.
-                println("FiberSocial: NewEventViewModel.create venue step failed: ${e.message}")
+                AppLog.error("NewEventViewModel.create venue step failed", e)
                 markEventKnown(e.permalink)
                 NewEventState.Created(e.permalink, venueWarning = e.message)
             } catch (e: Exception) {
-                println("FiberSocial: NewEventViewModel.create failed: ${e.message}")
+                AppLog.error("NewEventViewModel.create failed", e)
                 ready.copy(sending = false, error = e.message ?: "Failed to create event")
             }
         }
@@ -174,11 +175,11 @@ class NewEventViewModel(
         try {
             val state = store.load() ?: return
             store.save(state.copy(knownEvents = state.knownEvents + (permalink to nowEpochMs())))
-            println("FiberSocial: NewEventViewModel marked $permalink as known to notification sync")
+            AppLog.d("NewEventViewModel marked $permalink as known to notification sync")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            println("FiberSocial: NewEventViewModel.markEventKnown($permalink) failed: ${e.message}")
+            AppLog.error("NewEventViewModel.markEventKnown failed", e)
         }
     }
 

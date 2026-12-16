@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.projects
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
@@ -135,7 +136,7 @@ class ProjectPhotoPickerViewModel(
         scope.launch {
             try {
                 val projects = apiClient.getProjects(username).filter { it.photosCount > 0 }
-                println("FiberSocial: ProjectPhotoPicker loaded ${projects.size} projects with photos")
+                AppLog.d("ProjectPhotoPicker loaded ${projects.size} projects with photos")
                 if (gen == generation) {
                     loadedProjects = projects
                     _state.value = ProjectPickerState.ProjectList(projects)
@@ -143,7 +144,7 @@ class ProjectPhotoPickerViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: ProjectPhotoPicker.open session expired")
+                AppLog.d("ProjectPhotoPicker.open session expired")
                 // Guarded like the state write: a load from a dismissed/superseded
                 // dialog must not yank the user to the login screen.
                 if (gen == generation) {
@@ -151,7 +152,7 @@ class ProjectPhotoPickerViewModel(
                     sessionExpirySignal.signal()
                 }
             } catch (e: Exception) {
-                println("FiberSocial: ProjectPhotoPicker.open error: ${e.message}")
+                AppLog.error("ProjectPhotoPicker.open error", e)
                 if (gen == generation) {
                     _state.value = ProjectPickerState.Error(e.message ?: "Failed to load your projects")
                 }
@@ -169,20 +170,20 @@ class ProjectPhotoPickerViewModel(
                 // Drop photos with no usable URL so every tile in the grid is
                 // insertable — a tap can't then silently dismiss with nothing added.
                 val photos = apiClient.getProjectPhotos(owner, project.id).filter { it.embedUrl != null }
-                println("FiberSocial: ProjectPhotoPicker loaded ${photos.size} photos for project ${project.id}")
+                AppLog.d("ProjectPhotoPicker loaded ${photos.size} photos for project ${project.id}")
                 if (gen == generation) {
                     _state.value = ProjectPickerState.PhotoGrid(project, photos)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: ProjectPhotoPicker.selectProject session expired")
+                AppLog.d("ProjectPhotoPicker.selectProject session expired")
                 if (gen == generation) {
                     _state.value = ProjectPickerState.Hidden
                     sessionExpirySignal.signal()
                 }
             } catch (e: Exception) {
-                println("FiberSocial: ProjectPhotoPicker.selectProject error: ${e.message}")
+                AppLog.error("ProjectPhotoPicker.selectProject error", e)
                 if (gen == generation) {
                     _state.value = ProjectPickerState.Error(e.message ?: "Failed to load the project's photos")
                 }

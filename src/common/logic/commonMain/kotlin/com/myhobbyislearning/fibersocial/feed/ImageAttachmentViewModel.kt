@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
@@ -104,21 +105,21 @@ class ImageAttachmentViewModel(
     private suspend fun upload(image: UploadableImage) {
         try {
             val imagePath = apiClient.uploadForumImage(image.fileName, image.contentType, image.bytes)
-            println("FiberSocial: ImageAttachmentViewModel uploaded ${image.fileName} -> $imagePath")
+            AppLog.d("ImageAttachmentViewModel uploaded ${image.fileName} -> $imagePath")
             _state.value = ImageAttachmentState.Ready("![]($imagePath)")
         } catch (e: CancellationException) {
             throw e
         } catch (e: SessionExpiredException) {
-            println("FiberSocial: ImageAttachmentViewModel.attach session expired")
+            AppLog.d("ImageAttachmentViewModel.attach session expired")
             _state.value = ImageAttachmentState.Idle
             sessionExpirySignal.signal()
         } catch (e: ForbiddenException) {
             // Attachment hosting is a Ravelry Extras feature; the API answers 403
             // for accounts without the subscription.
-            println("FiberSocial: ImageAttachmentViewModel.attach forbidden: ${e.message}")
+            AppLog.error("ImageAttachmentViewModel.attach forbidden", e)
             _state.value = ImageAttachmentState.Error(EXTRAS_REQUIRED_MESSAGE)
         } catch (e: Exception) {
-            println("FiberSocial: ImageAttachmentViewModel.attach error: ${e.message}")
+            AppLog.error("ImageAttachmentViewModel.attach error", e)
             _state.value = ImageAttachmentState.Error(e.message ?: "Failed to upload the image")
         }
     }

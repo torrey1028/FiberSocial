@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.profile
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
@@ -134,7 +135,7 @@ class UserProfileViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: UserProfileViewModel.open session expired")
+                AppLog.d("UserProfileViewModel.open session expired")
                 // Guard the login-routing signal by generation: a load from a dismissed or
                 // superseded page must not yank the user to the login screen; the active
                 // page's own load will surface the expiry if the session is really gone.
@@ -143,7 +144,7 @@ class UserProfileViewModel(
                     sessionExpirySignal.signal()
                 }
             } catch (e: Exception) {
-                println("FiberSocial: UserProfileViewModel.open($username) error: ${e.message}")
+                AppLog.error("UserProfileViewModel.open error", e)
                 if (gen == generation) {
                     _state.value = UserProfileState.Error(username, e.message ?: "Couldn't load the profile")
                 }

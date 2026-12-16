@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.models.Post
@@ -239,13 +240,13 @@ class TopicDetailViewModel(
         }
         val generation = topicGeneration
         scope.launch {
-            println("FiberSocial: TopicDetailViewModel.load(topicId=$topicId)")
+            AppLog.d("TopicDetailViewModel.load(topicId=$topicId)")
             _state.value = TopicDetailState.Loading
             try {
                 val firstPage = apiClient.getTopicPosts(topicId, page = 1)
                 if (generation != topicGeneration) return@launch
                 loadedPage = firstPage.page
-                println("FiberSocial: TopicDetailViewModel loaded ${firstPage.posts.size} posts (hasMore=${firstPage.hasMore})")
+                AppLog.d("TopicDetailViewModel loaded ${firstPage.posts.size} posts (hasMore=${firstPage.hasMore})")
                 // The read marker is NOT advanced here (issue #206): "read" means the
                 // furthest post actually shown to the user, not merely the first page the
                 // app happened to fetch. The screen tracks how far the user scrolls and
@@ -253,11 +254,11 @@ class TopicDetailViewModel(
                 // isn't marked fully read.
                 _state.value = TopicDetailState.Loaded(posts = firstPage.posts, hasMore = firstPage.hasMore)
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: TopicDetailViewModel session expired")
+                AppLog.d("TopicDetailViewModel session expired")
                 sessionExpirySignal.signal()
                 _state.value = TopicDetailState.Loading
             } catch (e: Exception) {
-                println("FiberSocial: TopicDetailViewModel.load error: ${e.message}")
+                AppLog.error("TopicDetailViewModel.load error", e)
                 _state.value = TopicDetailState.Error(e.message ?: "Failed to load replies")
             }
         }
@@ -292,11 +293,11 @@ class TopicDetailViewModel(
                     isLoadingMore = false,
                 )
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: TopicDetailViewModel.loadMore session expired")
+                AppLog.d("TopicDetailViewModel.loadMore session expired")
                 if (generation == topicGeneration) clearLoadingMore()
                 sessionExpirySignal.signal()
             } catch (e: Exception) {
-                println("FiberSocial: TopicDetailViewModel.loadMore error: ${e.message}")
+                AppLog.error("TopicDetailViewModel.loadMore error", e)
                 if (generation == topicGeneration) clearLoadingMore()
             }
         }
@@ -334,11 +335,11 @@ class TopicDetailViewModel(
                 }
                 clearLoadingMore()
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: TopicDetailViewModel.loadUntilPost session expired")
+                AppLog.d("TopicDetailViewModel.loadUntilPost session expired")
                 if (generation == topicGeneration) clearLoadingMore()
                 sessionExpirySignal.signal()
             } catch (e: Exception) {
-                println("FiberSocial: TopicDetailViewModel.loadUntilPost error: ${e.message}")
+                AppLog.error("TopicDetailViewModel.loadUntilPost error", e)
                 if (generation == topicGeneration) clearLoadingMore()
             }
         }
@@ -382,10 +383,10 @@ class TopicDetailViewModel(
             // to route to login rather than be silently swallowed — now that this runs in a
             // detached coroutine, load()'s own catch no longer covers it (matches the
             // session-expiry handling in sendReply/deletePost/editPost).
-            println("FiberSocial: markTopicRead($topicId) session expired")
+            AppLog.d("markTopicRead($topicId) session expired")
             sessionExpirySignal.signal()
         } catch (e: Exception) {
-            println("FiberSocial: markTopicRead($topicId) failed: ${e.message}")
+            AppLog.error("markTopicRead($topicId) failed", e)
         }
         return false
     }
@@ -613,11 +614,11 @@ class TopicDetailViewModel(
                 val result = apiClient.voteOnPost(post.id, type, voted = wantsVoted)
                 updatePost(post.id) { it.copy(voteTotals = result.voteTotals, userVotes = result.userVotes) }
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: TopicDetailViewModel.toggleVote session expired")
+                AppLog.d("TopicDetailViewModel.toggleVote session expired")
                 updatePost(post.id) { optimisticVote(it, type, !wantsVoted) }
                 sessionExpirySignal.signal()
             } catch (e: Exception) {
-                println("FiberSocial: TopicDetailViewModel.toggleVote error: ${e.message}")
+                AppLog.error("TopicDetailViewModel.toggleVote error", e)
                 updatePost(post.id) { optimisticVote(it, type, !wantsVoted) }
             }
         }
@@ -678,11 +679,11 @@ class TopicDetailViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: TopicDetailViewModel.$logLabel session expired")
+                AppLog.d("TopicDetailViewModel.$logLabel session expired")
                 if (generation == topicGeneration && !isStale()) onSessionExpired()
                 sessionExpirySignal.signal()
             } catch (e: Exception) {
-                println("FiberSocial: TopicDetailViewModel.$logLabel error: ${e.message}")
+                AppLog.error("TopicDetailViewModel.$logLabel error", e)
                 if (generation == topicGeneration && !isStale()) onError(e.message)
             }
         }

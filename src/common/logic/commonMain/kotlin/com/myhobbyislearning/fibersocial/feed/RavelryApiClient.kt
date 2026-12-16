@@ -251,7 +251,7 @@ class RavelryApiClient(
     // Deliberately avoids the literal status code: parts of the UI pattern-match
     // "401"/"403" in error messages to detect expired sessions.
     private fun forbiddenMessage(response: HttpResponse): String =
-        "Permission denied for ${response.request.url.encodedPath}"
+        "Permission denied for ${redactedPath(response.request.url.encodedPath)}"
 
     /**
      * Whether [response] is a redirect to Ravelry's login/account pages — how the website
@@ -596,7 +596,7 @@ class RavelryApiClient(
         println(
             "FiberSocial: createEvent(groupId=${input.groupId}) -> " + when (result) {
                 is EventCreateResult.Success ->
-                    "created ${result.permalink}, venueForm=${result.venueForm != null}"
+                    "created, venueForm=${result.venueForm != null}"
                 is EventCreateResult.ValidationFailed -> "rejected, ${result.errors.size} errors"
             },
         )
@@ -2393,6 +2393,10 @@ data class MessagesPage(
  */
 data class UserGroupsResult(val groups: List<Group>, val complete: Boolean)
 
-/** Replaces the username in a `/people/<name>/...` path so a log line never carries it. */
+/**
+ * Replaces the username in a `/people/<name>/...` or `/projects/<name>/...` path so a log
+ * line never carries it.
+ */
 internal fun redactedPath(path: String): String =
     path.replace(Regex("^/people/[^/]+"), "/people/<user>")
+        .replace(Regex("^/projects/[^/]+"), "/projects/<user>")

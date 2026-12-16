@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.app
 
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.notifications.EventSync
 import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_EVENT_GROUP_ID_KEY
@@ -9,6 +10,7 @@ import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_MESSAGE_ID_K
 import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_MESSAGE_THREAD_ID_KEY
 import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_OPEN_MY_POSTS_KEY
 import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_TOPIC_ID_KEY
+import kotlin.experimental.ExperimentalNativeApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
@@ -38,7 +40,11 @@ private val notificationDelegate = NotificationDelegate()
  * register the BGTaskScheduler handler (later registration throws) and to have the
  * notification delegate in place for a cold-start notification tap.
  */
+@OptIn(ExperimentalNativeApi::class)
 fun onAppLaunch() {
+    // A BGAppRefreshTask can launch the process with no scene, so MainViewController never
+    // runs. Set the debug gate here, the earliest point. It fails closed if it is missed.
+    DebugFlags.initDebugBuild(Platform.isDebugBinary)
     EventSync.registerBackgroundTask()
     UNUserNotificationCenter.currentNotificationCenter().delegate = notificationDelegate
 
