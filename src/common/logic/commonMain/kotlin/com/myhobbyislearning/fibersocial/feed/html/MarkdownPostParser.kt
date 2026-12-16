@@ -44,55 +44,6 @@ object MarkdownPostParser {
         return if (emoji.isEmpty()) document else document.substituteEmoji(emoji)
     }
 
-    /**
-     * Flattens Markdown to plain text for one-line previews: styling unwrapped, links
-     * reduced to their text, images contributing nothing. Emphasis markers the parser
-     * left literal (Ravelry truncates topic summaries mid-syntax, so an opening `**`
-     * may never close — issue #104) are dropped in a final cleanup pass.
-     */
-    fun plainText(markdown: String): String =
-        parse(markdown).blocks
-            .joinToString(" ") { blockPlainText(it) }
-            .replace(LITERAL_EMPHASIS_RUN, "")
-            .replace(WHITESPACE_RUN, " ")
-            .trim()
-
-    // Paired emphasis is consumed by the parser; runs surviving to the text are the
-    // unclosed leftovers, which always sit at a word boundary (start-of-text or
-    // whitespace) immediately before more text — unlike a literal asterisk used as
-    // punctuation (e.g. "C*", "3*4"), which sits directly against other characters.
-    // Underscores stay — they're common inside usernames.
-    private val LITERAL_EMPHASIS_RUN = Regex("(?<=^|\\s)\\*+(?=\\S)")
-    private val WHITESPACE_RUN = Regex("\\s+")
-
-    private fun blockPlainText(block: PostBlock): String = when (block) {
-        is PostBlock.Paragraph -> inlinePlainText(block.content)
-        is PostBlock.Heading -> inlinePlainText(block.content)
-        is PostBlock.BulletList -> block.items.joinToString(" ") { item ->
-            item.joinToString(" ") { blockPlainText(it) }
-        }
-        is PostBlock.OrderedList -> block.items.joinToString(" ") { item ->
-            item.joinToString(" ") { blockPlainText(it) }
-        }
-        is PostBlock.Quote -> block.blocks.joinToString(" ") { blockPlainText(it) }
-        is PostBlock.CodeBlock -> block.code
-        is PostBlock.Table -> (listOf(block.headerRow) + block.rows).joinToString(" ") { row ->
-            row.joinToString(" ") { inlinePlainText(it.content) }
-        }
-        is PostBlock.Divider -> ""
-    }
-
-    private fun inlinePlainText(content: List<Inline>): String = content.joinToString("") {
-        when (it) {
-            is Inline.Text -> it.text
-            is Inline.Styled -> inlinePlainText(it.children)
-            is Inline.Code -> it.text
-            is Inline.Link -> inlinePlainText(it.children)
-            is Inline.Image -> ""
-            is Inline.HardBreak -> " "
-        }
-    }
-
     // Broad on purpose: only tokens that match a harvested alt ever substitute.
     private val SHORTCODE = Regex(":[A-Za-z0-9_+-]+:")
 
@@ -147,7 +98,7 @@ object MarkdownPostParser {
                     // visible link text while href stays untouched, mismatching what's shown
                     // from where it points. Skip substitution specifically for that case.
                     listOf(
-                        if (inlinePlainText(inline.children) == inline.href) inline
+                        if (inline.children.toPlainText() == inline.href) inline
                         else inline.copy(children = inline.children.substituteEmoji(emoji)),
                     )
                 // Inline.Code deliberately untouched: `:smile:` in code stays literal.

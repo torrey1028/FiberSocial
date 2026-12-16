@@ -176,60 +176,6 @@ class MarkdownPostParserTest {
     }
 
     @Test
-    fun `plainText unwraps paired emphasis and links`() {
-        assertEquals(
-            "Please use this thread for patterns",
-            MarkdownPostParser.plainText("**Please use** this thread for [patterns](https://x.example)"),
-        )
-    }
-
-    @Test
-    fun `plainText drops the dangling emphasis of a truncated summary`() {
-        // Ravelry's raw summary field can lose its closing ** (issue #104).
-        assertEquals(
-            "Please use this thread. This is a NO CHAT thread!!",
-            MarkdownPostParser.plainText("**Please use this thread. This is a NO CHAT thread!!"),
-        )
-    }
-
-    @Test
-    fun `plainText keeps a literal asterisk used as punctuation rather than emphasis`() {
-        assertEquals("Rated C* and 3*4=12", MarkdownPostParser.plainText("Rated C* and 3*4=12"))
-    }
-
-    @Test
-    fun `plainText drops images and keeps surrounding text`() {
-        assertEquals(
-            "Here's mine:",
-            MarkdownPostParser.plainText("Here's mine:\n\n[![Alt](/attached/u/1)](https://www.ravelry.com/p)"),
-        )
-    }
-
-    @Test
-    fun `plainText flattens lists and quotes to their text`() {
-        assertEquals(
-            "first second third quoted",
-            MarkdownPostParser.plainText("- first\n- second\n\n1. third\n\n> quoted"),
-        )
-    }
-
-    @Test
-    fun `plainText flattens headings and code blocks and tables and dividers`() {
-        val markdown = "# Heading\n\n```\ncode()\n```\n\n---\n\n| a | b |\n| --- | --- |\n| c | d |"
-        assertEquals("Heading code() a b c d", MarkdownPostParser.plainText(markdown))
-    }
-
-    @Test
-    fun `plainText keeps inline code and turns hard breaks into spaces`() {
-        assertEquals("use ktor now", MarkdownPostParser.plainText("use `ktor`  \nnow"))
-    }
-
-    @Test
-    fun `plainText of empty input is empty`() {
-        assertEquals("", MarkdownPostParser.plainText(""))
-    }
-
-    @Test
     fun `parseBodyDocument prefers the markdown source over body_html`() {
         val post = Post(id = 1L, body = "from **markdown**", bodyHtml = "<p>from html</p>")
         val paragraph = assertIs<PostBlock.Paragraph>(post.parseBodyDocument().blocks.single())

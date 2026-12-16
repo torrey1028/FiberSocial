@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.messages.Message
+import com.myhobbyislearning.fibersocial.messages.messagePreviewText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -297,6 +298,19 @@ class MessageNotificationPlannerTest {
             nowMs = NOW_MS,
         )
         assertEquals("Hi there! Fancy a swap & a chat?", plan.notifications.single().preview)
+    }
+
+    @Test
+    fun `numeric entities decode the same as in the app preview`() {
+        val html = "<p>It&#39;s Sam&#8217;s &quot;swap&quot;</p>"
+        val plan = MessageNotificationPlanner.plan(
+            knownMessages = seeded(10L),
+            inboxMessages = listOf(message(11L, contentHtml = html)),
+            currentUsername = ME,
+            nowMs = NOW_MS,
+        )
+        assertEquals("It's Sam\u2019s \"swap\"", plan.notifications.single().preview)
+        assertEquals(messagePreviewText(html), plan.notifications.single().preview)
     }
 
     @Test

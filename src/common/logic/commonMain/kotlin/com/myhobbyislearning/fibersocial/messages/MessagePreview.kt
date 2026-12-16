@@ -1,7 +1,7 @@
 package com.myhobbyislearning.fibersocial.messages
 
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
-import com.myhobbyislearning.fibersocial.feed.html.Inline
+import com.myhobbyislearning.fibersocial.feed.html.toPlainText
 import com.myhobbyislearning.fibersocial.feed.html.previewInlines
 
 /**
@@ -26,15 +26,9 @@ private val WHITESPACE_RUN = Regex("\\s+")
  * HTML path is an explicit project trap), and [previewInlines] is the existing walker that
  * collapses a document to a compact preview run.
  *
- * So this composes both and adds nothing: parse with [HtmlPostParser], flatten with
- * [previewInlines], then fold the resulting inline run down to a `String`.
- *
- * **This does NOT extend the two-walker sync invariant.** That invariant binds
- * [previewInlines] and `MarkdownPostParser.plainText` because both independently walk a
- * `PostDocument` and must agree on what each node collapses to. [flattenToText] below
- * walks no `PostDocument` — it consumes [previewInlines]'s already-flattened output, so it
- * inherits every collapse decision by construction and cannot drift from it. A new node
- * type still only needs handling in the two existing walkers.
+ * So this adds no walker: parse with [HtmlPostParser], flatten with [previewInlines], then
+ * fold the inline run to a `String` with the shared `List<Inline>.toPlainText()`. The message
+ * row and the notification text both come from here, so they agree by construction.
  *
  * Whitespace runs are collapsed to single spaces because block joins, hard breaks and the
  * source HTML's own indentation all survive flattening as literal whitespace, and a
@@ -48,32 +42,7 @@ private val WHITESPACE_RUN = Regex("\\s+")
 fun messagePreviewText(contentHtml: String?): String {
     if (contentHtml.isNullOrBlank()) return ""
     val document = HtmlPostParser.parse(contentHtml)
-    return flattenToText(document.previewInlines(MESSAGE_PREVIEW_MAX_LENGTH))
+    return document.previewInlines(MESSAGE_PREVIEW_MAX_LENGTH).toPlainText()
         .replace(WHITESPACE_RUN, " ")
         .trim()
-}
-
-/**
- * Folds a [previewInlines] run to bare text.
- *
- * The [Inline.HardBreak] and [Inline.Image] branches are unreachable in practice —
- * [previewInlines] has already turned hard breaks into spaces, inline emoji into their alt
- * text, and dropped content photos. They are handled anyway because [Inline] is `sealed`
- * and an exhaustive `when` is what makes a future variant a compile error here rather than
- * a silently swallowed one.
- */
-private fun flattenToText(inlines: List<Inline>): String = buildString {
-    fun walk(list: List<Inline>) {
-        list.forEach { inline ->
-            when (inline) {
-                is Inline.Text -> append(inline.text)
-                is Inline.Code -> append(inline.text)
-                is Inline.Styled -> walk(inline.children)
-                is Inline.Link -> walk(inline.children)
-                is Inline.Image -> if (inline.isInlineEmoji) append(inline.alt)
-                Inline.HardBreak -> append(' ')
-            }
-        }
-    }
-    walk(inlines)
 }
