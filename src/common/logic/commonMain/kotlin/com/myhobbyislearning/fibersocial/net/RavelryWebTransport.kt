@@ -104,8 +104,12 @@ internal class RavelryWebTransport(
         val redirectPath = response.headers[HttpHeaders.Location]
             ?.let { runCatching { Url(it).encodedPath }.getOrDefault(it) }
             .orEmpty()
-        return redirectPath.startsWith("/login") || redirectPath.startsWith("/account")
+        return isLoginPath(redirectPath)
     }
+
+    /** The one rule for "this path is Ravelry's login/account page". */
+    private fun isLoginPath(path: String): Boolean =
+        path.startsWith("/login") || path.startsWith("/account")
 
     /**
      * Fetches a `www.ravelry.com` page with the session cookie, failing loudly when the
@@ -247,7 +251,7 @@ internal class RavelryWebTransport(
         // Never cache that one: it belongs to no session.
         val landedPath = response.request.url.encodedPath
         when {
-            isLoginRedirect(response) || landedPath.startsWith("/login") || landedPath.startsWith("/account") ->
+            isLoginRedirect(response) || isLoginPath(landedPath) ->
                 throw SessionExpiredException("Authenticity token fetch redirected to login")
             response.status == HttpStatusCode.Unauthorized ->
                 throw SessionExpiredException("Authenticity token fetch returned ${response.status}")

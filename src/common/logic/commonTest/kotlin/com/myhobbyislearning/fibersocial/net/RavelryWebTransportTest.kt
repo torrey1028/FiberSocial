@@ -250,6 +250,56 @@ class RavelryWebTransportTest {
     }
 
     @Test
+    fun `a followed redirect that lands on the login page is session expiry and nothing is cached`() = runTest {
+        var gets = 0
+        var dead = true
+        val loginPage = """<meta name="authenticity-token" content="login-page-tok">"""
+        val client = HttpClient(
+            MockEngine { request ->
+                gets++
+                when {
+                    dead && request.url.encodedPath != "/login" ->
+                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://www.ravelry.com/login"))
+                    dead && request.url.encodedPath == "/login" -> respond(loginPage, HttpStatusCode.OK)
+                    else -> respond(pageWithToken, HttpStatusCode.OK)
+                }
+            },
+        ) { followRedirects = true }
+        val t = RavelryWebTransport(client, storageWithCookie("sess=one"))
+
+        assertFailsWith<SessionExpiredException> { t.authenticityToken() }
+        dead = false
+        val getsBefore = gets
+        assertEquals("tok-1", t.authenticityToken())
+        // The login page's token was never cached: the second call went to the network.
+        assertEquals(true, gets > getsBefore)
+    }
+
+    @Test
+    fun `a 403 on the token page is forbidden and nothing is cached`() = runTest {
+        var gets = 0
+        val t = transport {
+            gets++
+            respond(pageWithToken, HttpStatusCode.Forbidden)
+        }
+        assertFailsWith<ForbiddenException> { t.authenticityToken() }
+        assertFailsWith<ForbiddenException> { t.authenticityToken() }
+        assertEquals(2, gets)
+    }
+
+    @Test
+    fun `a good token page is cached across calls`() = runTest {
+        var gets = 0
+        val t = transport {
+            gets++
+            respond(pageWithToken, HttpStatusCode.OK)
+        }
+        assertEquals("tok-1", t.authenticityToken())
+        assertEquals("tok-1", t.authenticityToken())
+        assertEquals(1, gets)
+    }
+
+    @Test
     fun `a 401 on the token page is session expiry`() = runTest {
         val t = transport { respond(pageWithToken, HttpStatusCode.Unauthorized) }
         assertFailsWith<SessionExpiredException> { t.authenticityToken() }

@@ -35,12 +35,20 @@ sealed class NewEventState {
     /**
      * Event created; UI should navigate into it.
      * @property permalink The new event's slug.
-     * @property venueWarning Set when the event exists but its venue step was rejected
-     *   ([EventVenueException]) — worth showing before navigating, because without a venue
-     *   the event won't appear in the group's upcoming-events list. Deliberately not an
-     *   [Ready.error]: re-submitting the form would create a duplicate event.
+     * @property venueWarning Set when the event exists but its venue step failed, either
+     *   rejected ([EventVenueException]) or cut short by a session expiry
+     *   ([EventVenueSessionExpiredException]) — worth showing before navigating, because
+     *   without a venue the event will not appear in the group's upcoming-events list.
+     *   Deliberately not an [Ready.error]: re-submitting the form would create a duplicate event.
+     * @property reloginRequired Set when the session expired. The re-login signal is held
+     *   back until [NewEventViewModel.acknowledgeCreated], because the signal resets this
+     *   view model and would wipe the warning before the user could read it.
      */
-    data class Created(val permalink: String, val venueWarning: String? = null) : NewEventState()
+    data class Created(
+        val permalink: String,
+        val venueWarning: String? = null,
+        val reloginRequired: Boolean = false,
+    ) : NewEventState()
 
     /** Couldn't load the form context at all (e.g. no longer a moderator). */
     data class LoadError(val message: String) : NewEventState()
@@ -114,8 +122,8 @@ class NewEventViewModel(
 
     /**
      * Fetches the state/region options for [countryId], caching by country so re-picking
-     * a previously chosen country doesn't re-fetch. A failed lookup degrades to an empty
-     * list — states are an optional refinement of [NewEventInput.city]/[NewEventInput.countryId],
+     * a previously chosen country doesn't re-fetch. A session expiry signals re-login; any
+     * other failed lookup degrades to an empty list — states are an optional refinement of [NewEventInput.city]/[NewEventInput.countryId],
      * never worth blocking submission over.
      */
     fun loadStates(countryId: Long) {
@@ -171,16 +179,18 @@ class NewEventViewModel(
             } catch (e: EventVenueSessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
                 // The event exists but the session died before the venue was saved. Show
-                // it as created, with a warning, and ask for a re-login. Landing back on
-                // the form would invite a duplicate submission.
+                // it as created, with a warning. Landing back on the form would invite a
+                // duplicate submission. Do not signal now: the signal resets this view
+                // model and would wipe the warning. acknowledgeCreated() signals later.
                 AppLog.d("NewEventViewModel.create session expired at the venue step")
                 markEventKnown(e.permalink)
-                sessionExpirySignal.signal()
                 NewEventState.Created(
                     e.permalink,
                     venueWarning = "The event was created, but your Ravelry session expired before " +
-                        "its venue was saved. Until a venue is saved (e.g. by editing the event on " +
-                        "ravelry.com) it won't appear in the group's upcoming events.",
+                        "its venue was saved. The event will not show in the group's upcoming " +
+                        "events until you save a venue. To do this, edit the event on " +
+                        "ravelry.com. You need to log in again.",
+                    reloginRequired = true,
                 )
             } catch (e: EventVenueException) {
                 if (generation != sessionGeneration) return@launch
@@ -196,6 +206,18 @@ class NewEventViewModel(
             if (generation != sessionGeneration) return@launch
             _state.value = result
         }
+    }
+
+    /**
+     * Call when the user has read the [NewEventState.Created] warning (OK or dismiss).
+     * If the session expired, this sends the held-back re-login signal, once. Does nothing
+     * in any other state, and after a [resetSession].
+     */
+    fun acknowledgeCreated() {
+        val created = _state.value as? NewEventState.Created ?: return
+        if (!created.reloginRequired) return
+        _state.value = created.copy(reloginRequired = false)
+        sessionExpirySignal.signal()
     }
 
     /**

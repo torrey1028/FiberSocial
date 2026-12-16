@@ -23,8 +23,8 @@ import com.myhobbyislearning.fibersocial.events.EventCreateResponseParser
 import com.myhobbyislearning.fibersocial.events.EventCreateResult
 import com.myhobbyislearning.fibersocial.events.EventState
 import com.myhobbyislearning.fibersocial.events.EventVenueException
-import com.myhobbyislearning.fibersocial.events.EventVenueSessionExpiredException
 import com.myhobbyislearning.fibersocial.events.EventVenueForm
+import com.myhobbyislearning.fibersocial.events.EventVenueSessionExpiredException
 import com.myhobbyislearning.fibersocial.events.GroupEventsParser
 import com.myhobbyislearning.fibersocial.events.GroupPageInfo
 import com.myhobbyislearning.fibersocial.events.NewEventForm
@@ -433,6 +433,8 @@ class RavelryApiClient(
      *   "City is required") when [input] is rejected.
      * @throws EventVenueException when the event was created but the venue step was
      *   rejected — the event exists, so callers must not blindly retry the whole call.
+     * @throws EventVenueSessionExpiredException when the event was created but the session
+     *   expired at the venue step — same rule: do not retry the whole call.
      */
     suspend fun createEvent(form: NewEventForm, input: NewEventInput): String {
         val outcome = web.postWebForm(
@@ -476,7 +478,7 @@ class RavelryApiClient(
             try {
                 setEventVenue(success.permalink, venueForm, input)
             } catch (e: SessionExpiredException) {
-                throw EventVenueSessionExpiredException(success.permalink, e.message ?: "Session expired")
+                throw EventVenueSessionExpiredException(success.permalink, e.message ?: "Session expired", e)
             }
         }
         return success.permalink
@@ -601,8 +603,8 @@ class RavelryApiClient(
         // into SessionExpiredException. Without it the login page's body fed
         // parseStateOptions and rendered as "this country has no states" — a silent
         // dead-end in a form the user has already typed into.
-        // (NewEventViewModel.loadStates currently softens any failure to an empty
-        // list, but the client must still tell the truth about why.)
+        // (NewEventViewModel.loadStates signals re-login on a session expiry and softens
+        // any other failure to an empty list.)
         val rawBody = when (outcome) {
             is WebFormOutcome.Ok -> outcome.body
             is WebFormOutcome.Rejected -> outcome.body

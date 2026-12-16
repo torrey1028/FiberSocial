@@ -50,6 +50,9 @@ internal fun NewEventRoute(
         onCountrySelected = { countryId -> viewModel.newEvent.loadStates(countryId) },
         onCreate = { input -> viewModel.newEvent.create(input) },
         onCreated = { permalink ->
+            // First: signals the held-back re-login, if the session expired (see
+            // NewEventState.Created.reloginRequired). The user has read the warning by now.
+            viewModel.newEvent.acknowledgeCreated()
             onClose()
             viewModel.newEvent.reset()
             // Land the moderator inside their new event, and refresh the events

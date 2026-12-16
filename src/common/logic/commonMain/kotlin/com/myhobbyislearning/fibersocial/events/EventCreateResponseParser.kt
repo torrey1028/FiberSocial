@@ -34,7 +34,11 @@ class EventVenueException(val permalink: String, message: String) : Exception(me
  *
  * @property permalink The created event's slug, still valid despite the failure.
  */
-class EventVenueSessionExpiredException(val permalink: String, message: String) : Exception(message)
+class EventVenueSessionExpiredException(
+    val permalink: String,
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause)
 
 /** Result of submitting the "New Event" form (see [EventCreateResponseParser]). */
 sealed class EventCreateResult {
