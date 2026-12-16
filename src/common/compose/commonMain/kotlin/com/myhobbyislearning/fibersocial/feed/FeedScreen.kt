@@ -5,26 +5,13 @@ package com.myhobbyislearning.fibersocial.feed
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -36,43 +23,38 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.contentDescription
-import com.myhobbyislearning.fibersocial.about.AboutScreen
 import com.myhobbyislearning.fibersocial.app.ForegroundActivations
-import com.myhobbyislearning.fibersocial.auth.isAllowedAccountDeletionNavigation
 import com.myhobbyislearning.fibersocial.auth.ravelryAccountDeletionUrl
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugPanel
-import com.myhobbyislearning.fibersocial.events.EventDetailScreen
-import com.myhobbyislearning.fibersocial.events.EventsScreen
-import com.myhobbyislearning.fibersocial.events.EventsState
-import com.myhobbyislearning.fibersocial.events.NewEventScreen
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
+import com.myhobbyislearning.fibersocial.feed.routes.AboutRoute
+import com.myhobbyislearning.fibersocial.feed.routes.BlockedUsersRoute
+import com.myhobbyislearning.fibersocial.feed.routes.DeleteAccountRoute
+import com.myhobbyislearning.fibersocial.feed.routes.EventRoute
+import com.myhobbyislearning.fibersocial.feed.routes.EventsRoute
+import com.myhobbyislearning.fibersocial.feed.routes.FeedHome
+import com.myhobbyislearning.fibersocial.feed.routes.FeedbackRoute
+import com.myhobbyislearning.fibersocial.feed.routes.GroupPreviewRoute
+import com.myhobbyislearning.fibersocial.feed.routes.GroupSearchRoute
+import com.myhobbyislearning.fibersocial.feed.routes.MessageComposerRoute
+import com.myhobbyislearning.fibersocial.feed.routes.MessageThreadRoute
+import com.myhobbyislearning.fibersocial.feed.routes.NewEventRoute
+import com.myhobbyislearning.fibersocial.feed.routes.NewTopicRoute
+import com.myhobbyislearning.fibersocial.feed.routes.ProfileRoute
+import com.myhobbyislearning.fibersocial.feed.routes.ProjectRoute
+import com.myhobbyislearning.fibersocial.feed.routes.SettingsRoute
+import com.myhobbyislearning.fibersocial.feed.routes.TopicRoute
+import com.myhobbyislearning.fibersocial.auth.ravelryAccountDeletionUrl
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Group
-import com.myhobbyislearning.fibersocial.feed.models.Post
-import com.myhobbyislearning.fibersocial.projects.ProjectPageScreen
 import com.myhobbyislearning.fibersocial.projects.ProjectPageState
-import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
 import com.myhobbyislearning.fibersocial.messages.MessageThread
-import com.myhobbyislearning.fibersocial.messages.MessageThreadScreen
 import com.myhobbyislearning.fibersocial.messages.MessagesScreen
-import com.myhobbyislearning.fibersocial.messages.MessagesState
 import com.myhobbyislearning.fibersocial.messages.NewMessageScreen
-import com.myhobbyislearning.fibersocial.messages.ReplyContext
-import com.myhobbyislearning.fibersocial.messages.replySubject
-import com.myhobbyislearning.fibersocial.moderation.BlockedUsersScreen
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
-import com.myhobbyislearning.fibersocial.moderation.CHILD_SAFETY_REPORT_EMAIL_URI
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
-import com.myhobbyislearning.fibersocial.moderation.blockUserEmailUri
-import com.myhobbyislearning.fibersocial.moderation.reportPostEmailUri
-import com.myhobbyislearning.fibersocial.profile.UserProfileScreen
 import com.myhobbyislearning.fibersocial.profile.UserProfileState
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.notifications.MutedTopicsStore
@@ -80,12 +62,7 @@ import com.myhobbyislearning.fibersocial.notifications.SubscribedGroupsStore
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettings
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettingsStore
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
-import com.myhobbyislearning.fibersocial.feedback.FeedbackScreen
-import com.myhobbyislearning.fibersocial.feedback.SupportGroup
-import com.myhobbyislearning.fibersocial.settings.SettingsScreen
 import com.myhobbyislearning.fibersocial.settings.ThemeMode
-import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
-import com.myhobbyislearning.fibersocial.ui.WebPageScreen
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -128,22 +105,6 @@ fun FeedScreen(
     deviceInfo: String = "",
 ) {
     val state by viewModel.feed.state.collectAsState()
-    val topicDetailState by viewModel.topicDetail.state.collectAsState()
-    val eventsState by viewModel.events.state.collectAsState()
-    val eventDetailState by viewModel.eventDetail.state.collectAsState()
-    val messagesState by viewModel.messages.state.collectAsState()
-    // Blocked usernames (issue #410), collected directly from the store's StateFlow so a
-    // block/unblock anywhere below recomposes every filter that reads this immediately —
-    // no host wires blockedUsersStore in previews/tests, hence the empty fallback State.
-    val blockedUsernames by blockedUsersStore?.blockedUsernames?.collectAsState()
-        ?: remember { mutableStateOf(emptySet<String>()) }
-    // The blocked list belongs to the signed-in account. The account is selected by
-    // FeedViewModel (onUserKnown) before the feed state is published, not here: an effect
-    // runs after the first frame, which would draw the feed once without the filter.
-    // Same shape for the group subscriptions (issue #510) — collected, not read once, so
-    // the subscribe control reflects a tap immediately.
-    val subscribedGroupIds by subscribedGroupsStore?.subscribedGroupIds?.collectAsState()
-        ?: remember { mutableStateOf(emptySet<Long>()) }
     // THE conversation-detail nav flag (issue #371). Non-null means a thread is open, and
     // it is the ViewModel's own state rather than a screen-level `mutableStateOf` like the
     // other destinations here: the thread's content, its mark-read pass and the list row's
@@ -151,10 +112,6 @@ fun FeedScreen(
     // it. The cost is that a process death closes the thread and lands the user back on the
     // list — the mailbox they can see the conversation in, with its read state applied.
     val openMessageThread by viewModel.messages.openThread.collectAsState()
-    val joinState by viewModel.feed.joinState.collectAsState()
-    val leavingGroupId by viewModel.feed.leavingGroupId.collectAsState()
-    val leaveError by viewModel.feed.leaveError.collectAsState()
-    val drawerUnread by viewModel.feed.drawerUnread.collectAsState()
     // Fetch the drawer's unread dots once the authenticated feed is showing (issue: unread
     // indicators), and again on every real foreground resume (issue #350 part 1). Kept a
     // UI-driven side channel — not folded into load()/refresh() — so it never blocks or
@@ -650,102 +607,58 @@ fun FeedScreen(
         if (groups.isNotEmpty()) viewModel.events.load(groups)
     }
 
-    // Per-group upcoming-event counts for the drawer badges. Events listed by several
-    // groups are attributed to the first group that listed them (see EventsViewModel).
-    val eventCounts: Map<Long, Int> = when (val s = eventsState) {
-        is EventsState.Loaded -> s.events.groupingBy { it.group.id }.eachCount()
-        else -> emptyMap()
+    // Opens a topic from the feed or a group preview. Reset on open as well as on back, so
+    // this topic's reply composer starts from a clean attachment flow no matter how the
+    // previous one was left. The shared project picker is dismissed too — it outlives a
+    // config change in the ViewModel and would otherwise reappear over this topic's composer.
+    fun openTopic(topic: FeedItem) {
+        viewModel.replyImage.reset()
+        viewModel.projectPicker.dismiss()
+        viewModel.topicDetail.load(topic.id)
+        selectedTopic = topic
     }
+
+    // Optimistically update local state, then persist. Null (still loading) is a no-op.
+    // settingsScope is hoisted to FeedScreen's state block (see #343 there) so leaving
+    // Settings doesn't cancel the save; NonCancellable covers the remaining case that
+    // hoisting can't — FeedScreen itself leaving composition (logout, teardown) while a
+    // save is in flight — so a started write always runs to completion either way.
+    fun updateSettings(transform: (NotificationSettings) -> NotificationSettings) {
+        val updated = notificationSettings?.let(transform) ?: return
+        notificationSettings = updated
+        settingsScope.launch { withContext(NonCancellable) { notificationSettingsStore?.save(updated) } }
+    }
+
+    // THE DESTINATION ORDER. Each early return below is one destination and the order is the
+    // z-order: a destination listed earlier shows over every later one, and backing out of it
+    // returns to whichever is still open underneath. Each route collects only the flows it
+    // reads, so what recomposes follows what is on screen. Do not reorder these without
+    // working out which flag must win over which (see clearNavigationForDeepLink).
 
     // Rendered before every other screen: a project link can be tapped from a topic,
     // an event description, or the feedback preview, and the page must show over
     // whichever of them is open — backing out returns there untouched.
     val projectPageState by viewModel.projectPage.state.collectAsState()
     if (projectPageState !is ProjectPageState.Hidden) {
-        val commentsState by viewModel.projectPage.commentsState.collectAsState()
-        val postState by viewModel.projectPage.postState.collectAsState()
-        val pattern by viewModel.projectPage.pattern.collectAsState()
-        ProjectPageScreen(
-            state = projectPageState,
-            commentsState = commentsState,
-            postState = postState,
-            pattern = pattern,
-            currentUsername = loaded?.user?.username,
-            onBack = { viewModel.projectPage.dismiss() },
-            onRetry = { viewModel.projectPage.retry() },
-            onPostComment = { viewModel.projectPage.postComment(it) },
-            onPostErrorShown = { viewModel.projectPage.acknowledgePostError() },
-            onDeleteComment = { viewModel.projectPage.deleteComment(it) },
-            onPostAcknowledged = { viewModel.projectPage.acknowledgePosted() },
-            blockedUsernames = blockedUsernames,
-        )
+        ProjectRoute(viewModel, projectPageState, loaded?.user?.username, blockedUsersStore)
         return
     }
 
-    // Rendered before everything: a username can be tapped from a topic, a feed card,
+    // Rendered before everything else: a username can be tapped from a topic, a feed card,
     // or an event's attendee list, and the profile must show over whichever is open —
     // backing out returns there untouched.
     val userProfileState by viewModel.userProfile.state.collectAsState()
     if (userProfileState !is UserProfileState.Hidden) {
-        val profileUriHandler = LocalUriHandler.current
-        val profileUsername = (userProfileState as? UserProfileState.Loaded)?.profile?.username
-        UserProfileScreen(
+        ProfileRoute(
+            viewModel = viewModel,
             state = userProfileState,
-            onBack = { viewModel.userProfile.dismiss() },
-            onRetry = { viewModel.userProfile.retry() },
-            onOpenProject = { project -> viewModel.projectPage.open(project) },
-            onGroupClick = { group ->
-                viewModel.userProfile.dismiss()
-                viewModel.feed.selectGroup(group)
-            },
-            // Block a user (issue #410) from their own profile page. Stays open after
-            // blocking (unlike onSendMessage/onGroupClick, which dismiss to hand off to
-            // another screen) — blocking is complete in itself, and the header's action
-            // flips to "Unblock" immediately from the same reactive blockedUsernames read.
-            isBlocked = blockedUsernames.containsUsername(profileUsername),
-            onBlockUser = { notifyDeveloper ->
-                if (profileUsername != null) {
-                    blockScope.launch {
-                        withContext(NonCancellable) { blockedUsersStore?.block(profileUsername) }
-                    }
-                    if (notifyDeveloper) {
-                        profileUriHandler.openUri(blockUserEmailUri(profileUsername))
-                    }
-                }
-            },
-            onUnblockUser = {
-                if (profileUsername != null) {
-                    blockScope.launch {
-                        withContext(NonCancellable) { blockedUsersStore?.unblock(profileUsername) }
-                    }
-                }
-            },
-            // Opens the composer addressed to this person (issue #373). The profile is
-            // DISMISSED rather than left underneath because this early return sits above
-            // the composer's — leaving it open would swallow the composer and the button
-            // would visibly do nothing. Back from the composer therefore lands on whatever
-            // the profile was opened over, which is where the user was reading anyway.
-            onSendMessage = { username ->
-                val profile = (userProfileState as? UserProfileState.Loaded)?.profile
-                lockedMessageRecipient = UserSearchResult(
-                    // UserProfile.id defaults to 0, which is "not supplied", not user 0.
-                    // Nothing reads it today — sendMessage addresses by username — but a
-                    // real id is worth carrying for the same reason UserSearchResult keeps
-                    // one at all: usernames are user-changeable, ids are not.
-                    id = profile?.id?.takeIf { it != 0L },
-                    username = username,
-                    // Falls back to the handle so the "To:" row is never blank for a user
-                    // who has set no first name.
-                    displayName = profile?.firstName?.takeIf { it.isNotBlank() } ?: username,
-                    avatarUrl = profile?.avatarUrl,
-                )
-                viewModel.userProfile.dismiss()
-                // Clears any error or stale picker state left by a previous compose, so the
-                // composer opens blank exactly as the FAB entry does.
-                viewModel.messages.resetCompose()
+            currentUsername = user?.username,
+            blockedUsersStore = blockedUsersStore,
+            blockScope = blockScope,
+            onSendMessage = { recipient ->
+                lockedMessageRecipient = recipient
                 composingMessage = true
             },
-            currentUsername = user?.username,
         )
         return
     }
@@ -753,62 +666,18 @@ fun FeedScreen(
     // Rendered before settings so "Send feedback" (opened from Settings) shows over it;
     // backing out returns to the still-open settings screen.
     if (sendingFeedback) {
-        val feedbackState by viewModel.feedback.state.collectAsState()
-        val feedbackAttachment by viewModel.feedbackImage.state.collectAsState()
-        val uriHandler = LocalUriHandler.current
-        FeedbackScreen(
-            state = feedbackState,
-            deviceInfo = deviceInfo,
-            onBack = {
-                sendingFeedback = false
-                viewModel.feedback.reset()
-                viewModel.feedbackImage.reset()
-            },
-            onSend = { title, description, details -> viewModel.feedback.send(title, description, details) },
-            onSent = {
-                sendingFeedback = false
-                viewModel.feedback.acknowledgeSent()
-                viewModel.feedbackImage.reset()
-            },
-            onOpenSupportGroup = {
-                uriHandler.openUri("https://www.ravelry.com/groups/${SupportGroup.PERMALINK}")
-            },
-            attachment = feedbackAttachment,
-            onImagePicked = { uri -> viewModel.attachFeedbackImage(uri) },
-            onAttachmentInserted = { viewModel.feedbackImage.acknowledgeInserted() },
-        )
+        FeedbackRoute(viewModel, deviceInfo, onClose = { sendingFeedback = false })
         return
     }
 
     // Rendered before settings, same layering trick as About below: the deletion page
     // (issue #478) shows over Settings, which is still open behind it.
-    webPageUrl?.let { pageUrl ->
-        // The web view is created once, by the platform view's factory, and loads
-        // immediately — so the cookie has to be in hand BEFORE the screen first composes.
-        // Rendering it with a null cookie and filling it in from a LaunchedEffect would
-        // land after that factory had already run, and the seeding would silently do
-        // nothing. Hence: hold the render until the (local, fast) read completes.
-        var deletionSessionCookie by remember { mutableStateOf<String?>(null) }
-        var deletionSessionRead by remember { mutableStateOf(false) }
-        LaunchedEffect(pageUrl) {
-            deletionSessionCookie = viewModel.ravelrySessionCookie()
-            deletionSessionRead = true
-        }
-        if (!deletionSessionRead) {
-            Box(Modifier.fillMaxSize())
-            return
-        }
-        WebPageScreen(
-            url = pageUrl,
-            title = "Delete account",
-            // Seeded so iOS doesn't ask the user to sign in to Ravelry a second time just
-            // to delete their account (Android already inherits the session).
-            sessionCookie = deletionSessionCookie,
-            // Only the pages the deletion flow actually walks — NOT "anything on
-            // ravelry.com". The 2.1(a) crash came from a reviewer roaming Ravelry inside
-            // a web view we had opened for them (issue #425); staying on Ravelry was
-            // never the safety property.
-            isAllowedNavigation = { isAllowedAccountDeletionNavigation(it, webPageUsername) },
+    val deletionPageUrl = webPageUrl
+    if (deletionPageUrl != null) {
+        DeleteAccountRoute(
+            viewModel = viewModel,
+            url = deletionPageUrl,
+            username = webPageUsername,
             // Signing out here rather than at the tap: returning from the deletion page
             // should land on the login screen, not in the settings of an account that may
             // no longer exist (the confirmation dialog says so). The app cannot observe
@@ -827,105 +696,27 @@ fun FeedScreen(
     // Rendered before settings so "About FiberSocial" (opened from Settings, issue #289)
     // shows over it; backing out returns to the still-open settings screen.
     if (showAbout) {
-        val uriHandler = LocalUriHandler.current
-        AboutScreen(
-            onBack = { showAbout = false },
-            onOpenRepo = { uriHandler.openUri("https://github.com/torrey1028/FiberSocial") },
-            onOpenPrivacyPolicy = { uriHandler.openUri("https://torrey1028.github.io/FiberSocial/") },
-            onOpenTermsOfUse = { uriHandler.openUri("https://torrey1028.github.io/FiberSocial/terms-of-use.html") },
-            // Private mailto, deliberately not the public "Send feedback" flow — see the
-            // param KDoc on AboutScreen. Also reported to NCMEC/Ravelry per
-            // legal/child-safety-standards.html; this is just the in-app entry point.
-            onReportChildSafetyConcern = {
-                uriHandler.openUri(CHILD_SAFETY_REPORT_EMAIL_URI)
-            },
-        )
+        AboutRoute(onBack = { showAbout = false })
         return
     }
 
-    // Rendered before settings, same shape as showAbout above (issue #410): "Blocked
-    // users" (opened from Settings) shows over it; backing out returns to Settings.
+    // Rendered before settings, same shape as showAbout above (issue #410).
     if (showBlockedUsers) {
-        BlockedUsersScreen(
-            // Sorted so the list has a stable, predictable order — a Set's iteration
-            // order isn't guaranteed, and re-sorting on every recomposition (as opposed
-            // to once when the set changes) would be wasted work for a list this small
-            // that's never in the reactive hot path.
-            blockedUsernames = remember(blockedUsernames) { blockedUsernames.sorted() },
-            onBack = { showBlockedUsers = false },
-            onUnblock = { username ->
-                blockScope.launch { withContext(NonCancellable) { blockedUsersStore?.unblock(username) } }
-            },
-        )
+        BlockedUsersRoute(blockedUsersStore, blockScope, onBack = { showBlockedUsers = false })
         return
     }
 
     if (showSettings) {
-        // notificationSettings and its one-shot load are hoisted to FeedScreen's state block
-        // (see #360 there) so the optimistic value survives leaving and re-entering Settings.
-        // Optimistically update local state, then persist. Null (still loading) is a no-op.
-        // settingsScope is hoisted to FeedScreen's state block (see #343 there) so leaving
-        // Settings doesn't cancel the save; NonCancellable covers the remaining case that
-        // hoisting can't — FeedScreen itself leaving composition (logout, teardown) while a
-        // save is in flight — so a started write always runs to completion either way.
-        fun updateSettings(transform: (NotificationSettings) -> NotificationSettings) {
-            val updated = notificationSettings?.let(transform) ?: return
-            notificationSettings = updated
-            settingsScope.launch { withContext(NonCancellable) { notificationSettingsStore?.save(updated) } }
-        }
-        SettingsScreen(
+        SettingsRoute(
             user = user,
-            onBack = { showSettings = false },
-            onSignOut = onLogout,
+            notificationSettings = notificationSettings,
+            onUpdateSettings = { transform -> updateSettings(transform) },
             themeMode = themeMode,
             onThemeModeSelected = onThemeModeSelected,
-            // effective: a legacy stored hours value migrates to a cadence bucket rather
-            // than the dialog having nothing to render. Null while loading hides the row.
-            pollCadence = notificationSettings?.effectivePollCadence,
-            onPollCadenceSelected = { cadence ->
-                updateSettings { it.copy(pollCadence = cadence) }
-                // The host re-registers the periodic sync at the new cadence.
-                onPollCadenceChanged(cadence)
-            },
-            eventRemindersEnabled = notificationSettings?.eventRemindersEnabled ?: true,
-            onEventRemindersEnabledChange = { enabled ->
-                updateSettings { it.copy(eventRemindersEnabled = enabled) }
-                // Unlike the other two kinds, reminders have already-scheduled OS alarms
-                // that only get cancelled/rescheduled when a sync actually runs — and the
-                // next periodic one could be up to a day away (ONCE_A_DAY cadence). Force
-                // it now, the same way an RSVP change already does (issue #185), so turning
-                // reminders off actually silences an imminent one instead of letting it
-                // fire anyway.
-                onRunEventSync()
-            },
-            newGroupEventsEnabled = notificationSettings?.newGroupEventsEnabled ?: true,
-            onNewGroupEventsEnabledChange = { enabled ->
-                updateSettings { it.copy(newGroupEventsEnabled = enabled) }
-            },
-            topicRepliesEnabled = notificationSettings?.topicRepliesEnabled ?: true,
-            onTopicRepliesEnabledChange = { enabled ->
-                updateSettings { it.copy(topicRepliesEnabled = enabled) }
-            },
-            newMessagesEnabled = notificationSettings?.newMessagesEnabled ?: true,
-            onNewMessagesEnabledChange = { enabled ->
-                // No onRunEventSync() here, unlike the reminders toggle above: messages
-                // schedule no OS alarms, so there's nothing already queued that a forced
-                // sync would have to cancel. Turning the kind off just means the next sync
-                // skips the inbox fetch and clears the mark (EventSyncRunner.sync), which
-                // is exactly what the other two alarm-less kinds do.
-                updateSettings { it.copy(newMessagesEnabled = enabled) }
-            },
-            groupPostsEnabled = notificationSettings?.groupPostsEnabled ?: true,
-            onGroupPostsEnabledChange = { enabled ->
-                // No onRunEventSync() here, same as the messages toggle: no OS alarms are
-                // queued for this kind, so there is nothing an immediate sync would cancel.
-                // Turning it off makes the next sync skip the per-group topic pages and
-                // clear the marks (EventSyncRunner.sync); the per-group subscriptions
-                // themselves are deliberately left alone, so turning it back on restores
-                // the user's choices instead of asking them to pick every group again.
-                updateSettings { it.copy(groupPostsEnabled = enabled) }
-            },
-            // Debug panel now lives in Settings (debug builds only) instead of the top bar (#207).
+            onPollCadenceChanged = onPollCadenceChanged,
+            onRunEventSync = onRunEventSync,
+            onLogout = onLogout,
+            onBack = { showSettings = false },
             onOpenDebugPanel = if (debugPanelEnabled) {
                 { showSettings = false; showDebugPanel = true }
             } else {
@@ -955,49 +746,15 @@ fun FeedScreen(
     // composed from inside a thread, so it has to win over the screen it was launched from,
     // exactly as the topic composer sits above the feed it posts to.
     if (composingMessage || replyingToRootId != null) {
-        val sendState by viewModel.messages.sendState.collectAsState()
-        val recipientSearch by viewModel.messages.recipientSearch.collectAsState()
-        val replyRootId = replyingToRootId
-        val replyThread = openMessageThread?.thread?.takeIf { it.rootId == replyRootId }
-        // Leaves the composer without sending; the reply case lands back on its thread,
-        // which is still open behind this.
-        val leaveComposer = {
-            composingMessage = false
-            lockedMessageRecipient = null
-            replyingToRootId = null
-            viewModel.messages.resetCompose()
-        }
-        NewMessageScreen(
-            sendState = sendState,
-            searchState = recipientSearch,
-            onQueryChange = { viewModel.messages.searchRecipients(it) },
-            onSend = { recipient, subject, bodyText ->
-                if (replyRootId != null) {
-                    // reply.json, never create.json — see MessagesViewModel.sendReply.
-                    viewModel.messages.sendReply(replyRootId, bodyText)
-                } else {
-                    // Non-null by construction: Send is disabled until a recipient is
-                    // committed from the picker, and a typed name is never a recipient.
-                    recipient?.let { viewModel.messages.sendNewMessage(it.username, subject, bodyText) }
-                }
-            },
-            onSent = {
-                leaveComposer()
-                viewModel.messages.acknowledgeSent()
-                // No refetch: the sent message was appended to the accumulated list and the
-                // threads regrouped, so the conversation behind this — and its list row —
-                // already show it.
-            },
-            onBack = leaveComposer,
-            // Null for the FAB entry, which searches; non-null only for the profile entry
-            // (issue #373). Ignored in reply mode, which fixes the recipient its own way.
+        MessageComposerRoute(
+            viewModel = viewModel,
+            openMessageThread = openMessageThread,
+            replyingToRootId = replyingToRootId,
             lockedRecipient = lockedMessageRecipient,
-            replyTo = replyThread?.let {
-                ReplyContext(
-                    counterpartName = it.counterpart?.username?.takeIf { name -> name.isNotBlank() }
-                        ?: "this conversation",
-                    subject = replySubject(it.subject),
-                )
+            onLeave = {
+                composingMessage = false
+                lockedMessageRecipient = null
+                replyingToRootId = null
             },
         )
         return
@@ -1009,162 +766,25 @@ fun FeedScreen(
     // drawer; a thread is one level down from it and back is the way out.
     val threadState = openMessageThread
     if (threadState != null) {
-        MessageThreadScreen(
-            state = threadState,
-            // From the retained ViewModel, not the feed's `user`: the feed reloads after a
-            // rotation, so its user is null for a frame and sent messages looked received
-            // (issue #406).
-            currentUsername = threadState.currentUsername,
-            // Read state is already applied by the time this fires: openThread() marked the
-            // thread read when it opened it, and updated the list row from the same
-            // regrouping, so the row behind is correct the instant it reappears.
-            onBack = { viewModel.messages.closeThread() },
-            onReply = {
-                viewModel.messages.resetCompose()
-                replyingToRootId = threadState.thread.rootId
-            },
-            // Left null on purpose — the mute affordance renders disabled until issue #377
-            // supplies the behaviour. See MessageThreadScreen.
-            onToggleMute = null,
-        )
+        MessageThreadRoute(viewModel, threadState, onReply = { rootId -> replyingToRootId = rootId })
         return
     }
 
-    if (selectedTopic != null) {
-        // Captured once: the send lambda runs later, when another handler may already
-        // have nulled selectedTopic in the same frame — a !! there would crash.
-        val topic = selectedTopic!!
-        val replyState by viewModel.topicDetail.replyState.collectAsState()
-        val deleteState by viewModel.topicDetail.deleteState.collectAsState()
-        val editState by viewModel.topicDetail.editState.collectAsState()
-        val reportState by viewModel.topicDetail.reportState.collectAsState()
-        val replyAttachment by viewModel.replyImage.state.collectAsState()
-        val uriHandler = LocalUriHandler.current
-        // Best-effort group permalink for the "report to app developer" email's post
-        // link (issue #409): neither FeedItem nor Post carries a Ravelry permalink of
-        // its own (see reportPostEmailUri), so this resolves it from whichever groups
-        // are already loaded in the feed. Null (e.g. state still Loading) just means the
-        // email body falls back to identifying details instead of a clickable link.
-        val groupPermalink = remember(topic.groupId, state) {
-            val groups = when (val s = state) {
-                is FeedState.Loaded -> s.groups
-                is FeedState.Refreshing -> s.stale.groups
-                else -> emptyList()
-            }
-            groups.firstOrNull { it.id == topic.groupId }?.permalink
-        }
-        val currentUsername = when (val s = state) {
-            is FeedState.Loaded -> s.user.username
-            is FeedState.Refreshing -> s.stale.user.username
-            else -> null
-        }
-        // Per-topic reply mute (issue #338): load this topic's muted state, then persist a
-        // toggle back to the dedicated store. Keyed on topic.id so re-entry reloads it.
-        var topicMuted by remember(topic.id) { mutableStateOf(false) }
-        LaunchedEffect(topic.id) {
-            mutedTopicsStore?.let { topicMuted = topic.id in it.load() }
-        }
-        TopicDetailRoute(
-            topic = topic,
-            postsState = topicDetailState,
-            isMuted = topicMuted,
-            onToggleMute = {
-                val store = mutedTopicsStore ?: return@TopicDetailRoute
-                val nowMuted = !topicMuted
-                topicMuted = nowMuted // optimistic; the store write follows
-                muteScope.launch {
-                    // mutate(), not load()-then-save(): a background sync's retention
-                    // pruning can run concurrently, and separate load/save calls here
-                    // could race it and silently lose this toggle (or resurrect a mute
-                    // the sync just pruned).
-                    withContext(NonCancellable) {
-                        store.mutate { current ->
-                            if (nowMuted) current + topic.id else current - topic.id
-                        }
-                    }
-                }
-            },
-            replyState = replyState,
-            onVote = { post, type -> viewModel.topicDetail.toggleVote(post, type) },
-            onSendReply = { body -> viewModel.topicDetail.sendReply(topic.id, body) },
-            onReplySent = { viewModel.topicDetail.acknowledgeReplySent() },
-            onBack = {
-                // An upload result that lands after leaving must not append into the
-                // next topic's draft.
-                viewModel.replyImage.reset()
-                viewModel.projectPicker.dismiss()
-                selectedTopic = null
-            },
-            // A reply bumps its topic to the top of the website's feed; refresh here so
-            // the app catches up instead of showing stale ordering/last-reply data until
-            // the next natural reload (issue #88). Skipped when the user merely browsed
-            // and backed out, to avoid an unnecessary network call/spinner flash.
-            onRefreshFeed = { viewModel.feed.refresh() },
-            onRefresh = { viewModel.topicDetail.load(topic.id) },
-            onLoadMore = { viewModel.topicDetail.loadMore() },
-            onLoadUntil = { target -> viewModel.topicDetail.loadUntilPost(target) },
-            // Leaving the thread: sync Ravelry's read marker to how far the user scrolled
-            // and mirror it in the feed card's unread badge (issue #206).
-            onMarkRead = { lastRead ->
-                // The "Your Posts" dot re-check is sequenced behind the mark-read (issue
-                // #350 part 2), not fired next to it: it is a GET that would race this
-                // POST and, on winning, report the pre-read state.
-                viewModel.topicDetail.markRead(topic.id, lastRead) {
-                    viewModel.feed.refreshDrawerUnreadAfterReading(topic.id)
-                }
-                viewModel.feed.markTopicReadUpTo(topic.id, lastRead)
-            },
-            currentUsername = currentUsername,
-            deleteState = deleteState,
-            onDeletePost = { post -> viewModel.topicDetail.deletePost(post) },
-            onDeleteErrorShown = { viewModel.topicDetail.acknowledgeDeleteError() },
-            editState = editState,
-            onEditPost = { post, newBody -> viewModel.topicDetail.editPost(post, newBody) },
-            onEditErrorShown = { viewModel.topicDetail.acknowledgeEditError() },
-            reportState = reportState,
-            onReportPost = { post -> viewModel.topicDetail.openReportDialog(post) },
-            onSubmitReport = { reasonId, escalate, comment ->
-                viewModel.topicDetail.submitReport(reasonId, escalate, comment)
-            },
-            onDismissReport = { viewModel.topicDetail.dismissReport() },
-            onReportSent = { viewModel.topicDetail.acknowledgeReportSent() },
-            // Secondary channel (issue #409): a private, pre-addressed email — same
-            // mechanism as AboutScreen's onReportChildSafetyConcern — that the user still
-            // has to send themself. Never auto-sent.
-            onReportToDeveloper = { post ->
-                uriHandler.openUri(reportPostEmailUri(topic, post, groupPermalink))
-            },
-            // Block a user (issue #410): the per-post overflow menu's second action.
-            // blockedUsernames drives the reply list's instant filtering; onBlockUser
-            // persists the block (and, if requested, opens the same drafts-only
-            // notify-the-developer mailto as onReportToDeveloper above) after the
-            // confirmation dialog TopicDetailScreen itself renders.
-            blockedUsernames = blockedUsernames,
-            onBlockUser = { post, notifyDeveloper ->
-                val username = post.user?.username
-                if (username != null) {
-                    blockScope.launch {
-                        withContext(NonCancellable) { blockedUsersStore?.block(username) }
-                    }
-                    if (notifyDeveloper) {
-                        uriHandler.openUri(blockUserEmailUri(username, topic, post, groupPermalink))
-                    }
-                }
-            },
-            attachment = replyAttachment,
-            onImagePicked = { uri -> viewModel.attachReplyImage(uri) },
-            onAttachmentInserted = { viewModel.replyImage.acknowledgeInserted() },
-            onPickFromProjects = currentUsername?.let { u -> { viewModel.projectPicker.open(u) } },
-            // Restores the reply list's scroll position on re-entry (issue #243): opening a
-            // project link from within a topic composes the project page over this route via
-            // an early-return above, tearing TopicDetailScreen (and its rememberLazyListState)
-            // down; the ViewModel's plain field is what survives to seed it back on return.
-            initialScrollPosition = viewModel.topicDetail.scrollPositionFor(topic.id),
-            onScrollPositionChanged = { index, offset ->
-                viewModel.topicDetail.setScrollPosition(topic.id, index, offset)
-            },
+    // Captured once: lambdas run later, when another handler may already have nulled the
+    // flag in the same frame.
+    val openTopicItem = selectedTopic
+    if (openTopicItem != null) {
+        TopicRoute(
+            viewModel = viewModel,
+            topic = openTopicItem,
+            groups = groups,
+            currentUsername = user?.username,
+            mutedTopicsStore = mutedTopicsStore,
+            blockedUsersStore = blockedUsersStore,
+            muteScope = muteScope,
+            blockScope = blockScope,
+            onClose = { selectedTopic = null },
         )
-        ProjectPhotoPickerHost(viewModel, target = viewModel.replyImage)
         return
     }
 
@@ -1172,171 +792,56 @@ fun FeedScreen(
     // AFTER the topic-detail block on purpose: a topic opened from a previewed group has
     // to layer over it, exactly as one opened from the feed does. The preview sits ahead
     // of the browser because it is opened from a search result.
-    val groupSearch = viewModel.groupSearch
-    val joiningPermalink by groupSearch.joiningPermalink.collectAsState()
-    val joinedPermalinks by groupSearch.joinedPermalinks.collectAsState()
-    val joinError by groupSearch.joinError.collectAsState()
     val groupPreviewState by viewModel.groupPreview.state.collectAsState()
-
     if (groupPreviewState !is GroupPreviewState.Hidden) {
-        val previewGroup = (groupPreviewState as? GroupPreviewState.Loaded)?.group
-            ?: (groupPreviewState as? GroupPreviewState.Loading)?.group
-            ?: (groupPreviewState as? GroupPreviewState.Error)?.group
-        GroupPreviewScreen(
-            state = groupPreviewState,
-            onBack = { viewModel.groupPreview.close() },
-            onTopicClick = { topic ->
-                // Same resets as the feed's own topic open, for the same reasons.
-                viewModel.replyImage.reset()
-                viewModel.projectPicker.dismiss()
-                viewModel.topicDetail.load(topic.id)
-                selectedTopic = topic
-            },
-            isJoining = previewGroup != null && joiningPermalink == previewGroup.permalink,
-            isJoined = previewGroup != null && previewGroup.permalink in joinedPermalinks,
-            joinError = joinError,
-            onJoin = { group -> groupSearch.join(group) },
-            onDismissJoinError = groupSearch::dismissJoinError,
-            onRetry = { viewModel.groupPreview.retry() },
-            onLoadMore = { viewModel.groupPreview.loadMore() },
-        )
+        GroupPreviewRoute(viewModel, groupPreviewState, onOpenTopic = { openTopic(it) })
         return
     }
 
     if (showGroupSearch) {
-        val groupSearchState by groupSearch.state.collectAsState()
-        val groupSearchQuery by groupSearch.query.collectAsState()
-        // Loads the browse listing on first entry; the ViewModel makes repeat calls a
-        // no-op, so re-entering the screen doesn't re-fetch what's already there.
-        LaunchedEffect(Unit) { groupSearch.start() }
-        GroupSearchScreen(
-            state = groupSearchState,
-            query = groupSearchQuery,
-            onQueryChange = groupSearch::onQueryChanged,
-            joiningPermalink = joiningPermalink,
-            joinedPermalinks = joinedPermalinks,
-            joinError = joinError,
-            onRetry = groupSearch::retry,
-            onLoadMore = groupSearch::loadMore,
-            onJoin = groupSearch::join,
-            onDismissJoinError = groupSearch::dismissJoinError,
-            onBack = { showGroupSearch = false },
-            // Opens the group in-app rather than bouncing to ravelry.com: its topics read
-            // exactly as a joined group's do, with a Join button on top.
-            onOpenGroup = { group -> viewModel.groupPreview.open(group) },
-        )
+        GroupSearchRoute(viewModel, onBack = { showGroupSearch = false })
         return
     }
 
     if (composingTopic) {
-        val newTopicState by viewModel.newTopic.state.collectAsState()
-        val newTopicAttachment by viewModel.newTopicImage.state.collectAsState()
-        NewTopicScreen(
+        NewTopicRoute(
+            viewModel = viewModel,
             groups = groups,
             initialGroup = loaded?.selectedGroup,
-            state = newTopicState,
-            attachment = newTopicAttachment,
-            onImagePicked = { uri -> viewModel.attachNewTopicImage(uri) },
-            onAttachmentInserted = { viewModel.newTopicImage.acknowledgeInserted() },
-            onPickFromProjects = loaded?.user?.username?.let { u -> { viewModel.projectPicker.open(u) } },
-            onBack = {
-                composingTopic = false
-                viewModel.newTopic.reset()
-                viewModel.newTopicImage.reset()
-                viewModel.projectPicker.dismiss()
-            },
-            onPost = { group, title, body, summary ->
-                viewModel.newTopic.create(group.forumId, title, body, summary)
-            },
-            onCreated = { topic, group ->
-                composingTopic = false
-                viewModel.newTopic.acknowledgeCreated()
-                viewModel.newTopicImage.reset()
-                viewModel.projectPicker.dismiss()
-                // Land the author inside their new topic, and refresh so the feed
-                // shows it once they navigate back.
-                viewModel.topicDetail.load(topic.id)
-                selectedTopic = FeedItem(
-                    id = topic.id,
-                    groupId = group.id,
-                    groupName = group.name,
-                    lastPostAt = topic.repliedAt ?: topic.createdAt,
-                    // The create response includes created_by_user; the signed-in user
-                    // is the same person if it ever doesn't.
-                    author = topic.createdByUser ?: loaded?.user ?: RavelryUser(username = "unknown"),
-                    title = topic.title,
-                    bodySummary = topic.summary.orEmpty(),
-                    bodySummaryHtml = topic.summaryHtml.orEmpty(),
-                    // A just-created topic has only the opening post and the author has,
-                    // by definition, read it — nothing unread to scroll to.
-                    postCount = topic.postsCount,
-                )
-                viewModel.feed.refresh()
-            },
-        )
-        ProjectPhotoPickerHost(viewModel, target = viewModel.newTopicImage)
-        return
-    }
-
-    if (selectedEventPermalink != null) {
-        // Captured once for the same reason as `topic` above: onRefresh runs later,
-        // when another handler may already have nulled selectedEventPermalink.
-        val permalink = selectedEventPermalink!!
-        val attendees by viewModel.eventDetail.attendees.collectAsState()
-        EventDetailScreen(
-            eventPermalink = permalink,
-            state = eventDetailState,
-            attendees = attendees,
-            onBack = { selectedEventPermalink = null },
-            onToggleAttendance = { viewModel.eventDetail.toggleAttendance() },
-            onRefresh = { viewModel.eventDetail.load(permalink) },
+            user = loaded?.user,
+            onClose = { composingTopic = false },
+            onCreated = { item -> selectedTopic = item },
         )
         return
     }
 
-    if (composingEventGroup != null) {
-        // Captured once for the same reason as `topic`/`permalink` above.
-        val group = composingEventGroup!!
-        val newEventState by viewModel.newEvent.state.collectAsState()
-        val newEventStates by viewModel.newEvent.states.collectAsState()
-        NewEventScreen(
-            group = group,
-            state = newEventState,
-            statesForCountry = newEventStates,
-            onBack = {
-                composingEventGroup = null
-                viewModel.newEvent.reset()
-            },
-            onCountrySelected = { countryId -> viewModel.newEvent.loadStates(countryId) },
-            onCreate = { input -> viewModel.newEvent.create(input) },
-            onCreated = { permalink ->
-                composingEventGroup = null
-                viewModel.newEvent.reset()
-                // Land the moderator inside their new event, and refresh the events
-                // list so it shows up once they navigate back.
-                viewModel.eventDetail.load(permalink)
-                selectedEventPermalink = permalink
-                viewModel.events.load(groups)
-            },
+    val eventPermalink = selectedEventPermalink
+    if (eventPermalink != null) {
+        EventRoute(viewModel, eventPermalink, onBack = { selectedEventPermalink = null })
+        return
+    }
+
+    val newEventGroup = composingEventGroup
+    if (newEventGroup != null) {
+        NewEventRoute(
+            viewModel = viewModel,
+            group = newEventGroup,
+            groups = groups,
+            onClose = { composingEventGroup = null },
+            onCreated = { permalink -> selectedEventPermalink = permalink },
         )
         return
     }
 
-    if (eventsGroup != null) {
-        EventsScreen(
-            state = eventsState,
-            group = eventsGroup!!,
+    val eventsListGroup = eventsGroup
+    if (eventsListGroup != null) {
+        EventsRoute(
+            viewModel = viewModel,
+            group = eventsListGroup,
+            groups = groups,
             onBack = { eventsGroup = null },
-            onEventClick = { groupEvent ->
-                viewModel.eventDetail.load(groupEvent.event.permalink)
-                selectedEventPermalink = groupEvent.event.permalink
-            },
-            onRefresh = { viewModel.events.load(groups) },
-            onAddEvent = {
-                val group = eventsGroup!!
-                composingEventGroup = group
-                viewModel.newEvent.loadForm(group.id)
-            },
+            onEventClick = { permalink -> selectedEventPermalink = permalink },
+            onAddEvent = { group -> composingEventGroup = group },
         )
         return
     }
@@ -1357,339 +862,51 @@ fun FeedScreen(
         return
     }
 
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
-    val uriHandler = LocalUriHandler.current
-    // Shared by the drawer's "Find groups" row and the no-groups onboarding state
-    // (issue #431). Both now open the in-app browser (issue #232); this used to send the
-    // user out to ravelry.com/groups/search in a real browser, which left the app for a
-    // job the API can do natively — search and join both already have first-class calls.
-    val onFindGroups = {
-        scope.launch { drawerState.close() }
-        showGroupSearch = true
-    }
-
-    // Composed before CloseDrawerOnBack: the last-composed enabled handler takes Back, so an
-    // open drawer still closes first (issue #537).
-    val defaultGroup = groups.firstOrNull()
-    BackToDefaultDestination(
-        enabled = backGoesToDefault(
-            defaultGroupId = defaultGroup?.id,
-            selectedGroupId = loaded?.selectedGroup?.id,
-            showingMessages = showingMessages,
-            showingMyPosts = showingMyPosts,
-            drawerIdle = drawerState.isClosed && !drawerState.isAnimationRunning,
-        ),
-        onBack = {
-            showingMessages = false
-            defaultGroup?.let { viewModel.feed.selectGroup(it) }
+    FeedHome(
+        viewModel = viewModel,
+        state = state,
+        loaded = loaded,
+        showingMessages = showingMessages,
+        onShowingMessagesChange = { showingMessages = it },
+        showingMyPosts = showingMyPosts,
+        feedListState = feedListState,
+        messagesListState = messagesListState,
+        showUnreadOnly = showUnreadOnly,
+        onToggleUnreadOnly = { showUnreadOnly = !showUnreadOnly },
+        pinnedCollapsed = pinnedCollapsed,
+        onTogglePinnedCollapsed = { pinnedCollapsed = !pinnedCollapsed },
+        notificationSettings = notificationSettings,
+        blockedUsersStore = blockedUsersStore,
+        subscribedGroupsStore = subscribedGroupsStore,
+        lastDestinationStore = lastDestinationStore,
+        subscribeScope = subscribeScope,
+        onOpenTopic = { openTopic(it) },
+        onOpenGroupSearch = { showGroupSearch = true },
+        onOpenGroupEvents = { group -> eventsGroup = group },
+        onOpenSettings = { showSettings = true },
+        onSendFeedback = {
+            // Reset on open as well as on close (the ImageAttachmentViewModel
+            // contract, same as onNewTopicClick): the composer can unmount
+            // without any close callback firing — e.g. session expiry swapping
+            // FeedScreen for login mid-upload — and the platform models outlive
+            // logout, so a stale Error/Ready would greet the next feedback draft.
+            viewModel.feedbackImage.reset()
+            sendingFeedback = true
+        },
+        onNewMessage = {
+            viewModel.messages.resetCompose()
+            composingMessage = true
+        },
+        onNewTopic = {
+            viewModel.newTopic.reset()
+            viewModel.newTopicImage.reset()
+            // Also dismiss the shared project picker: it survives config
+            // changes in the ViewModel, so a picker left open in a prior
+            // composer would otherwise reappear over this fresh one.
+            viewModel.projectPicker.dismiss()
+            composingTopic = true
         },
     )
-    CloseDrawerOnBack(drawerState)
-
-    val title = when {
-        showingMessages -> "Messages"
-        showingMyPosts -> "Posts"
-        else -> loaded?.selectedGroup?.name ?: "FiberSocial"
-    }
-    val selectedGroup = loaded?.selectedGroup
-    // What the chrome treats as the active feed selection. Messages overrides the feed's own
-    // selection without clearing it (see showingMessages above), so while it's up neither the
-    // group rows nor "Posts" may paint as selected and the top bar must drop the group badge —
-    // otherwise two destinations look active at once and the badge contradicts the title.
-    val chromeSelectedGroup = if (showingMessages) null else selectedGroup
-
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        drawerContent = {
-            GroupDrawer(
-                groups = groups,
-                selectedGroup = chromeSelectedGroup,
-                myPostsSelected = showingMyPosts && !showingMessages,
-                onMyPostsSelected = {
-                    scope.launch { drawerState.close() }
-                    showingMessages = false
-                    viewModel.feed.selectMyPosts()
-                },
-                messagesSelected = showingMessages,
-                onMessagesSelected = {
-                    scope.launch { drawerState.close() }
-                    showingMessages = true
-                    // The Messages leg of the issue #381 persist; the Posts and group
-                    // rows persist theirs inside selectMyPosts/selectGroup.
-                    lastDestinationStore?.let { store ->
-                        scope.launch { store.save(LastDestination.Messages) }
-                    }
-                },
-                messagesHasUnread = drawerUnread.messagesHaveUnread,
-                unreadGroupForumIds = drawerUnread.unreadGroupForumIds,
-                myPostsHasUnread = drawerUnread.yourPostsHasUnread,
-                eventCounts = eventCounts,
-                user = user,
-                isFeedbackGroupMember = groups.any { it.permalink == SupportGroup.PERMALINK },
-                joinState = joinState,
-                onSendFeedback = {
-                    scope.launch { drawerState.close() }
-                    // Reset on open as well as on close (the ImageAttachmentViewModel
-                    // contract, same as onNewTopicClick): the composer can unmount
-                    // without any close callback firing — e.g. session expiry swapping
-                    // FeedScreen for login mid-upload — and the platform models outlive
-                    // logout, so a stale Error/Ready would greet the next feedback draft.
-                    viewModel.feedbackImage.reset()
-                    sendingFeedback = true
-                },
-                onJoinFeedbackGroup = { viewModel.feed.joinSupportGroup(SupportGroup.PERMALINK) },
-                onGroupSelected = { group ->
-                    scope.launch { drawerState.close() }
-                    showingMessages = false
-                    viewModel.feed.selectGroup(group)
-                },
-                onReorder = { viewModel.feed.reorderGroups(it) },
-                onFindGroups = onFindGroups,
-                isRefreshing = state is FeedState.Refreshing,
-                onRefresh = {
-                    viewModel.feed.refresh()
-                    // Re-check the unread dots on a drawer pull-to-refresh (unread indicators).
-                    viewModel.feed.refreshDrawerUnread()
-                },
-                onLeaveGroup = { group -> viewModel.feed.leaveGroup(group) },
-                leavingGroupId = leavingGroupId,
-                leaveError = leaveError,
-                onAcknowledgeLeaveError = { viewModel.feed.acknowledgeLeaveError() },
-                onGroupEventsClick = { group ->
-                    scope.launch { drawerState.close() }
-                    eventsGroup = group
-                },
-                onSettingsClick = {
-                    scope.launch { drawerState.close() }
-                    showSettings = true
-                },
-            )
-        },
-    ) {
-        Scaffold(
-            topBar = {
-                FeedTopBar(
-                    title = title,
-                    selectedGroup = chromeSelectedGroup,
-                    onOpenDrawer = {
-                        viewModel.feed.acknowledgeJoinError()
-                        scope.launch { drawerState.open() }
-                    },
-                    showUnreadOnly = showUnreadOnly,
-                    onToggleUnreadOnly = { showUnreadOnly = !showUnreadOnly },
-                    // The unread filter acts on the topic feed, which isn't what's on screen
-                    // while Messages is up — leaving it there would offer a control that
-                    // silently does nothing. Same while the no-groups onboarding is up:
-                    // there are no topics to filter yet, and the onboarding deliberately
-                    // wins over the filter's empty state below.
-                    showFilter = !showingMessages &&
-                        !(loaded != null && groups.isEmpty() && !showingMyPosts),
-                )
-            },
-            floatingActionButton = {
-                // Messages gets the FAB slot the feed's own FABs vacate here (issue #374):
-                // "New topic" and the events shortcut both act on the topic feed that
-                // Messages has replaced, so the slot is free for "New message".
-                if (showingMessages) {
-                    FloatingActionButton(
-                        onClick = {
-                            viewModel.messages.resetCompose()
-                            composingMessage = true
-                        },
-                        modifier = Modifier.testTag("NewMessageFab"),
-                    ) {
-                        Icon(Icons.Default.Edit, contentDescription = "New message")
-                    }
-                } else if (loaded != null && groups.isNotEmpty()) {
-                    FeedFabs(
-                        selectedGroup = loaded.selectedGroup,
-                        // Null — hiding the bell — whenever the kind is off, no store is
-                        // wired (previews/tests), or the settings are still loading: a bell
-                        // rendered from a not-yet-known setting would flip under the user.
-                        subscribedGroupIds = subscribedGroupIds.takeIf {
-                            subscribedGroupsStore != null && notificationSettings?.groupPostsEnabled == true
-                        },
-                        onToggleSubscribe = { group, subscribe ->
-                            val store = subscribedGroupsStore ?: return@FeedFabs
-                            subscribeScope.launch {
-                                withContext(NonCancellable) { store.setSubscribed(group.id, subscribe) }
-                            }
-                        },
-                        onGroupEventsClick = { group -> eventsGroup = group },
-                        onNewTopicClick = {
-                            viewModel.newTopic.reset()
-                            viewModel.newTopicImage.reset()
-                            // Also dismiss the shared project picker: it survives config
-                            // changes in the ViewModel, so a picker left open in a prior
-                            // composer would otherwise reappear over this fresh one.
-                            viewModel.projectPicker.dismiss()
-                            composingTopic = true
-                        },
-                    )
-                }
-            },
-        ) { padding ->
-            // Messages replaces the feed content while keeping the drawer and top bar, so the
-            // user can navigate back out to Posts or a group (issue #370, epic #365).
-            // Blocked-user filtering (issue #410): a conversation whose counterpart is
-            // blocked is dropped entirely from the mailbox, reactively — see
-            // filterBlockedThreads. remember(..) avoids rebuilding the state (and its
-            // wrapped List) on every unrelated recomposition of this large composable.
-            val displayedMessagesState = remember(messagesState, blockedUsernames) {
-                val snapshot = messagesState
-                when (snapshot) {
-                    is MessagesState.Loaded -> snapshot.copy(
-                        threads = filterBlockedThreads(snapshot.threads, blockedUsernames),
-                    )
-                    else -> snapshot
-                }
-            }
-            if (showingMessages) MessagesScreen(
-                state = displayedMessagesState,
-                onRefresh = { viewModel.messages.refresh() },
-                // NOT refresh(): retry has to work from the error state, where refresh has
-                // no loaded content to refresh and would no-op — that is exactly the open
-                // bug #330 on the events screen ("pull-to-refresh doesn't work on 'Couldn't
-                // load events.'"). retry() always restarts the load.
-                onRetry = { viewModel.messages.retry() },
-                onLoadMore = { viewModel.messages.loadMore() },
-                // Opens the conversation detail (issue #371), which also marks it read.
-                //
-                // THE MARK-READ RACE, closed here: the lambda handed over is the drawer
-                // dot's re-probe, and openThread() guarantees it runs only after every
-                // mark_read POST has returned. Firing it next to them instead would let
-                // the GET win and report the pre-read state, re-lighting the very dot
-                // reading the thread just cleared — the trap documented on
-                // FeedViewModel.refreshMessagesUnreadAfterReading and on
-                // RavelryApiClient.markMessageRead, and the same shape FeedScreen already
-                // sequences for topics via TopicDetailViewModel.markRead's onMarked.
-                onThreadClick = { thread ->
-                    viewModel.messages.openThread(thread.rootId) {
-                        viewModel.feed.refreshMessagesUnreadAfterReading()
-                    }
-                },
-                modifier = Modifier.padding(padding),
-                listState = messagesListState,
-            )
-            else when (val s = state) {
-                // Loading is handled by the full-page LaunchLoadingScreen early-return
-                // above (issue #233), so it never reaches the Scaffold; this arm only
-                // keeps the sealed `when` exhaustive.
-                FeedState.Loading -> Unit
-
-                // Recovery must go through load(), not refresh(): refresh() no-ops
-                // unless the state is Loaded, so from Error it can never leave the
-                // error screen (issue: feed stuck on "couldn't load" until the app
-                // was force-restarted).
-                is FeedState.Error -> PullToRefreshBox(
-                    refreshing = false,
-                    onRefresh = { viewModel.feed.load() },
-                    modifier = Modifier.padding(padding),
-                ) {
-                    FeedErrorState(
-                        rawMessage = s.message,
-                        onRetry = { viewModel.feed.load() },
-                    )
-                }
-
-                is FeedState.Loaded -> PullToRefreshBox(
-                    refreshing = false,
-                    onRefresh = { viewModel.feed.refresh() },
-                    modifier = Modifier.padding(padding),
-                ) {
-                    val displayedItems = filterBlocked(filterUnread(s.items, showUnreadOnly), blockedUsernames)
-                    // A brand-new Ravelry user with no groups would otherwise land on a
-                    // blank page (issue #431) — welcome them and point at the same
-                    // in-app group browser the drawer offers. Checked before the
-                    // unread filter so toggling the filter can't replace the onboarding
-                    // with a misleading "No unread topics". Group feed only: Messages has
-                    // its own empty presentation; My Posts renders a bare empty list for
-                    // a zero-groups user — a known gap tracked as issue #456.
-                    if (s.groups.isEmpty() && !s.myPosts) {
-                        NoGroupsOnboarding(onFindGroups = onFindGroups)
-                    } else if (showUnreadOnly && displayedItems.isEmpty()) {
-                        UnreadFilterEmptyState(
-                            hasMore = s.hasMore,
-                            loadingMore = s.loadingMore,
-                            onLoadMore = { viewModel.feed.loadMore() },
-                        )
-                    } else {
-                        FeedList(
-                            items = displayedItems,
-                            hasMore = s.hasMore,
-                            loadingMore = s.loadingMore,
-                            onLoadMore = { viewModel.feed.loadMore() },
-                            listState = feedListState,
-                            pinnedCollapsed = pinnedCollapsed,
-                            onTogglePinnedCollapsed = { pinnedCollapsed = !pinnedCollapsed },
-                            pinnedSectionEnabled = !showingMyPosts,
-                            showGroupNames = showingMyPosts,
-                            onTopicClick = { topic ->
-                                // Reset on open as well as on back, so this topic's reply
-                                // composer starts from a clean attachment flow no matter how
-                                // the previous one was left. Dismiss the shared project picker
-                                // too — it outlives a config change in the ViewModel and would
-                                // otherwise reappear over this topic's composer.
-                                viewModel.replyImage.reset()
-                                viewModel.projectPicker.dismiss()
-                                viewModel.topicDetail.load(topic.id)
-                                selectedTopic = topic
-                            },
-                        )
-                    }
-                }
-                // Switching groups (issue #214) empties the content while the new group
-                // loads: show a centered spinner over the blank area instead of an empty
-                // list under the pull indicator. A normal refresh keeps its stale content.
-                // (This still gates on the RAW stale list, not the filtered one below — it's
-                // asking "is there any previous content at all yet", not "did the filter
-                // match anything".)
-                is FeedState.Refreshing -> if (s.stale.items.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxSize().padding(padding),
-                        contentAlignment = Alignment.Center,
-                    ) { CircularProgressIndicator() }
-                } else PullToRefreshBox(
-                    refreshing = true,
-                    onRefresh = { viewModel.feed.refresh() },
-                    modifier = Modifier.padding(padding),
-                ) {
-                    val displayedItems = filterBlocked(filterUnread(s.stale.items, showUnreadOnly), blockedUsernames)
-                    if (showUnreadOnly && displayedItems.isEmpty()) {
-                        UnreadFilterEmptyState(
-                            hasMore = s.stale.hasMore,
-                            loadingMore = s.stale.loadingMore,
-                            onLoadMore = { viewModel.feed.loadMore() },
-                        )
-                    } else {
-                        FeedList(
-                            items = displayedItems,
-                            hasMore = s.stale.hasMore,
-                            loadingMore = s.stale.loadingMore,
-                            onLoadMore = { viewModel.feed.loadMore() },
-                            listState = feedListState,
-                            pinnedCollapsed = pinnedCollapsed,
-                            onTogglePinnedCollapsed = { pinnedCollapsed = !pinnedCollapsed },
-                            pinnedSectionEnabled = !showingMyPosts,
-                            showGroupNames = showingMyPosts,
-                            onTopicClick = { topic ->
-                                // Reset on open as well as on back, so this topic's reply
-                                // composer starts from a clean attachment flow no matter how
-                                // the previous one was left. Dismiss the shared project picker
-                                // too — it outlives a config change in the ViewModel and would
-                                // otherwise reappear over this topic's composer.
-                                viewModel.replyImage.reset()
-                                viewModel.projectPicker.dismiss()
-                                viewModel.topicDetail.load(topic.id)
-                                selectedTopic = topic
-                            },
-                        )
-                    }
-                }
-            }
-        }
-    }
 
     if (showDebugPanel) {
         DebugPanel(
