@@ -29,6 +29,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
@@ -209,6 +211,30 @@ class TopicDetailViewModelTest {
         vm.markRead(42L, 3)
         awaitChildren(coroutineContext[Job]!!)
         vm.sessionExpired.awaitSignal()
+    }
+
+    @Test
+    fun `a mark-read that outlives logout does not signal sessionExpired`() = runTest(UnconfinedTestDispatcher()) {
+        // The request is in flight when the user logs out; it fails with SessionExpiredException
+        // after resetSession's drain. Without the session guard the signal logs the next
+        // session out.
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val engine = MockEngine {
+            started.complete(Unit)
+            gate.await()
+            throw SessionExpiredException("Token expired")
+        }
+        val http = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val vm = TopicDetailViewModel(RavelryApiClient(http, FakeFeedTokenStorage()), this)
+        vm.markRead(42L, 3)
+        started.await()
+        vm.resetSession()
+        gate.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        assertNull(withTimeoutOrNull(1000) { vm.sessionExpired.first() })
     }
 
     /** MockEngine that pages posts: page N returns [pageContents]`[N]`, plus a paginator. */

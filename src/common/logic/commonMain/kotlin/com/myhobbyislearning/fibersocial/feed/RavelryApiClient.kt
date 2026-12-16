@@ -235,7 +235,7 @@ class RavelryApiClient(
     private suspend fun successBody(response: HttpResponse): String {
         if (!response.status.isSuccess()) {
             val path = redactedPath(response.request.url.encodedPath)
-            println("FiberSocial: HTTP ${response.status.value} for $path")
+            AppLog.d("HTTP ${response.status.value} for $path")
             throw HttpException(response.status.value, path)
         }
         return response.bodyAsText()

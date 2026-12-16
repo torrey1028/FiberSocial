@@ -98,6 +98,7 @@ private fun syncApiClient(
     messagesStatus: HttpStatusCode = HttpStatusCode.OK,
     messagesBody: String = """{"messages":[]}""",
     requestedPaths: RequestRecorder<String>? = null,
+    storage: FakeFeedTokenStorage = FakeFeedTokenStorage(),
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
@@ -141,7 +142,7 @@ private fun syncApiClient(
     val client = HttpClient(engine) {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
-    return RavelryApiClient(client, FakeFeedTokenStorage())
+    return RavelryApiClient(client, storage)
 }
 
 class EventSyncRunnerTest {
@@ -620,6 +621,21 @@ class EventSyncRunnerTest {
         assertTrue(paths.none { it.contains("/messages") })
         assertNull(plan.newState.knownMessages)
         assertEquals(setOf("sunday-circle"), plan.newState.knownEvents.keys)
+    }
+
+    @Test
+    fun `a legacy token with no session cookie ends the sync as session expired`() = runTest {
+        // Accepted behaviour: a null cookie only exists for a token saved before cookie
+        // capture. The saved-events scrape throws SessionExpiredException, which ends the
+        // whole sync, so no partial plan and no notification comes out. A new login fixes it.
+        val token = FakeFeedTokenStorage().load()!!.copy(sessionCookie = null)
+        val runner = EventSyncRunner(
+            syncApiClient(storage = FakeFeedTokenStorage(initial = token)),
+            InMemoryStateStore(),
+            InMemorySettingsStore(),
+        )
+
+        assertFailsWith<SessionExpiredException> { runner.sync(NOW, ZONE) }
     }
 
     @Test

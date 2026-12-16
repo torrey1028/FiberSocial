@@ -153,6 +153,9 @@ class RavelryApiClientHttpStatusTest {
         val all: List<RavelryException> = listOf(
             SessionExpiredException("x"), ForbiddenException("x"), HttpException(500, "/p"),
         )
-        assertEquals(3, all.size)
+        // The list type is the compile-time check. The runtime check: the subtypes stay apart,
+        // so a status error can never be taken for an expired session.
+        assertTrue(all[2] !is SessionExpiredException)
+        assertTrue(all[1] !is SessionExpiredException)
     }
 }

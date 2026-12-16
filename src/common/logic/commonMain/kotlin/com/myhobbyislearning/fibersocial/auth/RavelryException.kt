@@ -23,7 +23,8 @@ class SessionExpiredException(message: String) : RavelryException(message)
  * look for "401" or "403" in error text. Use [status] and [path] for logs.
  *
  * @property status The HTTP status code of the response.
- * @property path The request path, with ids redacted. It is for logs and never for users.
+ * @property path The request path. Only usernames are redacted; topic, message and comment ids stay.
+ * It is for debug logs. Never log it in a release build, and never show it to users.
  */
 class HttpException(
     val status: Int,
