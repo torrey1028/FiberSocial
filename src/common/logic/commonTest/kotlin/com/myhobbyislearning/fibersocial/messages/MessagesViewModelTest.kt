@@ -24,6 +24,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -816,6 +818,35 @@ class MessagesViewModelTest {
 
             assertNull(vm.openThread.value)
             assertEquals(false, assertIs<MessagesState.Loaded>(vm.state.value).threads.single().hasUnread)
+        }
+
+    @Test
+    fun `a mark-read that outlives logout does not signal sessionExpired`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val postStarted = CompletableDeferred<Unit>()
+            val client = conversationClient(
+                route = { url ->
+                    if (!url.encodedPath.endsWith("/mark_read.json")) {
+                        null
+                    } else {
+                        postStarted.complete(Unit)
+                        gate.await()
+                        throw SessionExpiredException("Token expired")
+                    }
+                },
+            )
+            val vm = MessagesViewModel(client, this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.openThread(rootId = 1)
+            postStarted.await()
+            vm.resetSession()
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertNull(withTimeoutOrNull(1000) { vm.sessionExpired.first() })
         }
 
     /** Same contract for the backfill: a late body lands in the list the user went back to. */

@@ -180,6 +180,9 @@ class MessagesViewModel(
     private val _sendState = MutableStateFlow<SendMessageState>(SendMessageState.Idle)
     private val sessionExpirySignal = SessionExpirySignal()
 
+    /** Bumped by [resetSession], so a detached mark-read can tell that the user logged out. */
+    private var sessionGeneration = 0
+
     /** Observable conversation-list state. */
     val state: StateFlow<MessagesState> = _state.asStateFlow()
 
@@ -424,6 +427,7 @@ class MessagesViewModel(
      * state and the cached paging cursors. Cancels the loads that are still running.
      */
     override fun resetSession() {
+        sessionGeneration++
         loadJob?.cancel()
         loadMoreJob?.cancel()
         searchJob?.cancel()
@@ -471,6 +475,7 @@ class MessagesViewModel(
         }
         if (unreadInbound.isEmpty()) return
 
+        val session = sessionGeneration
         val marked = mutableSetOf<Long>()
         for (message in unreadInbound) {
             try {
@@ -482,7 +487,8 @@ class MessagesViewModel(
                 // Signalled, never swallowed — and the loop stops, since every remaining
                 // POST would fail the same way.
                 AppLog.d("MessagesViewModel mark-read session expired")
-                sessionExpirySignal.signal()
+                // A request that outlives logout must not log out the next session.
+                if (session == sessionGeneration) sessionExpirySignal.signal()
                 break
             } catch (e: Exception) {
                 AppLog.error("mark-read failed for message ${message.id}", e)

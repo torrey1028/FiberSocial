@@ -44,10 +44,10 @@ class AuthRepository(
      * Refreshes the access token using the stored refresh token.
      *
      * @return The updated [AuthToken] (already persisted).
-     * @throws IllegalStateException if no token is currently stored.
+     * @throws SessionExpiredException if no token is currently stored.
      */
     suspend fun refreshToken(): AuthToken {
-        val stored = tokenStorage.load() ?: error("No stored token to refresh")
+        val stored = tokenStorage.load() ?: throw SessionExpiredException("No stored token to refresh")
         val refreshed = oauthClient.refreshAccessToken(stored.refreshToken)
             .copy(sessionCookie = stored.sessionCookie)
         // Save only if the user did not log out, or log in again, while the network call ran.

@@ -636,13 +636,13 @@ class RavelryApiClientTest {
     }
 
     @Test
-    fun `getCurrentUser throws when no token stored`() = runTest {
+    fun `getCurrentUser throws SessionExpired when no token stored`() = runTest {
         val emptyStorage = FakeFeedTokenStorage(initial = null)
         val engine = MockEngine { respond("", HttpStatusCode.OK, headersOf()) }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        assertFailsWith<IllegalStateException> {
+        assertFailsWith<SessionExpiredException> {
             RavelryApiClient(httpClient, emptyStorage).getCurrentUser()
         }
     }
@@ -2352,6 +2352,7 @@ class RavelryApiClientTest {
     private fun uploadApiClient(
         uploadsJson: String = """{"uploads":{"file0":{"image_id":16}}}""",
         tokenStatus: HttpStatusCode = HttpStatusCode.OK,
+        tokenBody: String = """{"upload_token":"tok-abc"}""",
         uploadStatus: HttpStatusCode = HttpStatusCode.OK,
         attachmentStatus: HttpStatusCode = HttpStatusCode.OK,
         attachmentBody: String = """{"image_path":"/attached/yarnie/16.jpg"}""",
@@ -2361,7 +2362,7 @@ class RavelryApiClientTest {
             capture[request.url.encodedPath] = request
             when (request.url.encodedPath) {
                 "/upload/request_token.json" -> respond(
-                    """{"upload_token":"tok-abc"}""", tokenStatus,
+                    tokenBody, tokenStatus,
                     headersOf("Content-Type", ContentType.Application.Json.toString()),
                 )
                 "/upload/image.json" -> respond(
@@ -2466,17 +2467,38 @@ class RavelryApiClientTest {
     }
 
     @Test
-    fun `uploadForumImage turns a garbage create_attachment body into a readable error`() = runTest {
-        // authenticatedRequest passes non-401/403 error bodies through; the decode
-        // failure must not leak raw SerializationException text into the UI.
+    fun `uploadForumImage throws HttpException when create_attachment answers 500`() = runTest {
+        // A non-2xx status is a typed HttpException before any decode, so no raw
+        // SerializationException text reaches the UI.
         val client = uploadApiClient(
             attachmentStatus = HttpStatusCode.InternalServerError,
             attachmentBody = "<html>Server Error</html>",
         )
-        val e = assertFailsWith<IllegalStateException> {
+        val e = assertFailsWith<com.myhobbyislearning.fibersocial.auth.HttpException> {
             client.uploadForumImage("p.jpg", "image/jpeg", byteArrayOf(1))
         }
         assertTrue("Ravelry" in e.message.orEmpty(), "unexpected message: ${e.message}")
+    }
+
+    @Test
+    fun `uploadForumImage turns a garbage 2xx create_attachment body into a readable error`() = runTest {
+        // Fails if the getOrElse around the decode is removed: the raw SerializationException
+        // text would reach the composer instead.
+        val client = uploadApiClient(attachmentBody = "<html>Not JSON</html>")
+        val e = assertFailsWith<IllegalStateException> {
+            client.uploadForumImage("p.jpg", "image/jpeg", byteArrayOf(1))
+        }
+        assertEquals("Unexpected Ravelry response creating the attachment.", e.message)
+    }
+
+    @Test
+    fun `uploadForumImage turns a garbage 2xx upload_token body into a readable error`() = runTest {
+        // Fails if the upload_token decode guard is removed.
+        val client = uploadApiClient(tokenBody = "<html>Not JSON</html>")
+        val e = assertFailsWith<IllegalStateException> {
+            client.uploadForumImage("p.jpg", "image/jpeg", byteArrayOf(1))
+        }
+        assertEquals("Unexpected Ravelry response requesting an upload token.", e.message)
     }
 
     @Test

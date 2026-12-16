@@ -375,6 +375,7 @@ class TopicDetailViewModel(
      * @return Whether the marker actually advanced.
      */
     private suspend fun markReadBestEffort(topicId: Long, lastRead: Int): Boolean {
+        val session = sessionGeneration
         try {
             apiClient.markTopicRead(topicId, lastRead)
             return true
@@ -386,7 +387,8 @@ class TopicDetailViewModel(
             // detached coroutine, load()'s own catch no longer covers it (matches the
             // session-expiry handling in sendReply/deletePost/editPost).
             AppLog.d("markTopicRead($topicId) session expired")
-            sessionExpirySignal.signal()
+            // A request that outlives logout must not log out the next session.
+            if (session == sessionGeneration) sessionExpirySignal.signal()
         } catch (e: Exception) {
             AppLog.error("markTopicRead($topicId) failed", e)
         }
@@ -437,11 +439,15 @@ class TopicDetailViewModel(
      */
     private var reportRequestGeneration = 0
 
+    /** Bumped by [resetSession] only, so a detached request can tell that the user logged out. */
+    private var sessionGeneration = 0
+
     /**
      * Forgets the open topic and every composer state. Bumping both generations makes a
      * send, an edit, a delete or a report fetch that is still in flight drop its result.
      */
     override fun resetSession() {
+        sessionGeneration++
         topicGeneration++
         reportRequestGeneration++
         loadedTopicId = null
