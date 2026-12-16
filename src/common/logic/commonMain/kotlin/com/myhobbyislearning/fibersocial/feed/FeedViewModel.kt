@@ -148,6 +148,10 @@ class FeedViewModel(
     private val _drawerUnread = MutableStateFlow(DrawerUnread())
     private var drawerUnreadJob: Job? = null
 
+    // The in-flight refresh or group/Posts switch. A new switch cancels it, so a late result
+    // cannot overwrite the destination the user chose last (issue #537).
+    private var switchJob: Job? = null
+
     /**
      * Counts account resets ([resetSession]). Every job that outlives the call that started
      * it captures this when it starts and drops its result, and its store writes, when the
@@ -360,6 +364,9 @@ class FeedViewModel(
      */
     fun reset() {
         sessionGeneration++
+        switchJob?.cancel()
+        switchJob = null
+        switchFallback = null
         drawerUnreadJob?.cancel()
         drawerUnreadJob = null
         _state.value = FeedState.Loading
@@ -493,7 +500,7 @@ class FeedViewModel(
     fun refresh() {
         val current = _state.value as? FeedState.Loaded ?: return
         val generation = sessionGeneration
-        scope.launch {
+        switchJob = scope.launch {
             if (generation != sessionGeneration) return@launch
             AppLog.d("FeedViewModel.refresh()")
             _state.value = FeedState.Refreshing(current)
@@ -642,8 +649,29 @@ class FeedViewModel(
         }
     }
 
+    /** The feed to switch from: the loaded one, or the stale one under a fetch in flight. */
+    private fun switchableFeed(): FeedState.Loaded? = when (val s = _state.value) {
+        is FeedState.Loaded -> s
+        is FeedState.Refreshing -> s.stale
+        else -> null
+    }
+
     /**
-     * Shows [group]'s topics. No-ops if the feed is not in [FeedState.Loaded].
+     * The last real feed, kept while a group switch is in flight. The [FeedState.Refreshing]
+     * state of a switch holds a blank copy for the new selection, so a failed switch that
+     * was started from it must not fall back to that copy. Null when no switch is in flight.
+     */
+    private var switchFallback: FeedState.Loaded? = null
+
+    /** The feed to show again if the switch that starts now fails. */
+    private fun fallbackForSwitch(current: FeedState.Loaded): FeedState.Loaded =
+        if (_state.value is FeedState.Loaded) current else switchFallback ?: current
+
+    /**
+     * Shows [group]'s topics. While the feed is [FeedState.Refreshing] (a fetch is in
+     * flight), the switch cancels that fetch and starts from the stale feed, so the
+     * system Back action works at any time (issue #537). No-ops if the feed is
+     * [FeedState.Loading] or [FeedState.Error].
      */
     fun selectGroup(group: Group) {
         // Persisted BEFORE the not-Loaded no-op below (issue #381): the drawer tap has
@@ -652,8 +680,13 @@ class FeedViewModel(
         // saying Messages — the user just navigated out of it, and this group is where
         // the next launch should land.
         persistLastDestination(LastDestination.Group(group.id))
-        val current = _state.value as? FeedState.Loaded ?: return
+        val current = switchableFeed() ?: return
+        // A tap on the group that is already loading keeps the fetch in flight.
+        if (switchJob?.isActive == true && !current.myPosts && current.selectedGroup?.id == group.id) return
         AppLog.d("FeedViewModel.selectGroup(${group.name})")
+        val fallback = fallbackForSwitch(current)
+        switchFallback = fallback
+        switchJob?.cancel()
         // Opening a group is what clears its activity dot (issue #350 part 3).
         markGroupViewed(group)
         // Switch to the new group immediately (issue #214): show it selected in the chrome
@@ -672,7 +705,7 @@ class FeedViewModel(
             ),
         )
         val generation = sessionGeneration
-        scope.launch {
+        switchJob = scope.launch {
             val result = try {
                 val page = repository.getFeedItemsPage(group, page = 1)
                 AppLog.d("selectGroup loaded ${page.items.size} items")
@@ -683,16 +716,19 @@ class FeedViewModel(
                     items = page.items,
                     hasMore = page.hasMore,
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("selectGroup session expired")
                 sessionExpirySignal.signal()
-                current
+                fallback
             } catch (e: Exception) {
                 AppLog.error("selectGroup error", e)
-                current
+                fallback
             }
             if (generation != sessionGeneration) return@launch
+            switchFallback = null
             _state.value = result
         }
     }
@@ -701,8 +737,9 @@ class FeedViewModel(
      * Shows the cross-group "My Posts" feed — topics the user has posted in, across all
      * groups (the drawer item above the group list). Mirrors [selectGroup]'s
      * switch-immediately shape: chrome flips to My Posts on this frame with a loading
-     * content area, then the fetch fills it in. No-ops if the feed is not in
-     * [FeedState.Loaded] or My Posts is already showing.
+     * content area, then the fetch fills it in. Like [selectGroup], it cancels a fetch in
+     * flight. No-ops if the feed is [FeedState.Loading] or [FeedState.Error], or if My
+     * Posts is already showing or loading.
      */
     fun selectMyPosts() {
         // Persisted BEFORE both no-ops below (issue #381): tapping "Posts" while the
@@ -711,9 +748,12 @@ class FeedViewModel(
         // in both cases the drawer tap already dismissed Messages at the screen level,
         // so the user still navigated somewhere the next launch should reopen.
         persistLastDestination(LastDestination.MyPosts)
-        val current = _state.value as? FeedState.Loaded ?: return
+        val current = switchableFeed() ?: return
         if (current.myPosts) return
         AppLog.d("FeedViewModel.selectMyPosts()")
+        val fallback = fallbackForSwitch(current)
+        switchFallback = fallback
+        switchJob?.cancel()
         _state.value = FeedState.Refreshing(
             current.copy(
                 selectedGroup = null,
@@ -725,7 +765,7 @@ class FeedViewModel(
             ),
         )
         val generation = sessionGeneration
-        scope.launch {
+        switchJob = scope.launch {
             val result = try {
                 val page = repository.getMyPostsPage(current.groups, page = 1)
                 AppLog.d("selectMyPosts loaded ${page.items.size} items")
@@ -737,16 +777,19 @@ class FeedViewModel(
                     items = page.items,
                     hasMore = page.hasMore,
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("selectMyPosts session expired")
                 sessionExpirySignal.signal()
-                current
+                fallback
             } catch (e: Exception) {
                 AppLog.error("selectMyPosts error", e)
-                current
+                fallback
             }
             if (generation != sessionGeneration) return@launch
+            switchFallback = null
             _state.value = result
         }
     }
@@ -891,6 +934,8 @@ class FeedViewModel(
         AppLog.d("fetchFeed session expired — navigating to login")
         if (generation == sessionGeneration) sessionExpirySignal.signal()
         FeedState.Loading
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         AppLog.error("fetchFeed error", e)
         FeedState.Error(e.message ?: "Failed to load feed")

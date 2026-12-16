@@ -1683,6 +1683,22 @@ fun FeedScreen(
         showGroupSearch = true
     }
 
+    // Composed before CloseDrawerOnBack: the last-composed enabled handler takes Back, so an
+    // open drawer still closes first (issue #537).
+    val defaultGroup = groups.firstOrNull()
+    BackToDefaultDestination(
+        enabled = backGoesToDefault(
+            defaultGroupId = defaultGroup?.id,
+            selectedGroupId = loaded?.selectedGroup?.id,
+            showingMessages = showingMessages,
+            showingMyPosts = showingMyPosts,
+            drawerIdle = drawerState.isClosed && !drawerState.isAnimationRunning,
+        ),
+        onBack = {
+            showingMessages = false
+            defaultGroup?.let { viewModel.feed.selectGroup(it) }
+        },
+    )
     CloseDrawerOnBack(drawerState)
 
     val title = when {
@@ -3256,3 +3272,31 @@ internal fun CloseDrawerOnBack(drawerState: DrawerState) {
         scope.launch { drawerState.close() }
     }
 }
+
+/**
+ * Sends system back to the default destination (the first group in the drawer order)
+ * instead of letting it exit the app (issue #537). Pass `enabled = false` on the default
+ * destination itself, so Back exits there as before.
+ *
+ * Compose this BEFORE [CloseDrawerOnBack]: the last-composed enabled handler takes Back,
+ * so an open drawer closes first.
+ */
+@Composable
+internal fun BackToDefaultDestination(enabled: Boolean, onBack: () -> Unit) {
+    BackHandler(enabled = enabled, onBack = onBack)
+}
+
+/**
+ * Whether system Back goes to the default destination (issue #537). It does when a default
+ * group exists, the drawer is closed and not animating, and the screen shows Messages,
+ * Posts or a group other than the default one. On the default group it is `false`, so Back
+ * exits the app as before.
+ */
+internal fun backGoesToDefault(
+    defaultGroupId: Long?,
+    selectedGroupId: Long?,
+    showingMessages: Boolean,
+    showingMyPosts: Boolean,
+    drawerIdle: Boolean,
+): Boolean = defaultGroupId != null && drawerIdle &&
+    (showingMessages || showingMyPosts || selectedGroupId != defaultGroupId)
