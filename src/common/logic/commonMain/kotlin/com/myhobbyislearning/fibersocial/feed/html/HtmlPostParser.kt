@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed.html
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
 import com.fleeksoft.ksoup.nodes.Node
@@ -183,7 +184,7 @@ object HtmlPostParser {
             else -> {
                 // Once per parse of an affected post (parses are remember-cached by
                 // callers); flags Ravelry renderer drift worth adding support for.
-                println("FiberSocial: HtmlPostParser unwrapping unknown inline tag <$tag>")
+                AppLog.d("HtmlPostParser unwrapping unknown inline tag <$tag>")
                 parseInlineChildren(node)
             }
         }

@@ -1820,8 +1820,9 @@ class RavelryApiClient(
             block()
         } catch (e: ForbiddenException) {
             // ForbiddenException carries only a message, so replacing it drops the path
-            // the generic text named. Log it rather than lose it — that path is what tells
-            // a bug report whether create or reply was refused.
+            // the generic text named. A debug build logs that message, so a bug report from
+            // one shows whether create or reply was refused. A release build logs only the
+            // exception class, so the path is not kept there.
             AppLog.error("messaging forbidden", e)
             throw ForbiddenException(messagingForbiddenMessage())
         }
