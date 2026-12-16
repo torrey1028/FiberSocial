@@ -1437,6 +1437,9 @@ class RavelryApiClient(
         authenticityMutex.withLock { cachedAuthenticityToken = null }
     }
 
+    /** Forgets the scraped CSRF token. Call when the account logs out. */
+    suspend fun clearSessionCache() = invalidateAuthenticityToken()
+
     /**
      * Reads the session-stable CSRF token Ravelry embeds on every page as
      * `<meta name="authenticity-token" content="...">`, cached per client so repeated

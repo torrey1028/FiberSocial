@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.projects
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
@@ -108,7 +109,7 @@ sealed class ProjectPickerState {
 class ProjectPhotoPickerViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<ProjectPickerState>(ProjectPickerState.Hidden)
     private val sessionExpirySignal = SessionExpirySignal()
 
@@ -201,6 +202,11 @@ class ProjectPhotoPickerViewModel(
     fun dismiss() {
         generation++
         _state.value = ProjectPickerState.Hidden
+    }
+
+    override fun resetSession() {
+        dismiss()
+        sessionExpirySignal.drain()
     }
 
     /**

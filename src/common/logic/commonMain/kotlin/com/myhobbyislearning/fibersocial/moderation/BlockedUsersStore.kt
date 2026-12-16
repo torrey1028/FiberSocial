@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.moderation
 
+import com.myhobbyislearning.fibersocial.auth.AccountDataStore
 import com.myhobbyislearning.fibersocial.storage.JsonKeyValueEntry
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,7 +69,7 @@ fun BlockedUsersStore.isBlocked(username: String?): Boolean =
     blockedUsernames.value.containsUsername(username)
 
 /** [BlockedUsersStore] backed by a [KeyValueStore]. */
-class KeyValueBlockedUsersStore(store: KeyValueStore) : BlockedUsersStore {
+class KeyValueBlockedUsersStore(store: KeyValueStore) : BlockedUsersStore, AccountDataStore {
     private val entry = JsonKeyValueEntry(store, KEY, SetSerializer(String.serializer()))
     private val _blockedUsernames = MutableStateFlow<Set<String>>(emptySet())
     override val blockedUsernames: StateFlow<Set<String>> = _blockedUsernames.asStateFlow()
@@ -76,6 +77,13 @@ class KeyValueBlockedUsersStore(store: KeyValueStore) : BlockedUsersStore {
     override suspend fun load() {
         mutex.withLock {
             _blockedUsernames.value = entry.load() ?: emptySet()
+        }
+    }
+
+    override suspend fun clearAccountData() {
+        mutex.withLock {
+            _blockedUsernames.value = emptySet()
+            entry.clear()
         }
     }
 

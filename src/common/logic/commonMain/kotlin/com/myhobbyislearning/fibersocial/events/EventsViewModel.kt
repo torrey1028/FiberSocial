@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
@@ -54,7 +55,7 @@ sealed class EventsState {
 class EventsViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<EventsState>(EventsState.Loading)
     private val sessionExpirySignal = SessionExpirySignal()
 
@@ -96,6 +97,12 @@ class EventsViewModel(
                 EventsState.Error(e.message ?: "Couldn't load events")
             }
         }
+    }
+
+    /** Drops the loaded events. A load still in flight is ignored only until it lands. */
+    override fun resetSession() {
+        sessionExpirySignal.drain()
+        _state.value = EventsState.Loading
     }
 
     /**

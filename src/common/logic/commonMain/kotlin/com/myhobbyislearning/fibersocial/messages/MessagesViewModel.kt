@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
+
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
@@ -171,7 +173,7 @@ class MessagesViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<MessagesState>(MessagesState.Loading)
     private val _openThread = MutableStateFlow<OpenThreadState?>(null)
     private val _recipientSearch = MutableStateFlow<RecipientSearchState>(RecipientSearchState.Idle)
@@ -415,6 +417,28 @@ class MessagesViewModel(
             markThreadRead(thread, onMarkedRead)
             backfillBodies(rootId)
         }
+    }
+
+    /**
+     * Drops every message of the previous account: the list, the open thread, the compose
+     * state and the cached paging cursors. Cancels the loads that are still running.
+     */
+    override fun resetSession() {
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
+        searchJob?.cancel()
+        loadJob = null
+        loadMoreJob = null
+        searchJob = null
+        currentUsername = ""
+        accumulated = emptyList()
+        cursors = freshCursors()
+        pagingBlocked = false
+        _state.value = MessagesState.Loading
+        _openThread.value = null
+        _recipientSearch.value = RecipientSearchState.Idle
+        _sendState.value = SendMessageState.Idle
+        sessionExpirySignal.drain()
     }
 
     /** Returns to the conversation list. In-flight mark-read work continues — see [openThread]. */

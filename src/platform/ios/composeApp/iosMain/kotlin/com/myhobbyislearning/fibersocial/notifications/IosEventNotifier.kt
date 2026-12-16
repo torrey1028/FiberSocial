@@ -269,6 +269,12 @@ class IosEventNotifier(
         center.removePendingNotificationRequestsWithIdentifiers(listOf(reminder.identifier))
     }
 
+    /** Removes every pending request and every delivered notification of the app. */
+    fun removeAllNotifications() {
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+    }
+
     private val ScheduledReminder.identifier: String
         get() = "reminder/$eventPermalink/$kind/$fireAtEpochMs"
 }

@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.auth.AccountDataStore
 import com.myhobbyislearning.fibersocial.storage.JsonKeyValueEntry
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,12 +15,14 @@ import kotlinx.serialization.builtins.serializer
  * [NotificationStateStore] backed by a [KeyValueStore]. Plain (non-secure) storage is
  * fine here — the state is a list of public event permalinks and reminder times.
  */
-class KeyValueNotificationStateStore(store: KeyValueStore) : NotificationStateStore {
+class KeyValueNotificationStateStore(store: KeyValueStore) : NotificationStateStore, AccountDataStore {
     private val entry = JsonKeyValueEntry(store, KEY, NotificationState.serializer())
 
     override suspend fun load(): NotificationState? = entry.load()
 
     override suspend fun save(state: NotificationState) = entry.save(state)
+
+    override suspend fun clearAccountData() = entry.clear()
 
     private companion object {
         const val KEY = "state"
@@ -43,12 +46,14 @@ class KeyValueNotificationSettingsStore(store: KeyValueStore) : NotificationSett
  * [MutedTopicsStore] backed by a [KeyValueStore]. Shares the notification-state store
  * (a distinct [KEY] within it), so no new per-platform prefs/suite name is needed.
  */
-class KeyValueMutedTopicsStore(store: KeyValueStore) : MutedTopicsStore {
+class KeyValueMutedTopicsStore(store: KeyValueStore) : MutedTopicsStore, AccountDataStore {
     private val entry = JsonKeyValueEntry(store, KEY, SetSerializer(Long.serializer()))
 
     override suspend fun load(): Set<Long> = entry.load() ?: emptySet()
 
     override suspend fun save(mutedTopicIds: Set<Long>) = entry.save(mutedTopicIds)
+
+    override suspend fun clearAccountData() = mutex.withLock { entry.clear() }
 
     // Process-wide (not per-instance): the UI and the background sync each construct
     // their own KeyValueMutedTopicsStore, so an instance-level lock wouldn't serialize
@@ -70,13 +75,20 @@ class KeyValueMutedTopicsStore(store: KeyValueStore) : MutedTopicsStore {
  * [SubscribedGroupsStore] backed by a [KeyValueStore]. Shares the notification-state store
  * (a distinct [KEY] within it), same as [KeyValueMutedTopicsStore].
  */
-class KeyValueSubscribedGroupsStore(store: KeyValueStore) : SubscribedGroupsStore {
+class KeyValueSubscribedGroupsStore(store: KeyValueStore) : SubscribedGroupsStore, AccountDataStore {
     private val entry = JsonKeyValueEntry(store, KEY, SetSerializer(Long.serializer()))
     private val _subscribedGroupIds = MutableStateFlow<Set<Long>>(emptySet())
     override val subscribedGroupIds: StateFlow<Set<Long>> = _subscribedGroupIds.asStateFlow()
 
     override suspend fun load() {
         mutex.withLock { _subscribedGroupIds.value = entry.load() ?: emptySet() }
+    }
+
+    override suspend fun clearAccountData() {
+        mutex.withLock {
+            _subscribedGroupIds.value = emptySet()
+            entry.clear()
+        }
     }
 
     override suspend fun setSubscribed(groupId: Long, subscribed: Boolean) = mutate { current ->

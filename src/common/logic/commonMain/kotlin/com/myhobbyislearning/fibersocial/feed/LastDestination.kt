@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.AccountDataStore
 import com.myhobbyislearning.fibersocial.storage.JsonKeyValueEntry
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import kotlinx.serialization.SerialName
@@ -49,12 +50,14 @@ interface LastDestinationStore {
  * OR corrupt stored data, which is exactly the "fall back to the first group" behaviour
  * the callers want for free.
  */
-class KeyValueLastDestinationStore(store: KeyValueStore) : LastDestinationStore {
+class KeyValueLastDestinationStore(store: KeyValueStore) : LastDestinationStore, AccountDataStore {
     private val entry = JsonKeyValueEntry(store, KEY, LastDestination.serializer())
 
     override suspend fun load(): LastDestination? = entry.load()
 
     override suspend fun save(destination: LastDestination) = entry.save(destination)
+
+    override suspend fun clearAccountData() = entry.clear()
 
     private companion object {
         const val KEY = "last_destination"

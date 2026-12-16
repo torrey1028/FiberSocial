@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
@@ -64,7 +65,7 @@ class NewEventViewModel(
     private val scope: CoroutineScope,
     private val notificationStateStore: NotificationStateStore? = null,
     private val nowEpochMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<NewEventState>(NewEventState.Loading)
     private val sessionExpirySignal = SessionExpirySignal()
 
@@ -189,6 +190,14 @@ class NewEventViewModel(
      * or [NewEventState.LoadError] flash. No-op mid-send — the in-flight result still
      * needs somewhere to land.
      */
+    /** Unlike [reset], also drops a send that is still in flight, and the state cache. */
+    override fun resetSession() {
+        sessionExpirySignal.drain()
+        _state.value = NewEventState.Loading
+        _states.value = emptyList()
+        stateCache.clear()
+    }
+
     fun reset() {
         val current = _state.value
         if (current is NewEventState.Ready && current.sending) return

@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
@@ -46,7 +47,7 @@ sealed class NewTopicState {
 class NewTopicViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<NewTopicState>(NewTopicState.Idle)
     private val sessionExpirySignal = SessionExpirySignal()
 
@@ -98,6 +99,12 @@ class NewTopicViewModel(
      */
     fun reset() {
         if (_state.value !is NewTopicState.Sending) _state.value = NewTopicState.Idle
+    }
+
+    /** Unlike [reset], also drops a send that is still in flight: its account is gone. */
+    override fun resetSession() {
+        sessionExpirySignal.drain()
+        _state.value = NewTopicState.Idle
     }
 
     companion object {

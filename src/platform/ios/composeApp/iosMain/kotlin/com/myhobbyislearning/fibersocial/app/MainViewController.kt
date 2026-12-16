@@ -263,12 +263,12 @@ private fun IosApp(authModel: IosAuthModel, feedModel: IosFeedModel) {
                     // there's no LoginScreen flash (same as MainActivity).
                     LaunchedEffect(feedModel) {
                         feedModel.sessionExpired.collect {
-                            // Dismiss the ViewModel-held overlays so they can't
-                            // survive re-login into a different account's session.
-                            feedModel.projectPage.dismiss()
-                            feedModel.userProfile.dismiss()
-                            showWebView = true
-                            authModel.auth.logout()
+                            // The same reset as an explicit logout: nothing of this
+                            // account may survive re-login into another one.
+                            feedModel.endSession {
+                                showWebView = true
+                                authModel.auth.logout()
+                            }
                         }
                     }
                     val pendingDeepLink by deepLink.collectAsState()
@@ -282,11 +282,8 @@ private fun IosApp(authModel: IosAuthModel, feedModel: IosFeedModel) {
                             viewModel = feedModel,
                             // Reset first: the models outlive the session, and a
                             // different account logging in next must not see this
-                            // one's feed.
-                            onLogout = {
-                                feedModel.reset()
-                                authModel.auth.logout()
-                            },
+                            // one's data.
+                            onLogout = { feedModel.endSession { authModel.auth.logout() } },
                             deepLink = pendingDeepLink,
                             onDeepLinkConsumed = { deepLink.value = null },
                             themeMode = themeMode,

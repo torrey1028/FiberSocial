@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feedback
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
@@ -58,7 +59,7 @@ sealed class FeedbackState {
 class FeedbackViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<FeedbackState>(FeedbackState.Idle)
     private val sessionExpirySignal = SessionExpirySignal()
 
@@ -115,6 +116,12 @@ class FeedbackViewModel(
      */
     fun reset() {
         if (_state.value !is FeedbackState.Sending) _state.value = FeedbackState.Idle
+    }
+
+    /** Unlike [reset], also drops a send that is still in flight: its account is gone. */
+    override fun resetSession() {
+        sessionExpirySignal.drain()
+        _state.value = FeedbackState.Idle
     }
 }
 

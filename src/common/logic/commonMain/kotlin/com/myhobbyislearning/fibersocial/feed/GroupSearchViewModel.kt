@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
@@ -70,7 +71,7 @@ class GroupSearchViewModel(
     private val scope: CoroutineScope,
     private val sessionExpirySignal: SessionExpirySignal = SessionExpirySignal(),
     private val onGroupsChanged: suspend () -> Unit = {},
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<GroupSearchState>(GroupSearchState.Loading)
 
     /** Observable browser state. */
@@ -224,6 +225,18 @@ class GroupSearchViewModel(
 
     /** Dismisses the join error surfaced by [joinError]. */
     fun dismissJoinError() {
+        _joinError.value = null
+    }
+
+    /** Cancels the search and returns to the not-yet-started state. */
+    override fun resetSession() {
+        sessionExpirySignal.drain()
+        searchJob?.cancel()
+        searchJob = null
+        _state.value = GroupSearchState.Loading
+        _query.value = ""
+        _joiningPermalink.value = null
+        _joinedPermalinks.value = emptySet()
         _joinError.value = null
     }
 

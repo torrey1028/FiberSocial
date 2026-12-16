@@ -1,6 +1,13 @@
 package com.myhobbyislearning.fibersocial.app
 
 import com.myhobbyislearning.fibersocial.auth.AuthViewModel
+import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_STORE_NAME
+import com.myhobbyislearning.fibersocial.notifications.KeyValueSubscribedGroupsStore
+import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
+import com.myhobbyislearning.fibersocial.notifications.IosSessionPlatform
+import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
+import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.auth.SessionResetter
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.auth.RavelryAuthManager
 import com.myhobbyislearning.fibersocial.debug.DebugLog
@@ -103,7 +110,7 @@ class IosAuthModel(scope: CoroutineScope) {
  * iOS counterpart of `FeedAndroidViewModel`: the [FeedScreenModel] bundle over the
  * common ViewModels, with iOS stores behind them.
  */
-class IosFeedModel(scope: CoroutineScope) : FeedScreenModel {
+class IosFeedModel(private val scope: CoroutineScope) : FeedScreenModel {
 
     private val httpClient = ravelryHttpClient()
     internal val tokenStorage = KeyValueTokenStorage(KeychainKeyValueStore(AUTH_STORE_NAME))
@@ -221,13 +228,44 @@ class IosFeedModel(scope: CoroutineScope) : FeedScreenModel {
 
     fun load() = feed.load()
 
-    fun reset() {
-        feed.reset()
-        // Dismiss the model-held project page too: this model lives for the whole process
-        // (never recreated), so without this a re-logged-in (possibly different) user would
-        // see the previous session's project page over their feed. Mirrors Android's reset().
-        projectPage.dismiss()
+    /**
+     * Ends the session: clears everything that belongs to the account. The explicit logout
+     * and the session expiry both call this, so neither one can leave data behind (same as
+     * Android). [afterReset] runs when every step has finished, also when a step failed; it
+     * updates the UI state (`AuthViewModel.logout`).
+     */
+    fun endSession(afterReset: () -> Unit) {
+        scope.launch {
+            try {
+                sessionResetter.resetSession()
+            } catch (e: Exception) {
+                AppLog.error("ending the session failed", e)
+            } finally {
+                afterReset()
+            }
+        }
     }
+
+    private val sessionResetter = SessionResetter(
+        authRepository = authRepository,
+        viewModels = listOf(
+            feed, groupSearch, groupPreview, topicDetail, newTopic, newTopicImage, replyImage,
+            projectPicker, projectPage, userProfile, feedback, feedbackImage, events, messages,
+            newEvent, eventDetail,
+        ),
+        accountStores = listOf(
+            KeyValueNotificationStateStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
+            KeyValueMutedTopicsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
+            KeyValueSubscribedGroupsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
+            KeyValueBlockedUsersStore(NsUserDefaultsKeyValueStore(BLOCKED_USERS_STORE_NAME)),
+            KeyValueLastDestinationStore(NsUserDefaultsKeyValueStore(LAST_DESTINATION_STORE_NAME)),
+            KeyValueGroupOrderStore(NsUserDefaultsKeyValueStore(GROUP_ORDER_STORE_NAME)),
+            KeyValueGroupLastViewedStore(NsUserDefaultsKeyValueStore(GROUP_LAST_VIEWED_STORE_NAME)),
+        ),
+        notificationState = KeyValueNotificationStateStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
+        platform = IosSessionPlatform(),
+        clearApiCache = { apiClient.clearSessionCache() },
+    )
 
     override suspend fun ravelrySessionCookie(): String? = tokenStorage.load()?.sessionCookie
 

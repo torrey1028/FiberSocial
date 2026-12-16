@@ -5,6 +5,13 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.myhobbyislearning.fibersocial.BuildConfig
+import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_PREFS_NAME
+import com.myhobbyislearning.fibersocial.notifications.KeyValueSubscribedGroupsStore
+import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
+import com.myhobbyislearning.fibersocial.notifications.AndroidSessionPlatform
+import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
+import com.myhobbyislearning.fibersocial.auth.SessionResetter
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.events.EventDetailViewModel
 import com.myhobbyislearning.fibersocial.events.EventsViewModel
@@ -145,13 +152,48 @@ class FeedAndroidViewModel(app: Application) : AndroidViewModel(app), FeedScreen
 
     fun load() = feed.load()
 
-    fun reset() {
-        feed.reset()
-        // Dismiss the ViewModel-held project page too: it survives across logout/re-login
-        // on the reused ViewModel, so without this a re-logged-in (possibly different)
-        // user would see the previous session's project page over their feed.
-        projectPage.dismiss()
+    /**
+     * Ends the session: clears everything that belongs to the account. The explicit logout
+     * and the session expiry both call this, so neither one can leave data behind.
+     *
+     * Runs in the scope of this view model, not in the scope of a screen: the screen leaves
+     * the composition as soon as the auth state changes. [afterReset] runs when every step
+     * has finished, also when a step failed; it updates the UI state (`AuthViewModel.logout`).
+     */
+    fun endSession(afterReset: () -> Unit) {
+        viewModelScope.launch {
+            try {
+                sessionResetter.resetSession()
+            } catch (e: Exception) {
+                AppLog.error("ending the session failed", e)
+            } finally {
+                afterReset()
+            }
+        }
     }
+
+    private val sessionResetter = SessionResetter(
+        authRepository = authRepository,
+        viewModels = listOf(
+            feed, groupSearch, groupPreview, topicDetail, newTopic, newTopicImage, replyImage,
+            projectPicker, projectPage, userProfile, feedback, feedbackImage, events, messages,
+            newEvent, eventDetail,
+        ),
+        // A fresh instance per store is fine: they all share the persisted data, and the
+        // instances in the UI tree leave the composition together with the session.
+        accountStores = listOf(
+            KeyValueNotificationStateStore(plainKeyValueStore(app, NOTIFICATION_STATE_PREFS_NAME)),
+            KeyValueMutedTopicsStore(plainKeyValueStore(app, NOTIFICATION_STATE_PREFS_NAME)),
+            KeyValueSubscribedGroupsStore(plainKeyValueStore(app, NOTIFICATION_STATE_PREFS_NAME)),
+            KeyValueBlockedUsersStore(plainKeyValueStore(app, BLOCKED_USERS_PREFS_NAME)),
+            KeyValueLastDestinationStore(plainKeyValueStore(app, LAST_DESTINATION_PREFS_NAME)),
+            AndroidGroupOrderStore(app),
+            AndroidGroupLastViewedStore(app),
+        ),
+        notificationState = KeyValueNotificationStateStore(plainKeyValueStore(app, NOTIFICATION_STATE_PREFS_NAME)),
+        platform = AndroidSessionPlatform(app),
+        clearApiCache = { apiClient.clearSessionCache() },
+    )
 
     override suspend fun ravelrySessionCookie(): String? = tokenStorage.load()?.sessionCookie
 

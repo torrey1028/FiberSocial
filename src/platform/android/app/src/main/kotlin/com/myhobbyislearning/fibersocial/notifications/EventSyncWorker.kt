@@ -132,6 +132,13 @@ class EventSyncWorker(
             println("FiberSocial: EventSyncWorker scheduled every ${hours}h ($cadence)")
         }
 
+        /** Cancels the periodic sync and any one-time sync, queued or running. */
+        fun cancelAll(context: Context) {
+            val manager = WorkManager.getInstance(context)
+            manager.cancelUniqueWork(UNIQUE_WORK_NAME)
+            manager.cancelUniqueWork(UNIQUE_ONCE_WORK_NAME)
+        }
+
         /** Runs one sync immediately; used by the debug panel. */
         fun runOnce(context: Context) {
             // Same network constraint as the periodic work: offline, an unconstrained

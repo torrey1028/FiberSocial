@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.projects
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
@@ -141,7 +142,7 @@ sealed class CommentPostState {
 class ProjectPageViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<ProjectPageState>(ProjectPageState.Hidden)
     private val _pattern = MutableStateFlow<PatternInfo?>(null)
     private val _commentsState = MutableStateFlow<ProjectCommentsState>(ProjectCommentsState.Loading)
@@ -351,6 +352,15 @@ class ProjectPageViewModel(
     fun dismiss() {
         generation++
         _state.value = ProjectPageState.Hidden
+    }
+
+    override fun resetSession() {
+        sessionExpirySignal.drain()
+        dismiss()
+        _pattern.value = null
+        _commentsState.value = ProjectCommentsState.Loading
+        _postState.value = CommentPostState.Idle
+        deletingIds.clear()
     }
 
     companion object {

@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.AccountDataStore
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.serialization.encodeToString
@@ -11,7 +12,7 @@ private val json = Json { ignoreUnknownKeys = true }
  * SharedPreferences-backed [GroupOrderStore]. Plain (not encrypted) prefs: the order is
  * a list of public group IDs — nothing sensitive.
  */
-class AndroidGroupOrderStore(private val prefs: SharedPreferences) : GroupOrderStore {
+class AndroidGroupOrderStore(private val prefs: SharedPreferences) : GroupOrderStore, AccountDataStore {
 
     constructor(context: Context) :
         this(context.getSharedPreferences("group_order", Context.MODE_PRIVATE))
@@ -23,6 +24,10 @@ class AndroidGroupOrderStore(private val prefs: SharedPreferences) : GroupOrderS
 
     override suspend fun save(order: List<Long>) {
         prefs.edit().putString(KEY, json.encodeToString(order)).apply()
+    }
+
+    override suspend fun clearAccountData() {
+        prefs.edit().remove(KEY).apply()
     }
 
     private companion object {

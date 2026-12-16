@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
@@ -108,7 +109,7 @@ class FeedViewModel(
     private val groupLastViewedStore: GroupLastViewedStore,
     private val lastDestinationStore: LastDestinationStore? = null,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<FeedState>(FeedState.Loading)
     private val sessionExpirySignal = SessionExpirySignal()
 
@@ -319,7 +320,23 @@ class FeedViewModel(
      * profile row before its own load() lands.
      */
     fun reset() {
+        drawerUnreadJob?.cancel()
+        drawerUnreadJob = null
         _state.value = FeedState.Loading
+        _joinState.value = JoinState.Idle
+        _leavingGroupId.value = null
+        _leaveError.value = null
+        _drawerUnread.value = DrawerUnread()
+        // Per-account in-memory caches: the next account must reload its own last-viewed
+        // map and may restore its own last destination.
+        groupLastViewed = null
+        forumsViewedDuringRefresh = emptySet()
+        lastDestinationRestored = false
+    }
+
+    override fun resetSession() {
+        reset()
+        sessionExpirySignal.drain()
     }
 
     fun load() {

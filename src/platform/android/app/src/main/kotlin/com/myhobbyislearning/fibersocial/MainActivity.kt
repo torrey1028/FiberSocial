@@ -261,12 +261,12 @@ class MainActivity : ComponentActivity() {
                             // LoginScreen flash between the state change and the WebView appearing.
                             LaunchedEffect(feedVm) {
                                 feedVm.sessionExpired.collect {
-                                    // Dismiss the ViewModel-held overlays so they can't
-                                    // survive re-login into a different account's session.
-                                    feedVm.projectPage.dismiss()
-                                    feedVm.userProfile.dismiss()
-                                    showWebView = true
-                                    authVm.auth.logout()
+                                    // The same reset as an explicit logout: nothing of this
+                                    // account may survive re-login into another one.
+                                    feedVm.endSession {
+                                        showWebView = true
+                                        authVm.auth.logout()
+                                    }
                                 }
                             }
                             val pendingDeepLink by deepLink.collectAsState()
@@ -279,11 +279,8 @@ class MainActivity : ComponentActivity() {
                             FeedScreen(
                                 viewModel = feedVm,
                                 // Reset first: the ViewModel outlives the session, and a
-                                // different account logging in next must not see this one's feed.
-                                onLogout = {
-                                    feedVm.reset()
-                                    authVm.auth.logout()
-                                },
+                                // different account logging in next must not see this one's data.
+                                onLogout = { feedVm.endSession { authVm.auth.logout() } },
                                 deepLink = pendingDeepLink,
                                 onDeepLinkConsumed = { deepLink.value = null },
                                 themeMode = themeMode,
