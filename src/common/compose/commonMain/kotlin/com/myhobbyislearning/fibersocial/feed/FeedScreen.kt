@@ -1684,8 +1684,13 @@ fun FeedScreen(
     // open drawer still closes first (issue #537).
     val defaultGroup = groups.firstOrNull()
     BackToDefaultDestination(
-        enabled = defaultGroup != null && drawerState.isClosed && !drawerState.isAnimationRunning &&
-            (showingMessages || showingMyPosts || loaded?.selectedGroup?.id != defaultGroup.id),
+        enabled = backGoesToDefault(
+            defaultGroupId = defaultGroup?.id,
+            selectedGroupId = loaded?.selectedGroup?.id,
+            showingMessages = showingMessages,
+            showingMyPosts = showingMyPosts,
+            drawerIdle = drawerState.isClosed && !drawerState.isAnimationRunning,
+        ),
         onBack = {
             showingMessages = false
             defaultGroup?.let { viewModel.feed.selectGroup(it) }
@@ -3277,3 +3282,18 @@ internal fun CloseDrawerOnBack(drawerState: DrawerState) {
 internal fun BackToDefaultDestination(enabled: Boolean, onBack: () -> Unit) {
     BackHandler(enabled = enabled, onBack = onBack)
 }
+
+/**
+ * Whether system Back goes to the default destination (issue #537). It does when a default
+ * group exists, the drawer is closed and not animating, and the screen shows Messages,
+ * Posts or a group other than the default one. On the default group it is `false`, so Back
+ * exits the app as before.
+ */
+internal fun backGoesToDefault(
+    defaultGroupId: Long?,
+    selectedGroupId: Long?,
+    showingMessages: Boolean,
+    showingMyPosts: Boolean,
+    drawerIdle: Boolean,
+): Boolean = defaultGroupId != null && drawerIdle &&
+    (showingMessages || showingMyPosts || selectedGroupId != defaultGroupId)

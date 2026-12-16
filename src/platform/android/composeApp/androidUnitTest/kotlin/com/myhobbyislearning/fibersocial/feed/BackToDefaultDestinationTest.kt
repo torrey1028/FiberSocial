@@ -22,8 +22,9 @@ class BackToDefaultDestinationTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val groups = listOf("first", "second")
+    private val groupIds = mapOf("first" to 1L, "second" to 2L)
 
-    /** Mirrors the FeedScreen wiring: this handler first, the drawer handler after it. */
+    /** The FeedScreen wiring: the real `backGoesToDefault` rule, this handler first, the drawer handler after it. */
     private fun show(
         drawerState: DrawerState = DrawerState(DrawerValue.Closed),
         initialGroup: String? = "second",
@@ -37,8 +38,13 @@ class BackToDefaultDestinationTest {
         compose.setContent {
             val default = groupList.firstOrNull()
             BackToDefaultDestination(
-                enabled = default != null && drawerState.isClosed &&
-                    (messages || posts || group != default),
+                enabled = backGoesToDefault(
+                    defaultGroupId = default?.let { groupIds.getValue(it) },
+                    selectedGroupId = group?.let { groupIds.getValue(it) },
+                    showingMessages = messages,
+                    showingMyPosts = posts,
+                    drawerIdle = drawerState.isClosed && !drawerState.isAnimationRunning,
+                ),
                 onBack = {
                     messages = false
                     posts = false
@@ -101,5 +107,23 @@ class BackToDefaultDestinationTest {
         show(initialGroup = null, showPosts = true, groupList = emptyList())
         pressBack()
         compose.runOnIdle { assertTrue(compose.activity.isFinishing) }
+    }
+
+    @Test
+    fun `rule is off on the default group and on when anything else shows`() {
+        assertFalse(backGoesToDefault(1L, 1L, false, false, true))
+        assertTrue(backGoesToDefault(1L, 2L, false, false, true))
+        assertTrue(backGoesToDefault(1L, 1L, true, false, true))
+        assertTrue(backGoesToDefault(1L, null, false, true, true))
+    }
+
+    @Test
+    fun `rule is off without a default group`() {
+        assertFalse(backGoesToDefault(null, null, false, true, true))
+    }
+
+    @Test
+    fun `rule is off while the drawer is open or animating`() {
+        assertFalse(backGoesToDefault(1L, 2L, false, false, false))
     }
 }
