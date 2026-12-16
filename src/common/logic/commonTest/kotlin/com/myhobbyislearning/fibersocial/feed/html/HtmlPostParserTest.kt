@@ -25,7 +25,7 @@ class HtmlPostParserGoldenTest {
         val kinds = doc.blocks.map { it::class.simpleName }
         assertEquals(
             listOf(
-                "Paragraph", // hope this helps…
+                "Paragraph", // welcome aboard…
                 "Paragraph", // Sets in the website UI…
                 "BulletList", // tag_names / Collection
                 "Paragraph", // Favourites (bookmarks)…
@@ -33,7 +33,7 @@ class HtmlPostParserGoldenTest {
                 "Table",
                 "Paragraph", // Library and Queue accept tags…
                 "Heading", // Examples in pseudo code
-                "Paragraph", // Let me know which language…
+                "Paragraph", // Tell me which language…
                 "CodeBlock",
             ),
             kinds,
@@ -52,15 +52,15 @@ class HtmlPostParserGoldenTest {
         val first = assertIs<PostBlock.Paragraph>(doc.blocks[0])
         assertEquals(2, first.content.count { it is Inline.HardBreak })
         val text = first.content.plainText()
-        assertTrue(text.startsWith("hope this helps -- do you create a web app, or a mobile app ?"))
-        assertTrue(text.contains("\nor what are you trying to do ?"))
+        assertTrue(text.startsWith("welcome aboard -- do you write a script, or a desktop tool ?"))
+        assertTrue(text.contains("\nor what are you trying to build ?"))
     }
 
     @Test
     fun `whitespace runs collapse to single spaces`() {
         val first = assertIs<PostBlock.Paragraph>(doc.blocks[0])
-        // Source HTML reads "on the website  in the top right corner" (two spaces).
-        assertTrue(first.content.plainText().contains("on the website in the top right corner"))
+        // Source HTML reads "on the sample site  in the top right corner" (two spaces).
+        assertTrue(first.content.plainText().contains("on the sample site in the top right corner"))
     }
 
     @Test
@@ -184,9 +184,9 @@ class HtmlPostParserInlineTest {
     @Test
     fun `site-relative image sources resolve against the ravelry origin`() {
         // Ravelry emits post photos as /attached/... paths (live capture, issue #102).
-        val content = singleParagraph("""<p><img src="/attached/courtneyshannon/23807567" alt="shawl"></p>""")
+        val content = singleParagraph("""<p><img src="/attached/sampleknitter/23807567" alt="shawl"></p>""")
         assertEquals(
-            "https://www.ravelry.com/attached/courtneyshannon/23807567",
+            "https://www.ravelry.com/attached/sampleknitter/23807567",
             assertIs<Inline.Image>(content.single()).url,
         )
     }
@@ -497,5 +497,52 @@ class HtmlPostParserBlockTest {
     @Test
     fun `empty paragraphs are dropped`() {
         assertTrue(HtmlPostParser.parse("<p> </p>").blocks.isEmpty())
+    }
+}
+
+/** Image scheme allow-list (PAR-F7, issue #579): only https images reach the loader. */
+class HtmlPostParserImageSchemeTest {
+    private fun imageUrls(src: String): List<String> =
+        HtmlPostParser.parse("""<p>a <img src="$src" alt="x"> b</p>""").blocks
+            .filterIsInstance<PostBlock.Paragraph>()
+            .flatMap { it.content }
+            .filterIsInstance<Inline.Image>()
+            .map { it.url }
+
+    @Test
+    fun `https sources are kept`() =
+        assertEquals(listOf("https://images.example/a.jpg"), imageUrls("https://images.example/a.jpg"))
+
+    @Test
+    fun `http sources are upgraded to https`() {
+        assertEquals(listOf("https://images.example/a.jpg"), imageUrls("http://images.example/a.jpg"))
+        assertEquals(listOf("https://images.example/a.jpg"), imageUrls("HTTP://images.example/a.jpg"))
+        assertEquals(listOf("https://images.example/a.jpg"), imageUrls("HTTPS://images.example/a.jpg"))
+    }
+
+    @Test
+    fun `protocol-relative and site-relative sources resolve to https`() {
+        assertEquals(listOf("https://images.example/a.jpg"), imageUrls("//images.example/a.jpg"))
+        assertEquals(listOf("https://www.ravelry.com/attached/u/1"), imageUrls("/attached/u/1"))
+    }
+
+    @Test
+    fun `other schemes and bare paths are dropped`() {
+        listOf(
+            "file:///etc/passwd",
+            "content://media/external/images/1",
+            "data:image/png;base64,AAAA",
+            "javascript:alert(1)",
+            "ftp://images.example/a.jpg",
+            "picture.jpg",
+            "",
+        ).forEach { src -> assertEquals(emptyList(), imageUrls(src), "src=$src") }
+    }
+
+    @Test
+    fun `a dropped image leaves the surrounding text`() {
+        val doc = HtmlPostParser.parse("""<p>a <img src="file:///x" alt="x"> b</p>""")
+        val text = assertIs<PostBlock.Paragraph>(doc.blocks.single()).content.filterIsInstance<Inline.Text>()
+        assertEquals(2, text.size)
     }
 }

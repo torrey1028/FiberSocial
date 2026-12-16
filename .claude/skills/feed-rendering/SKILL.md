@@ -63,6 +63,8 @@ add a branch or fail to compile. **That guarantees exhaustiveness, NOT correct p
   `:shortcode:` emoji out of the API's `body_html` (`renderedHtml`) via `harvestEmoji`/`substituteEmoji`
   and splices `Inline.Image` emoji back into the text.
 
+Image `src` goes through `safeImageUrl` (HtmlPostParser.kt): https kept, http upgraded, `//` and `/` resolved, everything else dropped — also for emoji harvested in `MarkdownPostParser`.
+
 **TRAP: never add a second HTML→PostDocument path.** Both entry points funnel through
 `HtmlPostParser` so block/inline handling stays in one place. New tag support goes in `HtmlPostParser`.
 

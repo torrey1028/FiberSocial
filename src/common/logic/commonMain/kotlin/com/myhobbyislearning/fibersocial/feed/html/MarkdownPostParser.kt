@@ -59,8 +59,8 @@ object MarkdownPostParser {
                 val shortcode = img.attr("title").takeIf { SHORTCODE.matches(it) }
                     ?: img.attr("alt").takeIf { it.isNotBlank() }
                         ?.let { ":$it:" }?.takeIf { SHORTCODE.matches(it) }
-                val src = img.attr("src")
-                if (shortcode != null && src.isNotBlank()) {
+                val src = safeImageUrl(img.attr("src"))
+                if (shortcode != null && src != null) {
                     shortcode to Inline.Image(url = src, alt = shortcode, cssClass = img.attr("class"))
                 } else {
                     null
@@ -102,7 +102,7 @@ object MarkdownPostParser {
                         else inline.copy(children = inline.children.substituteEmoji(emoji)),
                     )
                 // Inline.Code deliberately untouched: `:smile:` in code stays literal.
-                else -> listOf(inline)
+                is Inline.Code, is Inline.Image, Inline.HardBreak -> listOf(inline)
             }
         }
 

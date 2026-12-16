@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 /**
  * Markdown samples are drawn from live `posts.json` captures for issue #102 — Ravelry
  * spells post photos as reference-style linked images with site-relative URLs, e.g.
- * `[![Firewood Shawl](/attached/courtneyshannon/23807567)](http://www.ravelry.com/...)`.
+ * `[![Sample Shawl](/attached/sampleknitter/1001)](http://www.ravelry.com/...)`.
  */
 class MarkdownPostParserTest {
 
@@ -37,29 +37,59 @@ class MarkdownPostParserTest {
     @Test
     fun `linked reference image parses with the ravelry origin resolved`() {
         // The exact shape of the captured opening post of the issue #102 topic.
-        val markdown = "[![Firewood Shawl](/attached/courtneyshannon/23807567)]" +
-            "(http://www.ravelry.com/projects/courtneyshannon/no3)"
+        val markdown = "[![Sample Shawl](/attached/sampleknitter/1001)]" +
+            "(http://www.ravelry.com/projects/sampleknitter/sample-shawl)"
         val link = singleParagraph(markdown).filterIsInstance<Inline.Link>().single()
         val image = link.children.filterIsInstance<Inline.Image>().single()
-        assertEquals("https://www.ravelry.com/attached/courtneyshannon/23807567", image.url)
-        assertEquals("Firewood Shawl", image.alt)
+        assertEquals("https://www.ravelry.com/attached/sampleknitter/1001", image.url)
+        assertEquals("Sample Shawl", image.alt)
     }
 
     @Test
     fun `image dropped from the server rendering still parses from the source`() {
         // Regression for issue #102: Ravelry's body_html omitted this image entirely.
-        val markdown = "But here's a fully finished Gradient:\n\n" +
-            "[![Gradient](/attached/critterknits/23064226)](http://www.ravelry.com/projects/critterknits/gradient)"
+        val markdown = "Here is a fully finished sample:\n\n" +
+            "[![Sample](/attached/dyeworks/1002)](http://www.ravelry.com/projects/dyeworks/sample-gradient)"
         val doc = MarkdownPostParser.parse(
             markdown,
-            renderedHtml = "<p>But here&#8217;s a fully finished Gradient:</p>",
+            renderedHtml = "<p>Here is a fully finished sample:</p>",
         )
         val images = doc.blocks.filterIsInstance<PostBlock.Paragraph>()
             .flatMap { it.content }
             .filterIsInstance<Inline.Link>()
             .flatMap { it.children }
             .filterIsInstance<Inline.Image>()
-        assertEquals("https://www.ravelry.com/attached/critterknits/23064226", images.single().url)
+        assertEquals("https://www.ravelry.com/attached/dyeworks/1002", images.single().url)
+    }
+
+    private fun markdownImageUrls(src: String): List<String> =
+        singleParagraph("before ![alt]($src) after").filterIsInstance<Inline.Image>().map { it.url }
+
+    @Test
+    fun `markdown image sources keep https and upgrade http`() {
+        assertEquals(listOf("https://images.example/a.jpg"), markdownImageUrls("https://images.example/a.jpg"))
+        assertEquals(listOf("https://images.example/a.jpg"), markdownImageUrls("http://images.example/a.jpg"))
+        assertEquals(listOf("https://images.example/a.jpg"), markdownImageUrls("//images.example/a.jpg"))
+        assertEquals(listOf("https://www.ravelry.com/attached/u/1"), markdownImageUrls("/attached/u/1"))
+    }
+
+    @Test
+    fun `markdown image sources with other schemes are dropped`() {
+        listOf(
+            "file:///etc/passwd",
+            "content://media/external/images/1",
+            "data:image/png;base64,AAAA",
+            "javascript:alert(1)",
+        ).forEach { src -> assertEquals(emptyList(), markdownImageUrls(src), "src=$src") }
+    }
+
+    @Test
+    fun `emoji harvested from the rendering must also pass the scheme allow-list`() {
+        fun emo(src: String) = "<p><img alt=\"x\" title=\":x:\" class=\"emo\" src=\"$src\"></p>"
+        val kept = singleParagraph("hi :x:", renderedHtml = emo("http://cdn.example/x.png"))
+        assertEquals("https://cdn.example/x.png", kept.filterIsInstance<Inline.Image>().single().url)
+        val dropped = singleParagraph("hi :x:", renderedHtml = emo("data:image/png;base64,AAAA"))
+        assertTrue(dropped.none { it is Inline.Image })
     }
 
     // The exact emo markup Ravelry renders, from a live capture.
