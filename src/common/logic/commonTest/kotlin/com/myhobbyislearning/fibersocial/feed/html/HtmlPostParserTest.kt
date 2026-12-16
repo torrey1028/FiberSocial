@@ -517,6 +517,7 @@ class HtmlPostParserImageSchemeTest {
     fun `http sources are upgraded to https`() {
         assertEquals(listOf("https://images.example/a.jpg"), imageUrls("http://images.example/a.jpg"))
         assertEquals(listOf("https://images.example/a.jpg"), imageUrls("HTTP://images.example/a.jpg"))
+        assertEquals(listOf("https://images.example/a.jpg"), imageUrls("HTTPS://images.example/a.jpg"))
     }
 
     @Test

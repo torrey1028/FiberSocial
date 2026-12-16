@@ -239,7 +239,7 @@ internal fun safeImageUrl(src: String): String? {
     return when {
         url.startsWith("//") -> "https:$url"
         url.startsWith("/") -> "$RAVELRY_ORIGIN$url"
-        url.startsWith("https://", ignoreCase = true) -> url
+        url.startsWith("https://", ignoreCase = true) -> "https://" + url.substring("https://".length)
         url.startsWith("http://", ignoreCase = true) -> "https://" + url.substring("http://".length)
         else -> null
     }

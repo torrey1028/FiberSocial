@@ -21,7 +21,9 @@ import kotlin.test.assertTrue
 /**
  * Keeps the Kotlin string fixtures in sync with the captures in `docs/samples/` (PAR-F14,
  * issue #579) and exercises the samples that have no fixture. Gradle runs `jvmTest` with
- * the module directory (`src/common/logic`) as the working directory.
+ * the module directory (`src/common/logic`) as the working directory. Both sides of each
+ * comparison are normalised first (CRLF to LF, leading and trailing whitespace trimmed), so
+ * line endings and a final newline do not count as drift.
  */
 class SamplesTest {
     private fun sample(name: String): String {
