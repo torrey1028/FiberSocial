@@ -19,7 +19,7 @@ For the full reference consult the **test-and-coverage** skill; this agent is th
 - `src/platform/android/composeApp/androidUnitTest/` — Robolectric Compose UI tests
 - `src/platform/ios/composeApp/iosTest/`, `src/platform/android/app/src/test/`, `src/platform/ios/FiberSocialTests/` (hosted XCTest)
 
-## Run the suite — the `bash` invocation
+## Run the suite
 
 The `test.sh` scripts are executable. `src/test.sh` runs `common/test.sh` and then `platform/android/test.sh`.
 

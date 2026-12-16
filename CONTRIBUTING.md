@@ -101,10 +101,11 @@ are not shared):
 From `src/`:
 
 ```bash
-bash common/test.sh && bash platform/android/test.sh
+./test.sh
 ```
 
-(Use `bash` and run the two scripts separately: they aren't marked executable, so `src/test.sh`, which calls them as `./…`, fails with "Permission denied".) `common/test.sh` runs the
+`./test.sh` runs both module scripts. You can also run them one at a time:
+`./common/test.sh` and `./platform/android/test.sh`. `common/test.sh` runs the
 shared-logic tests (JVM and Android unit tests) and the coverage gate;
 `platform/android/test.sh` runs the Compose UI tests (Robolectric) and the app
 module's tests. They need `python3`; `gh` is optional (see below). Add tests for

@@ -18,7 +18,7 @@ cd src
 ./common/test.sh && ./platform/android/test.sh
 ```
 
-Run this in the background (see fibersocial-build skill); a silent long foreground
+Run this in the background (see build-and-run skill); a silent long foreground
 run looks stuck. Do not poll it with `until`/`while` — wait for the completion
 notification, then tail the log once.
 

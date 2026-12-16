@@ -10,7 +10,7 @@ There is ONE central client. Every Ravelry call lives on it — do not spin up a
 - Client: `src/common/logic/commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/RavelryApiClient.kt` (a large file).
 - Domain models: `src/common/logic/commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/models/*.kt`.
 - Tests: `src/common/logic/commonTest/kotlin/com/myhobbyislearning/fibersocial/feed/RavelryApiClientTest.kt` (+ shared fakes in `Fakes.kt`).
-- All gradle/test commands run from `src/platform/android/`. See the fibersocial-build-and-test skill.
+- All gradle/test commands run from `src/platform/android/`. See the build-and-run skill.
 
 ## Architecture (read before touching anything)
 
@@ -166,7 +166,7 @@ Patterns to copy:
 - **Form body assertion:** read the sent body with `(request.body as FormDataContent).formData.formUrlEncode()` and assert the url-encoded string (see `setEventAttendance` test — e.g. `authenticity_token=tok%2Ben%3D`).
 - **Cookie assertion:** `request.headers[HttpHeaders.Cookie]` should equal `"sess=test"`.
 
-Every gate-satisfying test must document a real invariant (a param you build, a default, an error path) — don't pad to hit coverage. Run tests per the fibersocial-build-and-test skill.
+Every gate-satisfying test must document a real invariant (a param you build, a default, an error path) — don't pad to hit coverage. Run tests per the build-and-run skill.
 
 ## Do / Don't
 

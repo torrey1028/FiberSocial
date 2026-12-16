@@ -101,7 +101,7 @@ cd "$(git rev-parse --show-toplevel)"
 git diff origin/main...HEAD | grep -nE '\./gradlew|\./deploy\.sh|\./test\.sh|test\.sh'
 ```
 
-Flag any such invocation whose stated/implied working directory isn't `src/platform/android/` (or `src/` for the split test scripts),. See the `build-and-run` and `test-and-coverage` skills.
+Flag any such invocation whose stated/implied working directory isn't `src/platform/android/` (or `src/` for the split test scripts). See the `build-and-run` and `test-and-coverage` skills.
 
 ## Output format
 
