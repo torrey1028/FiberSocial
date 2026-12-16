@@ -87,8 +87,9 @@ class GroupPreviewViewModel(
     /** Opens [group] and loads its first page of topics. */
     fun open(group: Group) {
         val gen = ++generation
+        val expiryToken = sessionExpirySignal.token()
         _state.value = GroupPreviewState.Loading(group)
-        scope.launch { load(group, page = 1, gen) }
+        scope.launch { load(group, page = 1, gen, expiryToken) }
     }
 
     /** Retries the first page after an error. */
@@ -100,8 +101,9 @@ class GroupPreviewViewModel(
             GroupPreviewState.Hidden -> return
         }
         val gen = ++generation
+        val expiryToken = sessionExpirySignal.token()
         _state.value = GroupPreviewState.Loading(group)
-        scope.launch { load(group, page = 1, gen) }
+        scope.launch { load(group, page = 1, gen, expiryToken) }
     }
 
     /**
@@ -115,7 +117,7 @@ class GroupPreviewViewModel(
         _state.update { if (gen == generation) transform(it) else it }
     }
 
-    private suspend fun load(group: Group, page: Int, gen: Int) {
+    private suspend fun load(group: Group, page: Int, gen: Int, expiryToken: SessionExpirySignal.Token) {
         try {
             val result = repository.getFeedItemsPage(group, page)
             // Dropped if the user closed the preview (or opened another group) while this
@@ -133,7 +135,7 @@ class GroupPreviewViewModel(
                 }
             }
         } catch (e: SessionExpiredException) {
-            if (gen == generation) sessionExpirySignal.signal()
+            if (gen == generation) sessionExpirySignal.signal(expiryToken)
             // Leave Loading behind: nothing else will ever resolve it. Retry works after sign-in.
             land(gen) {
                 if (it is GroupPreviewState.Loading && it.group.id == group.id) {
@@ -179,6 +181,7 @@ class GroupPreviewViewModel(
             }
         }
         if (!started) return
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             try {
                 val next = repository.getFeedItemsPage(loaded.group, loaded.page + 1)
@@ -201,7 +204,7 @@ class GroupPreviewViewModel(
                 throw e
             } catch (e: Exception) {
                 if (e is SessionExpiredException) {
-                    if (gen == generation) sessionExpirySignal.signal()
+                    if (gen == generation) sessionExpirySignal.signal(expiryToken)
                 } else {
                     AppLog.error("group preview page ${loaded.page + 1} failed", e)
                 }

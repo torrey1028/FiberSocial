@@ -74,6 +74,7 @@ class EventsViewModel(
      */
     fun load(groups: List<Group>) {
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             if (generation != sessionGeneration) return@launch
             AppLog.d("EventsViewModel.load(${groups.size} groups)")
@@ -96,7 +97,7 @@ class EventsViewModel(
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("EventsViewModel.load session expired")
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
                 EventsState.Loading
             } catch (e: Exception) {
                 AppLog.error("EventsViewModel.load failed", e)

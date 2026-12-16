@@ -104,6 +104,7 @@ class UserProfileViewModel(
     fun open(username: String) {
         // Bump first: a late load of the old profile then fails its generation check.
         val gen = ++generation
+        val expiryToken = sessionExpirySignal.token()
         _state.value = UserProfileState.Loading(username)
         scope.launch {
             try {
@@ -145,7 +146,7 @@ class UserProfileViewModel(
                 // superseded page must not yank the user to the login screen; the active
                 // page's own load will surface the expiry if the session is really gone.
                 _state.update { if (gen == generation) UserProfileState.Hidden else it }
-                if (gen == generation) sessionExpirySignal.signal()
+                if (gen == generation) sessionExpirySignal.signal(expiryToken)
             } catch (e: Exception) {
                 AppLog.error("UserProfileViewModel.open error", e)
                 _state.update {

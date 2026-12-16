@@ -100,6 +100,7 @@ class NewEventViewModel(
         _state.value = NewEventState.Loading
         _states.value = emptyList()
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             AppLog.d("NewEventViewModel.loadForm($groupId)")
             val result = try {
@@ -109,7 +110,7 @@ class NewEventViewModel(
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("NewEventViewModel.loadForm session expired")
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
                 NewEventState.Loading
             } catch (e: Exception) {
                 AppLog.error("NewEventViewModel.loadForm failed", e)
@@ -136,6 +137,7 @@ class NewEventViewModel(
         // states are only loadable once the form context is.
         val form = (_state.value as? NewEventState.Ready)?.form ?: return
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             val result = try {
                 apiClient.getStatesForCountry(countryId, form.authenticityToken)
@@ -144,7 +146,7 @@ class NewEventViewModel(
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("NewEventViewModel.loadStates session expired")
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
                 null
             } catch (e: Exception) {
                 AppLog.error("NewEventViewModel.loadStates($countryId) failed", e)
@@ -162,6 +164,7 @@ class NewEventViewModel(
         if (ready.sending) return
         _state.value = ready.copy(sending = true, error = null)
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             val result = try {
                 val permalink = apiClient.createEvent(ready.form, input)
@@ -174,7 +177,7 @@ class NewEventViewModel(
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("NewEventViewModel.create session expired")
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
                 ready.copy(sending = false)
             } catch (e: EventVenueSessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
@@ -218,7 +221,9 @@ class NewEventViewModel(
         val created = _state.value as? NewEventState.Created ?: return false
         if (!created.reloginRequired) return false
         _state.value = created.copy(reloginRequired = false)
-        sessionExpirySignal.signal()
+        // The state check above already ties this to the current session: resetSession
+        // clears the Created state, so a stale acknowledge returns before this line.
+        sessionExpirySignal.signal(sessionExpirySignal.token())
         return true
     }
 

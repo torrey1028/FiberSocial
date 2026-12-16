@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
@@ -54,6 +55,7 @@ class GroupSearchViewModelTest {
         onGroupsChanged: suspend () -> Unit = {},
         onJoinPost: () -> Unit = {},
         failJoin: Boolean = false,
+        expireJoin: Boolean = false,
         joinGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null,
     ): GroupSearchViewModel {
         val engine = MockEngine { request ->
@@ -70,6 +72,7 @@ class GroupSearchViewModelTest {
                     // happens to resolve without suspending.
                     joinGate?.await()
                     onJoinPost()
+                    if (expireJoin) throw SessionExpiredException("Token expired")
                     if (failJoin) {
                         respond("no", HttpStatusCode.InternalServerError, headersOf("Content-Type", "text/html"))
                     } else {
@@ -382,6 +385,31 @@ class GroupSearchViewModelTest {
             assertTrue(!state.loadingMore)
             assertEquals(1, state.groups.size)
         }
+
+    @Test
+    fun `a join that fails with 401 after resetSession does not signal`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val joins = RequestCounter()
+        val vm = joinableViewModel(
+            this,
+            searchBody = searchJson(groupJson(13, "One", "one")),
+            expireJoin = true,
+            onJoinPost = { joins.increment() },
+            joinGate = gate,
+        )
+        vm.start()
+        awaitChildren(coroutineContext[Job]!!)
+        vm.join((vm.state.value as GroupSearchState.Loaded).groups.single())
+
+        // The user logs out while the join is in flight; the old account's 401 then arrives.
+        vm.resetSession()
+        gate.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+
+        // Positive control: the join POST was reached, so the silence below is the guard.
+        assertEquals(1, joins.count)
+        assertNull(kotlinx.coroutines.withTimeoutOrNull(50) { vm.sessionExpired.first() })
+    }
 
     @Test
     fun `a join is ignored while another is already in flight`() = runTest(UnconfinedTestDispatcher()) {

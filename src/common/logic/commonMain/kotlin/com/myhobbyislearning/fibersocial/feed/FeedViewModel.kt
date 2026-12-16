@@ -271,6 +271,7 @@ class FeedViewModel(
         if (_joinState.value is JoinState.Joining) return
         _joinState.value = JoinState.Joining
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             try {
                 repository.joinGroup(permalink)
@@ -284,6 +285,7 @@ class FeedViewModel(
                     selectedGroupId = viewing?.selectedGroup?.id,
                     myPosts = viewing?.myPosts ?: false,
                     generation = generation,
+                    expiryToken = expiryToken,
                 )
                 if (generation != sessionGeneration) return@launch
                 _state.value = fetched
@@ -292,7 +294,7 @@ class FeedViewModel(
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("joinSupportGroup session expired")
                 _joinState.value = JoinState.Idle
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
             } catch (e: Exception) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.error("joinSupportGroup error", e)
@@ -312,6 +314,7 @@ class FeedViewModel(
         _leaveError.value = null
         _leavingGroupId.value = group.id
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             try {
                 repository.leaveGroup(group.permalink)
@@ -321,13 +324,14 @@ class FeedViewModel(
                     selectedGroupId = newSelection?.id,
                     myPosts = current.myPosts,
                     generation = generation,
+                    expiryToken = expiryToken,
                 )
                 if (generation != sessionGeneration) return@launch
                 _state.value = fetched
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("leaveGroup session expired")
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
             } catch (e: Exception) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.error("leaveGroup error", e)
@@ -349,7 +353,7 @@ class FeedViewModel(
     }
 
     /** Sets the session-expired signal. Call only from platform debug tooling. */
-    fun forceSessionExpiry() { sessionExpirySignal.signal() }
+    fun forceSessionExpiry() { sessionExpirySignal.signal(sessionExpirySignal.token()) }
 
     /** Drops the feed into [FeedState.Error]. Call only from platform debug tooling. */
     fun forceError() {
@@ -394,6 +398,7 @@ class FeedViewModel(
 
     fun load() {
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             if (generation != sessionGeneration) return@launch
             AppLog.d("FeedViewModel.load() starting")
@@ -405,7 +410,7 @@ class FeedViewModel(
             if (generation != sessionGeneration) return@launch
             AppLog.d("FeedViewModel.load() restored destination: $restored")
             val result = when (restored) {
-                is LastDestination.Group -> fetchFeed(selectedGroupId = restored.id, generation = generation)
+                is LastDestination.Group -> fetchFeed(selectedGroupId = restored.id, generation = generation, expiryToken = expiryToken)
                 // myPostsNeedsGroups: a zero-groups user who once tapped Posts must not
                 // relaunch into the blank My Posts page forever (issue #456) — with no
                 // groups the restore falls back to the group feed, where the no-groups
@@ -417,6 +422,7 @@ class FeedViewModel(
                         myPosts = true,
                         myPostsNeedsGroups = true,
                         generation = generation,
+                        expiryToken = expiryToken,
                     )
                 // Messages is a screen-level flag restored by FeedScreen; the feed
                 // underneath it — like a missing/corrupt destination — opens the default
@@ -424,7 +430,12 @@ class FeedViewModel(
                 // restored Messages overlay it isn't, and marking it would clear its
                 // activity dot for topics the user never saw.
                 LastDestination.Messages, null ->
-                    fetchFeed(selectedGroupId = null, markViewed = restored == null, generation = generation)
+                    fetchFeed(
+                        selectedGroupId = null,
+                        markViewed = restored == null,
+                        generation = generation,
+                        expiryToken = expiryToken,
+                    )
             }
             if (generation != sessionGeneration) return@launch
             _state.value = result
@@ -455,6 +466,7 @@ class FeedViewModel(
         drawerUnreadJob?.cancel()
         forumsViewedDuringRefresh = emptySet()
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         drawerUnreadJob = scope.launch {
             try {
                 val groups = loadedGroups()
@@ -479,7 +491,7 @@ class FeedViewModel(
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("drawer unread refresh session expired")
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
             } catch (e: Exception) {
                 AppLog.error("drawer unread refresh failed", e)
             }
@@ -500,6 +512,7 @@ class FeedViewModel(
     fun refresh() {
         val current = _state.value as? FeedState.Loaded ?: return
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         switchJob = scope.launch {
             if (generation != sessionGeneration) return@launch
             AppLog.d("FeedViewModel.refresh()")
@@ -508,6 +521,7 @@ class FeedViewModel(
                 selectedGroupId = current.selectedGroup?.id,
                 myPosts = current.myPosts,
                 generation = generation,
+                expiryToken = expiryToken,
             )
             if (generation != sessionGeneration) return@launch
             _state.value = result
@@ -574,6 +588,7 @@ class FeedViewModel(
         if (current.items.none { it.id == topicId }) return
         if (!_drawerUnread.value.yourPostsHasUnread || !current.myPosts) return
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             try {
                 val unread = repository.getYourPostsUnread()
@@ -588,7 +603,7 @@ class FeedViewModel(
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("your-posts dot refresh session expired")
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
             } catch (e: Exception) {
                 AppLog.error("your-posts dot refresh failed", e)
             }
@@ -628,6 +643,7 @@ class FeedViewModel(
     fun refreshMessagesUnreadAfterReading() {
         if (!_drawerUnread.value.messagesHaveUnread) return
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             try {
                 val unread = repository.getMessagesUnread()
@@ -642,7 +658,7 @@ class FeedViewModel(
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("messages dot refresh session expired")
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
             } catch (e: Exception) {
                 AppLog.error("messages dot refresh failed", e)
             }
@@ -705,6 +721,7 @@ class FeedViewModel(
             ),
         )
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         switchJob = scope.launch {
             val result = try {
                 val page = repository.getFeedItemsPage(group, page = 1)
@@ -721,7 +738,7 @@ class FeedViewModel(
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("selectGroup session expired")
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
                 fallback
             } catch (e: Exception) {
                 AppLog.error("selectGroup error", e)
@@ -765,6 +782,7 @@ class FeedViewModel(
             ),
         )
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         switchJob = scope.launch {
             val result = try {
                 val page = repository.getMyPostsPage(current.groups, page = 1)
@@ -782,7 +800,7 @@ class FeedViewModel(
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("selectMyPosts session expired")
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
                 fallback
             } catch (e: Exception) {
                 AppLog.error("selectMyPosts error", e)
@@ -808,6 +826,7 @@ class FeedViewModel(
         val loading = current.copy(loadingMore = true)
         _state.value = loading
         val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             AppLog.d("FeedViewModel.loadMore() page=${current.nextPage}")
             val next = try {
@@ -826,7 +845,7 @@ class FeedViewModel(
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("loadMore session expired")
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
                 loading.copy(loadingMore = false)
             } catch (e: Exception) {
                 AppLog.error("loadMore error", e)
@@ -884,6 +903,8 @@ class FeedViewModel(
         // The [sessionGeneration] of the caller. When the account was reset in the
         // meantime, this writes nothing to the stores and does not signal an expiry.
         generation: Int,
+        // Taken when fetchFeed starts, so a reset that runs later makes it stale.
+        expiryToken: SessionExpirySignal.Token,
     ): FeedState = try {
         val user = repository.getCurrentUser()
         AppLog.d("fetched user=${user.username}")
@@ -932,7 +953,7 @@ class FeedViewModel(
         }
     } catch (e: SessionExpiredException) {
         AppLog.d("fetchFeed session expired — navigating to login")
-        if (generation == sessionGeneration) sessionExpirySignal.signal()
+        if (generation == sessionGeneration) sessionExpirySignal.signal(expiryToken)
         FeedState.Loading
     } catch (e: CancellationException) {
         throw e

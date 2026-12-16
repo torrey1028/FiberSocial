@@ -134,6 +134,7 @@ class ProjectPhotoPickerViewModel(
         this.username = username
         _state.value = ProjectPickerState.LoadingProjects
         val gen = ++generation
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             try {
                 val projects = apiClient.getProjects(username).filter { it.photosCount > 0 }
@@ -150,7 +151,7 @@ class ProjectPhotoPickerViewModel(
                 // dialog must not yank the user to the login screen.
                 if (gen == generation) {
                     _state.value = ProjectPickerState.Hidden
-                    sessionExpirySignal.signal()
+                    sessionExpirySignal.signal(expiryToken)
                 }
             } catch (e: Exception) {
                 AppLog.error("ProjectPhotoPicker.open error", e)
@@ -166,6 +167,7 @@ class ProjectPhotoPickerViewModel(
         val owner = username ?: return
         _state.value = ProjectPickerState.LoadingPhotos(project)
         val gen = ++generation
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             try {
                 // Drop photos with no usable URL so every tile in the grid is
@@ -181,7 +183,7 @@ class ProjectPhotoPickerViewModel(
                 AppLog.d("ProjectPhotoPicker.selectProject session expired")
                 if (gen == generation) {
                     _state.value = ProjectPickerState.Hidden
-                    sessionExpirySignal.signal()
+                    sessionExpirySignal.signal(expiryToken)
                 }
             } catch (e: Exception) {
                 AppLog.error("ProjectPhotoPicker.selectProject error", e)
