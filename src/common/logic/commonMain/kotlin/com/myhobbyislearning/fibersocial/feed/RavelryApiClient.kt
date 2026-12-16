@@ -14,6 +14,7 @@ import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
 import com.myhobbyislearning.fibersocial.net.WebFormOutcome
 import com.myhobbyislearning.fibersocial.net.WebXhr
 import com.myhobbyislearning.fibersocial.net.lenientJson
+import com.myhobbyislearning.fibersocial.net.resolveFormAction
 import com.myhobbyislearning.fibersocial.events.EventAttendee
 import com.myhobbyislearning.fibersocial.events.EventDetail
 import com.myhobbyislearning.fibersocial.events.EventPageParser
@@ -502,7 +503,8 @@ class RavelryApiClient(
         venueForm: EventVenueForm,
         input: NewEventInput,
     ) {
-        val url = if (venueForm.action.startsWith("http")) venueForm.action else WWW_URL + venueForm.action
+        // The venue form came back in the response to the POST to /events.
+        val url = resolveFormAction(venueForm.action, "$WWW_URL/events")
         val params = Parameters.build {
             venueForm.hiddenFields.forEach { (name, value) -> append(name, value) }
             input.venueName?.let { append("event[venue_name]", it) }
@@ -1033,13 +1035,14 @@ class RavelryApiClient(
      *   loaded but didn't contain the expected form.
      */
     suspend fun getFlagPostForm(postId: Long): FlagPostForm {
+        val pageUrl = "$WWW_URL/forum_posts/$postId/prepare_flag"
         val body = web.scrapeHtml(
-            "$WWW_URL/forum_posts/$postId/prepare_flag",
+            pageUrl,
             "/forum_posts/",
             "Flag form for post $postId",
             ajax = true,
         )
-        val form = FlagPostFormParser.parse(postId, WWW_URL, body)
+        val form = FlagPostFormParser.parse(postId, pageUrl, body)
             ?: error("Flag form for post $postId didn't contain the expected form")
         // What the parse *decided*, not the raw payload. Which control was taken as the
         // reason picker is the thing that drifts silently (it's matched by shape, not by a
