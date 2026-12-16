@@ -113,11 +113,12 @@ Ravelry.
 
 ### The coverage gate
 
-CI fails a PR if JVM or Android coverage of the shared logic module drops against
-the baseline from the latest successful `main` run
-(`scripts/compare_coverage.py`). Locally, `common/test.sh` downloads that
-baseline with `gh` if it's installed and authenticated; otherwise it just prints
-the percentages. Two things look like regressions but aren't:
+CI fails a PR if JVM coverage of the shared logic module drops against
+the baseline from the latest successful `main` run, or falls below an absolute
+floor (`scripts/compare_coverage.py`). The Android unit tests run the same
+tests and are not coverage-gated. Locally, `common/test.sh` downloads that
+baseline with `gh` if it's installed and authenticated; otherwise it warns and
+checks only the floor. Two things look like regressions but aren't:
 
 - A comment/KDoc-only diff can print a bogus "regressed" method (line numbers shift),
   but it can't change the totals. If a comment-only PR fails the gate, your branch is

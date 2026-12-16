@@ -66,7 +66,7 @@ Then check the PR against `.claude/agents/kmp-code-reviewer.md`, the project che
 Done = the **fast** checks are green **and** the PR is mergeable. The fast checks (all on Ubuntu):
 
 - **Common module JVM tests + coverage** (`common-jvm-tests`, `tests.yml`)
-- **Common module Android unit tests (Robolectric) + coverage** (`common-android-unit-tests`, `tests.yml`)
+- **Common module Android unit tests** (`common-android-unit-tests`, `tests.yml`)
 - **build** — the `Android Build` workflow's `build` job (`android-build.yml`): `assembleDebug` + app unit tests
 
 Do **not** sit and wait on the slow macOS job **Common module iOS (Kotlin/Native) tests** (`common-ios-tests`, ~6 min).

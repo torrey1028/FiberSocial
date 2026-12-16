@@ -40,16 +40,9 @@ jobs:
       # sentinel version below instead.
       - name: Verify tag is on main and resolves unambiguously
         if: github.event_name == 'push'
-        run: |
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::Tag $GITHUB_REF_NAME points at $GITHUB_SHA, which is not on origin/main. Cut release tags from main via scripts/release.sh."
-            exit 1
-          fi
-          described="$(git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)"
-          if [ "$described" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::git describe resolves this commit to '${described:-<nothing>}' but the pushed tag is '$GITHUB_REF_NAME', so the archived build's version would not match the release. Delete the conflicting tag(s) on this commit and re-push."
-            exit 1
-          fi
+        uses: ./.github/actions/verify-release-tag
+        with:
+          artifact: archived build
 
       # Mirrors app/build.gradle.kts's versionCode packing (MAJOR*1_000_000 +
       # MINOR*1_000 + PATCH) so both platforms' release-over-release build
@@ -77,44 +70,21 @@ jobs:
             echo "build_number=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
           fi
 
-      # Compose Multiplatform 1.11's ui-uikit links against iOS 26 SDK symbols;
-      # see the twin comment in tests.yml's common-ios-tests job.
       - name: Select Xcode 26
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
-          xcodebuild -version
+        uses: ./.github/actions/select-xcode
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      # JDK + Android SDK + Kotlin/Native cache from the shared action. This job
+      # writes no local.properties (Ravelry values go into an xcconfig below)
+      # and uses no Gradle setup action. The konan cache is restore-only: a tag
+      # run's own cache saves stay invisible to main and PRs anyway, so saving
+      # here would only cost post-job time. main's tests.yml run keeps it warm.
+      - name: Set up Android build environment
+        uses: ./.github/actions/setup-android-build
         with:
-          java-version: "17"
-          distribution: "temurin"
-
-      # The build applies AGP even for the composeApp framework build, and
-      # macOS runner images don't ship an Android SDK. Not folded into the
-      # shared setup action (which can install the SDK via its
-      # android-sdk-packages input): this job wants no local.properties and no
-      # Gradle setup, so it uses the underlying action directly.
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          packages: "platforms;android-36"
-
-      # Restore-only: a tag run's own cache saves stay invisible to main and PRs
-      # anyway, so saving here would only cost post-job time. main's
-      # tests.yml run keeps the cache warm. Holds public toolchain files only.
-      - name: Compute Kotlin version for the cache key
-        id: kotlin
-        run: |
-          v=$(grep -hE '^kotlin = ' src/platform/android/gradle/libs.versions.toml | grep -oE '[0-9][^"]*')
-          echo "version=${v:-unknown}" >> "$GITHUB_OUTPUT"
-
-      - name: Restore Kotlin/Native toolchain
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.konan
-          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ steps.kotlin.outputs.version }}
-          restore-keys: konan-${{ runner.os }}-${{ runner.arch }}-
+          install-android-sdk: "true"
+          write-local-properties: "false"
+          setup-gradle: "false"
+          cache-konan: "restore-only"
 
       # Fails loudly rather than quietly shipping a build that can't sign,
       # upload, or reach QA testers — same rationale as the Android job's
@@ -169,23 +139,7 @@ jobs:
         run: ./gradlew :common:iosSimulatorArm64Test :composeApp:iosSimulatorArm64Test
 
       - name: Build the iOS app and run hosted XCTests
-        working-directory: src/platform/ios
-        run: |
-          # pipefail: without it `| tail` masks xcodebuild's exit code and a failing
-          # XCTest leaves the step green (BLD-C1).
-          set -o pipefail
-          # Ad hoc signing + a keychain-access-groups entitlement (CLI-only, nothing in
-          # project.pbxproj) lets the simulator test host reach the keychain; unsigned
-          # builds fail every Keychain test with -34018.
-          # Wait until CoreSimulator is ready, then pick an iPhone by UDID. A name
-          # destination can fail when the service is not ready at query time.
-          SIM_UDID="$(../../../scripts/ios-sim-udid.sh)"
-          xcodebuild -project FiberSocial.xcodeproj -scheme FiberSocial \
-            -destination "platform=iOS Simulator,id=$SIM_UDID" \
-            -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
-            CODE_SIGN_ENTITLEMENTS="$PWD/FiberSocialTests/TestHost.entitlements" \
-            test 2>&1 | tail -80
+        uses: ./.github/actions/run-ios-xctests
 
       # A temporary keychain scoped to this job, not the runner's login
       # keychain, so nothing signing-related persists past the job. The

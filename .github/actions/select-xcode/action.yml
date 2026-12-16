@@ -1,0 +1,15 @@
+name: Select Xcode 26
+description: >-
+  Selects the newest Xcode 26 on a macOS runner. Compose Multiplatform 1.11's
+  ui-uikit links against iOS 26 SDK symbols (UIViewLayoutRegion / the
+  UIUtilities framework); the runner's default Xcode 16.4 SDK lacks them and
+  the framework link fails.
+runs:
+  using: composite
+  steps:
+    - name: Select Xcode 26
+      shell: bash
+      run: |
+        ls -d /Applications/Xcode*.app
+        sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+        xcodebuild -version

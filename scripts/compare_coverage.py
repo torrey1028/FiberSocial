@@ -7,8 +7,9 @@ so the metrics and tolerance cannot drift between them.
 
 Usage: compare_coverage.py LABEL REPORT_XML [BASELINE_XML]
 
-Prints INSTRUCTION/BRANCH percentages; with a baseline, marks each metric
-OK/REGRESSION. Below HIGH_COVERAGE_THRESHOLD, only a 0.1% rounding
+Prints INSTRUCTION/BRANCH percentages and always checks each metric against
+an absolute floor (COVERAGE_FLOORS), with or without a baseline. With a
+baseline, it also marks each metric OK/REGRESSION. Below HIGH_COVERAGE_THRESHOLD, only a 0.1% rounding
 tolerance is allowed. Once baseline coverage is above that threshold,
 PRs may regress it by up to (but not including) 1 point — past that
 threshold we're into diminishing returns on squeezing out more coverage,
@@ -18,7 +19,12 @@ to pass, and a method-level diff of where coverage got worse relative to
 the baseline — so the gap can be closed without re-running coverage
 locally.
 
-Exit codes: 0 = ok (or no baseline to compare), 1 = regression,
+The floor stops the ratchet from sliding: without it, every merge may lose
+up to 1 point, so coverage could erode far below today's level one merge at a
+time. A missing baseline therefore skips only the relative check; the floor
+still applies. Raise a floor when coverage rises. Never lower one to pass.
+
+Exit codes: 0 = ok, 1 = regression or below floor,
 2 = could not run (missing/corrupt report) — callers must not report 2 as
 a coverage regression.
 """
@@ -31,6 +37,11 @@ ROUNDING_TOLERANCE = 0.001  # 0.1 % rounding tolerance, always applied
 HIGH_COVERAGE_THRESHOLD = 0.85
 HIGH_COVERAGE_REGRESSION_ALLOWANCE = 0.01  # < 1 point regression allowed above the threshold
 MAX_DIFF_ROWS = 25
+
+# Absolute floors, checked on every run. Set about 1.8 points below the main
+# values measured on 2026-12-15 (INSTRUCTION 93.8 %, BRANCH 86.9 %) so normal
+# churn passes, but a slide of several merges does not.
+COVERAGE_FLOORS = {"INSTRUCTION": 0.92, "BRANCH": 0.85}
 
 # kotlinx.serialization's encoder-side codegen. Under Kotlin 2.0 this lived in the
 # generated $$serializer class, already excluded from the report at the jacoco-config
@@ -122,17 +133,32 @@ def print_regression_detail(report, baseline):
         print(f"    … and {len(worse) - MAX_DIFF_ROWS} more")
 
 
+def check_floors(label, current):
+    """Print each metric against its absolute floor; return the metrics below it."""
+    below = []
+    for t in METRICS:
+        cov, mis = current.get(t, (0, 0))
+        pct = cov / (cov + mis) if cov + mis else 0
+        floor = COVERAGE_FLOORS[t]
+        ok = pct >= floor
+        print(f"{label} {t}: {pct:.3%} ({cov}/{cov + mis})  floor {floor:.1%}  {'OK' if ok else 'BELOW FLOOR'}")
+        if not ok:
+            need = max(1, math.ceil(floor * (cov + mis)) - cov)
+            unit = "branches" if t == "BRANCH" else "instructions"
+            print(f"  -> cover at least {need} more {unit} to reach the floor")
+            below.append(t)
+    return below
+
+
 def main():
     label, report = sys.argv[1], sys.argv[2]
     baseline = sys.argv[3] if len(sys.argv) > 3 else ""
 
     current = total_counts(report)
+    below_floor = check_floors(label, current)
     if not baseline:
-        for t in METRICS:
-            cov, mis = current.get(t, (0, 0))
-            pct = cov / (cov + mis) if cov + mis else 0
-            print(f"{label} {t}: {pct:.3%} ({cov}/{cov + mis})  (no baseline)")
-        return 0
+        print(f"{label}: no baseline given, only the absolute floor was checked")
+        return 1 if below_floor else 0
 
     base = total_counts(baseline)
     failed = []
@@ -158,7 +184,7 @@ def main():
 
     if failed:
         print_regression_detail(report, baseline)
-    return 1 if failed else 0
+    return 1 if failed or below_floor else 0
 
 
 if __name__ == "__main__":
