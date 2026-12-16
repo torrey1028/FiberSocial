@@ -171,8 +171,8 @@ class GroupPreviewViewModel(
         val gen = generation
         var started = false
         _state.update {
-            if (gen == generation && it === loaded) {
-                started = true
+            started = gen == generation && it === loaded
+            if (started) {
                 loaded.copy(loadingMore = true)
             } else {
                 it

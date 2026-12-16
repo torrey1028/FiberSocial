@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.projects.ProjectSummary
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -15,7 +16,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlin.concurrent.Volatile
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -102,8 +102,9 @@ class UserProfileViewModel(
      * load alongside it — either failing just yields an empty section.
      */
     fun open(username: String) {
-        _state.value = UserProfileState.Loading(username)
+        // Bump first: a late load of the old profile then fails its generation check.
         val gen = ++generation
+        _state.value = UserProfileState.Loading(username)
         scope.launch {
             try {
                 // Projects and groups are best-effort — each swallows its own failure to
