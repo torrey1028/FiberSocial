@@ -102,7 +102,7 @@ class RavelryApiClientHttpStatusTest {
     }
 
     @Test
-    fun `a 401 refreshes and retries, then succeeds`() = runTest {
+    fun `a 401 refreshes and retries and then succeeds`() = runTest {
         var calls = 0
         val engine = MockEngine {
             calls++
