@@ -29,7 +29,7 @@ jobs:
       - name: Check for changes outside docs and skills
         id: filter
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: invalid-token-for-proof
           EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
@@ -105,7 +105,7 @@ jobs:
             || echo "Baseline artifact not found, skipping comparison"
           fi
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: invalid-token-for-proof
 
       - name: Compare JVM coverage to baseline
         if: github.event_name == 'pull_request' && steps.baseline-jvm.outputs.available == 'true'
@@ -173,7 +173,7 @@ jobs:
             || echo "Baseline artifact not found, skipping comparison"
           fi
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: invalid-token-for-proof
 
       - name: Compare Android coverage to baseline
         if: github.event_name == 'pull_request' && steps.baseline-android.outputs.available == 'true'
