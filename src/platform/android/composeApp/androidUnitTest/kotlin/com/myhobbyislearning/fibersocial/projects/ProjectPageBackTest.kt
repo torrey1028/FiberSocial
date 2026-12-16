@@ -5,15 +5,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import com.myhobbyislearning.fibersocial.auth.AuthToken
-import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import com.myhobbyislearning.fibersocial.feed.FakeFeedScreenModel
+import com.myhobbyislearning.fibersocial.feed.FeedScreen
+import com.myhobbyislearning.fibersocial.feed.MemoryTokens
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -28,14 +28,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.serialization.json.Json
-import java.io.File
-import javax.imageio.ImageIO
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import javax.imageio.ImageIO
 
 /**
  * Back from project B to project A shows A as the user left it, with no spinner (#539).
@@ -107,36 +107,17 @@ class ProjectPageBackTest {
     )
 
     /**
-     * The real [ProjectPageViewModel] over a MockEngine client, collected and wired the way
-     * `ProjectRoute` does it (that function is internal to another module, so its
-     * `onScrollChanged = { link, offset -> projectPage.saveScroll(link, offset) }` is mirrored here).
-     * If `saveScroll`, the saved offset on Back or that wiring breaks, this test fails.
+     * The public [FeedScreen] over the real view models and a MockEngine client. It renders the
+     * real `ProjectRoute`, so its `onScrollChanged` wiring to `saveScroll` is covered with no
+     * mirror. If `saveScroll`, the saved offset on Back or that wiring breaks, this test fails.
      */
     @Test
     fun `A scrolled to the bottom is still there after A then B then A again and Back twice`() {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         try {
-            val vm = ProjectPageViewModel(RavelryApiClient(mockClient(), MemoryTokens()), scope)
-            compose.setContent {
-                val state by vm.state.collectAsState()
-                val comments by vm.commentsState.collectAsState()
-                MaterialTheme {
-                    ProjectPageScreen(
-                        state = state,
-                        commentsState = comments,
-                        postState = CommentPostState.Idle,
-                        pattern = null,
-                        currentUsername = null,
-                        onBack = { vm.dismiss() },
-                        onRetry = {},
-                        onPostComment = {},
-                        onPostErrorShown = {},
-                        onDeleteComment = {},
-                        blockedUsernames = emptySet(),
-                        onScrollChanged = { link, offset -> vm.saveScroll(link, offset) },
-                    )
-                }
-            }
+            val model = FakeFeedScreenModel(RavelryApiClient(mockClient(), MemoryTokens()), scope)
+            val vm = model.projectPage
+            compose.setContent { MaterialTheme { FeedScreen(viewModel = model, onLogout = {}) } }
             fun awaitText(text: String) = compose.waitUntil(10_000) {
                 compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
             }
@@ -148,6 +129,7 @@ class ProjectPageBackTest {
 
             vm.open(linkB)
             awaitText("Granny Blanket")
+            compose.waitUntil(10_000) { (vm.commentsState.value as? ProjectCommentsState.Loaded)?.comments?.isEmpty() == true }
             vm.open(linkA)                                                 // A again, a new page
             awaitText("Comment number 5")
             compose.onNodeWithText("Comment number 30").assertIsNotDisplayed() // A' starts at the top
@@ -164,13 +146,6 @@ class ProjectPageBackTest {
         } finally {
             scope.cancel()
         }
-    }
-
-    private class MemoryTokens : TokenStorage {
-        private var token: AuthToken? = AuthToken("t", "r", Long.MAX_VALUE, "sess=test")
-        override suspend fun save(token: AuthToken) { this.token = token }
-        override suspend fun load(): AuthToken? = token
-        override suspend fun clear() { token = null }
     }
 
     /** Routes are keyed by method and path, never by arrival order. */
