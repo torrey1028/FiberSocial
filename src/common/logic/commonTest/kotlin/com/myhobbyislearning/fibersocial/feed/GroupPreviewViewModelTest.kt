@@ -90,11 +90,18 @@ class GroupPreviewViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             // Same group id both times, so only the preview generation tells them apart.
             val gates = listOf(CompletableDeferred<Unit>(), CompletableDeferred<Unit>())
+            // MockEngine serves requests on IO threads, so arrival order is not call order.
+            // The test waits for the first request to arrive before it issues the second.
+            val firstArrived = CompletableDeferred<Unit>()
             var calls = 0
             val vm = GroupPreviewViewModel(
                 FeedRepository(
                     suspendableRoutingApiClient { url ->
-                        if (url.encodedPath.contains("/topics.json")) gates[calls++].await()
+                        if (url.encodedPath.contains("/topics.json")) {
+                            val gate = gates[calls++]
+                            firstArrived.complete(Unit)
+                            gate.await()
+                        }
                         """{"topics":[],"paginator":{"page":1,"page_count":1}}"""
                     },
                 ),
@@ -102,6 +109,7 @@ class GroupPreviewViewModelTest {
             )
             vm.open(lace)
             val firstLoad = coroutineContext[Job]!!.children.single()
+            firstArrived.await()
             vm.close()
             vm.open(lace)
             gates[0].complete(Unit)
@@ -118,6 +126,9 @@ class GroupPreviewViewModelTest {
     fun `a page fetch from a closed preview does not land on a reopened preview of the same group`() =
         runTest(UnconfinedTestDispatcher()) {
             val release = CompletableDeferred<Unit>()
+            // The page fetch and the reopen race on IO threads, so the test waits for the
+            // page fetch to arrive before it reopens. Then call 2 is always the reopen.
+            val pageFetchArrived = CompletableDeferred<Unit>()
             var topicCalls = 0
             val vm = GroupPreviewViewModel(
                 FeedRepository(
@@ -125,7 +136,10 @@ class GroupPreviewViewModelTest {
                         val path = url.encodedPath
                         if (path.contains("/topics.json")) {
                             // Call 0 is the first open, call 1 the page fetch, call 2 the reopen.
-                            if (topicCalls++ == 1) release.await()
+                            if (topicCalls++ == 1) {
+                                pageFetchArrived.complete(Unit)
+                                release.await()
+                            }
                             """{"topics":[{"id":100,"title":"Topic 100"}],"paginator":{"page":1,"page_count":2}}"""
                         } else {
                             """{"topic":{"id":100,"title":"Topic 100","posts_count":1,
@@ -139,6 +153,7 @@ class GroupPreviewViewModelTest {
             vm.state.first { it is GroupPreviewState.Loaded }
             vm.loadMore()
             val pageFetch = coroutineContext[Job]!!.children.single()
+            pageFetchArrived.await()
             vm.close()
             vm.open(lace)
             vm.state.first { it is GroupPreviewState.Loaded }
