@@ -471,12 +471,16 @@ internal fun splitOnImages(content: List<Inline>): List<ParagraphSegment> {
     }
     fun Inline.isPhoto() = this is Inline.Image && !isInlineEmoji
     content.forEach { inline ->
-        when {
-            inline is Inline.Image && inline.isPhoto() -> {
+        when (inline) {
+            is Inline.Image -> if (inline.isPhoto()) {
                 flushRun()
                 segments += ParagraphSegment.Photo(inline)
+            } else {
+                run += inline
             }
-            inline is Inline.Link && inline.children.any { it.isPhoto() } -> {
+            is Inline.Link -> if (inline.children.none { it.isPhoto() }) {
+                run += inline
+            } else {
                 val caption = mutableListOf<Inline>()
                 fun flushCaption() {
                     if (caption.isNotEmpty()) {
@@ -495,7 +499,9 @@ internal fun splitOnImages(content: List<Inline>): List<ParagraphSegment> {
                 }
                 flushCaption()
             }
-            else -> run += inline
+            // Listed explicitly (no else) so a new Inline variant fails to compile here
+            // instead of silently joining the text run (issue #585).
+            is Inline.Text, is Inline.Styled, is Inline.Code, Inline.HardBreak -> run += inline
         }
     }
     flushRun()
@@ -514,7 +520,7 @@ internal fun collectInlineEmoji(content: List<Inline>): List<Inline.Image> =
             is Inline.Image -> if (inline.isInlineEmoji) listOf(inline) else emptyList()
             is Inline.Styled -> collectInlineEmoji(inline.children)
             is Inline.Link -> collectInlineEmoji(inline.children)
-            else -> emptyList()
+            is Inline.Text, is Inline.Code, Inline.HardBreak -> emptyList()
         }
     }
 

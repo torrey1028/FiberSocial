@@ -32,6 +32,23 @@ class GroupBadgeTest {
         compose.onNodeWithTag("GroupBadgeMonogram").assertDoesNotExist()
     }
 
+    private fun assertMonogramFor(badgeUrl: String) {
+        compose.setContent {
+            GroupBadge(group = group(badgeUrl = badgeUrl), size = 28.dp)
+        }
+        compose.onNodeWithTag("GroupBadgeImage").assertDoesNotExist()
+        compose.onNodeWithTag("GroupBadgeMonogram").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a javascript badge url gets the monogram`() = assertMonogramFor("javascript:alert(1)")
+
+    @Test
+    fun `a file badge url gets the monogram`() = assertMonogramFor("file:///sdcard/a.png")
+
+    @Test
+    fun `a data badge url gets the monogram`() = assertMonogramFor("data:image/png;base64,AAAA")
+
     @Test
     fun `falls back to a monogram of the group's first letter`() {
         compose.setContent {

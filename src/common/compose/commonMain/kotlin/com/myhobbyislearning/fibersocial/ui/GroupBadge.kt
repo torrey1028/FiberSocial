@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.myhobbyislearning.fibersocial.feed.html.safeImageUrl
 import com.myhobbyislearning.fibersocial.feed.models.Group
 
 /**
@@ -27,9 +28,10 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 @Composable
 fun GroupBadge(group: Group, size: Dp, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(6.dp)
-    if (group.badgeUrl != null) {
+    val badgeUrl = safeImageUrl(group.badgeUrl)
+    if (badgeUrl != null) {
         AsyncImage(
-            model = group.badgeUrl,
+            model = badgeUrl,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = modifier
