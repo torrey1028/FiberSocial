@@ -82,6 +82,6 @@ if [ "$SCRIPT_ERROR" -ne 0 ]; then
 fi
 if [ "$REGRESSED" -ne 0 ]; then
     echo ""
-    echo "Coverage regressed vs the main baseline — CI will fail this too." >&2
+    echo "Coverage regressed vs the main baseline, or fell below the absolute floor — CI will fail this too." >&2
     exit 1
 fi

@@ -45,11 +45,11 @@ Targeted, from `src/platform/android/`:
 ./gradlew :common:iosSimulatorArm64Test :composeApp:iosSimulatorArm64Test   # iOS K/N sim tests
 ```
 
-The report tasks depend on `jvmTest` / `testDebugUnitTest`, so the coverage scripts re-run those tests and additionally emit Jacoco XML.
+The JVM report task depends on `jvmTest`, so the coverage script re-runs those tests and additionally emits Jacoco XML.
 
 ## The coverage gate
 
-TWO independently-gated Jacoco reports — **compare BOTH**:
+ONE gated Jacoco report (JVM):
 
 - JVM: `src/common/logic/build/reports/jacoco/jvmCoverageReport/report.xml`
 - The Android unit tests run the same commonTest suite and are not coverage-gated.
@@ -62,10 +62,10 @@ python3 scripts/compare_coverage.py <LABEL> <report.xml> [baseline.xml]
 
 - Metrics: `INSTRUCTION` + `BRANCH`, summed per-method. Methods named `write$Self*` are excluded (kotlinx.serialization K2 encoder codegen — dead for deserialize-only DTOs).
 - Threshold `HIGH_COVERAGE_THRESHOLD = 0.85`: **below** it only a `0.001` rounding tolerance is allowed; **at/above** it a PR may regress by up to (not including) `0.01` (1 point).
-- **Baseline = the Jacoco artifact from the latest *successful* `main` run of `tests.yml`** (downloaded via `gh` into `src/common/logic/build/coverage-baseline/`), NOT current `main`'s source. If `gh` is offline/unauthenticated it runs with no baseline — prints percentages, exit 0.
+- **Baseline = the Jacoco artifact from the latest *successful* `main` run of `tests.yml`** (downloaded via `gh` into `src/common/logic/build/coverage-baseline/`), NOT current `main`'s source. If `gh` is offline/unauthenticated it runs with no baseline: it checks the absolute floor only, and exits 1 if the report is below the floor.
 - On regression the script prints exactly what to fix: `-> cover at least N more instructions/branches to pass`, plus a worst-first method-level diff. Read that diff — it names the `Class.method (line …)` to test.
 
-**TRAP — exit codes: `0` = ok / no baseline, `1` = regression, `2` = could-not-run (missing/corrupt report). NEVER treat `2` as a coverage regression.** `common/test.sh` already separates these (`SCRIPT_ERROR` vs `REGRESSED`); a `2` means the report is missing/corrupt (e.g. a Gradle/AGP move) — fix the report path, not the tests.
+**TRAP — exit codes: `0` = ok, `1` = regression or below floor, `2` = could-not-run (missing/corrupt report). NEVER treat `2` as a coverage regression.** `common/test.sh` already separates these (`SCRIPT_ERROR` vs `REGRESSED`); a `2` means the report is missing/corrupt (e.g. a Gradle/AGP move) — fix the report path, not the tests.
 
 ## Before writing ANY test: rule out the two false positives
 

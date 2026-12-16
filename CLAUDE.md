@@ -67,7 +67,7 @@
 
 ## CI coverage gate and shared steps
 
-- **Coverage gate** (`tests.yml`, `scripts/compare_coverage.py`): one gate, on the JVM report of `:common`. Every run checks an absolute floor (`COVERAGE_FLOORS`) and, on PRs, a ratchet against the artifact of the latest successful `main` run. A missing baseline emits `::warning::` and still checks the floor. Raise a floor when coverage rises; never lower it to pass. The "Common module Android unit tests" job runs the same `commonTest` suite on the Android target (`:common` has no Robolectric) and has no coverage gate.
+- **Coverage gate** (`tests.yml`, `scripts/compare_coverage.py`): one gate, on the JVM report of `:common`. Every run checks an absolute floor (`COVERAGE_FLOORS`) and, on PRs, a ratchet against the artifact of the latest successful `main` run. A missing baseline emits `::warning::` and still checks the floor. Raise a floor when coverage rises; never lower it to pass an ordinary change. The one exception is a Kotlin, Jacoco or AGP bump that shifts the aggregate: that PR may lower a floor, with the reason stated in the PR. A `main` run below the floor publishes no new baseline, so PRs keep the last good one. The "Common module Android unit tests" job runs the same `commonTest` suite on the Android target (`:common` has no Robolectric) and has no coverage gate.
 - **Shared steps** live in `.github/actions/`: `setup-android-build`, `coverage-gate`, `verify-release-tag`, `select-xcode`, `run-ios-xctests`. Edit them there, not in each workflow. A local composite action needs `actions/checkout` first. The `secrets` context is not available inside one, so pass secrets in as inputs.
 
 ## Logging

@@ -39,7 +39,7 @@ runs:
       run: |
         latest=""
         for attempt in 1 2 3; do
-          if latest=$(gh run list --repo "$REPO" --branch main --workflow tests.yml \
+          if latest=$(timeout 120 gh run list --repo "$REPO" --branch main --workflow tests.yml \
               --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty'); then
             break
           fi
@@ -51,7 +51,8 @@ runs:
           exit 0
         fi
         for attempt in 1 2 3; do
-          if gh run download "$latest" --repo "$REPO" --name "$ARTIFACT" --dir "$DEST" \
+          rm -rf "$DEST"
+          if timeout 120 gh run download "$latest" --repo "$REPO" --name "$ARTIFACT" --dir "$DEST" \
               && [ -f "$DEST/report.xml" ]; then
             echo "available=true" >> "$GITHUB_OUTPUT"
             echo "path=$DEST/report.xml" >> "$GITHUB_OUTPUT"
@@ -67,6 +68,7 @@ runs:
         LABEL: ${{ inputs.label }}
         REPORT: ${{ inputs.report-xml }}
         BASELINE: ${{ steps.baseline.outputs.path }}
+      # $BASELINE is unquoted on purpose: empty must expand to no argument.
       run: python3 scripts/compare_coverage.py "$LABEL" "$REPORT" $BASELINE
 
     - name: Upload ${{ inputs.label }} coverage report

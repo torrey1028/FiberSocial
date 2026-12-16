@@ -66,18 +66,20 @@ python3 scripts/compare_coverage.py <LABEL> <report.xml> [baseline.xml]
   `0.01` (1 point).
 - **Absolute floor** (`COVERAGE_FLOORS`: INSTRUCTION 92.0 %, BRANCH 85.0 %), checked on
   every run, with or without a baseline, so the 1-point allowance cannot erode coverage
-  one merge at a time. Raise it when coverage rises; never lower it to pass.
+  one merge at a time. Raise it when coverage rises; never lower it to pass an ordinary change.
+  One exception: a Kotlin, Jacoco or AGP bump that shifts the aggregate may lower a floor, with the reason stated in the PR.
 - **Baseline = the artifact from the latest *successful* `main` run of `tests.yml`**
   (downloaded via `gh`), NOT current main's source. `common/test.sh` fetches it into
   `src/common/logic/build/coverage-baseline/`; if `gh` is offline/unauthenticated it runs
-  with no baseline (floor check only, plus a warning). CI does the same and emits `::warning::` when a successful main run has no baseline artifact.
+  with no baseline (floor check only, plus a warning).
+- CI does the same and emits `::warning::` when a successful main run has no baseline artifact.
 - **Pass/fail is decided on the report-wide AGGREGATE** `INSTRUCTION`/`BRANCH` ratio
   (total covered ÷ total, per metric) vs the baseline, within `allowed_drop`. The
   per-method `(class, method, line)` breakdown only feeds the *diagnostic printout*
   that fires **after** an aggregate regression is already detected — it never decides
   the gate. (This distinction is the key to false-positive #1 below.)
 
-TRAP: **exit codes — `0` = ok / no baseline, `1` = regression or below floor, `2` = could-not-run
+TRAP: **exit codes — `0` = ok, `1` = regression or below floor, `2` = could-not-run
 (missing/corrupt report). NEVER treat `2` as a coverage regression.** `common/test.sh`
 already separates these (`SCRIPT_ERROR` vs `REGRESSED`); a `2` means fix the report,
 not the tests.

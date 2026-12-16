@@ -93,12 +93,12 @@ jobs:
       - name: Set up Android build environment
         uses: ./.github/actions/setup-android-build
 
+      - name: Test the coverage comparison script
+        run: python3 -m unittest scripts/test_compare_coverage.py
+
       - name: Run JVM tests and generate coverage report
         working-directory: src/platform/android
         run: ./gradlew :common:jvmCoverageReport
-
-      - name: Test the coverage comparison script
-        run: python3 -m unittest scripts/test_compare_coverage.py
 
       # Floor check on every run; on PRs also the comparison against the latest
       # main baseline. Uploads the HTML report and, on main, the next baseline.

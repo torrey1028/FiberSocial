@@ -24,7 +24,7 @@ up to 1 point, so coverage could erode far below today's level one merge at a
 time. A missing baseline therefore skips only the relative check; the floor
 still applies. Raise a floor when coverage rises. Never lower one to pass.
 
-Exit codes: 0 = ok (or no baseline to compare), 1 = regression or below floor,
+Exit codes: 0 = ok, 1 = regression or below floor,
 2 = could not run (missing/corrupt report) — callers must not report 2 as
 a coverage regression.
 """
