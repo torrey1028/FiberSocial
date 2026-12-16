@@ -170,7 +170,7 @@ class RavelryJsonTransportTest {
     }
 
     @Test
-    fun `a permission 403 on the retry is Forbidden, an invalid-token 403 is session expiry`() = runTest {
+    fun `a permission 403 on the retry is Forbidden and an invalid-token 403 is session expiry`() = runTest {
         for ((retryBody, expectExpired) in listOf("""{"errors":["no"]}""" to false, "OAuth 2 token is not valid" to true)) {
             val storage = FakeFeedTokenStorage(AuthToken("old", "r", farFuture))
             val t = transport(storage, refresh = { storage.save(AuthToken("new", "r", farFuture)) }) {
