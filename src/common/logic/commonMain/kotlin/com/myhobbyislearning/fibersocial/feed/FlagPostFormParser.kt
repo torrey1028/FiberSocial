@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.feed
 
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
+import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
 import com.myhobbyislearning.fibersocial.net.resolveFormAction
 import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 
@@ -48,6 +49,7 @@ object FlagPostFormParser {
      * Parses the flag form out of [body], or null if it doesn't contain one.
      *
      * @param pageUrl URL of the page [body] was scraped from. The form's `action` is resolved against it.
+     * @throws UnexpectedResponseException if a form's `action` is refused. No later form is tried.
      */
     fun parse(postId: Long, pageUrl: String, body: String): FlagPostForm? {
         val doc = Ksoup.parse(unescapeRjsPayload(body))

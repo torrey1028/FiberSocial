@@ -10,13 +10,15 @@ import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
  * - Absolute `https://` URL on a Ravelry host: used as is (scheme and host lowercased).
  * - Absolute `http://` URL on a Ravelry host: upgraded to https.
  * - Protocol-relative `//host/x`: https, same host check.
- * - Root-relative `/x`: `https://www.ravelry.com/x`.
+ * - Root-relative `/x`: same host as [pageUrl] (RFC 3986 section 5.2.2).
  * - Document-relative `x`, `../x`, `?q`, `#f`, or empty: resolved against [pageUrl] (RFC 3986
  *   section 5.2). An empty action is the page URL without its fragment.
  * - Any other host, any other scheme (`javascript:`, `data:`, `file:`), userinfo, a port other
  *   than the scheme default, a backslash, a control character or a space: rejected.
  *
- * A Ravelry host is `ravelry.com` or a subdomain of it.
+ * A Ravelry host is `www.ravelry.com` or `ravelry.com`. No other subdomain is allowed, because
+ * the caller attaches the session cookie by hand to the host this returns. Add a host only
+ * when a real form needs it.
  *
  * @throws UnexpectedResponseException if the action is rejected. The message has no URL in it.
  */
@@ -33,10 +35,10 @@ internal fun resolveFormAction(action: String, pageUrl: String): String {
     }
     if (ref.startsWith("//")) return absolute(ref.substring(2), "https")
 
-    val base = Authority.split(pageUrl)
+    val base = BaseUrl.split(pageUrl)
     val (refPath, refQuery, refFragment) = splitRef(ref)
     if (ref.startsWith("/")) {
-        return RAVELRY_WWW_URL + join(removeDotSegments(refPath), refQuery, refFragment)
+        return "https://${base.host}" + join(removeDotSegments(refPath), refQuery, refFragment)
     }
     val path: String
     val query: String?
@@ -58,10 +60,10 @@ private val SCHEME = Regex("^([A-Za-z][A-Za-z0-9+.-]*):")
 private fun reject(): Nothing =
     throw UnexpectedResponseException("Ravelry sent a form this app can't safely submit.")
 
-private class Authority(val host: String, val path: String, val query: String?) {
+private class BaseUrl(val host: String, val path: String, val query: String?) {
     companion object {
         /** Splits and validates an absolute page URL. Throws on a bad or foreign page URL. */
-        fun split(url: String): Authority {
+        fun split(url: String): BaseUrl {
             val m = SCHEME.find(url) ?: reject()
             val s = m.groupValues[1].lowercase()
             if (s != "https" && s != "http") reject()
@@ -69,7 +71,7 @@ private class Authority(val host: String, val path: String, val query: String?) 
             if (!rest.startsWith("//")) reject()
             val (host, tail) = hostAndTail(rest.substring(2), s)
             val (path, query, _) = splitRef(tail)
-            return Authority(host, path.ifEmpty { "/" }, query)
+            return BaseUrl(host, path.ifEmpty { "/" }, query)
         }
     }
 }
@@ -92,8 +94,10 @@ private fun hostAndTail(s: String, scheme: String): Pair<String, String> {
         val default = if (scheme == "https") "443" else "80"
         if (port.isNotEmpty() && port != default) reject()
     }
-    val ok = host == "ravelry.com" || (host.endsWith(".ravelry.com") && host.length > ".ravelry.com".length)
-    if (!ok || host.any { !(it.isLetterOrDigit() && it.code < 128 || it == '-' || it == '.') } || ".." in host) reject()
+    // Check the raw characters first: only ASCII letters, digits, "-" and "." can be in a host.
+    // This rejects "%" (an encoded host) and non-ASCII look-alike letters.
+    if (authority.substringBefore(':').any { !(it.isLetterOrDigit() && it.code < 128 || it == '-' || it == '.') }) reject()
+    if (host != "www.ravelry.com" && host != "ravelry.com") reject()
     return host to s.substring(end)
 }
 

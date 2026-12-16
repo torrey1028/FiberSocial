@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 
 class FormActionResolverTest {
 
@@ -19,7 +20,7 @@ class FormActionResolverTest {
     @Test
     fun `absolute https on a Ravelry host is kept`() {
         check("https://www.ravelry.com/flaggings", "https://www.ravelry.com/flaggings")
-        check("https://api.ravelry.com/x?a=b#f", "https://api.ravelry.com/x?a=b#f")
+        check("https://www.ravelry.com/x?a=b#f", "https://www.ravelry.com/x?a=b#f")
         check("https://ravelry.com/x", "https://ravelry.com/x")
     }
 
@@ -36,10 +37,10 @@ class FormActionResolverTest {
     }
 
     @Test
-    fun `root-relative goes to www`() {
+    fun `root-relative keeps the host of the page`() {
         check("https://www.ravelry.com/flaggings", "/flaggings")
         check("https://www.ravelry.com/a/c?q=1#f", "/a/b/../c?q=1#f")
-        check("https://www.ravelry.com/x", "/x", "https://forums.ravelry.com/a/b")
+        check("https://ravelry.com/x", "/x", "https://ravelry.com/a/b")
     }
 
     @Test
@@ -60,7 +61,7 @@ class FormActionResolverTest {
         check("https://www.ravelry.com/forum_posts/555/", ".")
         check("https://www.ravelry.com/forum_posts/", "..")
         check("https://www.ravelry.com/forum_posts/flag", "%2e%2e/flag")
-        check("https://forums.ravelry.com/a/z", "z", "https://forums.ravelry.com/a/b")
+        check("https://ravelry.com/a/z", "z", "https://ravelry.com/a/b")
         check("https://www.ravelry.com/z", "z", "https://www.ravelry.com")
     }
 
@@ -95,6 +96,24 @@ class FormActionResolverTest {
         rejected("https://www.ravelry.com./x")
         rejected("https://.ravelry.com/x")
         rejected("http://evil.example/x")
+        rejected("https://api.ravelry.com/x")
+        rejected("https://forums.ravelry.com/x")
+        rejected("https://a.www.ravelry.com/x")
+    }
+
+    @Test
+    fun `a host that only looks like Ravelry is rejected`() {
+        rejected("https://www%2eravelry.com/x")
+        rejected("https://www.r\u0430velry.com/x")
+        rejected("https://www.ravelry.com/a\tb")
+        rejected("https:/\\evil.example")
+        rejected("//evil.example\\@www.ravelry.com")
+        rejected("http://www.ravelry.com:443/x")
+    }
+
+    @Test
+    fun `an empty port is accepted`() {
+        check("https://www.ravelry.com/x", "https://www.ravelry.com:/x")
     }
 
     @Test
@@ -131,6 +150,7 @@ class FormActionResolverTest {
     @Test
     fun `a bad or foreign page URL is rejected for a relative action`() {
         rejected("x", "https://evil.example/a")
+        rejected("x", "https://forums.ravelry.com/a")
         rejected("x", "not a url")
         rejected("x", "javascript:x")
     }
@@ -138,6 +158,6 @@ class FormActionResolverTest {
     @Test
     fun `the rejection message carries no URL`() {
         val e = assertFailsWith<UnexpectedResponseException> { resolveFormAction("https://evil.example/secret", page) }
-        assertEquals(false, e.message.orEmpty().contains("evil"))
+        assertFalse(e.message.orEmpty().contains("evil"))
     }
 }

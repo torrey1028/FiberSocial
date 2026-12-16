@@ -2919,9 +2919,10 @@ class RavelryApiClientTest {
             }
         }
 
-        assertFailsWith<UnexpectedResponseException> {
+        val e = assertFailsWith<EventVenueException> {
             htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
         }
+        assertEquals("another-test-event", e.permalink)
         assertEquals(1, hosts.size)
         assertEquals("www.ravelry.com", hosts[0])
     }

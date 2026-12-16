@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.fleeksoft.ksoup.Ksoup
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugLog
 import com.myhobbyislearning.fibersocial.debug.describeException
@@ -480,6 +481,15 @@ class RavelryApiClient(
                 setEventVenue(success.permalink, venueForm, input)
             } catch (e: SessionExpiredException) {
                 throw EventVenueSessionExpiredException(success.permalink, e.message ?: "Session expired", e)
+            } catch (e: UnexpectedResponseException) {
+                // The venue form action was refused. The event already exists, so do not
+                // let the caller show the filled form again: a second submit would
+                // create a duplicate event.
+                throw EventVenueException(
+                    success.permalink,
+                    "The event was created, but the app did not send its venue details. " +
+                        "Edit the event on ravelry.com to add a venue.",
+                )
             }
         }
         return success.permalink
@@ -1033,6 +1043,10 @@ class RavelryApiClient(
      *   redirect off the expected path — Ravelry sends expired sessions to the login page).
      * @throws IllegalStateException on any other non-2xx response, or when the page
      *   loaded but didn't contain the expected form.
+     * @throws UnexpectedResponseException if the form's `action` is refused (see [resolveFormAction]).
+     *
+     * A relative `action` is resolved against the URL that was requested, not the URL
+     * after any redirect.
      */
     suspend fun getFlagPostForm(postId: Long): FlagPostForm {
         val pageUrl = "$WWW_URL/forum_posts/$postId/prepare_flag"
