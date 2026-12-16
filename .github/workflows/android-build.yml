@@ -5,9 +5,9 @@ on:
   # pull_request trigger below. Listing feat/** here too would fire both events
   # for the same commit on every feat PR, building twice.
   push:
-    branches: ["main"]
+    branches: ["main", "proof-base-552"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "proof-base-552"]
 
 jobs:
   # Decides whether a pull request touches anything besides docs and skills.
