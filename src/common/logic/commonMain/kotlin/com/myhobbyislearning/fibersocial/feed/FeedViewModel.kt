@@ -485,7 +485,9 @@ class FeedViewModel(
         scope.launch {
             try {
                 _drawerUnread.value = _drawerUnread.value.copy(
-                    yourPostsHasUnread = repository.getYourPostsUnread(),
+                    yourPostsHasUnread = repository.getYourPostsUnread(
+                        current.groups.map { it.forumId }.toSet(),
+                    ),
                 )
                 AppLog.d(
                     "your-posts dot after reading -> " +
