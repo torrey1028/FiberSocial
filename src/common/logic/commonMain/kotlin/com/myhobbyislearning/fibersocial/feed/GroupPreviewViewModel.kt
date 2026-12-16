@@ -54,6 +54,13 @@ sealed class GroupPreviewState {
  * as the relaunch destination, neither of which is true of a group being browsed. Topic
  * fetching itself is shared — this calls the same [FeedRepository.getFeedItemsPage] the
  * feed uses, so a previewed group renders exactly like a joined one.
+ *
+ * Threading: [open], [retry], [close], [loadMore] and [resetSession] must run on one
+ * thread, the caller's (Main in production). Only the late results of a load, which can
+ * resume on another thread, go through the compare-and-set in [land]. A result from an
+ * earlier preview is dropped. One case stays possible and is harmless: if the same group
+ * is closed and reopened between the check and the write, the state compares equal by
+ * data-class equality, so the old page 1 of that group can land on the new preview.
  */
 class GroupPreviewViewModel(
     private val repository: FeedRepository,
@@ -100,9 +107,9 @@ class GroupPreviewViewModel(
     /**
      * Applies [transform] to the state only if preview [gen] is still current.
      *
-     * [MutableStateFlow.update] is a compare-and-set, so a [close] on another thread cannot
-     * slip between the check and the write. A plain `if (...) _state.value = x` could: the
-     * close landed in the gap and `Hidden` was overwritten by a late result.
+     * [MutableStateFlow.update] is a compare-and-set. A [close] on another thread cannot
+     * slip between the check and the write. A plain `if` and `_state.value = x` could let a
+     * late result overwrite `Hidden`.
      */
     private fun land(gen: Int, transform: (GroupPreviewState) -> GroupPreviewState) {
         _state.update { if (gen == generation) transform(it) else it }
@@ -126,7 +133,7 @@ class GroupPreviewViewModel(
                 }
             }
         } catch (e: SessionExpiredException) {
-            sessionExpirySignal.signal()
+            if (gen == generation) sessionExpirySignal.signal()
             // Leave Loading behind: nothing else will ever resolve it. Retry works after sign-in.
             land(gen) {
                 if (it is GroupPreviewState.Loading && it.group.id == group.id) {
@@ -162,7 +169,16 @@ class GroupPreviewViewModel(
         val loaded = _state.value as? GroupPreviewState.Loaded ?: return
         if (!loaded.hasMore || loaded.loadingMore) return
         val gen = generation
-        _state.value = loaded.copy(loadingMore = true)
+        var started = false
+        _state.update {
+            if (gen == generation && it === loaded) {
+                started = true
+                loaded.copy(loadingMore = true)
+            } else {
+                it
+            }
+        }
+        if (!started) return
         scope.launch {
             try {
                 val next = repository.getFeedItemsPage(loaded.group, loaded.page + 1)
@@ -182,7 +198,7 @@ class GroupPreviewViewModel(
                     }
                 }
             } catch (e: SessionExpiredException) {
-                sessionExpirySignal.signal()
+                if (gen == generation) sessionExpirySignal.signal()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

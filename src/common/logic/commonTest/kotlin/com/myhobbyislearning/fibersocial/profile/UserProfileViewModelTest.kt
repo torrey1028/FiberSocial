@@ -13,6 +13,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -142,4 +144,19 @@ class UserProfileViewModelTest {
         awaitChildren(coroutineContext[Job]!!)
         assertIs<UserProfileState.Hidden>(vm.state.value)
     }
+
+    @Test
+    fun `a dismiss on another thread is not overwritten by a late load`() =
+        runTest(UnconfinedTestDispatcher()) {
+            // The mock engine resumes the load off the test thread, so dismiss() on a third
+            // thread can land between the generation check and the state write. The old
+            // check-then-set let the late result win. Repeat to hit the narrow gap.
+            repeat(2000) {
+                val vm = UserProfileViewModel(fullApiClient(), this)
+                vm.open("yarnie")
+                withContext(Dispatchers.Default) { vm.dismiss() }
+                awaitChildren(coroutineContext[Job]!!)
+                assertIs<UserProfileState.Hidden>(vm.state.value)
+            }
+        }
 }
