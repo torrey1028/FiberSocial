@@ -13,15 +13,15 @@ import org.jetbrains.kotlin.gradle.plugin.mpp.Framework
  * This class is the only code that reads it; Jacoco asks it through [FiberSocialExtension.sourceRoot].
  */
 internal class SourceRoots(private val repoRoot: File, private val roots: Map<String, String>) {
+    /** Every key of the file. */
+    val keys: Set<String> get() = roots.keys
+
     fun forModule(module: String): Map<String, File> =
         roots.filterKeys { it.startsWith("$module.") }
             .mapKeys { it.key.removePrefix("$module.") }
             .mapValues { File(repoRoot, it.value) }
 
     companion object {
-        /** Every key of the file. */
-        fun keys(project: Project): Set<String> = load(project).roots.keys
-
         fun load(project: Project): SourceRoots {
             val file = project.rootProject.file("gradle/source-roots.properties")
             val props = Properties().also { p -> file.inputStream().use { p.load(it) } }
@@ -33,24 +33,33 @@ internal class SourceRoots(private val repoRoot: File, private val roots: Map<St
 }
 
 /**
- * Fail for a key whose module prefix is no module that reads the file. Such a key is read by
- * nobody, so its source set would silently lose its root. A reader is a module with the
- * `fiberSocial` extension (`fibersocial.kmp-library`) or the Android app module.
+ * Fail for an incorrect key of `gradle/source-roots.properties`. A key is `<module>.<source set>`.
+ * It is incorrect if:
+ *  - it has no dot, or an empty module or source-set part;
+ *  - the module is no project of this build (the names come from `settings.gradle.kts`, so the
+ *    check also works with configuration on demand);
+ *  - the module is `:app` and the source set is not `main`. `:app` is not a multiplatform module,
+ *    so nothing checks its source sets. The list of its source sets is short and fixed here.
+ * Nobody reads such a key, so its source set would silently lose its root.
  * Runs once per build, from the first multiplatform module that asks.
  */
-private fun checkModulePrefixes(project: Project) {
+private fun checkKeys(project: Project, roots: SourceRoots) {
     val root = project.rootProject
-    if (root.extensions.extraProperties.has("fiberSocialPrefixesChecked")) return
-    root.extensions.extraProperties["fiberSocialPrefixesChecked"] = true
-    val readers = root.subprojects
-        .filter { it.extensions.findByName("fiberSocial") != null || it.pluginManager.hasPlugin("com.android.application") }
-        .map { it.name }.toSet()
-    val bad = SourceRoots.keys(project).filter { it.substringBefore('.') !in readers }
-    if (bad.isNotEmpty()) {
+    if (root.extensions.extraProperties.has("fiberSocialKeysChecked")) return
+    root.extensions.extraProperties["fiberSocialKeysChecked"] = true
+    val modules = root.subprojects.map { it.name }.toSet()
+    val nonMultiplatformSourceSets = mapOf("app" to setOf("main"))
+    val incorrect = roots.keys.filter { key ->
+        val module = key.substringBefore('.')
+        val sourceSet = key.substringAfter('.', "")
+        module.isEmpty() || sourceSet.isEmpty() || module !in modules ||
+            nonMultiplatformSourceSets[module]?.let { sourceSet !in it } == true
+    }
+    if (incorrect.isNotEmpty()) {
         throw GradleException(
-            "gradle/source-roots.properties has ${bad.joinToString()}, but no module reads a key with " +
-                "that prefix. Known modules: ${readers.sorted().joinToString()}. " +
-                "Check the spelling of the key prefix.",
+            "gradle/source-roots.properties has the incorrect keys ${incorrect.joinToString()}. " +
+                "A key is <module>.<source set>. The modules are ${modules.sorted().joinToString()}; " +
+                "for app, the only source set is main. Check the spelling of the key.",
         )
     }
 }
@@ -88,7 +97,9 @@ open class FiberSocialExtension internal constructor(
  * replaces the whole list, and that wipes the directories other plugins register on the same
  * source set (the Compose Resources plugin does). The default `src/<set>/kotlin` stays on the list
  * and stays empty: the plugin fails if the module has a `src/` directory. It also fails for a listed
- * key that names no source set of any compilation.
+ * key that names no source set of any compilation. It also fails for an incorrect key in the file:
+ * no dot, an empty part, a module that is no project, or a source set of `app` other than `main`
+ * (see [checkKeys]).
  */
 class KmpLibraryConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {
@@ -102,7 +113,8 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
                         "gradle/source-roots.properties, not in src/<set>/kotlin. Move the files there.",
                 )
             }
-            val roots = SourceRoots.load(this).forModule(module)
+            val sourceRoots = SourceRoots.load(this)
+            val roots = sourceRoots.forModule(module)
             extensions.create("fiberSocial", FiberSocialExtension::class.java, this, roots)
             extensions.getByType<KotlinMultiplatformExtension>().apply {
                 androidTarget { compilerOptions.jvmTarget.set(JvmTarget.JVM_17) }
@@ -112,7 +124,7 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
                 // KGP creates the intermediate iOS sets (iosMain, iosTest) only when something asks
                 // for them. Ask once the module declared its targets, so every listed root lands.
                 afterEvaluate { roots.keys.forEach { sourceSets.maybeCreate(it) } }
-                // A misspelt key would make an orphan source set: no compilation builds it, so
+                // An incorrect key would make an orphan source set: no compilation builds it, so
                 // its tests would never run. Fail instead. KGP links the source sets (dependsOn)
                 // late, so check once every project is evaluated.
                 gradle.projectsEvaluated {
@@ -125,7 +137,7 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
                                 "Check the spelling of the key.",
                         )
                     }
-                    checkModulePrefixes(target)
+                    checkKeys(target, sourceRoots)
                 }
             }
         }
