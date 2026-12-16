@@ -1680,6 +1680,17 @@ fun FeedScreen(
         showGroupSearch = true
     }
 
+    // Composed before CloseDrawerOnBack: the last-composed enabled handler takes Back, so an
+    // open drawer still closes first (issue #537).
+    val defaultGroup = groups.firstOrNull()
+    BackToDefaultDestination(
+        enabled = defaultGroup != null && drawerState.isClosed && !drawerState.isAnimationRunning &&
+            (showingMessages || showingMyPosts || loaded?.selectedGroup?.id != defaultGroup.id),
+        onBack = {
+            showingMessages = false
+            defaultGroup?.let { viewModel.feed.selectGroup(it) }
+        },
+    )
     CloseDrawerOnBack(drawerState)
 
     val title = when {
@@ -3252,4 +3263,17 @@ internal fun CloseDrawerOnBack(drawerState: DrawerState) {
     BackHandler(enabled = drawerState.isOpen || drawerState.isAnimationRunning) {
         scope.launch { drawerState.close() }
     }
+}
+
+/**
+ * Sends system back to the default destination (the first group in the drawer order)
+ * instead of letting it exit the app (issue #537). Pass `enabled = false` on the default
+ * destination itself, so Back exits there as before.
+ *
+ * Compose this BEFORE [CloseDrawerOnBack]: the last-composed enabled handler takes Back,
+ * so an open drawer closes first.
+ */
+@Composable
+internal fun BackToDefaultDestination(enabled: Boolean, onBack: () -> Unit) {
+    BackHandler(enabled = enabled, onBack = onBack)
 }
