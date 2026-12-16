@@ -1,0 +1,767 @@
+package com.myhobbyislearning.fibersocial.feed
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
+import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.notifications.DeepLink
+import com.myhobbyislearning.fibersocial.profile.UserProfileState
+import com.myhobbyislearning.fibersocial.projects.ProjectLink
+import com.myhobbyislearning.fibersocial.projects.ProjectPageState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * One navigation characterisation per [FeedScreen] destination (WP9 step 3, issue #599), over
+ * the real view models with only the HTTP layer faked. For each destination it pins:
+ *
+ * - **Back** returns to the screen that is underneath it;
+ * - a **deep link** opened over it lands on the deep-link target with every overlay cleared
+ *   (`clearNavigationForDeepLink` / `closeOverlaysForDeepLink`);
+ * - a **recreation** (the rotation-like save and restore) keeps or drops it exactly as today.
+ *
+ * These tests describe what the app does now, so the sealed Screen stack (step 4) can be
+ * checked against them. Where today's behaviour is a bug, the test is `@Ignore`d and says so.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w360dp-h800dp")
+class FeedScreenDestinationNavTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var model: FakeFeedScreenModel
+    private lateinit var restoration: StateRestorationTester
+    private var deepLink by mutableStateOf<DeepLink?>(null)
+
+    private val kalHub = Group(id = 10, name = "KAL Hub", permalink = "kal-hub", forumId = 42)
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+    }
+
+    private fun start(debugPanelEnabled: Boolean = false) {
+        model = FakeFeedScreenModel(navTestApiClient(), scope)
+        model.feed.load()
+        restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            FeedScreen(
+                viewModel = model,
+                onLogout = {},
+                deepLink = deepLink,
+                onDeepLinkConsumed = { deepLink = null },
+                debugPanelEnabled = debugPanelEnabled,
+            )
+        }
+        compose.awaitText("Topic 100")
+    }
+
+    // ---- What is on screen -------------------------------------------------------------
+
+    private fun assertOnFeed() {
+        compose.awaitDescription("Select group")
+        compose.onAllNodesWithContentDescription("Back").assertCountEquals(0)
+    }
+
+    /** A pushed screen: it has its own Back arrow and the feed's drawer button is gone. */
+    private fun assertPushed() {
+        compose.awaitDescription("Back")
+        compose.awaitNoDescription("Select group")
+    }
+
+    private fun assertOnSettings() {
+        assertPushed()
+        compose.awaitText("Settings")
+    }
+
+    /** A screen opened from Settings: Settings is underneath it and not drawn. */
+    private fun assertOverSettings() {
+        assertPushed()
+        compose.awaitNoText("Settings")
+    }
+
+    private fun assertOnMessagesList() {
+        compose.awaitDescription("New message")
+        compose.awaitDescription("Select group")
+    }
+
+    private fun assertOnEventsList() {
+        assertPushed()
+        compose.awaitText("KAL Hub events")
+    }
+
+    private fun assertOnMyPostsFeed() {
+        compose.awaitDescription("Select group")
+        compose.awaitState { (model.feed.state.value as? FeedState.Loaded)?.myPosts == true }
+        compose.onAllNodesWithContentDescription("Back").assertCountEquals(0)
+    }
+
+    /** Every overlay the deep link must close is closed in the view models too. */
+    private fun assertOverlaysCleared() {
+        compose.runOnIdle {
+            assertTrue(model.groupPreview.state.value is GroupPreviewState.Hidden)
+            assertTrue(model.userProfile.state.value is UserProfileState.Hidden)
+            assertTrue(model.projectPage.state.value is ProjectPageState.Hidden)
+            assertNull(model.messages.openThread.value)
+        }
+    }
+
+    // ---- How to get there --------------------------------------------------------------
+
+    private fun back() {
+        compose.onNodeWithContentDescription("Back").performClick()
+    }
+
+    private fun systemBack() {
+        compose.runOnIdle {
+            compose.activity.onBackPressedDispatcher.onBackPressed()
+        }
+    }
+
+    private fun openDrawer() {
+        compose.onNodeWithContentDescription("Select group").performClick()
+        compose.waitForIdle()
+    }
+
+    private fun openFromDrawer(label: String) {
+        openDrawer()
+        compose.awaitText(label)
+        compose.onAllNodesWithText(label).onFirst().performClick()
+    }
+
+    private fun openTopic() {
+        compose.onNodeWithText("Topic 100").performClick()
+        assertPushed()
+    }
+
+    private fun openSettings() {
+        openFromDrawer("Settings")
+        assertOnSettings()
+    }
+
+    private fun openMessages() {
+        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        openFromDrawer("Messages")
+        assertOnMessagesList()
+    }
+
+    private fun openEventsList() {
+        compose.onNodeWithContentDescription("Group events").performClick()
+        assertOnEventsList()
+    }
+
+    private fun openProfile() {
+        compose.runOnIdle { model.userProfile.open("sam") }
+        assertPushed()
+        compose.awaitText("@sam")
+    }
+
+    private fun openProject() {
+        compose.runOnIdle { model.projectPage.open(ProjectLink("sam", "socks")) }
+        assertPushed()
+        compose.awaitText("Project")
+    }
+
+    private fun openGroupPreview() {
+        compose.runOnIdle { model.groupPreview.open(kalHub) }
+        assertPushed()
+    }
+
+    private fun openThread() {
+        openMessages()
+        compose.awaitText("Hello there")
+        compose.onNodeWithText("Hello there").performClick()
+        assertPushed()
+        compose.awaitTag("ReplyFab")
+    }
+
+    private fun linkTo(link: DeepLink) {
+        deepLink = link
+    }
+
+    // ---- A destination: how to open it, how to see it, what Back reaches ---------------
+
+    private inner class Dest(
+        val open: () -> Unit,
+        val parent: () -> Unit = ::assertOnFeed,
+    )
+
+    private val topic = Dest(open = ::openTopic)
+    private val groupPreview = Dest(open = ::openGroupPreview)
+    private val profile = Dest(open = ::openProfile)
+    private val project = Dest(open = ::openProject)
+    private val settings = Dest(open = ::openSettings)
+    private val about = Dest(
+        open = {
+            openSettings()
+            compose.onNodeWithText("About FiberSocial").performClick()
+            compose.awaitText("Privacy Policy")
+            assertOverSettings()
+        },
+        parent = ::assertOnSettings,
+    )
+    private val blockedUsers = Dest(
+        open = {
+            openSettings()
+            compose.onNodeWithText("Blocked users").performClick()
+            assertOverSettings()
+        },
+        parent = ::assertOnSettings,
+    )
+    private val feedback = Dest(
+        open = {
+            openFromDrawer("Send feedback")
+            assertPushed()
+            compose.awaitText("Send feedback")
+        },
+    )
+    private val groupSearch = Dest(
+        open = {
+            openFromDrawer("Find groups")
+            assertPushed()
+            compose.awaitText("Find groups")
+        },
+    )
+    private val newTopic = Dest(
+        open = {
+            compose.onNodeWithContentDescription("New topic").performClick()
+            assertPushed()
+            compose.awaitText("New topic")
+        },
+    )
+    private val eventsList = Dest(open = ::openEventsList)
+    private val newEvent = Dest(
+        open = {
+            openEventsList()
+            // The add button shows once the group's events have loaded.
+            compose.awaitDescription("Add event")
+            compose.onNodeWithContentDescription("Add event").performClick()
+            assertPushed()
+            compose.awaitText("New event")
+        },
+        parent = ::assertOnEventsList,
+    )
+    // A deep link with a group puts that group's events list underneath the event.
+    private val eventDetail = Dest(
+        open = {
+            linkTo(DeepLink.Event(permalink = "spring-meetup", groupId = 10))
+            assertPushed()
+            compose.awaitText("Event")
+        },
+        parent = ::assertOnEventsList,
+    )
+    private val messagesList = Dest(open = ::openMessages)
+    private val newMessage = Dest(
+        open = {
+            openMessages()
+            compose.onNodeWithContentDescription("New message").performClick()
+            assertPushed()
+            compose.awaitText("New message")
+        },
+        parent = ::assertOnMessagesList,
+    )
+    private val messageThread = Dest(open = ::openThread, parent = ::assertOnMessagesList)
+
+    private fun backReturns(dest: Dest) {
+        start()
+        dest.open()
+        back()
+        dest.parent()
+    }
+
+    private fun deepLinkClears(dest: Dest) {
+        start()
+        dest.open()
+        linkTo(DeepLink.MyPosts)
+        assertOnMyPostsFeed()
+        assertOverlaysCleared()
+    }
+
+    // ---- Back returns to the right place -----------------------------------------------
+
+    @Test fun `topic Back returns to the feed`() = backReturns(topic)
+    @Test fun `group preview Back returns to the feed`() = backReturns(groupPreview)
+    @Test fun `profile Back returns to the feed`() = backReturns(profile)
+    @Test fun `project page Back returns to the feed`() = backReturns(project)
+    @Test fun `settings Back returns to the feed`() = backReturns(settings)
+    @Test fun `About Back returns to Settings`() = backReturns(about)
+    @Test fun `blocked users Back returns to Settings`() = backReturns(blockedUsers)
+    @Test fun `feedback Back returns to the feed`() = backReturns(feedback)
+    @Test fun `group search Back returns to the feed`() = backReturns(groupSearch)
+    @Test fun `new topic Back returns to the feed`() = backReturns(newTopic)
+    @Test fun `events list Back returns to the feed`() = backReturns(eventsList)
+    @Test fun `new event Back returns to the events list`() = backReturns(newEvent)
+    @Test fun `event detail from a deep link Back returns to the events list`() = backReturns(eventDetail)
+    @Test fun `new message Back returns to the messages list`() = backReturns(newMessage)
+    @Test fun `message thread Back returns to the messages list`() = backReturns(messageThread)
+
+    @Test
+    fun `event detail Back twice from a deep link reaches the feed`() {
+        start()
+        eventDetail.open()
+        back()
+        assertOnEventsList()
+        back()
+        assertOnFeed()
+    }
+
+    @Test
+    fun `system Back closes a topic`() {
+        start()
+        openTopic()
+        systemBack()
+        assertOnFeed()
+        compose.awaitText("Topic 100")
+    }
+
+    @Test
+    fun `system Back closes Settings`() {
+        start()
+        openSettings()
+        systemBack()
+        assertOnFeed()
+    }
+
+    @Test
+    fun `system Back closes the new topic composer`() {
+        start()
+        newTopic.open()
+        systemBack()
+        assertOnFeed()
+    }
+
+    @Test
+    fun `system Back from About returns to Settings`() {
+        start()
+        about.open()
+        systemBack()
+        assertOnSettings()
+    }
+
+    @Test
+    fun `system Back from a profile returns to the feed`() {
+        start()
+        profile.open()
+        systemBack()
+        assertOnFeed()
+        compose.runOnIdle { assertTrue(model.userProfile.state.value is UserProfileState.Hidden) }
+    }
+
+    @Test
+    fun `system Back from Messages returns to the default group`() {
+        start()
+        openMessages()
+        systemBack()
+        assertOnFeed()
+        compose.awaitText("Topic 100")
+    }
+
+    // ---- Layering: a screen opened over another returns to it --------------------------
+
+    @Test
+    fun `a profile opened over a topic returns to the topic`() {
+        start()
+        openTopic()
+        compose.runOnIdle { model.userProfile.open("sam") }
+        compose.awaitText("@sam")
+        back()
+        assertPushed()
+        compose.awaitNoText("@sam")
+        compose.runOnIdle { assertTrue(model.userProfile.state.value is UserProfileState.Hidden) }
+        // The topic is still the open one: Back once more reaches the feed.
+        back()
+        assertOnFeed()
+    }
+
+    @Test
+    fun `a project page opened over a topic returns to the topic`() {
+        start()
+        openTopic()
+        compose.runOnIdle { model.projectPage.open(ProjectLink("sam", "socks")) }
+        compose.awaitText("Project")
+        back()
+        compose.awaitNoText("Project")
+        assertPushed()
+        back()
+        assertOnFeed()
+    }
+
+    @Test
+    fun `a project page opened over a profile returns to the profile`() {
+        start()
+        profile.open()
+        compose.runOnIdle { model.projectPage.open(ProjectLink("sam", "socks")) }
+        compose.awaitText("Project")
+        back()
+        compose.awaitText("@sam")
+        back()
+        assertOnFeed()
+    }
+
+    @Test
+    fun `a group preview opened from group search returns to group search`() {
+        start()
+        groupSearch.open()
+        compose.awaitText("KAL Hub")
+        compose.onAllNodesWithText("KAL Hub").onFirst().performClick()
+        compose.awaitState { model.groupPreview.state.value !is GroupPreviewState.Hidden }
+        back()
+        compose.awaitState { model.groupPreview.state.value is GroupPreviewState.Hidden }
+        compose.awaitText("Find groups")
+        back()
+        assertOnFeed()
+    }
+
+    @Test
+    fun `a topic opened from a group preview returns to the group preview`() {
+        start()
+        openGroupPreview()
+        compose.awaitText("Topic 100")
+        compose.onNodeWithText("Topic 100").performClick()
+        compose.awaitDescription("Back")
+        compose.awaitState { model.topicDetail.state.value !is TopicDetailState.Loading }
+        back()
+        // The preview is still open underneath.
+        compose.awaitText("Topic 100")
+        compose.runOnIdle { assertTrue(model.groupPreview.state.value !is GroupPreviewState.Hidden) }
+        back()
+        assertOnFeed()
+    }
+
+    @Test
+    fun `a reply composer opened from a thread returns to the thread`() {
+        start()
+        openThread()
+        compose.onNodeWithTag("ReplyFab").performClick()
+        compose.awaitText("Send")
+        back()
+        compose.awaitNoText("Send")
+        assertPushed()
+        compose.runOnIdle { assertNotNull(model.messages.openThread.value) }
+        back()
+        assertOnMessagesList()
+    }
+
+    // ---- A deep link opened over each destination clears the overlays ------------------
+
+    @Test fun `a deep link over a topic lands on My Posts`() = deepLinkClears(topic)
+    @Test fun `a deep link over a group preview lands on My Posts`() = deepLinkClears(groupPreview)
+    @Test fun `a deep link over a profile lands on My Posts`() = deepLinkClears(profile)
+    @Test fun `a deep link over a project page lands on My Posts`() = deepLinkClears(project)
+    @Test fun `a deep link over Settings lands on My Posts`() = deepLinkClears(settings)
+    @Test fun `a deep link over About lands on My Posts`() = deepLinkClears(about)
+    @Test fun `a deep link over blocked users lands on My Posts`() = deepLinkClears(blockedUsers)
+    @Test fun `a deep link over feedback lands on My Posts`() = deepLinkClears(feedback)
+    @Test fun `a deep link over group search lands on My Posts`() = deepLinkClears(groupSearch)
+    @Test fun `a deep link over the new topic composer lands on My Posts`() = deepLinkClears(newTopic)
+    @Test fun `a deep link over the events list lands on My Posts`() = deepLinkClears(eventsList)
+    @Test fun `a deep link over the new event form lands on My Posts`() = deepLinkClears(newEvent)
+    @Test fun `a deep link over an event detail lands on My Posts`() = deepLinkClears(eventDetail)
+    @Test fun `a deep link over the messages list lands on My Posts`() = deepLinkClears(messagesList)
+    @Test fun `a deep link over the new message composer lands on My Posts`() = deepLinkClears(newMessage)
+    @Test fun `a deep link over a message thread lands on My Posts`() = deepLinkClears(messageThread)
+
+    @Test
+    fun `a deep link over the debug panel clears the panel`() {
+        start(debugPanelEnabled = true)
+        openSettings()
+        compose.onNodeWithText("Debug panel").performClick()
+        compose.awaitText("Debug Panel")
+        linkTo(DeepLink.MyPosts)
+        assertOnMyPostsFeed()
+        compose.awaitNoText("Debug Panel")
+    }
+
+    // Opening the panel closes Settings, so the panel sits over the feed, and a panel action
+    // dismisses it back to the feed.
+    @Test
+    fun `a debug panel action closes the panel over the feed`() {
+        start(debugPanelEnabled = true)
+        openSettings()
+        compose.onNodeWithText("Debug panel").performClick()
+        compose.awaitText("Debug Panel")
+        compose.onNodeWithText("Force Feed Error").performClick()
+        compose.awaitNoText("Debug Panel")
+    }
+
+    @Test
+    fun `a topic deep link over Settings opens the topic and Back lands on My Posts`() {
+        start()
+        openSettings()
+        linkTo(DeepLink.Topic(100))
+        assertPushed()
+        compose.awaitState { model.topicDetail.state.value !is TopicDetailState.Loading }
+        back()
+        assertOnMyPostsFeed()
+    }
+
+    @Test
+    fun `a topic deep link over a profile opens the topic and closes the profile`() {
+        start()
+        profile.open()
+        linkTo(DeepLink.Topic(100))
+        compose.awaitState { model.userProfile.state.value is UserProfileState.Hidden }
+        assertPushed()
+        compose.awaitNoText("@sam")
+        back()
+        assertOnMyPostsFeed()
+        assertOverlaysCleared()
+    }
+
+    @Test
+    fun `a topic deep link over the new topic composer opens the topic`() {
+        start()
+        newTopic.open()
+        linkTo(DeepLink.Topic(100))
+        assertPushed()
+        compose.awaitNoText("New topic")
+        back()
+        assertOnMyPostsFeed()
+    }
+
+    @Test
+    fun `an event deep link over a topic shows the event with the events list underneath`() {
+        start()
+        openTopic()
+        eventDetail.open()
+        back()
+        assertOnEventsList()
+    }
+
+    @Test
+    fun `a message deep link over a topic shows the messages list`() {
+        start()
+        openMessagesAfterTopic()
+        assertOnMessagesList()
+    }
+
+    private fun openMessagesAfterTopic() {
+        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        openTopic()
+        linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
+        assertOnMessagesList()
+    }
+
+    @Test
+    fun `a messages deep link over Settings shows the messages list`() {
+        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        start()
+        openSettings()
+        linkTo(DeepLink.Messages)
+        assertOnMessagesList()
+        compose.onAllNodesWithContentDescription("Back").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a group deep link over a topic selects that group`() {
+        start()
+        openTopic()
+        linkTo(DeepLink.Group(10))
+        assertOnFeed()
+        compose.awaitState { (model.feed.state.value as? FeedState.Loaded)?.selectedGroup?.id == 10L }
+    }
+
+    @Test
+    fun `a deep link while the feed is loading waits and then acts`() {
+        model = FakeFeedScreenModel(navTestApiClient(), scope)
+        restoration = StateRestorationTester(compose)
+        deepLink = DeepLink.MyPosts
+        restoration.setContent {
+            FeedScreen(
+                viewModel = model,
+                onLogout = {},
+                deepLink = deepLink,
+                onDeepLinkConsumed = { deepLink = null },
+            )
+        }
+        // Nothing has been asked to load yet, so the feed-backed link has to wait.
+        compose.runOnIdle { assertNotNull(deepLink) }
+        compose.runOnIdle { model.feed.load() }
+        assertOnMyPostsFeed()
+        compose.runOnIdle { assertNull(deepLink) }
+    }
+
+    // ---- Recreation: today's behaviour ---------------------------------------------------
+
+    private fun recreate() {
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun `recreation keeps Settings open`() {
+        start()
+        openSettings()
+        recreate()
+        assertOnSettings()
+    }
+
+    // showAbout is a plain remember, so a recreation falls back to the Settings screen that
+    // sits underneath it. Pinned as it is today.
+    @Test
+    fun `recreation over About falls back to Settings`() {
+        start()
+        about.open()
+        recreate()
+        assertOnSettings()
+    }
+
+    @Test
+    fun `recreation over blocked users falls back to Settings`() {
+        start()
+        blockedUsers.open()
+        recreate()
+        assertOnSettings()
+    }
+
+    @Test
+    fun `recreation keeps the feedback form open`() {
+        start()
+        feedback.open()
+        recreate()
+        assertPushed()
+        compose.awaitText("Send feedback")
+    }
+
+    @Test
+    fun `recreation keeps group search open`() {
+        start()
+        groupSearch.open()
+        recreate()
+        assertPushed()
+        compose.awaitText("Find groups")
+    }
+
+    // selectedTopic is a plain remember (see the r1 review of #603): a recreation closes the
+    // topic and shows the feed.
+    @Test
+    fun `recreation closes an open topic`() {
+        start()
+        openTopic()
+        recreate()
+        assertOnFeed()
+    }
+
+    @Test
+    fun `recreation closes the events list`() {
+        start()
+        eventsList.open()
+        recreate()
+        assertOnFeed()
+    }
+
+    @Test
+    fun `recreation closes the new event form`() {
+        start()
+        newEvent.open()
+        recreate()
+        assertOnFeed()
+    }
+
+    @Test
+    fun `recreation closes an event detail`() {
+        start()
+        eventDetail.open()
+        recreate()
+        assertOnFeed()
+    }
+
+    // The profile, the project page, the group preview and the open thread live in view
+    // models, which outlive a recreation, so each one stays open.
+    @Test
+    fun `recreation keeps a profile open`() {
+        start()
+        profile.open()
+        recreate()
+        assertPushed()
+        compose.awaitText("@sam")
+    }
+
+    @Test
+    fun `recreation keeps a project page open`() {
+        start()
+        project.open()
+        recreate()
+        assertPushed()
+        compose.awaitText("Project")
+    }
+
+    @Test
+    fun `recreation keeps a group preview open`() {
+        start()
+        groupPreview.open()
+        recreate()
+        assertPushed()
+        compose.runOnIdle { assertTrue(model.groupPreview.state.value !is GroupPreviewState.Hidden) }
+    }
+
+    @Test
+    fun `recreation keeps the new message composer open`() {
+        start()
+        newMessage.open()
+        recreate()
+        assertPushed()
+        compose.awaitText("New message")
+    }
+
+    @Test
+    fun `recreation keeps an open message thread`() {
+        start()
+        messageThread.open()
+        recreate()
+        assertPushed()
+        compose.awaitTag("ReplyFab")
+        compose.runOnIdle { assertNotNull(model.messages.openThread.value) }
+    }
+
+    @Test
+    fun `recreation over a debug panel closes the panel`() {
+        start(debugPanelEnabled = true)
+        openSettings()
+        compose.onNodeWithText("Debug panel").performClick()
+        compose.awaitText("Debug Panel")
+        recreate()
+        compose.awaitNoText("Debug Panel")
+    }
+
+    @Test
+    fun `recreation keeps a group preview over the layered topic`() {
+        // The preview is a view model destination and the topic a plain remember, so after a
+        // recreation the topic is gone and the preview is what shows.
+        start()
+        openGroupPreview()
+        compose.awaitText("Topic 100")
+        compose.onNodeWithText("Topic 100").performClick()
+        compose.awaitDescription("Back")
+        recreate()
+        compose.awaitText("Topic 100")
+        compose.runOnIdle { assertTrue(model.groupPreview.state.value !is GroupPreviewState.Hidden) }
+    }
+}
