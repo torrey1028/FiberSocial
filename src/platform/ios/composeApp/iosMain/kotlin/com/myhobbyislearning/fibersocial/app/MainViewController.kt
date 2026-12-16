@@ -265,10 +265,10 @@ private fun IosApp(authModel: IosAuthModel, feedModel: IosFeedModel) {
                         feedModel.sessionExpired.collect {
                             // The same reset as an explicit logout: nothing of this
                             // account may survive re-login into another one.
-                            feedModel.endSession {
-                                showWebView = true
-                                authModel.auth.logout()
-                            }
+                            feedModel.sessionEnd.onSessionExpired(
+                                showLogin = { showWebView = true },
+                                logout = { authModel.auth.logout() },
+                            )
                         }
                     }
                     val pendingDeepLink by deepLink.collectAsState()
@@ -283,7 +283,7 @@ private fun IosApp(authModel: IosAuthModel, feedModel: IosFeedModel) {
                             // Reset first: the models outlive the session, and a
                             // different account logging in next must not see this
                             // one's data.
-                            onLogout = { feedModel.endSession { authModel.auth.logout() } },
+                            onLogout = { feedModel.sessionEnd.onExplicitLogout { authModel.auth.logout() } },
                             deepLink = pendingDeepLink,
                             onDeepLinkConsumed = { deepLink.value = null },
                             themeMode = themeMode,

@@ -63,6 +63,9 @@ class FeedbackViewModel(
     private val _state = MutableStateFlow<FeedbackState>(FeedbackState.Idle)
     private val sessionExpirySignal = SessionExpirySignal()
 
+    /** Counts account resets. A send that started before a reset is dropped when it ends. */
+    private var sessionGeneration = 0
+
     /** Observable state of the current feedback submission. */
     val state: StateFlow<FeedbackState> = _state.asStateFlow()
 
@@ -84,21 +87,26 @@ class FeedbackViewModel(
         val topicTitle = feedbackTitle(subject)
         val body = feedbackBody(desc, details)
         _state.value = FeedbackState.Sending
+        val generation = sessionGeneration
         scope.launch {
             try {
                 val topic = apiClient.createTopic(SupportGroup.FORUM_ID, topicTitle, body)
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("FeedbackViewModel sent feedback topic ${topic.id}")
                 _state.value = FeedbackState.Sent(topic)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("FeedbackViewModel.send session expired")
                 _state.value = FeedbackState.Idle
                 sessionExpirySignal.signal()
             } catch (e: ForbiddenException) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("FeedbackViewModel.send forbidden — needs group membership")
                 _state.value = FeedbackState.NeedsMembership
             } catch (e: Exception) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.error("FeedbackViewModel.send error", e)
                 _state.value = FeedbackState.Error(e.message?.takeIf { it.isNotBlank() } ?: "Couldn't send feedback")
             }
@@ -118,8 +126,12 @@ class FeedbackViewModel(
         if (_state.value !is FeedbackState.Sending) _state.value = FeedbackState.Idle
     }
 
-    /** Unlike [reset], also drops a send that is still in flight: its account is gone. */
+    /**
+     * Unlike [reset], also drops a send that is still in flight: its account is gone.
+     * The request itself is not cancelled. Its result, success or failure, is ignored.
+     */
     override fun resetSession() {
+        sessionGeneration++
         sessionExpirySignal.drain()
         _state.value = FeedbackState.Idle
     }

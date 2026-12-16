@@ -144,6 +144,13 @@ class FeedViewModel(
     private val _drawerUnread = MutableStateFlow(DrawerUnread())
     private var drawerUnreadJob: Job? = null
 
+    /**
+     * Counts account resets ([resetSession]). Every job that outlives the call that started
+     * it captures this when it starts and drops its result, and its store writes, when the
+     * value has changed: a request of the old account must not touch the next account.
+     */
+    private var sessionGeneration = 0
+
     // In-memory mirror of groupLastViewedStore, loaded on first use. Held here (rather
     // than re-read per call) so markGroupViewed and refreshDrawerUnread work off one
     // authoritative value instead of racing each other through the store.
@@ -169,8 +176,13 @@ class FeedViewModel(
      */
     val drawerUnread: StateFlow<DrawerUnread> = _drawerUnread.asStateFlow()
 
-    private suspend fun loadGroupLastViewed(): Map<Long, Long> =
-        groupLastViewed ?: (groupLastViewedStore.load() ?: emptyMap()).also { groupLastViewed = it }
+    private suspend fun loadGroupLastViewed(generation: Int): Map<Long, Long> {
+        groupLastViewed?.let { return it }
+        val loaded = groupLastViewedStore.load() ?: emptyMap()
+        // A stale caller must not seed the new account's cache with the old account's map.
+        if (generation == sessionGeneration) groupLastViewed = loaded
+        return loaded
+    }
 
     /**
      * Records [destination] as the feed the user is now on (issue #381), so the next app
@@ -179,7 +191,10 @@ class FeedViewModel(
      */
     private fun persistLastDestination(destination: LastDestination) {
         val store = lastDestinationStore ?: return
-        scope.launch { store.save(destination) }
+        val generation = sessionGeneration
+        scope.launch {
+            if (generation == sessionGeneration) store.save(destination)
+        }
     }
 
     /**
@@ -191,8 +206,8 @@ class FeedViewModel(
      * refresh failed), and per the issue those paths keep today's default-group fallback.
      * The latch is set before the read so even a failed first load consumes the restore.
      */
-    private suspend fun consumeRestoredDestination(): LastDestination? {
-        if (lastDestinationRestored) return null
+    private suspend fun consumeRestoredDestination(generation: Int): LastDestination? {
+        if (lastDestinationRestored || generation != sessionGeneration) return null
         lastDestinationRestored = true
         return lastDestinationStore?.load()
     }
@@ -208,7 +223,8 @@ class FeedViewModel(
      * Timestamps only ever move forward, so taking the max is exactly the right reconcile.
      * Keys come from [updated] alone, so pruning of departed groups still applies.
      */
-    private suspend fun persistGroupLastViewed(updated: Map<Long, Long>) {
+    private suspend fun persistGroupLastViewed(updated: Map<Long, Long>, generation: Int) {
+        if (generation != sessionGeneration) return
         val current = groupLastViewed ?: emptyMap()
         val merged = updated.mapValues { (id, timestamp) ->
             maxOf(timestamp, current[id] ?: Long.MIN_VALUE)
@@ -230,8 +246,10 @@ class FeedViewModel(
             unreadGroupForumIds = _drawerUnread.value.unreadGroupForumIds - group.forumId,
         )
         forumsViewedDuringRefresh = forumsViewedDuringRefresh + group.forumId
+        val generation = sessionGeneration
         scope.launch {
-            persistGroupLastViewed(loadGroupLastViewed() + (group.id to now()))
+            val loaded = loadGroupLastViewed(generation)
+            persistGroupLastViewed(loaded + (group.id to now()), generation)
         }
     }
 
@@ -244,24 +262,31 @@ class FeedViewModel(
     fun joinSupportGroup(permalink: String) {
         if (_joinState.value is JoinState.Joining) return
         _joinState.value = JoinState.Joining
+        val generation = sessionGeneration
         scope.launch {
             try {
                 repository.joinGroup(permalink)
+                if (generation != sessionGeneration) return@launch
                 // Re-scrape memberships so the just-joined group appears and the button
                 // flips to "Send feedback"; keep whatever feed the user was viewing
                 // (their group, or the My Posts view).
                 val viewing = (_state.value as? FeedState.Loaded)
                     ?: (_state.value as? FeedState.Refreshing)?.stale
-                _state.value = fetchFeed(
+                val fetched = fetchFeed(
                     selectedGroupId = viewing?.selectedGroup?.id,
                     myPosts = viewing?.myPosts ?: false,
+                    generation = generation,
                 )
+                if (generation != sessionGeneration) return@launch
+                _state.value = fetched
                 _joinState.value = JoinState.Idle
             } catch (e: SessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("joinSupportGroup session expired")
                 _joinState.value = JoinState.Idle
                 sessionExpirySignal.signal()
             } catch (e: Exception) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.error("joinSupportGroup error", e)
                 _joinState.value = JoinState.Error(e.message ?: "Couldn't join the group")
             }
@@ -278,19 +303,29 @@ class FeedViewModel(
         if (_leavingGroupId.value != null) return
         _leaveError.value = null
         _leavingGroupId.value = group.id
+        val generation = sessionGeneration
         scope.launch {
             try {
                 repository.leaveGroup(group.permalink)
+                if (generation != sessionGeneration) return@launch
                 val newSelection = if (current.selectedGroup?.id == group.id) null else current.selectedGroup
-                _state.value = fetchFeed(selectedGroupId = newSelection?.id, myPosts = current.myPosts)
+                val fetched = fetchFeed(
+                    selectedGroupId = newSelection?.id,
+                    myPosts = current.myPosts,
+                    generation = generation,
+                )
+                if (generation != sessionGeneration) return@launch
+                _state.value = fetched
             } catch (e: SessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("leaveGroup session expired")
                 sessionExpirySignal.signal()
             } catch (e: Exception) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.error("leaveGroup error", e)
                 _leaveError.value = e.message ?: "Couldn't leave the group"
             } finally {
-                _leavingGroupId.value = null
+                if (generation == sessionGeneration) _leavingGroupId.value = null
             }
         }
     }
@@ -320,6 +355,7 @@ class FeedViewModel(
      * profile row before its own load() lands.
      */
     fun reset() {
+        sessionGeneration++
         drawerUnreadJob?.cancel()
         drawerUnreadJob = null
         _state.value = FeedState.Loading
@@ -334,37 +370,53 @@ class FeedViewModel(
         lastDestinationRestored = false
     }
 
+    /**
+     * Also ignores every request that is still in flight (they are not cancelled): each
+     * one drops its result and its store writes, so nothing of the old account lands
+     * in the state or in the cleared stores. A request started after the reset is not
+     * affected.
+     */
     override fun resetSession() {
         reset()
         sessionExpirySignal.drain()
     }
 
     fun load() {
+        val generation = sessionGeneration
         scope.launch {
+            if (generation != sessionGeneration) return@launch
             AppLog.d("FeedViewModel.load() starting")
             _state.value = FeedState.Loading
             // Restoring here — as part of the initial fetch — is what keeps notification
             // deep links safe (issue #381): FeedScreen's deep-link effect only routes once
             // the feed is loaded, so it always runs after this and the tap still wins.
-            val restored = consumeRestoredDestination()
+            val restored = consumeRestoredDestination(generation)
+            if (generation != sessionGeneration) return@launch
             AppLog.d("FeedViewModel.load() restored destination: $restored")
-            _state.value = when (restored) {
-                is LastDestination.Group -> fetchFeed(selectedGroupId = restored.id)
+            val result = when (restored) {
+                is LastDestination.Group -> fetchFeed(selectedGroupId = restored.id, generation = generation)
                 // myPostsNeedsGroups: a zero-groups user who once tapped Posts must not
                 // relaunch into the blank My Posts page forever (issue #456) — with no
                 // groups the restore falls back to the group feed, where the no-groups
                 // onboarding (#431) can show. Restore-only: in-session My Posts with zero
                 // groups stays reachable (posts in since-left groups are deliberate).
                 LastDestination.MyPosts ->
-                    fetchFeed(selectedGroupId = null, myPosts = true, myPostsNeedsGroups = true)
+                    fetchFeed(
+                        selectedGroupId = null,
+                        myPosts = true,
+                        myPostsNeedsGroups = true,
+                        generation = generation,
+                    )
                 // Messages is a screen-level flag restored by FeedScreen; the feed
                 // underneath it — like a missing/corrupt destination — opens the default
                 // group. markViewed only when that group is actually on screen: under a
                 // restored Messages overlay it isn't, and marking it would clear its
                 // activity dot for topics the user never saw.
                 LastDestination.Messages, null ->
-                    fetchFeed(selectedGroupId = null, markViewed = restored == null)
+                    fetchFeed(selectedGroupId = null, markViewed = restored == null, generation = generation)
             }
+            if (generation != sessionGeneration) return@launch
+            _state.value = result
             AppLog.d("FeedViewModel.load() -> ${_state.value::class.simpleName}")
         }
     }
@@ -391,19 +443,21 @@ class FeedViewModel(
     fun refreshDrawerUnread() {
         drawerUnreadJob?.cancel()
         forumsViewedDuringRefresh = emptySet()
+        val generation = sessionGeneration
         drawerUnreadJob = scope.launch {
             try {
                 val groups = loadedGroups()
                 val result = repository.getDrawerUnread(
                     groups = groups,
-                    groupLastViewed = loadGroupLastViewed(),
+                    groupLastViewed = loadGroupLastViewed(generation),
                     now = now(),
                 )
+                if (generation != sessionGeneration) return@launch
                 // Subtract groups opened while this was in flight: their dots were already
                 // cleared, and this result predates the visit that cleared them.
                 val dots = result.unread.unreadGroupForumIds - forumsViewedDuringRefresh
                 _drawerUnread.value = result.unread.copy(unreadGroupForumIds = dots)
-                persistGroupLastViewed(result.groupLastViewed)
+                persistGroupLastViewed(result.groupLastViewed, generation)
                 AppLog.d(
                     "drawer unread -> ${dots.size} " +
                         "of ${groups.size} group(s), yourPosts=${result.unread.yourPostsHasUnread}, " +
@@ -412,6 +466,7 @@ class FeedViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("drawer unread refresh session expired")
                 sessionExpirySignal.signal()
             } catch (e: Exception) {
@@ -433,10 +488,18 @@ class FeedViewModel(
      */
     fun refresh() {
         val current = _state.value as? FeedState.Loaded ?: return
+        val generation = sessionGeneration
         scope.launch {
+            if (generation != sessionGeneration) return@launch
             AppLog.d("FeedViewModel.refresh()")
             _state.value = FeedState.Refreshing(current)
-            _state.value = fetchFeed(selectedGroupId = current.selectedGroup?.id, myPosts = current.myPosts)
+            val result = fetchFeed(
+                selectedGroupId = current.selectedGroup?.id,
+                myPosts = current.myPosts,
+                generation = generation,
+            )
+            if (generation != sessionGeneration) return@launch
+            _state.value = result
             AppLog.d("FeedViewModel.refresh() -> ${_state.value::class.simpleName}")
         }
     }
@@ -499,11 +562,12 @@ class FeedViewModel(
         val current = _state.value as? FeedState.Loaded ?: return
         if (current.items.none { it.id == topicId }) return
         if (!_drawerUnread.value.yourPostsHasUnread || !current.myPosts) return
+        val generation = sessionGeneration
         scope.launch {
             try {
-                _drawerUnread.value = _drawerUnread.value.copy(
-                    yourPostsHasUnread = repository.getYourPostsUnread(),
-                )
+                val unread = repository.getYourPostsUnread()
+                if (generation != sessionGeneration) return@launch
+                _drawerUnread.value = _drawerUnread.value.copy(yourPostsHasUnread = unread)
                 AppLog.d(
                     "your-posts dot after reading -> " +
                         "${_drawerUnread.value.yourPostsHasUnread}",
@@ -511,6 +575,7 @@ class FeedViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("your-posts dot refresh session expired")
                 sessionExpirySignal.signal()
             } catch (e: Exception) {
@@ -551,11 +616,12 @@ class FeedViewModel(
      */
     fun refreshMessagesUnreadAfterReading() {
         if (!_drawerUnread.value.messagesHaveUnread) return
+        val generation = sessionGeneration
         scope.launch {
             try {
-                _drawerUnread.value = _drawerUnread.value.copy(
-                    messagesHaveUnread = repository.getMessagesUnread(),
-                )
+                val unread = repository.getMessagesUnread()
+                if (generation != sessionGeneration) return@launch
+                _drawerUnread.value = _drawerUnread.value.copy(messagesHaveUnread = unread)
                 AppLog.d(
                     "messages dot after reading -> " +
                         "${_drawerUnread.value.messagesHaveUnread}",
@@ -563,6 +629,7 @@ class FeedViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("messages dot refresh session expired")
                 sessionExpirySignal.signal()
             } catch (e: Exception) {
@@ -600,8 +667,9 @@ class FeedViewModel(
                 nextPage = 2,
             ),
         )
+        val generation = sessionGeneration
         scope.launch {
-            _state.value = try {
+            val result = try {
                 val page = repository.getFeedItemsPage(group, page = 1)
                 AppLog.d("selectGroup loaded ${page.items.size} items")
                 FeedState.Loaded(
@@ -612,6 +680,7 @@ class FeedViewModel(
                     hasMore = page.hasMore,
                 )
             } catch (e: SessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("selectGroup session expired")
                 sessionExpirySignal.signal()
                 current
@@ -619,6 +688,8 @@ class FeedViewModel(
                 AppLog.error("selectGroup error", e)
                 current
             }
+            if (generation != sessionGeneration) return@launch
+            _state.value = result
         }
     }
 
@@ -649,8 +720,9 @@ class FeedViewModel(
                 nextPage = 2,
             ),
         )
+        val generation = sessionGeneration
         scope.launch {
-            _state.value = try {
+            val result = try {
                 val page = repository.getMyPostsPage(current.groups, page = 1)
                 AppLog.d("selectMyPosts loaded ${page.items.size} items")
                 FeedState.Loaded(
@@ -662,6 +734,7 @@ class FeedViewModel(
                     hasMore = page.hasMore,
                 )
             } catch (e: SessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("selectMyPosts session expired")
                 sessionExpirySignal.signal()
                 current
@@ -669,6 +742,8 @@ class FeedViewModel(
                 AppLog.error("selectMyPosts error", e)
                 current
             }
+            if (generation != sessionGeneration) return@launch
+            _state.value = result
         }
     }
 
@@ -685,6 +760,7 @@ class FeedViewModel(
         if (group == null && !current.myPosts) return
         val loading = current.copy(loadingMore = true)
         _state.value = loading
+        val generation = sessionGeneration
         scope.launch {
             AppLog.d("FeedViewModel.loadMore() page=${current.nextPage}")
             val next = try {
@@ -701,6 +777,7 @@ class FeedViewModel(
                     nextPage = loading.nextPage + 1,
                 )
             } catch (e: SessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("loadMore session expired")
                 sessionExpirySignal.signal()
                 loading.copy(loadingMore = false)
@@ -711,7 +788,7 @@ class FeedViewModel(
             // The state may have moved on (group switch, refresh, another loadMore) while
             // this fetch was in flight — reference equality against the exact snapshot this
             // call installed catches ANY intervening change, not just a different group id.
-            if (_state.value === loading) _state.value = next
+            if (generation == sessionGeneration && _state.value === loading) _state.value = next
         }
     }
 
@@ -732,7 +809,10 @@ class FeedViewModel(
         }
         AppLog.d("FeedViewModel.reorderGroups(${orderedGroups.map { it.name }})")
         _state.value = current.copy(groups = orderedGroups)
-        scope.launch { groupOrderStore.save(orderedGroups.map { it.id }) }
+        val generation = sessionGeneration
+        scope.launch {
+            if (generation == sessionGeneration) groupOrderStore.save(orderedGroups.map { it.id })
+        }
     }
 
     /**
@@ -754,6 +834,9 @@ class FeedViewModel(
         // False when the loaded group is hidden under a restored Messages overlay —
         // marking it viewed would clear its activity dot for topics never seen.
         markViewed: Boolean = true,
+        // The [sessionGeneration] of the caller. When the account was reset in the
+        // meantime, this writes nothing to the stores and does not signal an expiry.
+        generation: Int,
     ): FeedState = try {
         val user = repository.getCurrentUser()
         AppLog.d("fetched user=${user.username}")
@@ -764,7 +847,7 @@ class FeedViewModel(
         // Persisting the reconciled result seeds the order on first run and applies the
         // issue #97 maintenance rules (joined groups appended, left groups pruned).
         val reconciledIds = groups.map { it.id }
-        if (reconciledIds != storedOrder) groupOrderStore.save(reconciledIds)
+        if (reconciledIds != storedOrder && generation == sessionGeneration) groupOrderStore.save(reconciledIds)
         if (myPosts && !(myPostsNeedsGroups && groups.isEmpty())) {
             val page = repository.getMyPostsPage(groups, page = 1)
             AppLog.d("fetched ${page.items.size} my-posts items")
@@ -784,7 +867,7 @@ class FeedViewModel(
             // activity the user is looking at right now. With a restored group destination
             // (issue #381) this marks the RESTORED group, not the drawer's first; with a
             // restored Messages overlay the caller passes markViewed = false instead.
-            if (markViewed) selected?.let { markGroupViewed(it) }
+            if (markViewed && generation == sessionGeneration) selected?.let { markGroupViewed(it) }
             val page = selected?.let { repository.getFeedItemsPage(it, page = 1) }
             val items = page?.items ?: emptyList()
             AppLog.d("fetched ${items.size} feed items")
@@ -798,7 +881,7 @@ class FeedViewModel(
         }
     } catch (e: SessionExpiredException) {
         AppLog.d("fetchFeed session expired — navigating to login")
-        sessionExpirySignal.signal()
+        if (generation == sessionGeneration) sessionExpirySignal.signal()
         FeedState.Loading
     } catch (e: Exception) {
         AppLog.error("fetchFeed error", e)

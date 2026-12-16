@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationSettingsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
@@ -41,10 +42,15 @@ class SessionResetterTest {
         override suspend fun clearWebSession() = record("clearWebSession")
     }
 
-    private class CountingViewModel(private val calls: MutableList<String>) : SessionScoped {
+    // Like the real view models: a reset also removes the pending expiry signal.
+    private class CountingViewModel(
+        private val calls: MutableList<String>,
+        private val signal: SessionExpirySignal,
+    ) : SessionScoped {
         var resets = 0
         override fun resetSession() {
             resets++
+            signal.drain()
             calls += "viewModel"
         }
     }
@@ -60,18 +66,19 @@ class SessionResetterTest {
         val muted = KeyValueMutedTopicsStore(keyValues)
         val subscribed = KeyValueSubscribedGroupsStore(keyValues)
         val settings = KeyValueNotificationSettingsStore(FakeKeyValueStore())
-        val viewModel = CountingViewModel(calls)
+        val blocked = KeyValueBlockedUsersStore(keyValues)
         val signal = SessionExpirySignal()
+        val viewModel = CountingViewModel(calls, signal)
         var apiCacheClears = 0
 
         val resetter = SessionResetter(
             authRepository = AuthRepository(mockOAuthClient(TOKEN_JSON), tokenStorage),
             viewModels = listOf(viewModel),
             accountStores = listOf(stateStore, muted, subscribed),
+            accountScopedStores = listOf(blocked),
             notificationState = stateStore,
             platform = platform,
             clearApiCache = { apiCacheClears++; calls += "apiCache" },
-            expirySignals = listOf(signal),
         )
     }
 
@@ -132,17 +139,19 @@ class SessionResetterTest {
     }
 
     @Test
-    fun `the session expiry and the explicit logout run the same reset`() = runTest {
-        val expiry = Fixture().also { it.seed(reminder) }
-        val explicit = Fixture().also { it.seed(reminder) }
+    fun `resetSession keeps the blocked list of each account on disk and shows none to the next one`() = runTest {
+        val f = Fixture()
+        f.blocked.selectAccount("Alice")
+        f.blocked.block("someone")
 
-        // Both paths of the apps call resetSession() once; nothing else decides what is reset.
-        expiry.resetter.resetSession()
-        explicit.resetter.resetSession()
+        f.resetter.resetSession()
 
-        assertEquals(expiry.calls, explicit.calls)
-        assertNull(expiry.tokenStorage.load())
-        assertNull(explicit.tokenStorage.load())
+        assertEquals(emptySet(), f.blocked.blockedUsernames.value)
+        val next = KeyValueBlockedUsersStore(f.keyValues)
+        next.load()
+        assertEquals(emptySet(), next.blockedUsernames.value)
+        next.selectAccount("alice")
+        assertEquals(setOf("someone"), next.blockedUsernames.value)
     }
 
     @Test

@@ -19,3 +19,13 @@ interface SessionScoped {
 interface AccountDataStore {
     suspend fun clearAccountData()
 }
+
+/**
+ * A store that keeps the data of every account on disk, one list for each account, because
+ * the data has no other copy (for example the blocked users: Ravelry has no API for them).
+ * A logout does not delete it. [detachAccount] only makes the store forget which account is
+ * logged in: it empties what is in memory, so the next account cannot see it.
+ */
+interface AccountScopedStore {
+    suspend fun detachAccount()
+}

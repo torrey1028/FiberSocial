@@ -6,8 +6,9 @@ import com.myhobbyislearning.fibersocial.notifications.KeyValueSubscribedGroupsS
 import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
 import com.myhobbyislearning.fibersocial.notifications.IosSessionPlatform
 import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
-import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.auth.SessionEnd
 import com.myhobbyislearning.fibersocial.auth.SessionResetter
+import com.myhobbyislearning.fibersocial.feed.sessionScopedViewModels
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.auth.RavelryAuthManager
 import com.myhobbyislearning.fibersocial.debug.DebugLog
@@ -228,44 +229,32 @@ class IosFeedModel(private val scope: CoroutineScope) : FeedScreenModel {
 
     fun load() = feed.load()
 
-    /**
-     * Ends the session: clears everything that belongs to the account. The explicit logout
-     * and the session expiry both call this, so neither one can leave data behind (same as
-     * Android). [afterReset] runs when every step has finished, also when a step failed; it
-     * updates the UI state (`AuthViewModel.logout`).
-     */
-    fun endSession(afterReset: () -> Unit) {
-        scope.launch {
-            try {
-                sessionResetter.resetSession()
-            } catch (e: Exception) {
-                AppLog.error("ending the session failed", e)
-            } finally {
-                afterReset()
-            }
-        }
-    }
-
     private val sessionResetter = SessionResetter(
         authRepository = authRepository,
-        viewModels = listOf(
-            feed, groupSearch, groupPreview, topicDetail, newTopic, newTopicImage, replyImage,
-            projectPicker, projectPage, userProfile, feedback, feedbackImage, events, messages,
-            newEvent, eventDetail,
-        ),
+        viewModels = sessionScopedViewModels(),
         accountStores = listOf(
             KeyValueNotificationStateStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
             KeyValueMutedTopicsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
             KeyValueSubscribedGroupsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
-            KeyValueBlockedUsersStore(NsUserDefaultsKeyValueStore(BLOCKED_USERS_STORE_NAME)),
             KeyValueLastDestinationStore(NsUserDefaultsKeyValueStore(LAST_DESTINATION_STORE_NAME)),
             KeyValueGroupOrderStore(NsUserDefaultsKeyValueStore(GROUP_ORDER_STORE_NAME)),
             KeyValueGroupLastViewedStore(NsUserDefaultsKeyValueStore(GROUP_LAST_VIEWED_STORE_NAME)),
+        ),
+        // The blocked users stay on disk, one list for each account (Ravelry has no copy).
+        accountScopedStores = listOf(
+            KeyValueBlockedUsersStore(NsUserDefaultsKeyValueStore(BLOCKED_USERS_STORE_NAME)),
         ),
         notificationState = KeyValueNotificationStateStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
         platform = IosSessionPlatform(),
         clearApiCache = { apiClient.clearSessionCache() },
     )
+
+    /**
+     * Ends the session: clears everything that belongs to the account. The explicit logout
+     * and the session expiry both go through this (same as Android), so neither one can
+     * leave data behind.
+     */
+    val sessionEnd = SessionEnd(sessionResetter, scope)
 
     override suspend fun ravelrySessionCookie(): String? = tokenStorage.load()?.sessionCookie
 

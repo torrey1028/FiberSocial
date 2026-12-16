@@ -155,6 +155,82 @@ class ContainsUsernameTest {
     }
 
     @Test
+    fun `each account has its own list and a logout keeps every list`() = runTest {
+        val backing = FakeKeyValueStore()
+        val store = KeyValueBlockedUsersStore(backing)
+
+        store.selectAccount("Alice")
+        store.block("x")
+        store.detachAccount()
+        assertEquals(emptySet(), store.blockedUsernames.value)
+
+        // B logs in: A's block is not applied to B.
+        store.selectAccount("bob")
+        assertEquals(emptySet(), store.blockedUsernames.value)
+        store.block("y")
+        store.detachAccount()
+
+        // A logs in again: the block is back, B's block is not.
+        store.selectAccount("ALICE")
+        assertEquals(setOf("x"), store.blockedUsernames.value)
+    }
+
+    @Test
+    fun `load shows the list of the account that was selected last`() = runTest {
+        val backing = FakeKeyValueStore()
+        KeyValueBlockedUsersStore(backing).run {
+            selectAccount("alice")
+            block("x")
+        }
+
+        val later = KeyValueBlockedUsersStore(backing)
+        later.load()
+        assertEquals(setOf("x"), later.blockedUsernames.value)
+
+        later.detachAccount()
+        val afterLogout = KeyValueBlockedUsersStore(backing)
+        afterLogout.load()
+        assertEquals(emptySet(), afterLogout.blockedUsernames.value)
+    }
+
+    @Test
+    fun `a list from before the update goes to the first account that signs in and to no other`() = runTest {
+        val backing = FakeKeyValueStore()
+        // The old version stored one list without an account.
+        KeyValueBlockedUsersStore(backing).block("old-block")
+
+        val store = KeyValueBlockedUsersStore(backing)
+        store.load()
+        assertEquals(setOf("old-block"), store.blockedUsernames.value)
+
+        store.selectAccount("Alice")
+        assertEquals(setOf("old-block"), store.blockedUsernames.value)
+        store.detachAccount()
+        store.selectAccount("bob")
+        assertEquals(emptySet(), store.blockedUsernames.value)
+        store.detachAccount()
+        store.selectAccount("alice")
+        assertEquals(setOf("old-block"), store.blockedUsernames.value)
+    }
+
+    @Test
+    fun `a list from before the update is merged into an account list that already exists`() = runTest {
+        val backing = FakeKeyValueStore()
+        KeyValueBlockedUsersStore(backing).run {
+            selectAccount("alice")
+            block("new")
+            detachAccount()
+        }
+        // An old list appears again (for example a restored backup).
+        backing.putString("blocked_usernames", "[\"Old\",\"NEW\"]")
+
+        val store = KeyValueBlockedUsersStore(backing)
+        store.selectAccount("alice")
+
+        assertEquals(setOf("new", "Old"), store.blockedUsernames.value)
+    }
+
+    @Test
     fun `containsUsername compares case-insensitively`() {
         assertTrue(setOf("Someone").containsUsername("sOMEONE"))
     }

@@ -26,19 +26,26 @@ interface SessionPlatform {
  *
  * Every step runs even when an earlier step fails. The first failure is thrown at the end.
  *
+ * Each view model drains its own [SessionExpirySignal] in [SessionScoped.resetSession]. The
+ * view models are reset before the CSRF cache and the web session are cleared. A request
+ * that fails in that short time can still send an expiry signal after the reset of its view
+ * model. A new reset is then started, and it ends the session again.
+ *
  * Data that belongs to the account is cleared: the token, the notification baselines, the
- * muted topics, the subscribed groups, the blocked users, the group order, the last-viewed
- * times, the last destination, the CSRF cache and every view model. Device settings (theme,
- * notification cadence and switches, terms acceptance) stay.
+ * muted topics, the subscribed groups, the group order, the last-viewed
+ * times, the last destination, the CSRF cache and every view model. The blocked users stay on
+ * disk, one list for each account, because Ravelry has no copy of them: [AccountScopedStore]
+ * only makes the store forget the account. Device settings (theme, notification cadence and
+ * switches, terms acceptance) stay.
  */
 class SessionResetter(
     private val authRepository: AuthRepository,
     private val viewModels: List<SessionScoped>,
     private val accountStores: List<AccountDataStore>,
+    private val accountScopedStores: List<AccountScopedStore> = emptyList(),
     private val notificationState: NotificationStateStore,
     private val platform: SessionPlatform,
     private val clearApiCache: suspend () -> Unit,
-    private val expirySignals: List<SessionExpirySignal> = emptyList(),
 ) {
     suspend fun resetSession() {
         var failure: Exception? = null
@@ -64,13 +71,14 @@ class SessionResetter(
         accountStores.forEachIndexed { index, store ->
             step("clear store $index") { store.clearAccountData() }
         }
+        accountScopedStores.forEachIndexed { index, store ->
+            step("detach account store $index") { store.detachAccount() }
+        }
         viewModels.forEachIndexed { index, viewModel ->
             step("reset view model $index") { viewModel.resetSession() }
         }
         step("clear api cache") { clearApiCache() }
         step("clear web session") { platform.clearWebSession() }
-        // Last: a request that failed while the steps above ran must not log out the next login.
-        expirySignals.forEach { it.drain() }
         failure?.let { throw it }
     }
 }

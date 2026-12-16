@@ -5,28 +5,30 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.myhobbyislearning.fibersocial.BuildConfig
-import com.myhobbyislearning.fibersocial.debug.AppLog
-import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_PREFS_NAME
-import com.myhobbyislearning.fibersocial.notifications.KeyValueSubscribedGroupsStore
-import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
-import com.myhobbyislearning.fibersocial.notifications.AndroidSessionPlatform
-import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
-import com.myhobbyislearning.fibersocial.auth.SessionResetter
+import com.myhobbyislearning.fibersocial.auth.AccountDataStore
+import com.myhobbyislearning.fibersocial.auth.AccountScopedStore
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
+import com.myhobbyislearning.fibersocial.auth.SessionEnd
+import com.myhobbyislearning.fibersocial.auth.SessionResetter
 import com.myhobbyislearning.fibersocial.events.EventDetailViewModel
 import com.myhobbyislearning.fibersocial.events.EventsViewModel
 import com.myhobbyislearning.fibersocial.events.NewEventViewModel
 import com.myhobbyislearning.fibersocial.feedback.FeedbackViewModel
 import com.myhobbyislearning.fibersocial.messages.MessagesViewModel
+import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
 import com.myhobbyislearning.fibersocial.net.ravelryApiClient
 import com.myhobbyislearning.fibersocial.net.ravelryAuthRepository
 import com.myhobbyislearning.fibersocial.net.ravelryHttpClient
+import com.myhobbyislearning.fibersocial.notifications.AndroidSessionPlatform
 import com.myhobbyislearning.fibersocial.notifications.EventSyncWorker
+import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
+import com.myhobbyislearning.fibersocial.notifications.KeyValueSubscribedGroupsStore
 import com.myhobbyislearning.fibersocial.profile.UserProfileViewModel
 import com.myhobbyislearning.fibersocial.projects.ProjectPageViewModel
 import com.myhobbyislearning.fibersocial.projects.ProjectPhotoPickerViewModel
 import com.myhobbyislearning.fibersocial.storage.AUTH_PREFS_NAME
+import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.LAST_DESTINATION_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_STATE_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.encryptedKeyValueStore
@@ -152,48 +154,21 @@ class FeedAndroidViewModel(app: Application) : AndroidViewModel(app), FeedScreen
 
     fun load() = feed.load()
 
-    /**
-     * Ends the session: clears everything that belongs to the account. The explicit logout
-     * and the session expiry both call this, so neither one can leave data behind.
-     *
-     * Runs in the scope of this view model, not in the scope of a screen: the screen leaves
-     * the composition as soon as the auth state changes. [afterReset] runs when every step
-     * has finished, also when a step failed; it updates the UI state (`AuthViewModel.logout`).
-     */
-    fun endSession(afterReset: () -> Unit) {
-        viewModelScope.launch {
-            try {
-                sessionResetter.resetSession()
-            } catch (e: Exception) {
-                AppLog.error("ending the session failed", e)
-            } finally {
-                afterReset()
-            }
-        }
-    }
-
     private val sessionResetter = SessionResetter(
         authRepository = authRepository,
-        viewModels = listOf(
-            feed, groupSearch, groupPreview, topicDetail, newTopic, newTopicImage, replyImage,
-            projectPicker, projectPage, userProfile, feedback, feedbackImage, events, messages,
-            newEvent, eventDetail,
-        ),
-        // A fresh instance per store is fine: they all share the persisted data, and the
-        // instances in the UI tree leave the composition together with the session.
-        accountStores = listOf(
-            KeyValueNotificationStateStore(plainKeyValueStore(app, NOTIFICATION_STATE_PREFS_NAME)),
-            KeyValueMutedTopicsStore(plainKeyValueStore(app, NOTIFICATION_STATE_PREFS_NAME)),
-            KeyValueSubscribedGroupsStore(plainKeyValueStore(app, NOTIFICATION_STATE_PREFS_NAME)),
-            KeyValueBlockedUsersStore(plainKeyValueStore(app, BLOCKED_USERS_PREFS_NAME)),
-            KeyValueLastDestinationStore(plainKeyValueStore(app, LAST_DESTINATION_PREFS_NAME)),
-            AndroidGroupOrderStore(app),
-            AndroidGroupLastViewedStore(app),
-        ),
+        viewModels = sessionScopedViewModels(),
+        accountStores = androidAccountStores(app),
+        accountScopedStores = androidAccountScopedStores(app),
         notificationState = KeyValueNotificationStateStore(plainKeyValueStore(app, NOTIFICATION_STATE_PREFS_NAME)),
         platform = AndroidSessionPlatform(app),
         clearApiCache = { apiClient.clearSessionCache() },
     )
+
+    /**
+     * Ends the session: clears everything that belongs to the account. The explicit logout
+     * and the session expiry both go through this, so neither one can leave data behind.
+     */
+    val sessionEnd = SessionEnd(sessionResetter, viewModelScope)
 
     override suspend fun ravelrySessionCookie(): String? = tokenStorage.load()?.sessionCookie
 
@@ -206,3 +181,25 @@ class FeedAndroidViewModel(app: Application) : AndroidViewModel(app), FeedScreen
         httpClient.close()
     }
 }
+
+/**
+ * The stores that hold data of the logged-in account. Fresh instances are fine: they all share
+ * the persisted data, and the instances in the UI tree leave the composition together with the
+ * session. A test checks that no account store is missing.
+ */
+internal fun androidAccountStores(app: Application): List<AccountDataStore> = listOf(
+    KeyValueNotificationStateStore(plainKeyValueStore(app, NOTIFICATION_STATE_PREFS_NAME)),
+    KeyValueMutedTopicsStore(plainKeyValueStore(app, NOTIFICATION_STATE_PREFS_NAME)),
+    KeyValueSubscribedGroupsStore(plainKeyValueStore(app, NOTIFICATION_STATE_PREFS_NAME)),
+    KeyValueLastDestinationStore(plainKeyValueStore(app, LAST_DESTINATION_PREFS_NAME)),
+    AndroidGroupOrderStore(app),
+    AndroidGroupLastViewedStore(app),
+)
+
+/**
+ * The stores that keep one list for each account on disk. A logout keeps their data. A test
+ * checks that no such store is missing.
+ */
+internal fun androidAccountScopedStores(app: Application): List<AccountScopedStore> = listOf(
+    KeyValueBlockedUsersStore(plainKeyValueStore(app, BLOCKED_USERS_PREFS_NAME)),
+)

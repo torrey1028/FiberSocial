@@ -263,10 +263,10 @@ class MainActivity : ComponentActivity() {
                                 feedVm.sessionExpired.collect {
                                     // The same reset as an explicit logout: nothing of this
                                     // account may survive re-login into another one.
-                                    feedVm.endSession {
-                                        showWebView = true
-                                        authVm.auth.logout()
-                                    }
+                                    feedVm.sessionEnd.onSessionExpired(
+                                showLogin = { showWebView = true },
+                                logout = { authVm.auth.logout() },
+                            )
                                 }
                             }
                             val pendingDeepLink by deepLink.collectAsState()
@@ -280,7 +280,7 @@ class MainActivity : ComponentActivity() {
                                 viewModel = feedVm,
                                 // Reset first: the ViewModel outlives the session, and a
                                 // different account logging in next must not see this one's data.
-                                onLogout = { feedVm.endSession { authVm.auth.logout() } },
+                                onLogout = { feedVm.sessionEnd.onExplicitLogout { authVm.auth.logout() } },
                                 deepLink = pendingDeepLink,
                                 onDeepLinkConsumed = { deepLink.value = null },
                                 themeMode = themeMode,

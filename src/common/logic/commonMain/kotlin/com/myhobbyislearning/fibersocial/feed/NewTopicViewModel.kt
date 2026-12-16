@@ -51,6 +51,9 @@ class NewTopicViewModel(
     private val _state = MutableStateFlow<NewTopicState>(NewTopicState.Idle)
     private val sessionExpirySignal = SessionExpirySignal()
 
+    /** Counts account resets. A send that started before a reset is dropped when it ends. */
+    private var sessionGeneration = 0
+
     /** Observable state of the current topic creation. */
     val state: StateFlow<NewTopicState> = _state.asStateFlow()
 
@@ -70,18 +73,22 @@ class NewTopicViewModel(
         val trimmedSummary = summary?.trim()?.takeIf { it.isNotEmpty() }
         if (trimmedTitle.isEmpty() || trimmedBody.isEmpty() || _state.value is NewTopicState.Sending) return
         _state.value = NewTopicState.Sending
+        val generation = sessionGeneration
         scope.launch {
             try {
                 val topic = apiClient.createTopic(forumId, trimmedTitle, trimmedBody, trimmedSummary)
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("NewTopicViewModel created topic ${topic.id}")
                 _state.value = NewTopicState.Created(topic)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.d("NewTopicViewModel.create session expired")
                 _state.value = NewTopicState.Idle
                 sessionExpirySignal.signal()
             } catch (e: Exception) {
+                if (generation != sessionGeneration) return@launch
                 AppLog.error("NewTopicViewModel.create error", e)
                 _state.value = NewTopicState.Error(e.message ?: "Failed to create topic")
             }
@@ -101,8 +108,12 @@ class NewTopicViewModel(
         if (_state.value !is NewTopicState.Sending) _state.value = NewTopicState.Idle
     }
 
-    /** Unlike [reset], also drops a send that is still in flight: its account is gone. */
+    /**
+     * Unlike [reset], also drops a send that is still in flight: its account is gone.
+     * The request itself is not cancelled. Its result, success or failure, is ignored.
+     */
     override fun resetSession() {
+        sessionGeneration++
         sessionExpirySignal.drain()
         _state.value = NewTopicState.Idle
     }
