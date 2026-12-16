@@ -566,6 +566,17 @@ class FeedViewModel(
     }
 
     /**
+     * The last real feed, kept while a group switch is in flight. The [FeedState.Refreshing]
+     * state of a switch holds a blank copy for the new selection, so a failed switch that
+     * was started from it must not fall back to that copy. Null when no switch is in flight.
+     */
+    private var switchFallback: FeedState.Loaded? = null
+
+    /** The feed to show again if the switch that starts now fails. */
+    private fun fallbackForSwitch(current: FeedState.Loaded): FeedState.Loaded =
+        if (_state.value is FeedState.Loaded) current else switchFallback ?: current
+
+    /**
      * Shows [group]'s topics. While the feed is [FeedState.Refreshing] (a fetch is in
      * flight), the switch cancels that fetch and starts from the stale feed, so the
      * system Back action works at any time (issue #537). No-ops if the feed is
@@ -579,7 +590,11 @@ class FeedViewModel(
         // the next launch should land.
         persistLastDestination(LastDestination.Group(group.id))
         val current = switchableFeed() ?: return
+        // A tap on the group that is already loading keeps the fetch in flight.
+        if (switchJob?.isActive == true && !current.myPosts && current.selectedGroup?.id == group.id) return
         AppLog.d("FeedViewModel.selectGroup(${group.name})")
+        val fallback = fallbackForSwitch(current)
+        switchFallback = fallback
         switchJob?.cancel()
         // Opening a group is what clears its activity dot (issue #350 part 3).
         markGroupViewed(group)
@@ -614,11 +629,11 @@ class FeedViewModel(
             } catch (e: SessionExpiredException) {
                 AppLog.d("selectGroup session expired")
                 sessionExpirySignal.signal()
-                current
+                fallback
             } catch (e: Exception) {
                 AppLog.error("selectGroup error", e)
-                current
-            }
+                fallback
+            }.also { switchFallback = null }
         }
     }
 
@@ -640,6 +655,8 @@ class FeedViewModel(
         val current = switchableFeed() ?: return
         if (current.myPosts) return
         AppLog.d("FeedViewModel.selectMyPosts()")
+        val fallback = fallbackForSwitch(current)
+        switchFallback = fallback
         switchJob?.cancel()
         _state.value = FeedState.Refreshing(
             current.copy(
@@ -668,11 +685,11 @@ class FeedViewModel(
             } catch (e: SessionExpiredException) {
                 AppLog.d("selectMyPosts session expired")
                 sessionExpirySignal.signal()
-                current
+                fallback
             } catch (e: Exception) {
                 AppLog.error("selectMyPosts error", e)
-                current
-            }
+                fallback
+            }.also { switchFallback = null }
         }
     }
 
