@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import coil3.compose.AsyncImage
 import com.myhobbyislearning.fibersocial.feed.html.safeImageUrl
@@ -29,6 +30,7 @@ fun Avatar(url: String?, size: Dp) {
         contentScale = ContentScale.Crop,
         modifier = Modifier
             .size(size)
+            .testTag("AvatarImage")
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceVariant),
     )
@@ -41,7 +43,7 @@ fun Avatar(url: String?, size: Dp) {
  */
 @Composable
 fun UserAvatar(user: RavelryUser?, size: Dp, modifier: Modifier = Modifier) {
-    val avatarUrl = user?.avatarUrl
+    val avatarUrl = safeImageUrl(user?.avatarUrl)
     if (avatarUrl != null) {
         Avatar(url = avatarUrl, size = size)
     } else {
@@ -49,7 +51,7 @@ fun UserAvatar(user: RavelryUser?, size: Dp, modifier: Modifier = Modifier) {
             Icons.Default.AccountCircle,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = modifier.size(size),
+            modifier = modifier.size(size).testTag("UserAvatarIcon"),
         )
     }
 }
