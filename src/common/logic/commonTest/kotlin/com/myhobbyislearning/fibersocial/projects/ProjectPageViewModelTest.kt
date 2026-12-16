@@ -713,7 +713,7 @@ class ProjectPageViewModelTest {
     }
 
     @Test
-    fun `dismiss twice after A, B, C returns to A`() = runTest(UnconfinedTestDispatcher()) {
+    fun `dismiss twice after opening A then B then C returns to A`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPageViewModel(namedProjectClient(), this)
         for (name in listOf("a", "bb", "ccc")) {
             vm.open(ProjectLink("yarnie", name))
