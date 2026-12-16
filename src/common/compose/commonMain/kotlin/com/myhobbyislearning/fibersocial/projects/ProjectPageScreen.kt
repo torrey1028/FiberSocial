@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -105,6 +106,7 @@ fun ProjectPageScreen(
     onDeleteComment: (ProjectComment) -> Unit = {},
     onPostAcknowledged: () -> Unit = {},
     blockedUsernames: Set<String> = emptySet(),
+    onScrollChanged: (ProjectLink, Int) -> Unit = { _, _ -> },
 ) {
     if (state is ProjectPageState.Hidden) return
     val link = when (state) {
@@ -166,6 +168,7 @@ fun ProjectPageScreen(
                 onDeleteComment = onDeleteComment,
                 onPostAcknowledged = onPostAcknowledged,
                 blockedUsernames = blockedUsernames,
+                onScrollChanged = { onScrollChanged(state.link, it) },
                 modifier = Modifier.padding(padding),
                 )
             }
@@ -188,9 +191,14 @@ private fun ProjectContent(
     onDeleteComment: (ProjectComment) -> Unit,
     onPostAcknowledged: () -> Unit,
     blockedUsernames: Set<String> = emptySet(),
+    onScrollChanged: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val project = loaded.project
+    // The host keeps the offset per stack entry (issue #580) and hands it back in
+    // loaded.scroll when Back returns here.
+    val scrollState = rememberScrollState(loaded.scroll)
+    LaunchedEffect(scrollState) { snapshotFlow { scrollState.value }.collect(onScrollChanged) }
     val uriHandler = LocalUriHandler.current
     // rememberSaveable so an open full-screen photo survives rotation, matching the
     // composer text below (which is also saveable).
@@ -199,7 +207,7 @@ private fun ProjectContent(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(16.dp),
     ) {
         if (project.photos.isNotEmpty()) {

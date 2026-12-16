@@ -46,6 +46,7 @@ internal fun ProjectRoute(
         onDeleteComment = { viewModel.projectPage.deleteComment(it) },
         onPostAcknowledged = { viewModel.projectPage.acknowledgePosted() },
         blockedUsernames = blockedUsernames,
+        onScrollChanged = { link, offset -> viewModel.projectPage.saveScroll(link, offset) },
     )
 }
 
