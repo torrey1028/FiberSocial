@@ -60,7 +60,13 @@ data class SyncPlan(
     val newReplyNotifications: List<NewReplyNotification> = emptyList(),
     val newMessageNotifications: List<NewMessageNotification> = emptyList(),
     val newGroupPostsNotifications: List<NewGroupPostsNotification> = emptyList(),
+    // Legs (or parts of a leg) that failed this cycle and kept their saved baseline. For
+    // logging only: a failed leg never fails the sync.
+    val failedLegs: Set<SyncLeg> = emptySet(),
 )
+
+/** The independent parts of one sync cycle, for [SyncPlan.failedLegs]. */
+enum class SyncLeg { SAVED_EVENTS, GROUP_EVENTS, MY_TOPICS, MEMBERSHIPS, MESSAGES, GROUP_POSTS }
 
 /**
  * Pure planning logic for event notifications: given what a sync scraped and what the
