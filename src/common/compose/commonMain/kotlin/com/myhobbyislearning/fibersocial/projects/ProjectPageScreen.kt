@@ -55,6 +55,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -150,7 +151,10 @@ fun ProjectPageScreen(
                 TextButton(onClick = { uriHandler.openUri(link.webUrl) }) { Text("Open on Ravelry") }
             }
 
-            is ProjectPageState.Loaded -> ProjectContent(
+            // Keyed by link: Back swaps one Loaded page for another with no Loading between,
+            // so without it the previous page's scroll, photo and comment draft would carry over.
+            is ProjectPageState.Loaded -> key(state.link) {
+                ProjectContent(
                 loaded = state,
                 pattern = pattern,
                 commentsState = commentsState,
@@ -163,7 +167,8 @@ fun ProjectPageScreen(
                 onPostAcknowledged = onPostAcknowledged,
                 blockedUsernames = blockedUsernames,
                 modifier = Modifier.padding(padding),
-            )
+                )
+            }
 
             is ProjectPageState.Hidden -> Unit
         }
