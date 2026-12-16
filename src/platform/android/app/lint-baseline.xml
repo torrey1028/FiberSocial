@@ -89,93 +89,13 @@
             column="5"/>
     </issue>
 
-    <issue
-        id="RememberReturnType"
-        message="`remember` calls must not return `Unit`"
-        errorLine1="    val preview = remember(thread.rootId, thread.messages) {"
-        errorLine2="                  ~~~~~~~~">
-        <location
-            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/messages/MessagesScreen.kt"
-            line="205"
-            column="19"/>
-    </issue>
 
-    <issue
-        id="RememberReturnType"
-        message="`remember` calls must not return `Unit`"
-        errorLine1="    val inlineContent = remember(emoji) {"
-        errorLine2="                        ~~~~~~~~">
-        <location
-            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/PostBody.kt"
-            line="230"
-            column="25"/>
-    </issue>
 
-    <issue
-        id="RememberReturnType"
-        message="`remember` calls must not return `Unit`"
-        errorLine1="    val colBounds = remember(rows) { mutableListOf&lt;Int>() }"
-        errorLine2="                    ~~~~~~~~">
-        <location
-            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/PostBody.kt"
-            line="347"
-            column="21"/>
-    </issue>
 
-    <issue
-        id="RememberReturnType"
-        message="`remember` calls must not return `Unit`"
-        errorLine1="    val rowBounds = remember(rows) { mutableListOf&lt;Int>() }"
-        errorLine2="                    ~~~~~~~~">
-        <location
-            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/PostBody.kt"
-            line="348"
-            column="21"/>
-    </issue>
 
-    <issue
-        id="RememberReturnType"
-        message="`remember` calls must not return `Unit`"
-        errorLine1="        blockedUsernames = remember(blockedUsernames) { blockedUsernames.sorted() },"
-        errorLine2="                           ~~~~~~~~">
-        <location
-            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/routes/SettingsRoutes.kt"
-            line="141"
-            column="28"/>
-    </issue>
 
-    <issue
-        id="RememberReturnType"
-        message="`remember` calls must not return `Unit`"
-        errorLine1="                val document = remember(item) { item.parseSummaryDocument() }"
-        errorLine2="                               ~~~~~~~~">
-        <location
-            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/TopicCard.kt"
-            line="97"
-            column="32"/>
-    </issue>
 
-    <issue
-        id="RememberReturnType"
-        message="`remember` calls must not return `Unit`"
-        errorLine1="                        PostBody(document = remember(topic) { topic.parseSummaryDocument() })"
-        errorLine2="                                            ~~~~~~~~">
-        <location
-            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/TopicDetailScreen.kt"
-            line="577"
-            column="45"/>
-    </issue>
 
-    <issue
-        id="RememberReturnType"
-        message="`remember` calls must not return `Unit`"
-        errorLine1="            PostBody(document = remember(post) { post.parseBodyDocument() })"
-        errorLine2="                                ~~~~~~~~">
-        <location
-            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/TopicDetailScreen.kt"
-            line="874"
-            column="33"/>
-    </issue>
 
     <issue
         id="ObsoleteSdkInt"

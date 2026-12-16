@@ -36,6 +36,11 @@ class AndroidAppConventionPlugin : Plugin<Project> {
                     // release, so a baseline entry would go stale and fail unrelated PRs. Version bumps
                     // are manual for now (#613).
                     disable += setOf("NewerVersionAvailable", "GradleDependency", "AndroidGradlePluginVersion")
+                    // Lint cannot read Kotlin 2.4 metadata ("metadata is 2.4.0, expected version is
+                    // 2.2.0"). It cannot resolve top-level functions from the stdlib or :common, so it
+                    // flags correct `remember` blocks as returning Unit. Enable this check again after
+                    // the AGP and lint bump (#613).
+                    disable += "RememberReturnType"
                 }
         }
         extensions.getByType<KotlinAndroidProjectExtension>().compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
