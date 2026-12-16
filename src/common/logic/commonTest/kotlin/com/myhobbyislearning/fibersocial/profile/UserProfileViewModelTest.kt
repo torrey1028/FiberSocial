@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.profile
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
@@ -142,4 +143,41 @@ class UserProfileViewModelTest {
         awaitChildren(coroutineContext[Job]!!)
         assertIs<UserProfileState.Hidden>(vm.state.value)
     }
+
+    @Test
+    fun `a dismiss inside the check-then-set gap is not overwritten by a late error`() =
+        runTest(UnconfinedTestDispatcher()) {
+            // The error message is read after the generation check and before the write,
+            // so dismiss() runs exactly inside the gap. The old check-then-set let the
+            // error win. AppLog.sink arms the exception after AppLog.error has read it.
+            var vm: UserProfileViewModel? = null
+            var armed = false
+            var fired = false
+            class GapException : Exception() {
+                override val message: String
+                    get() {
+                        if (armed && !fired) {
+                            fired = true
+                            vm!!.dismiss()
+                        }
+                        return "gap"
+                    }
+            }
+            val old = AppLog.sink
+            AppLog.sink = { armed = true; old(it) }
+            try {
+                vm = UserProfileViewModel(
+                    suspendableRoutingApiClient { url ->
+                        if (url.encodedPath == "/people/yarnie.json") throw GapException() else "{}"
+                    },
+                    this,
+                )
+                vm.open("yarnie")
+                awaitChildren(coroutineContext[Job]!!)
+                check(fired)
+                assertIs<UserProfileState.Hidden>(vm.state.value)
+            } finally {
+                AppLog.sink = old
+            }
+        }
 }

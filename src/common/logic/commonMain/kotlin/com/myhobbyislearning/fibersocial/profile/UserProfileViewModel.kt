@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.projects.ProjectSummary
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -91,6 +93,7 @@ class UserProfileViewModel(
     val sessionExpired: Flow<Unit> = sessionExpirySignal.flow
 
     /** A monotonically increasing token; results from a dismissed page may not surface. */
+    @Volatile
     private var generation = 0
 
     /**
@@ -99,8 +102,9 @@ class UserProfileViewModel(
      * load alongside it — either failing just yields an empty section.
      */
     fun open(username: String) {
-        _state.value = UserProfileState.Loading(username)
+        // Bump first: a late load of the old profile then fails its generation check.
         val gen = ++generation
+        _state.value = UserProfileState.Loading(username)
         scope.launch {
             try {
                 // Projects and groups are best-effort — each swallows its own failure to
@@ -130,8 +134,8 @@ class UserProfileViewModel(
                 val profile = apiClient.getUserProfile(username)
                 val projects = projectsDeferred.await()
                 val groups = groupsDeferred.await()
-                if (gen == generation) {
-                    _state.value = UserProfileState.Loaded(profile, projects, groups)
+                _state.update {
+                    if (gen == generation) UserProfileState.Loaded(profile, projects, groups) else it
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -140,14 +144,16 @@ class UserProfileViewModel(
                 // Guard the login-routing signal by generation: a load from a dismissed or
                 // superseded page must not yank the user to the login screen; the active
                 // page's own load will surface the expiry if the session is really gone.
-                if (gen == generation) {
-                    _state.value = UserProfileState.Hidden
-                    sessionExpirySignal.signal()
-                }
+                _state.update { if (gen == generation) UserProfileState.Hidden else it }
+                if (gen == generation) sessionExpirySignal.signal()
             } catch (e: Exception) {
                 AppLog.error("UserProfileViewModel.open error", e)
-                if (gen == generation) {
-                    _state.value = UserProfileState.Error(username, e.message ?: "Couldn't load the profile")
+                _state.update {
+                    if (gen == generation) {
+                        UserProfileState.Error(username, e.message ?: "Couldn't load the profile")
+                    } else {
+                        it
+                    }
                 }
             }
         }
