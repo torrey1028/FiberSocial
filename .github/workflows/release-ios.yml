@@ -16,6 +16,7 @@ on:
 jobs:
   build-rc:
     runs-on: macos-15
+    timeout-minutes: 45
     concurrency:
       group: release-ios
       cancel-in-progress: false

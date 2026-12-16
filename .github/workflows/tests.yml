@@ -10,8 +10,49 @@ on:
     branches: ["main"]
 
 jobs:
+  # Decides whether a pull request touches anything besides docs and skills.
+  # A workflow-level `paths-ignore` is not used: it would leave required checks
+  # pending forever on docs-only pull requests. Here the heavy jobs below are
+  # skipped with `if:` instead, and a skipped job counts as passing.
+  # Pushes to main always run everything: the coverage baseline (the artifact of
+  # the latest successful main run) must exist after every main run.
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - name: Check for changes outside docs and skills
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "Not a pull request: run all jobs."
+            exit 0
+          fi
+          gh api "repos/${{ github.repository }}/pulls/$PR_NUMBER/files" --paginate \
+            --jq '.[] | .filename, (.previous_filename // empty)' | sort -u > files.txt
+          cat files.txt
+          # Docs-only paths: .claude/ (skills), docs/, legal/ and any Markdown file.
+          if grep -Evq '^(\.claude/|docs/|legal/)|\.md$' files.txt; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "Only docs and skills changed: skip build and test jobs."
+          fi
+
   common-jvm-tests:
     name: Common module JVM tests + coverage
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -78,6 +119,8 @@ jobs:
 
   common-android-unit-tests:
     name: Common module Android unit tests (Robolectric) + coverage
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -143,10 +186,13 @@ jobs:
 
   common-ios-tests:
     name: Common module iOS (Kotlin/Native) tests
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.code == 'true'
     # Runs on PRs (and main), despite macOS runners costing ~10x and taking
     # ~6min: it catches Kotlin/Native regressions the ubuntu jobs can't, and
     # in practice has caught real failures before merge — worth the runner time.
     runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -185,8 +231,10 @@ jobs:
     # The hosted XCTests (the only coverage of the Keychain store against a
     # real keychain daemon) ride along here since they add ~1min on top of
     # the build they need anyway.
+    needs: changes
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
