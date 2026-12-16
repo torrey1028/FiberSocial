@@ -214,6 +214,55 @@ class TopicDetailViewModelTest {
     }
 
     @Test
+    fun `a vote that outlives logout does not signal sessionExpired`() = runTest(UnconfinedTestDispatcher()) {
+        val voteStarted = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath.contains("vote")) {
+                voteStarted.complete(Unit)
+                gate.await()
+                throw SessionExpiredException("expired")
+            }
+            respond(
+                """{"posts":[{"id":1,"body_html":"<p>Reply</p>","user":{"username":"user1"}}]}""",
+                HttpStatusCode.OK, headersOf("Content-Type", ContentType.Application.Json.toString()),
+            )
+        }
+        val httpClient = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
+        vm.load(42L)
+        awaitChildren(coroutineContext[Job]!!)
+
+        vm.toggleVote((vm.state.value as TopicDetailState.Loaded).posts[0], VoteType.LOVE)
+        voteStarted.await()
+        vm.resetSession()
+        gate.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+
+        assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
+    }
+
+    @Test
+    fun `a reply that outlives logout does not signal sessionExpired`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val vm = TopicDetailViewModel(
+            gatedReplyApiClient(gate, { throw SessionExpiredException("expired") }),
+            this,
+        )
+        vm.load(42L)
+        awaitChildren(coroutineContext[Job]!!)
+        vm.sendReply(42L, "typed before logout")
+
+        vm.resetSession()
+        gate.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+
+        assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
+    }
+
+    @Test
     fun `a mark-read that outlives logout does not signal sessionExpired`() = runTest(UnconfinedTestDispatcher()) {
         // The request is in flight when the user logs out; it fails with SessionExpiredException
         // after resetSession's drain. Without the session guard the signal logs the next
@@ -234,7 +283,7 @@ class TopicDetailViewModelTest {
         vm.resetSession()
         gate.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
-        assertNull(withTimeoutOrNull(1000) { vm.sessionExpired.first() })
+        assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
     }
 
     /** MockEngine that pages posts: page N returns [pageContents]`[N]`, plus a paginator. */
@@ -534,6 +583,37 @@ class TopicDetailViewModelTest {
                 url.parameters["page"] == "2" -> { gate.await(); postsPageJson(2, 2, 3L, 4L) }
                 else -> postsPageJson(1, 2, 1L, 2L)
             }
+        }
+
+    @Test
+    fun `a loadMore that outlives logout does not signal sessionExpired`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val started = CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<Unit>()
+            val vm = TopicDetailViewModel(
+                suspendableRoutingApiClient { url ->
+                    when {
+                        url.encodedPath.endsWith("/read.json") -> ""
+                        url.parameters["page"] == "2" -> {
+                            started.complete(Unit)
+                            gate.await()
+                            throw SessionExpiredException("expired")
+                        }
+                        else -> postsPageJson(1, 2, 1L, 2L)
+                    }
+                },
+                this,
+            )
+            vm.load(42L)
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.loadMore()
+            started.await()
+            vm.resetSession()
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
         }
 
     @Test

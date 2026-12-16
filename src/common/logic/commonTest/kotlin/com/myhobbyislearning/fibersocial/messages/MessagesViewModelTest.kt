@@ -821,6 +821,82 @@ class MessagesViewModelTest {
         }
 
     @Test
+    fun `a body backfill that outlives logout does not signal sessionExpired`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val getStarted = CompletableDeferred<Unit>()
+            val client = conversationClient(
+                bodies = null,
+                route = { url ->
+                    if (messageIdIn(url) == null) {
+                        null
+                    } else {
+                        getStarted.complete(Unit)
+                        gate.await()
+                        throw SessionExpiredException("Token expired")
+                    }
+                },
+            )
+            val vm = MessagesViewModel(client, this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.openThread(rootId = 1)
+            getStarted.await()
+            vm.resetSession()
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
+        }
+
+    @Test
+    fun `a send that outlives logout does not signal sessionExpired`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val postStarted = CompletableDeferred<Unit>()
+            val client = conversationClient(
+                route = { url ->
+                    if (url.encodedPath != "/messages/create.json") {
+                        null
+                    } else {
+                        postStarted.complete(Unit)
+                        gate.await()
+                        throw SessionExpiredException("Token expired")
+                    }
+                },
+            )
+            val vm = MessagesViewModel(client, this)
+
+            vm.sendNewMessage("friend", "Hello", "Body text")
+            postStarted.await()
+            vm.resetSession()
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
+        }
+
+    @Test
+    fun `a send that fails with an expired session still signals when logout did not happen`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val client = conversationClient(
+                route = { url ->
+                    if (url.encodedPath == "/messages/create.json") {
+                        throw SessionExpiredException("Token expired")
+                    }
+                    null
+                },
+            )
+            val vm = MessagesViewModel(client, this)
+
+            vm.sendNewMessage("friend", "Hello", "Body text")
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertNotNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
+        }
+
+    @Test
     fun `a mark-read that outlives logout does not signal sessionExpired`() =
         runTest(UnconfinedTestDispatcher()) {
             val gate = CompletableDeferred<Unit>()
@@ -846,7 +922,7 @@ class MessagesViewModelTest {
             gate.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
 
-            assertNull(withTimeoutOrNull(1000) { vm.sessionExpired.first() })
+            assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
         }
 
     /** Same contract for the backfill: a late body lands in the list the user went back to. */

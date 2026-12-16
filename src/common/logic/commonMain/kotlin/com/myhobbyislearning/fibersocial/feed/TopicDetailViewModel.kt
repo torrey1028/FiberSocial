@@ -246,6 +246,7 @@ class TopicDetailViewModel(
         }
         pendingReply = null
         val generation = topicGeneration
+        val expiry = sessionExpirySignal.token()
         scope.launch {
             AppLog.d("TopicDetailViewModel.load(topicId=$topicId)")
             _state.value = TopicDetailState.Loading
@@ -262,7 +263,7 @@ class TopicDetailViewModel(
                 _state.value = TopicDetailState.Loaded(posts = firstPage.posts, hasMore = firstPage.hasMore)
             } catch (e: SessionExpiredException) {
                 AppLog.d("TopicDetailViewModel session expired")
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiry)
                 _state.value = TopicDetailState.Loading
             } catch (e: Exception) {
                 AppLog.error("TopicDetailViewModel.load error", e)
@@ -283,6 +284,7 @@ class TopicDetailViewModel(
         val topicId = loadedTopicId ?: return
         val generation = topicGeneration
         val nextPage = loadedPage + 1
+        val expiry = sessionExpirySignal.token()
         _state.value = current.copy(isLoadingMore = true)
         scope.launch {
             try {
@@ -308,7 +310,7 @@ class TopicDetailViewModel(
             } catch (e: SessionExpiredException) {
                 AppLog.d("TopicDetailViewModel.loadMore session expired")
                 if (generation == topicGeneration) clearLoadingMore()
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiry)
             } catch (e: Exception) {
                 AppLog.error("TopicDetailViewModel.loadMore error", e)
                 if (generation == topicGeneration) clearLoadingMore()
@@ -330,6 +332,7 @@ class TopicDetailViewModel(
         if (current.isLoadingMore || !current.hasMore || current.posts.size >= target) return
         val topicId = loadedTopicId ?: return
         val generation = topicGeneration
+        val expiry = sessionExpirySignal.token()
         _state.value = current.copy(isLoadingMore = true)
         scope.launch {
             try {
@@ -353,7 +356,7 @@ class TopicDetailViewModel(
             } catch (e: SessionExpiredException) {
                 AppLog.d("TopicDetailViewModel.loadUntilPost session expired")
                 if (generation == topicGeneration) clearLoadingMore()
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiry)
             } catch (e: Exception) {
                 AppLog.error("TopicDetailViewModel.loadUntilPost error", e)
                 if (generation == topicGeneration) clearLoadingMore()
@@ -397,15 +400,19 @@ class TopicDetailViewModel(
      */
     fun markRead(topicId: Long, lastRead: Int, onMarked: () -> Unit = {}) {
         if (lastRead <= 0) return
-        scope.launch { if (markReadBestEffort(topicId, lastRead)) onMarked() }
+        val expiry = sessionExpirySignal.token()
+        scope.launch { if (markReadBestEffort(topicId, lastRead, expiry)) onMarked() }
     }
 
     /**
      * Advances Ravelry's read marker for [topicId] to [lastRead]; swallows failures.
      * @return Whether the marker actually advanced.
      */
-    private suspend fun markReadBestEffort(topicId: Long, lastRead: Int): Boolean {
-        val session = sessionGeneration
+    private suspend fun markReadBestEffort(
+        topicId: Long,
+        lastRead: Int,
+        expiry: SessionExpirySignal.Token,
+    ): Boolean {
         try {
             apiClient.markTopicRead(topicId, lastRead)
             return true
@@ -418,7 +425,7 @@ class TopicDetailViewModel(
             // session-expiry handling in sendReply/deletePost/editPost).
             AppLog.d("markTopicRead($topicId) session expired")
             // A request that outlives logout must not log out the next session.
-            if (session == sessionGeneration) sessionExpirySignal.signal()
+            sessionExpirySignal.signal(expiry)
         } catch (e: Exception) {
             AppLog.error("markTopicRead($topicId) failed", e)
         }
@@ -477,15 +484,11 @@ class TopicDetailViewModel(
      */
     private var reportRequestGeneration = 0
 
-    /** Bumped by [resetSession] only, so a detached request can tell that the user logged out. */
-    private var sessionGeneration = 0
-
     /**
      * Forgets the open topic and every composer state. Bumping both generations makes a
      * send, an edit, a delete or a report fetch that is still in flight drop its result.
      */
     override fun resetSession() {
-        sessionGeneration++
         topicGeneration++
         reportRequestGeneration++
         loadedTopicId = null
@@ -673,6 +676,7 @@ class TopicDetailViewModel(
         val wantsVoted = !(currentPost(post.id) ?: post).hasVoted(type)
         updatePost(post.id) { optimisticVote(it, type, wantsVoted) }
 
+        val expiry = sessionExpirySignal.token()
         scope.launch {
             try {
                 val result = apiClient.voteOnPost(post.id, type, voted = wantsVoted)
@@ -680,7 +684,7 @@ class TopicDetailViewModel(
             } catch (e: SessionExpiredException) {
                 AppLog.d("TopicDetailViewModel.toggleVote session expired")
                 updatePost(post.id) { optimisticVote(it, type, !wantsVoted) }
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiry)
             } catch (e: Exception) {
                 AppLog.error("TopicDetailViewModel.toggleVote error", e)
                 updatePost(post.id) { optimisticVote(it, type, !wantsVoted) }
@@ -712,8 +716,9 @@ class TopicDetailViewModel(
      * ordering the three call sites already used — so a result landing after the user has
      * navigated to a different topic ([topicGeneration] having since advanced) is dropped:
      * neither [onSuccess] nor [onError]/[onSessionExpired] touches state in that case,
-     * matching the original in-flight-outlives-its-topic contract. Session expiry always
-     * signals [sessionExpired] regardless of generation.
+     * matching the original in-flight-outlives-its-topic contract. Session expiry signals
+     * [sessionExpired] regardless of the topic generation, but not when the user has logged
+     * out since the call started (the signal checks its own token).
      *
      * [isStale] is an extra per-operation staleness check, ANDed with the topic-generation
      * guard: the report dialog's open/dismiss lifecycle doesn't advance the topic, so
@@ -735,6 +740,7 @@ class TopicDetailViewModel(
     ) {
         onInFlight()
         val generation = topicGeneration
+        val expiry = sessionExpirySignal.token()
         scope.launch {
             try {
                 val result = operation()
@@ -745,7 +751,7 @@ class TopicDetailViewModel(
             } catch (e: SessionExpiredException) {
                 AppLog.d("TopicDetailViewModel.$logLabel session expired")
                 if (generation == topicGeneration && !isStale()) onSessionExpired()
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiry)
             } catch (e: Exception) {
                 AppLog.error("TopicDetailViewModel.$logLabel error", e)
                 if (generation == topicGeneration && !isStale()) onError(e.message)
