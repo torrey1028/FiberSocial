@@ -62,8 +62,8 @@ class AuthRepositoryTest {
     }
 
     @Test
-    fun `refreshToken throws when no stored token`() = runTest {
-        assertFailsWith<IllegalStateException> {
+    fun `refreshToken throws SessionExpired when no stored token`() = runTest {
+        assertFailsWith<SessionExpiredException> {
             makeRepo().refreshToken()
         }
     }

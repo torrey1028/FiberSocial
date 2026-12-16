@@ -11,7 +11,7 @@ open class ForbiddenException(
     message: String,
     /** Start of Ravelry's response body, kept so callers can tell causes apart. Never shown to users. */
     val responseBody: String? = null,
-) : Exception(message)
+) : RavelryException(message)
 
 /**
  * A message read was refused because the token lacks the `message-read` scope (#396).

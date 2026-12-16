@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
+import com.myhobbyislearning.fibersocial.auth.HttpException
 import com.myhobbyislearning.fibersocial.auth.OAuthRejectedException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
@@ -177,10 +178,10 @@ class RavelryApiClient(
     private val refreshToken: (suspend () -> Unit)? = null,
 ) {
     private suspend fun accessToken(): String =
-        tokenStorage.load()?.accessToken ?: error("Not authenticated")
+        tokenStorage.load()?.accessToken ?: throw SessionExpiredException("Not authenticated")
 
     private suspend fun sessionCookie(): String =
-        tokenStorage.load()?.sessionCookie ?: error("No session cookie — re-login required")
+        tokenStorage.load()?.sessionCookie ?: throw SessionExpiredException("No session cookie — re-login required")
 
     private suspend fun authenticatedRequest(block: suspend () -> HttpResponse): String {
         // Proactive: refresh if token expires within 60 seconds (best-effort; 401 path handles failures)
@@ -222,6 +223,20 @@ class RavelryApiClient(
         if (response.status == HttpStatusCode.Unauthorized) {
             return retryAfterAuthFailure(response, block)
         }
+        return successBody(response)
+    }
+
+    /**
+     * The body of [response], or an [HttpException] when the status is not a success. This
+     * stops a JSON error body from decoding to an empty page, and an HTML error page from
+     * reaching the JSON decoder.
+     */
+    private suspend fun successBody(response: HttpResponse): String {
+        if (!response.status.isSuccess()) {
+            val path = redactedPath(response.request.url.encodedPath)
+            println("FiberSocial: HTTP ${response.status.value} for $path")
+            throw HttpException(response.status.value, path)
+        }
         return response.bodyAsText()
     }
 
@@ -246,7 +261,7 @@ class RavelryApiClient(
             }
             throw ForbiddenException(forbiddenMessage(retried), retriedBody.take(200))
         }
-        return retried.bodyAsText()
+        return successBody(retried)
     }
 
     // Deliberately avoids the literal status code: parts of the UI pattern-match
@@ -2159,9 +2174,9 @@ class RavelryApiClient(
         }
         val uploadToken = runCatching { lenientJson.decodeFromString<UploadTokenResponse>(tokenRaw).uploadToken }
             .getOrElse {
-                // authenticatedRequest passes non-401/403 error bodies (500s, HTML) through;
-                // decode failures here would otherwise surface raw SerializationException
-                // text in the composer.
+                // authenticatedRequest throws HttpException for non-2xx statuses, so this is
+                // a 2xx body of the wrong shape; the raw SerializationException text must
+                // not reach the composer.
                 //
                 // tokenRaw is a raw upload_token response body — never log it directly
                 // (issue #395's sweep for credential-shaped values in logs). A decode

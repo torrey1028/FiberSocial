@@ -636,13 +636,13 @@ class RavelryApiClientTest {
     }
 
     @Test
-    fun `getCurrentUser throws when no token stored`() = runTest {
+    fun `getCurrentUser throws SessionExpired when no token stored`() = runTest {
         val emptyStorage = FakeFeedTokenStorage(initial = null)
         val engine = MockEngine { respond("", HttpStatusCode.OK, headersOf()) }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        assertFailsWith<IllegalStateException> {
+        assertFailsWith<SessionExpiredException> {
             RavelryApiClient(httpClient, emptyStorage).getCurrentUser()
         }
     }
@@ -2467,13 +2467,13 @@ class RavelryApiClientTest {
 
     @Test
     fun `uploadForumImage turns a garbage create_attachment body into a readable error`() = runTest {
-        // authenticatedRequest passes non-401/403 error bodies through; the decode
-        // failure must not leak raw SerializationException text into the UI.
+        // A non-2xx status is now a typed HttpException, so no decode failure and no raw
+        // SerializationException text reaches the UI.
         val client = uploadApiClient(
             attachmentStatus = HttpStatusCode.InternalServerError,
             attachmentBody = "<html>Server Error</html>",
         )
-        val e = assertFailsWith<IllegalStateException> {
+        val e = assertFailsWith<com.myhobbyislearning.fibersocial.auth.HttpException> {
             client.uploadForumImage("p.jpg", "image/jpeg", byteArrayOf(1))
         }
         assertTrue("Ravelry" in e.message.orEmpty(), "unexpected message: ${e.message}")

@@ -252,6 +252,18 @@ class SyncLegIsolationTest {
     }
 
     @Test
+    fun `an HTTP 500 on the my-topics call stays in that leg and does not log the user out`() = runTest {
+        val (store, seed) = seeded()
+        val plan = secondSync(
+            store,
+            Site(topicPosts = 5, myTopicsStatus = HttpStatusCode.InternalServerError, newGroupEvent = true),
+        )
+        assertEquals(setOf(SyncLeg.MY_TOPICS), plan.failedLegs)
+        assertEquals(seed.knownTopics, plan.newState.knownTopics)
+        assertEquals(listOf("fresh-event"), plan.newEventNotifications.map { it.eventPermalink })
+    }
+
+    @Test
     fun `session expiry still ends the whole sync`() = runTest {
         val (store, seed) = seeded()
         assertFailsWith<SessionExpiredException> {
