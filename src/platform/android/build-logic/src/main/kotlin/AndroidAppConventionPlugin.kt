@@ -21,6 +21,18 @@ class AndroidAppConventionPlugin : Plugin<Project> {
                 // into (no android:enableOnBackInvokedCallback, no custom OnBackPressedCallback to
                 // migrate) - this bump only affects edge-to-edge.
                 defaultConfig.targetSdk = catalogVersion("targetSdk").toInt()
+                // Lint runs on :app and, through checkDependencies, on :common and :composeApp. Known
+                // issues are recorded in lint-baseline.xml, so a new issue fails the build. Regenerate
+                // the file with `./gradlew :app:updateLintBaselineDebug` only to drop fixed entries.
+                lint {
+                    baseline = file("lint-baseline.xml")
+                    abortOnError = true
+                    checkDependencies = true
+                    // These report "a newer version exists". The text changes with each upstream
+                    // release, so a baseline entry would go stale and fail unrelated PRs. Renovate-style
+                    // upkeep covers them.
+                    disable += setOf("NewerVersionAvailable", "GradleDependency", "AndroidGradlePluginVersion")
+                }
         }
         extensions.getByType<KotlinAndroidProjectExtension>().compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
         }

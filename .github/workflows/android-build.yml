@@ -161,6 +161,23 @@ jobs:
         working-directory: src/platform/android
         run: ./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest
 
+      # New lint issues fail the build; known ones live in app/lint-baseline.xml.
+      # Runs on :app and, via checkDependencies, :common and :composeApp.
+      - name: Run Android Lint
+        working-directory: src/platform/android
+        run: ./gradlew :app:lintDebug
+
+      - name: Upload lint report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lint-report
+          path: |
+            src/platform/android/app/build/reports/lint-results-debug.html
+            src/platform/android/app/build/reports/lint-results-debug.xml
+          if-no-files-found: ignore
+          retention-days: 3
+
       - name: Upload APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
