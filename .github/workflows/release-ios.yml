@@ -94,7 +94,7 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: "platforms;android-34 platforms;android-36"
+          packages: "platforms;android-36"
 
       # Restore-only: a tag run's own cache saves stay invisible to main and PRs
       # anyway, so saving here would only cost post-job time. main's

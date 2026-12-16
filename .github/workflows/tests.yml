@@ -228,7 +228,7 @@ jobs:
       - name: Set up Android build environment
         uses: ./.github/actions/setup-android-build
         with:
-          android-sdk-packages: "platforms;android-34 platforms;android-36"
+          android-sdk-packages: "platforms;android-36"
           cache-konan: "true"
 
       - name: Run commonTest on the iOS simulator target
@@ -266,7 +266,7 @@ jobs:
       - name: Set up Android build environment
         uses: ./.github/actions/setup-android-build
         with:
-          android-sdk-packages: "platforms;android-34 platforms;android-36"
+          android-sdk-packages: "platforms;android-36"
           cache-konan: "true"
 
       # Proves the standalone XCFramework export (#115) still links.

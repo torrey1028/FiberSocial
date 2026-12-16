@@ -39,28 +39,28 @@ kotlin {
         commonMain {
             kotlin.setSrcDirs(listOf("commonMain/kotlin"))
             dependencies {
-                implementation("com.fleeksoft.ksoup:ksoup:0.2.6")
-                implementation("org.jetbrains:markdown:0.7.3")
+                implementation(libs.ksoup)
+                implementation(libs.jetbrains.markdown)
                 // api: ravelryHttpClient()/ravelryAuthRepository()/ravelryApiClient() expose
                 // HttpClient in their signatures, so it must resolve on consumers' classpath.
-                api("io.ktor:ktor-client-core:2.3.12")
-                implementation("io.ktor:ktor-client-content-negotiation:2.3.12")
-                implementation("io.ktor:ktor-serialization-kotlinx-json:2.3.12")
-                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
-                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+                api(libs.ktor.client.core)
+                implementation(libs.ktor.client.content.negotiation)
+                implementation(libs.ktor.serialization.kotlinx.json)
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.serialization.json)
                 // api: EventSummary/EventDetail expose kotlinx.datetime.LocalDateTime to consumers.
                 // 0.7.1 to match the version Compose Multiplatform's material3 pulls in —
                 // a lower pin here leaves the iOS framework link with two datetime klibs
                 // whose Instant declarations collide (class in 0.6, typealias in 0.7).
-                api("org.jetbrains.kotlinx:kotlinx-datetime:0.7.1")
+                api(libs.kotlinx.datetime)
             }
         }
         commonTest {
             kotlin.setSrcDirs(listOf("commonTest/kotlin"))
             dependencies {
                 implementation(kotlin("test"))
-                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
-                implementation("io.ktor:ktor-client-mock:2.3.12")
+                implementation(libs.kotlinx.coroutines.test)
+                implementation(libs.ktor.client.mock)
             }
         }
         androidMain {
@@ -69,7 +69,7 @@ kotlin {
             // projectDir (src/common/logic/).
             kotlin.setSrcDirs(listOf("../../platform/android/common/androidMain/kotlin"))
             dependencies {
-                implementation("io.ktor:ktor-client-android:2.3.12")
+                implementation(libs.ktor.client.android)
             }
         }
         iosMain {
@@ -77,7 +77,7 @@ kotlin {
             // as androidMain above.
             kotlin.setSrcDirs(listOf("../../platform/ios/common/iosMain/kotlin"))
             dependencies {
-                implementation("io.ktor:ktor-client-darwin:2.3.12")
+                implementation(libs.ktor.client.darwin)
             }
         }
         jvmMain {
@@ -86,7 +86,7 @@ kotlin {
                 // Only used by the jvm() target's `ravelryHttpClient()` actual, which
                 // exists solely so :common:jvmTest can compile — the jvm() target isn't
                 // shipped. The Android app gets the Android-engine actual below.
-                implementation("io.ktor:ktor-client-cio:2.3.12")
+                implementation(libs.ktor.client.cio)
             }
         }
     }
@@ -94,9 +94,9 @@ kotlin {
 
 android {
     namespace = "com.myhobbyislearning.fibersocial.common"
-    compileSdk = 34
+    compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig {
-        minSdk = 26
+        minSdk = libs.versions.minSdk.get().toInt()
     }
     buildTypes {
         debug {

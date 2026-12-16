@@ -46,8 +46,8 @@ If you use `git worktree` that's fine, but nothing here requires it.
 You need:
 
 - **JDK 17** (the build targets Java 17).
-- **Android SDK** with platforms **34 and 36** (`compileSdk` is 36 for the app and
-  UI module, 34 for the shared logic module; `minSdk` is 26). Point Gradle at it
+- **Android SDK** with platform **36** (`compileSdk` is 36 for every module, set once in
+  `gradle/libs.versions.toml`; `minSdk` is 26). Point Gradle at it
   with `ANDROID_HOME` or `sdk.dir=` in `local.properties`. Android Studio
   installs all of this for you.
 - Gradle is provided by the wrapper (8.14.4); no separate install.
