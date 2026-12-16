@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.myhobbyislearning.fibersocial.feed.html.safeImageUrl
 
 /**
  * Dialog for picking a photo from one of the user's Ravelry projects — the free
@@ -105,7 +106,7 @@ fun ProjectPhotoPickerDialog(
                             // keys are safe.
                             itemsIndexed(state.photos) { _, photo ->
                                 AsyncImage(
-                                    model = photo.gridUrl,
+                                    model = safeImageUrl(photo.gridUrl),
                                     contentDescription = "Photo from ${state.project.name}",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
@@ -141,7 +142,7 @@ private fun ProjectRow(project: ProjectSummary, onClick: () -> Unit) {
             .padding(vertical = 6.dp),
     ) {
         AsyncImage(
-            model = project.firstPhoto?.squareUrl ?: project.firstPhoto?.gridUrl,
+            model = safeImageUrl(project.firstPhoto?.squareUrl) ?: safeImageUrl(project.firstPhoto?.gridUrl),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)),

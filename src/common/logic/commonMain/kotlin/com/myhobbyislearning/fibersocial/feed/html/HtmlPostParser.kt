@@ -220,27 +220,3 @@ object HtmlPostParser {
         return result
     }
 }
-
-private const val RAVELRY_ORIGIN = "https://www.ravelry.com"
-
-/**
- * Resolves an image source to an https URL an image loader can fetch, or null when the
- * source is not allowed.
- *
- * Ravelry emits post photos with site-relative paths (`/attached/...`, `/forum-images/...`,
- * confirmed against live `posts.json` captures for issue #102); those resolve against
- * the www origin. Protocol-relative `//host/...` sources get an explicit `https` scheme,
- * and `http://` sources are upgraded to `https://`. Every other scheme (`file:`,
- * `content:`, `data:`, `javascript:`, ...) and every scheme-less relative path is
- * rejected (issue #579).
- */
-internal fun safeImageUrl(src: String): String? {
-    val url = src.trim()
-    return when {
-        url.startsWith("//") -> "https:$url"
-        url.startsWith("/") -> "$RAVELRY_ORIGIN$url"
-        url.startsWith("https://", ignoreCase = true) -> "https://" + url.substring("https://".length)
-        url.startsWith("http://", ignoreCase = true) -> "https://" + url.substring("http://".length)
-        else -> null
-    }
-}

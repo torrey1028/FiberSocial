@@ -62,6 +62,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import coil3.compose.AsyncImage
+import com.myhobbyislearning.fibersocial.feed.html.safeImageUrl
 import com.myhobbyislearning.fibersocial.ui.Avatar
 import com.myhobbyislearning.fibersocial.ui.GroupBadge
 
@@ -362,7 +363,7 @@ private fun ProjectThumb(project: ProjectSummary, modifier: Modifier = Modifier)
         project.firstPhoto?.mediumUrl,
         project.firstPhoto?.smallUrl,
         project.firstPhoto?.squareUrl,
-    ).firstOrNull { !it.isNullOrBlank() }
+    ).firstNotNullOfOrNull { safeImageUrl(it) }
     Box(
         modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,

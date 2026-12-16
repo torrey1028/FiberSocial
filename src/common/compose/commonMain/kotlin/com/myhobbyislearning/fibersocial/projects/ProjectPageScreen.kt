@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
+import com.myhobbyislearning.fibersocial.feed.html.safeImageUrl
 import com.myhobbyislearning.fibersocial.feed.PostBody
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
 import com.myhobbyislearning.fibersocial.feed.html.MarkdownPostParser
@@ -217,7 +218,7 @@ private fun ProjectContent(
                 items(project.photos.size) { index ->
                     val photo = project.photos[index]
                     AsyncImage(
-                        model = photo.mediumUrl ?: photo.gridUrl,
+                        model = safeImageUrl(photo.mediumUrl) ?: safeImageUrl(photo.gridUrl),
                         contentDescription = "Project photo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -554,7 +555,7 @@ private fun FullScreenPhoto(photos: List<ProjectPhoto>, initialIndex: Int, onDis
                     contentAlignment = Alignment.Center,
                 ) {
                     AsyncImage(
-                        model = photo.medium2Url ?: photo.mediumUrl ?: photo.smallUrl,
+                        model = safeImageUrl(photo.medium2Url) ?: safeImageUrl(photo.mediumUrl) ?: safeImageUrl(photo.smallUrl),
                         contentDescription = "Project photo ${page + 1}",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier

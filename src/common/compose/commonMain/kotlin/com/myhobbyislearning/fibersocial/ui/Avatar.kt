@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import coil3.compose.AsyncImage
+import com.myhobbyislearning.fibersocial.feed.html.safeImageUrl
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 
 /**
@@ -23,7 +24,7 @@ import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 @Composable
 fun Avatar(url: String?, size: Dp) {
     AsyncImage(
-        model = url,
+        model = safeImageUrl(url),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier
