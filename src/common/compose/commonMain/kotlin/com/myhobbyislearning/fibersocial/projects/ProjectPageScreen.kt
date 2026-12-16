@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -114,6 +115,11 @@ fun ProjectPageScreen(
         is ProjectPageState.Hidden -> return
     }
     val uriHandler = LocalUriHandler.current
+    // Scroll offsets of pages the user left, by project. Back from B to A swaps one Loaded
+    // page for another, so A's offset is read back here (issue #580). Any fresh load passes
+    // through Loading or Error, which drop the entry, so a page opened anew starts at the top.
+    val savedScroll = remember { mutableMapOf<String, Int>() }
+    val scrollKey = "${link.username.lowercase()}/${link.permalink}"
 
     BackHandler(onBack = onBack)
     Scaffold(
@@ -130,6 +136,7 @@ fun ProjectPageScreen(
             )
         },
     ) { padding ->
+        if (state !is ProjectPageState.Loaded) savedScroll.remove(scrollKey)
         when (state) {
             is ProjectPageState.Loading -> Box(
                 modifier = Modifier.fillMaxSize().padding(padding),
@@ -166,6 +173,8 @@ fun ProjectPageScreen(
                 onDeleteComment = onDeleteComment,
                 onPostAcknowledged = onPostAcknowledged,
                 blockedUsernames = blockedUsernames,
+                initialScroll = savedScroll[scrollKey] ?: 0,
+                onLeave = { savedScroll[scrollKey] = it },
                 modifier = Modifier.padding(padding),
                 )
             }
@@ -188,9 +197,13 @@ private fun ProjectContent(
     onDeleteComment: (ProjectComment) -> Unit,
     onPostAcknowledged: () -> Unit,
     blockedUsernames: Set<String> = emptySet(),
+    initialScroll: Int = 0,
+    onLeave: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val project = loaded.project
+    val scrollState = rememberScrollState(initialScroll)
+    DisposableEffect(scrollState) { onDispose { onLeave(scrollState.value) } }
     val uriHandler = LocalUriHandler.current
     // rememberSaveable so an open full-screen photo survives rotation, matching the
     // composer text below (which is also saveable).
@@ -199,7 +212,7 @@ private fun ProjectContent(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(16.dp),
     ) {
         if (project.photos.isNotEmpty()) {

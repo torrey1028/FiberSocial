@@ -938,4 +938,74 @@ class ProjectPageViewModelTest {
         vm.dismiss()
         assertIs<ProjectPageState.Hidden>(vm.state.value)
     }
+
+    /** Project "a" has id 1 and one comment (id 5); the post or delete is held at [gate]. */
+    private fun leavingClient(gate: CompletableDeferred<Unit>, arrived: CompletableDeferred<Unit>) = suspendableRoutingApiClient { url ->
+        val permalink = url.encodedPath.substringAfterLast('/').removeSuffix(".json")
+        when {
+            url.encodedPath.endsWith("/comments.json") ->
+                """{"comments":[{"id":5,"comment_html":"<p>old</p>"}]}"""
+            url.encodedPath == "/comments/create.json" -> {
+                arrived.complete(Unit)
+                gate.await()
+                """{"comment":{"id":99,"comment_html":"<p>mine</p>"}}"""
+            }
+            url.encodedPath == "/comments/5.json" -> { arrived.complete(Unit); gate.await(); "" }
+            else -> """{"project":{"id":${permalink.length},"name":"$permalink","permalink":"$permalink"}}"""
+        }
+    }
+
+    @Test
+    fun `a comment posted while leaving A is on A after Back`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val arrived = CompletableDeferred<Unit>()
+        val vm = ProjectPageViewModel(leavingClient(gate, arrived), this)
+        vm.open(ProjectLink("yarnie", "a"))
+        awaitChildren(coroutineContext[Job]!!)
+        vm.postComment("mine")                  // in flight, held at the gate
+        arrived.await()                         // the request reached the server and waits
+        vm.open(ProjectLink("yarnie", "bb"))    // A is saved without the new comment
+        vm.state.first { it is ProjectPageState.Loaded && it.project.name == "bb" }
+        gate.complete(Unit)                     // Ravelry accepts the post
+        awaitChildren(coroutineContext[Job]!!)
+        vm.dismiss()
+        val comments = assertIs<ProjectCommentsState.Loaded>(vm.commentsState.value)
+        assertEquals(listOf(5L, 99L), comments.comments.map { it.id })
+    }
+
+    @Test
+    fun `a comment deleted while leaving A is gone from A after Back`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val arrived = CompletableDeferred<Unit>()
+        val vm = ProjectPageViewModel(leavingClient(gate, arrived), this)
+        vm.open(ProjectLink("yarnie", "a"))
+        awaitChildren(coroutineContext[Job]!!)
+        vm.deleteComment(ProjectComment(id = 5, commentHtml = "<p>old</p>"))
+        arrived.await()                         // the request reached the server and waits
+        vm.open(ProjectLink("yarnie", "bb"))
+        vm.state.first { it is ProjectPageState.Loaded && it.project.name == "bb" }
+        gate.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        vm.dismiss()
+        val comments = assertIs<ProjectCommentsState.Loaded>(vm.commentsState.value)
+        assertEquals(emptyList(), comments.comments.map { it.id })
+    }
+
+    @Test
+    fun `a post that lands after Back to A already happened still shows on A`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val arrived = CompletableDeferred<Unit>()
+        val vm = ProjectPageViewModel(leavingClient(gate, arrived), this)
+        vm.open(ProjectLink("yarnie", "a"))
+        awaitChildren(coroutineContext[Job]!!)
+        vm.postComment("mine")
+        arrived.await()                         // the request reached the server and waits
+        vm.open(ProjectLink("yarnie", "bb"))
+        vm.state.first { it is ProjectPageState.Loaded && it.project.name == "bb" }
+        vm.dismiss()                            // back on A before the post ends
+        gate.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        val comments = assertIs<ProjectCommentsState.Loaded>(vm.commentsState.value)
+        assertEquals(listOf(5L, 99L), comments.comments.map { it.id })
+    }
 }

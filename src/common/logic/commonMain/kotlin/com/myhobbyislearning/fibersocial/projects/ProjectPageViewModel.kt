@@ -185,7 +185,7 @@ class ProjectPageViewModel(
     private class Snapshot(
         val project: ProjectDetail,
         val pattern: PatternInfo?,
-        val comments: ProjectCommentsState,
+        var comments: ProjectCommentsState,
     )
 
     /**
@@ -222,6 +222,28 @@ class ProjectPageViewModel(
         if (snapshot.comments !is ProjectCommentsState.Loaded) {
             _commentsState.value = ProjectCommentsState.Loading
             loadComments(entry.link, snapshot.project.id, gen)
+        }
+    }
+
+    /**
+     * Applies a comment change that Ravelry accepted after the user left the page. The
+     * generation guard drops such a result from the live state, so it is applied here
+     * instead: to the page if it is on screen again, and to every saved copy of the
+     * project. A saved copy is updated, not reloaded on Back, so Back stays instant and
+     * the result is kept even if Back comes before the request ends.
+     */
+    private fun applyLateCommentChange(projectId: Long, change: (List<ProjectComment>) -> List<ProjectComment>) {
+        val live = _state.value as? ProjectPageState.Loaded
+        val liveComments = _commentsState.value
+        if (live?.project?.id == projectId && liveComments is ProjectCommentsState.Loaded) {
+            _commentsState.value = ProjectCommentsState.Loaded(change(liveComments.comments))
+        }
+        for (entry in stack) {
+            val snapshot = entry.snapshot ?: continue
+            val saved = snapshot.comments
+            if (snapshot.project.id == projectId && saved is ProjectCommentsState.Loaded) {
+                snapshot.comments = ProjectCommentsState.Loaded(change(saved.comments))
+            }
         }
     }
 
@@ -309,7 +331,12 @@ class ProjectPageViewModel(
         scope.launch {
             try {
                 val comment = apiClient.postProjectComment(current.project.id, trimmed)
-                if (gen != generation) return@launch
+                if (gen != generation) {
+                    applyLateCommentChange(current.project.id) { list ->
+                        if (list.any { it.id == comment.id }) list else list + comment
+                    }
+                    return@launch
+                }
                 val comments = _commentsState.value
                 if (comments is ProjectCommentsState.Loaded) {
                     _commentsState.value = ProjectCommentsState.Loaded(comments.comments + comment)
@@ -352,13 +379,19 @@ class ProjectPageViewModel(
         // while one is in flight for that id.
         if (!deletingIds.add(comment.id)) return
         val gen = generation
+        val projectId = (_state.value as? ProjectPageState.Loaded)?.project?.id
         scope.launch {
             // Failure message set by the catch blocks; applied once, gen-guarded, below —
             // so the "did this outlive its page" check lives in a single place.
             var failure: String? = null
             try {
                 apiClient.deleteComment(comment.id)
-                if (gen != generation) return@launch
+                if (gen != generation) {
+                    if (projectId != null) {
+                        applyLateCommentChange(projectId) { list -> list.filterNot { it.id == comment.id } }
+                    }
+                    return@launch
+                }
                 val comments = _commentsState.value
                 if (comments is ProjectCommentsState.Loaded) {
                     _commentsState.value =
