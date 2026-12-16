@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import coil3.compose.AsyncImage
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.feed.html.CellAlignment
 import com.myhobbyislearning.fibersocial.feed.html.Inline
 import com.myhobbyislearning.fibersocial.feed.html.InlineStyle
@@ -167,7 +168,7 @@ private fun ParagraphView(content: List<Inline>) {
                                         try {
                                             uriHandler.openUri(url)
                                         } catch (e: Exception) {
-                                            println("FiberSocial: couldn't open link $url: ${e.message}")
+                                            AppLog.error("couldn't open link", e)
                                         }
                                     }
                                 },
@@ -203,7 +204,7 @@ private fun InlineText(
                     try {
                         uriHandler.openUri(url)
                     } catch (e: Exception) {
-                        println("FiberSocial: couldn't open link $url: ${e.message}")
+                        AppLog.error("couldn't open link", e)
                     }
                 }
             }

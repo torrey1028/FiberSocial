@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
 import com.myhobbyislearning.fibersocial.feed.models.ActivityItem
@@ -104,7 +105,7 @@ object GroupActivityParser {
             .firstNotNullOfOrNull { ACTIVITY_ID_REGEX.find(it.id())?.groupValues?.get(1) }
             ?.toLongOrNull()
         if (id == null) {
-            println("FiberSocial: GroupActivityParser: skipping an item with no activity id")
+            AppLog.d("GroupActivityParser: skipping an item with no activity id")
             return null
         }
 
@@ -116,14 +117,14 @@ object GroupActivityParser {
             .orEmpty()
         val iconModifier = iconModifiers.firstOrNull()
         if (iconModifier == null) {
-            println("FiberSocial: GroupActivityParser: skipping activity $id — no o-icon-- modifier")
+            AppLog.d("GroupActivityParser: skipping activity $id — no o-icon-- modifier")
             return null
         }
         val type = iconModifiers.firstNotNullOfOrNull { ActivityType.fromIconModifier(it) }
         if (type == null) {
             // Not a defect: Ravelry can add a ninth activity type whenever it likes. Naming
             // the modifier is what turns a silently missing row into a diagnosable report.
-            println("FiberSocial: GroupActivityParser: skipping activity $id — unknown type icon '$iconModifier'")
+            AppLog.d("GroupActivityParser: skipping activity $id — unknown type icon '$iconModifier'")
             return null
         }
 
@@ -132,7 +133,7 @@ object GroupActivityParser {
         val targetUrl = titleLink?.attr("href")?.trim().orEmpty()
         val title = titleLink?.text()?.trim().orEmpty()
         if (targetUrl.isEmpty() || title.isEmpty()) {
-            println("FiberSocial: GroupActivityParser: skipping activity $id — no title link")
+            AppLog.d("GroupActivityParser: skipping activity $id — no title link")
             return null
         }
 

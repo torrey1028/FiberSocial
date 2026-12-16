@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.notifications
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.myhobbyislearning.fibersocial.debug.AppLog
 
 /** Fires when a scheduled reminder alarm goes off; posts the reminder notification. */
 class ReminderReceiver : BroadcastReceiver() {
@@ -13,7 +14,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val kind = intent.getStringExtra(EXTRA_REMINDER_KIND)
             ?.let { name -> ReminderKind.entries.firstOrNull { it.name == name } }
             ?: return
-        println("FiberSocial: ReminderReceiver firing $kind for $permalink")
+        AppLog.d("ReminderReceiver firing $kind for $permalink")
         EventNotifier(context).apply {
             ensureChannels()
             showReminder(permalink, title, kind)

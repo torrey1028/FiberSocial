@@ -5,12 +5,13 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.myhobbyislearning.fibersocial.MainActivity
 import com.myhobbyislearning.fibersocial.R
+import com.myhobbyislearning.fibersocial.debug.AppLog
 
 /** Intent extra carrying an event permalink; MainActivity deep-links to its detail. */
 const val EXTRA_EVENT_PERMALINK = "event_permalink"
@@ -174,7 +175,7 @@ class EventNotifier(private val context: Context) {
     fun showNewReplies(batch: List<NewReplyNotification>) {
         if (batch.isEmpty()) return
         if (!canNotify()) {
-            println("FiberSocial: EventNotifier skipping ${batch.size} reply notifications — not permitted")
+            AppLog.d("EventNotifier skipping ${batch.size} reply notifications — not permitted")
             return
         }
         batch.forEach { showNewReply(it) }
@@ -240,7 +241,7 @@ class EventNotifier(private val context: Context) {
     fun showNewMessages(batch: List<NewMessageNotification>) {
         if (batch.isEmpty()) return
         if (!canNotify()) {
-            println("FiberSocial: EventNotifier skipping ${batch.size} message notifications — not permitted")
+            AppLog.d("EventNotifier skipping ${batch.size} message notifications — not permitted")
             return
         }
         // Newest message wins as the child's face; the count covers the rest. Ordering is
@@ -309,7 +310,7 @@ class EventNotifier(private val context: Context) {
     fun showGroupPosts(batch: List<NewGroupPostsNotification>) {
         if (batch.isEmpty()) return
         if (!canNotify()) {
-            println("FiberSocial: EventNotifier skipping ${batch.size} group-posts notifications — not permitted")
+            AppLog.d("EventNotifier skipping ${batch.size} group-posts notifications — not permitted")
             return
         }
         batch.forEach { notification ->
@@ -424,7 +425,7 @@ class EventNotifier(private val context: Context) {
         eventGroupId: Long?,
     ) {
         if (!canNotify()) {
-            println("FiberSocial: EventNotifier skipping \"$title\" — notifications not permitted")
+            AppLog.d("EventNotifier skipping \"$title\" — notifications not permitted")
             return
         }
         val tapIntent = Intent(context, MainActivity::class.java).apply {

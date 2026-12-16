@@ -123,6 +123,7 @@ import com.myhobbyislearning.fibersocial.about.AboutScreen
 import com.myhobbyislearning.fibersocial.app.ForegroundActivations
 import com.myhobbyislearning.fibersocial.auth.isAllowedAccountDeletionNavigation
 import com.myhobbyislearning.fibersocial.auth.ravelryAccountDeletionUrl
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugPanel
 import com.myhobbyislearning.fibersocial.events.EventDetailScreen
 import com.myhobbyislearning.fibersocial.events.EventsScreen
@@ -845,7 +846,7 @@ fun FeedScreen(
                 } else {
                     // Left the group since the notification was posted; there is no row to
                     // land on, so the tap just opens the app where it already was.
-                    println("FiberSocial: group deep link -> ${link.groupId} is no longer joined")
+                    AppLog.d("group deep link -> ${link.groupId} is no longer joined")
                 }
                 onDeepLinkConsumed()
             }
@@ -871,8 +872,8 @@ fun FeedScreen(
                 // for a resolver effect, following the pattern pendingDeepLinkTopicId uses
                 // above; resolve on link.messageId ("the thread containing this message")
                 // rather than link.threadRootId, which is best-effort — see DeepLink.Message.
-                println(
-                    "FiberSocial: message deep link -> thread ${link.threadRootId} " +
+                AppLog.d(
+                    "message deep link -> thread ${link.threadRootId} " +
                         "message ${link.messageId}; showing Messages (conversation detail is #371)",
                 )
                 onDeepLinkConsumed()
@@ -923,7 +924,7 @@ fun FeedScreen(
             // The topic fell off page 1 of filtered_topics between the sync that
             // notified and the tap. Degrade to the My Posts feed that's already on
             // screen — better than a dead tap or a fabricated item.
-            println("FiberSocial: deep-linked topic $topicId is not on the My Posts page; showing the feed")
+            AppLog.d("deep-linked topic $topicId is not on the My Posts page; showing the feed")
             return@LaunchedEffect
         }
         // Mirrors onTopicClick below, including its composer resets.

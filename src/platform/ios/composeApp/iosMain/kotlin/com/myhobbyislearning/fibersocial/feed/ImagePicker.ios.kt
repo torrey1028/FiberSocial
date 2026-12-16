@@ -2,10 +2,11 @@
 
 package com.myhobbyislearning.fibersocial.feed
 
-import kotlinx.cinterop.ExperimentalForeignApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import com.myhobbyislearning.fibersocial.debug.AppLog
+import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSItemProvider
 import platform.Foundation.NSTemporaryDirectory
@@ -48,7 +49,7 @@ actual fun rememberImagePicker(onImagePicked: (String) -> Unit): () -> Unit {
         val picker = PHPickerViewController(configuration = configuration)
         picker.delegate = delegate
         topViewController()?.presentViewController(picker, animated = true, completion = null)
-            ?: println("FiberSocial: image picker found no view controller to present from")
+            ?: AppLog.d("image picker found no view controller to present from")
     }
 }
 
@@ -61,12 +62,12 @@ private class PickerDelegate(
         val provider = (didFinishPicking.firstOrNull() as? PHPickerResult)?.itemProvider ?: return
         val typeIdentifier = provider.registeredTypeIdentifiers.filterIsInstance<String>().firstOrNull()
         if (typeIdentifier == null) {
-            println("FiberSocial: picked item has no type identifier")
+            AppLog.d("picked item has no type identifier")
             return
         }
         provider.loadFileRepresentationForTypeIdentifier(typeIdentifier) { url, error ->
             if (url == null) {
-                println("FiberSocial: image picker load failed: ${error?.localizedDescription}")
+                AppLog.d("image picker load failed: ${error?.localizedDescription}")
                 return@loadFileRepresentationForTypeIdentifier
             }
             // Unique subpath: picking the same photo twice must not collide with a

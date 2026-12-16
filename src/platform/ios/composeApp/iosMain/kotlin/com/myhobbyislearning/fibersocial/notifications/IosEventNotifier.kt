@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import platform.Foundation.NSCalendar
 import platform.Foundation.NSCalendarUnitDay
 import platform.Foundation.NSCalendarUnitHour
@@ -87,7 +88,7 @@ class IosEventNotifier(
         center.requestAuthorizationWithOptions(
             UNAuthorizationOptionAlert or UNAuthorizationOptionSound or UNAuthorizationOptionBadge,
         ) { granted, error ->
-            println("FiberSocial: notification authorization granted=$granted error=${error?.localizedDescription ?: "none"}")
+            AppLog.d("notification authorization granted=$granted error=${error?.localizedDescription ?: "none"}")
         }
     }
 
@@ -112,7 +113,7 @@ class IosEventNotifier(
         )
         center.replaceDelivered(identifier)
         center.addNotificationRequest(request) { error ->
-            error?.let { println("FiberSocial: showNewEvent(${notification.eventPermalink}) failed: ${it.localizedDescription}") }
+            error?.let { AppLog.d("showNewEvent(${notification.eventPermalink}) failed: ${it.localizedDescription}") }
         }
     }
 
@@ -144,7 +145,7 @@ class IosEventNotifier(
         )
         center.replaceDelivered(identifier)
         center.addNotificationRequest(request) { error ->
-            error?.let { println("FiberSocial: showNewReplies(${notification.topicId}) failed: ${it.localizedDescription}") }
+            error?.let { AppLog.d("showNewReplies(${notification.topicId}) failed: ${it.localizedDescription}") }
         }
     }
 
@@ -191,7 +192,7 @@ class IosEventNotifier(
         )
         center.replaceDelivered(identifier)
         center.addNotificationRequest(request) { error ->
-            error?.let { println("FiberSocial: showNewMessages($rootId) failed: ${it.localizedDescription}") }
+            error?.let { AppLog.d("showNewMessages($rootId) failed: ${it.localizedDescription}") }
         }
     }
 
@@ -218,7 +219,7 @@ class IosEventNotifier(
         center.replaceDelivered(identifier)
         center.addNotificationRequest(request) { error ->
             error?.let {
-                println("FiberSocial: showGroupPosts(${notification.groupId}) failed: ${it.localizedDescription}")
+                AppLog.d("showGroupPosts(${notification.groupId}) failed: ${it.localizedDescription}")
             }
         }
     }
@@ -260,7 +261,7 @@ class IosEventNotifier(
             trigger = UNCalendarNotificationTrigger.triggerWithDateMatchingComponents(components, repeats = false),
         )
         center.addNotificationRequest(request) { error ->
-            error?.let { println("FiberSocial: scheduleReminder(${reminder.identifier}) failed: ${it.localizedDescription}") }
+            error?.let { AppLog.d("scheduleReminder(${reminder.identifier}) failed: ${it.localizedDescription}") }
         }
     }
 

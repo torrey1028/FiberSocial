@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.fleeksoft.ksoup.Ksoup
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugLog
 import com.myhobbyislearning.fibersocial.debug.describeException
 import com.myhobbyislearning.fibersocial.events.EventAttendee
@@ -205,7 +206,7 @@ class RavelryApiClient(
             // device logcat instead of needing a fresh live API probe like the one that
             // root-caused this (see isInvalidOAuthTokenBody's doc). Bodies here are Ravelry
             // server error text, never request/response auth headers, so this is safe to log.
-            println("FiberSocial: 403 for ${redactedPath(response.request.url.encodedPath)} (${bodyText.length} chars)")
+            AppLog.d("403 for ${redactedPath(response.request.url.encodedPath)} (${bodyText.length} chars)")
             // Most 403s mean the token is valid but lacks permission (e.g. missing OAuth
             // scope, moderator-only action) — refreshing or re-logging-in cannot fix that,
             // so it must not be classified as session expiry (issue #82). But Ravelry's
@@ -240,7 +241,7 @@ class RavelryApiClient(
         }
         if (retried.status == HttpStatusCode.Forbidden) {
             val retriedBody = retried.bodyAsText()
-            println("FiberSocial: 403 on retry for ${redactedPath(retried.request.url.encodedPath)} (${retriedBody.length} chars)")
+            AppLog.d("403 on retry for ${redactedPath(retried.request.url.encodedPath)} (${retriedBody.length} chars)")
             if (isInvalidOAuthTokenBody(retriedBody)) {
                 throw SessionExpiredException("Session expired")
             }
@@ -444,8 +445,8 @@ class RavelryApiClient(
             "Activity page $page for $groupPermalink",
         )
         val activityPage = GroupActivityParser.parse(html)
-        println(
-            "FiberSocial: getGroupActivityPage(page=$page) -> " +
+        AppLog.d(
+            "getGroupActivityPage(page=$page) -> " +
                 "${activityPage.items.size} items, hasMore=${activityPage.hasMore}",
         )
         return activityPage
@@ -470,7 +471,7 @@ class RavelryApiClient(
             events = GroupEventsParser.parse(html),
             isModerator = GroupEventsParser.parseIsModerator(html),
         )
-        println("FiberSocial: getGroupPage -> ${info.events.size} events, isModerator=${info.isModerator}")
+        AppLog.d("getGroupPage -> ${info.events.size} events, isModerator=${info.isModerator}")
         return info
     }
 
@@ -492,7 +493,7 @@ class RavelryApiClient(
         val html = scrapeHtml("https://www.ravelry.com/events/$eventPermalink", "/events/",
             "Event page for $eventPermalink")
         val detail = EventPageParser.parse(html)
-        println("FiberSocial: getEvent -> ${if (detail != null) "found" else "NOT AN EVENT PAGE"}")
+        AppLog.d("getEvent -> ${if (detail != null) "found" else "NOT AN EVENT PAGE"}")
         return detail
     }
 
@@ -512,7 +513,7 @@ class RavelryApiClient(
         val html = scrapeHtml("https://www.ravelry.com/events/$eventPermalink/people", "/events/",
             "Event people page for $eventPermalink")
         val attendees = EventPeopleParser.parse(html)
-        println("FiberSocial: getEventAttendees -> ${attendees.size} attendees")
+        AppLog.d("getEventAttendees -> ${attendees.size} attendees")
         return attendees
     }
 
@@ -537,7 +538,7 @@ class RavelryApiClient(
         val html = scrapeHtml("https://www.ravelry.com/events/saved", "/events/saved",
             "Saved events page")
         val saved = SavedEventsParser.parse(html)
-        println("FiberSocial: getSavedEvents -> ${saved.size} saved events")
+        AppLog.d("getSavedEvents -> ${saved.size} saved events")
         return saved
     }
 
@@ -594,8 +595,8 @@ class RavelryApiClient(
         }
         val result = EventCreateResponseParser.parse(response.bodyAsText())
         // Never print $result: Success.venueForm.hiddenFields carries the CSRF authenticity_token.
-        println(
-            "FiberSocial: createEvent(groupId=${input.groupId}) -> " + when (result) {
+        AppLog.d(
+            "createEvent(groupId=${input.groupId}) -> " + when (result) {
                 is EventCreateResult.Success ->
                     "created, venueForm=${result.venueForm != null}"
                 is EventCreateResult.ValidationFailed -> "rejected, ${result.errors.size} errors"
@@ -656,7 +657,7 @@ class RavelryApiClient(
                 ),
             )
         }
-        println("FiberSocial: setEventVenue -> ${response.status}")
+        AppLog.d("setEventVenue -> ${response.status}")
         if (isLoginRedirect(response)) {
             throw SessionExpiredException("Venue step for event $eventPermalink redirected to login")
         }
@@ -670,8 +671,8 @@ class RavelryApiClient(
         val body = response.bodyAsText()
         val errors = EventCreateResponseParser.parseErrors(body)
         // Shape only: the re-rendered venue form embeds the CSRF authenticity_token.
-        println(
-            "FiberSocial: setEventVenue rejected (${response.status}), " +
+        AppLog.d(
+            "setEventVenue rejected (${response.status}), " +
                 "errors=$errors, bodyLength=${body.length}",
         )
         val detail = if (errors.isNotEmpty()) errors.joinToString("; ") else "HTTP ${response.status.value}"
@@ -764,13 +765,13 @@ class RavelryApiClient(
         }
         val rawBody = response.bodyAsText()
         // Shape only: the page body can carry the CSRF authenticity_token.
-        println(
-            "FiberSocial: getStatesForCountry($countryId) raw (${response.status}); " +
+        AppLog.d(
+            "getStatesForCountry($countryId) raw (${response.status}); " +
                 "Location=${response.headers[HttpHeaders.Location]}; " +
                 "final path=${response.request.url.encodedPath}; bodyLength=${rawBody.length}",
         )
         val states = parseStateOptions(rawBody)
-        println("FiberSocial: getStatesForCountry($countryId) -> ${states.size} states")
+        AppLog.d("getStatesForCountry($countryId) -> ${states.size} states")
         return states
     }
 
@@ -871,7 +872,7 @@ class RavelryApiClient(
             header(HttpHeaders.Cookie, sessionCookie())
             setBody(FormDataContent(Parameters.build { append("authenticity_token", csrfToken) }))
         }
-        println("FiberSocial: setEventAttendance(attending=$attending) -> ${response.status}")
+        AppLog.d("setEventAttendance(attending=$attending) -> ${response.status}")
         // Same expired-session shape as the other cookie-authed POSTs (deletePost,
         // membershipAction, …): without this, an expired cookie read as a plain
         // `false` and the caller's SessionExpiredException branch was dead code —
@@ -930,7 +931,7 @@ class RavelryApiClient(
         ) {
             header(HttpHeaders.Cookie, cookie)
         }
-        println("FiberSocial: ${verb}Group -> ${response.status}")
+        AppLog.d("${verb}Group -> ${response.status}")
         when {
             isLoginRedirect(response) -> {
                 invalidateAuthenticityToken()
@@ -954,11 +955,11 @@ class RavelryApiClient(
         for (query in searchQueriesFor(permalink)) {
             val match = searchGroupByQuery(query, permalink)
             if (match != null) {
-                println("FiberSocial: getGroup -> found")
+                AppLog.d("getGroup -> found")
                 return match
             }
         }
-        println("FiberSocial: getGroup -> NOT FOUND")
+        AppLog.d("getGroup -> NOT FOUND")
         return null
     }
 
@@ -984,7 +985,7 @@ class RavelryApiClient(
     } catch (e: SessionExpiredException) {
         throw e
     } catch (e: Exception) {
-        println("FiberSocial: getGroup search failed: ${e::class.simpleName}")
+        AppLog.d("getGroup search failed: ${e::class.simpleName}")
         null
     }
 
@@ -1204,7 +1205,7 @@ class RavelryApiClient(
         return try {
             lenientJson.decodeFromString<ForumPostResponse>(raw).forumPost
         } catch (e: Exception) {
-            println("FiberSocial: postReply($topicId) unexpected response (${raw.length} chars)")
+            AppLog.d("postReply($topicId) unexpected response (${raw.length} chars)")
             error("Unexpected Ravelry response — check the thread before retrying, the reply may have posted.")
         }
     }
@@ -1242,7 +1243,7 @@ class RavelryApiClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            println("FiberSocial: createTopic(forumId=$forumId) unexpected response (${raw.length} chars)")
+            AppLog.d("createTopic(forumId=$forumId) unexpected response (${raw.length} chars)")
             error("Unexpected Ravelry response — check the forum before retrying, the topic may have been created.")
         }
     }
@@ -1271,7 +1272,7 @@ class RavelryApiClient(
         ) {
             header(HttpHeaders.Cookie, cookie)
         }
-        println("FiberSocial: deletePost($postId) -> ${response.status}")
+        AppLog.d("deletePost($postId) -> ${response.status}")
         // A redirect is how BOTH outcomes look: success bounces back to the topic, an
         // expired session bounces to the login page (see isLoginRedirect). Treating a
         // login redirect as success would remove the post locally while it lives on at
@@ -1328,8 +1329,8 @@ class RavelryApiClient(
         // fixed name — issue #470), so it's the diagnostic worth having, while the payload
         // itself must not go to logcat: it carries the CSRF token, and for a post the user
         // already reported Ravelry pre-fills the textarea with their own earlier comment.
-        println(
-            "FiberSocial: getFlagPostForm($postId) -> ${form.submitUrl} " +
+        AppLog.d(
+            "getFlagPostForm($postId) -> ${form.submitUrl} " +
                 "reason=${form.reasonFieldName} options=${form.reasons.size} " +
                 "grouped=${form.hasGroupedReasons} comment=${form.commentFieldName} " +
                 "escalate=${form.escalateField?.name} hidden=${form.fields.keys}",
@@ -1406,7 +1407,7 @@ class RavelryApiClient(
             throw ForbiddenException(forbiddenMessage(response))
         }
         if (response.status.value in 300..399) {
-            println("FiberSocial: flagPost(postId=${form.postId}, reason=$reasonId, escalate=$escalate) -> ${response.status}")
+            AppLog.d("flagPost(postId=${form.postId}, reason=$reasonId, escalate=$escalate) -> ${response.status}")
             return FlagPostResult.Success
         }
         val body = unescapeRjsPayload(response.bodyAsText())
@@ -1416,8 +1417,8 @@ class RavelryApiClient(
         // re-renders the form is still unobserved (issue #469). These booleans answer that
         // from a device trace without logging the body, which can carry the user's own
         // free-text report back to them pre-filled.
-        println(
-            "FiberSocial: flagPost(postId=${form.postId}, reason=$reasonId, escalate=$escalate) -> " +
+        AppLog.d(
+            "flagPost(postId=${form.postId}, reason=$reasonId, escalate=$escalate) -> " +
                 "${response.status} (${body.length} chars, errorBanner=${errors.isNotEmpty()}, " +
                 "redisplaysForm=${body.contains(form.reasonFieldName)})",
         )
@@ -1480,7 +1481,7 @@ class RavelryApiClient(
         return try {
             lenientJson.decodeFromString<ForumPostResponse>(raw).forumPost
         } catch (e: Exception) {
-            println("FiberSocial: editPost($postId) unexpected response (${raw.length} chars)")
+            AppLog.d("editPost($postId) unexpected response (${raw.length} chars)")
             error("Unexpected Ravelry response — check the thread before retrying, the edit may have applied.")
         }
     }
@@ -1819,9 +1820,10 @@ class RavelryApiClient(
             block()
         } catch (e: ForbiddenException) {
             // ForbiddenException carries only a message, so replacing it drops the path
-            // the generic text named. Log it rather than lose it — that path is what tells
-            // a bug report whether create or reply was refused.
-            println("FiberSocial: messaging forbidden — ${e.message}")
+            // the generic text named. A debug build logs that message, so a bug report from
+            // one shows whether create or reply was refused. A release build logs only the
+            // exception class, so the path is not kept there.
+            AppLog.error("messaging forbidden", e)
             throw ForbiddenException(messagingForbiddenMessage())
         }
 
@@ -1845,7 +1847,7 @@ class RavelryApiClient(
             block()
         } catch (e: ForbiddenException) {
             if (e.responseBody?.contains("message-read scope", ignoreCase = true) != true) throw e
-            println("FiberSocial: message read needs message-read scope — ${e.message}")
+            AppLog.error("message read needs message-read scope", e)
             throw MessageReadScopeRequiredException(
                 "Your sign-in predates FiberSocial's permission to read your Ravelry " +
                     "messages. Sign out and back in to fix it.",
@@ -2091,7 +2093,7 @@ class RavelryApiClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            println("FiberSocial: postProjectComment($projectId) unexpected response (${raw.length} chars)")
+            AppLog.d("postProjectComment($projectId) unexpected response (${raw.length} chars)")
             error("Unexpected Ravelry response — check the project before retrying, the comment may have posted.")
         }
     }
@@ -2169,8 +2171,8 @@ class RavelryApiClient(
                 // error, but "usually" isn't a guarantee the real token isn't present under
                 // an unexpected key, so this stays to shape/length diagnostics only.
                 val looksLikeHtml = tokenRaw.trimStart().startsWith("<")
-                println(
-                    "FiberSocial: uploadForumImage unexpected token response " +
+                AppLog.d(
+                    "uploadForumImage unexpected token response " +
                         "(${tokenRaw.length} chars, looks like ${if (looksLikeHtml) "HTML" else "JSON/other"})",
                 )
                 error("Unexpected Ravelry response requesting an upload token.")
@@ -2214,7 +2216,7 @@ class RavelryApiClient(
         }
         return runCatching { lenientJson.decodeFromString<AttachmentResponse>(attachmentRaw).imagePath }
             .getOrElse {
-                println("FiberSocial: uploadForumImage unexpected attachment response (${attachmentRaw.length} chars)")
+                AppLog.d("uploadForumImage unexpected attachment response (${attachmentRaw.length} chars)")
                 error("Unexpected Ravelry response creating the attachment.")
             }
     }
@@ -2234,7 +2236,7 @@ class RavelryApiClient(
         }
         return (entry as? JsonObject)?.get("image_id")?.jsonPrimitive?.longOrNull
             ?: run {
-                println("FiberSocial: uploadForumImage unexpected upload response (${raw.length} chars)")
+                AppLog.d("uploadForumImage unexpected upload response (${raw.length} chars)")
                 error("Unexpected Ravelry response — the image may not have uploaded.")
             }
     }
