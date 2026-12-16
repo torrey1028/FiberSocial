@@ -80,6 +80,9 @@ kotlin {
                 implementation(libs.ktor.client.darwin)
             }
         }
+        jvmTest {
+            kotlin.setSrcDirs(listOf("jvmTest/kotlin"))
+        }
         jvmMain {
             kotlin.setSrcDirs(listOf("jvmMain/kotlin"))
             dependencies {

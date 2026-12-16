@@ -169,15 +169,20 @@ object HtmlPostParser {
             "sup" -> styled(InlineStyle.SUPERSCRIPT, node)
             "code" -> listOf(Inline.Code(node.text()))
             "a" -> listOf(Inline.Link(href = node.attr("href"), children = parseInlineChildren(node)))
-            "img" -> listOf(
-                Inline.Image(
-                    url = resolveImageUrl(node.attr("src")),
-                    alt = node.attr("alt"),
-                    cssClass = node.attr("class"),
-                    width = parsePixelAttr(node.attr("width")),
-                    height = parsePixelAttr(node.attr("height")),
+            // An image whose source fails the scheme allow-list is dropped, not kept
+            // with a bad URL: an author controls `src` (Markdown path) and must not
+            // steer the image loader to `file:`, `content:`, `data:` or cleartext URLs.
+            "img" -> safeImageUrl(node.attr("src"))?.let { url ->
+                listOf(
+                    Inline.Image(
+                        url = url,
+                        alt = node.attr("alt"),
+                        cssClass = node.attr("class"),
+                        width = parsePixelAttr(node.attr("width")),
+                        height = parsePixelAttr(node.attr("height")),
+                    )
                 )
-            )
+            } ?: emptyList()
             "br" -> listOf(Inline.HardBreak)
             // Purely presentational wrapper; unwrap without noise.
             "span" -> parseInlineChildren(node)
@@ -192,19 +197,6 @@ object HtmlPostParser {
 
     private fun styled(style: InlineStyle, element: Element): List<Inline> =
         listOf(Inline.Styled(style, parseInlineChildren(element)))
-
-    /**
-     * Resolves an image source to an absolute URL an image loader can fetch. Ravelry
-     * emits post photos with site-relative paths (`/attached/...`, `/forum-images/...`,
-     * confirmed against live `posts.json` captures for issue #102); those resolve against
-     * the www origin. Protocol-relative `//host/...` sources get an explicit scheme.
-     * Absolute URLs pass through untouched.
-     */
-    private fun resolveImageUrl(src: String): String = when {
-        src.startsWith("//") -> "https:$src"
-        src.startsWith("/") -> "https://www.ravelry.com$src"
-        else -> src
-    }
 
     /**
      * Collapses whitespace runs (including the newlines HTML source wraps at) to single
@@ -226,5 +218,29 @@ object HtmlPostParser {
             if (trimmed.isEmpty()) result.removeAt(result.lastIndex) else result[result.lastIndex] = Inline.Text(trimmed)
         }
         return result
+    }
+}
+
+private const val RAVELRY_ORIGIN = "https://www.ravelry.com"
+
+/**
+ * Resolves an image source to an https URL an image loader can fetch, or null when the
+ * source is not allowed.
+ *
+ * Ravelry emits post photos with site-relative paths (`/attached/...`, `/forum-images/...`,
+ * confirmed against live `posts.json` captures for issue #102); those resolve against
+ * the www origin. Protocol-relative `//host/...` sources get an explicit `https` scheme,
+ * and `http://` sources are upgraded to `https://`. Every other scheme (`file:`,
+ * `content:`, `data:`, `javascript:`, ...) and every scheme-less relative path is
+ * rejected (issue #579).
+ */
+internal fun safeImageUrl(src: String): String? {
+    val url = src.trim()
+    return when {
+        url.startsWith("//") -> "https:$url"
+        url.startsWith("/") -> "$RAVELRY_ORIGIN$url"
+        url.startsWith("https://", ignoreCase = true) -> url
+        url.startsWith("http://", ignoreCase = true) -> "https://" + url.substring("http://".length)
+        else -> null
     }
 }

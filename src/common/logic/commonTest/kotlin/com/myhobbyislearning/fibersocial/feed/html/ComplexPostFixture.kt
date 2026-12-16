@@ -1,9 +1,8 @@
 package com.myhobbyislearning.fibersocial.feed.html
 
 /**
- * Golden fixture: the rendered `body_html` of a real, unusually rich Ravelry forum post
- * (from the "Library/Queue Sets" topic in the Ravelry API group), captured from the
- * website DOM. The canonical capture lives at `docs/samples/complex_post.html`; keep the
+ * Golden fixture: the rendered `body_html` of an unusually rich forum post, with the markup
+ * shape of a live Ravelry capture but invented text (no real user or group data). The canonical capture lives at `docs/samples/complex_post.html`; keep the
  * two in sync if the sample is ever re-captured.
  *
  * It exercises paragraphs with `<br>`, bullet lists with inline code, headings with `id`
@@ -13,9 +12,9 @@ package com.myhobbyislearning.fibersocial.feed.html
 internal val COMPLEX_POST_HTML = """
 <div class="body forum_post_body">
 
-<p>hope this helps -- do you create a web app, or a mobile app ? <br>or what are you trying to do ? do you want it e.g. excel? <br>if so, there`s also an export function on the website  in the top right corner</p>
+<p>welcome aboard -- do you write a script, or a desktop tool ? <br>or what are you trying to build ? do you want a spreadsheet? <br>if so, there`s also an export button on the sample site  in the top right corner</p>
 
-<p>Sets in the website UI map to two API mechanisms working together:</p>
+<p>Groupings on the sample site map to two mechanisms working together:</p>
 
 <ul>
 <li><code>tag_names</code> (array of strings) on the entity itself — Project, Stash entry, Friendship, Collection.</li>
@@ -23,7 +22,7 @@ internal val COMPLEX_POST_HTML = """
 <li><code>Collection</code> objects (<code>{ id, permalink, title, tag_names[] }</code>) — a named group of tag names. The Collection’s <code>title</code> is what you see as a Set name in the UI.</li>
 </ul>
 
-<p>Favourites (bookmarks) use a different shape: a space-delimited <code>tag_list</code> string.</p>
+<p>Bookmarks use a different shape: a space-delimited <code>tag_list</code> string.</p>
 
 <h2 id="what_is_returned">what is returned</h2>
 <table><thead><tr><th>Area</th><th>Per-item categorisation</th><th>Top-level Sets / Collections</th></tr></thead><tbody><tr><td style="text-align: left;">Projects</td><td style="text-align: left;"><code>tag_names[]</code> per project</td><td style="text-align: left;"><code>collections[]</code> via <code>?include=collections</code></td></tr>
@@ -37,7 +36,7 @@ internal val COMPLEX_POST_HTML = """
 
 <h2 id="examples_in_pseudo_code">Examples in pseudo code</h2>
 
-<p>Let me know which language / script you use then i can adjust</p>
+<p>Tell me which language you use and I can adjust</p>
 
 <pre class="fenced_code"><code># 1. PROJECTS — Collections returned natively
 collections, projects = GET /projects/{user}/list.json?include=collections&amp;page_size=100
@@ -62,7 +61,7 @@ for f in favorites:
     f.tag_list.split(" ")
 
 # 5. LIBRARY — no Collections, no tag_names 
-library_sets = ["Gnome", "Cardigan", "Shawl", ...]   # known from website UI
+library_sets = ["Mittens", "Socks", "Hats", ...]   # known from website UI
 for tag in library_sets:
     page = 1
     until last_page reached:
@@ -77,7 +76,7 @@ for tag in library_sets:
         last_page = paginator.last_page
 
 # 6. QUEUE — same pattern as Library
-queue_sets = ["Next up", "Holiday gifts", ...]
+queue_sets = ["Next up", "Gift ideas", ...]
 for tag in queue_sets:
     queued = GET /people/{user}/queue/list.json
              ? query_type=tags
