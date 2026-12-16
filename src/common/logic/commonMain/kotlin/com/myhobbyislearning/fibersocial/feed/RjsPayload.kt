@@ -14,6 +14,8 @@ package com.myhobbyislearning.fibersocial.feed
  * The text is read in a single pass, left to right, as a JS string literal is: each
  * escape is decoded once, and the result is never scanned again. So an escaped backslash
  * followed by a quote (backslash, backslash, backslash, quote) gives a backslash and a quote.
+ * An escaped character with no special meaning stands for itself (`\$` is `$`). A malformed
+ * `\u`/`\x` escape, or a lone trailing backslash, is kept as it came.
  *
  * Plain HTML passes through unchanged in practice — the escape sequences this reverses
  * don't occur in Ravelry's server-rendered markup — so callers can hand a response body
@@ -54,10 +56,15 @@ internal fun unescapeRjsPayload(raw: String): String {
         if (code != null) {
             out.append(code.toChar())
             i += 2 + digits
-        } else {
-            // Not a JS escape (or a malformed one): keep it as it came.
+        } else if (digits > 0) {
+            // A malformed \u or \x escape: keep it as it came.
             out.append(c)
             i++
+        } else {
+            // Any other escaped character stands for itself, as in JS. Rails escape_javascript
+            // emits \$ and \` this way.
+            out.append(next)
+            i += 2
         }
     }
     return out.toString()

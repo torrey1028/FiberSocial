@@ -12,12 +12,12 @@ class RjsPayloadTest {
 
     @Test
     fun decodesUnicodeAndHexEscapes() {
-        assertEquals("<b>é</b>", unescapeRjsPayload("""<b>é\x3c/b>"""))
+        assertEquals("<b>é</b>", unescapeRjsPayload("\\u003Cb>\\u00e9\\x3c/b>"))
     }
 
     @Test
     fun decodesSurrogatePairs() {
-        assertEquals("🧶", unescapeRjsPayload("""🧶"""))
+        assertEquals("🧶", unescapeRjsPayload("\\uD83E\\uDDF6"))
     }
 
     @Test
@@ -50,8 +50,18 @@ class RjsPayloadTest {
     }
 
     @Test
-    fun unknownAndMalformedEscapesStayAsTheyAre() {
-        assertEquals("\\q \\u12 \\xZZ end\\", unescapeRjsPayload("\\q \\u12 \\xZZ end\\"))
+    fun malformedEscapesAndLoneTrailingBackslashStayAsTheyAre() {
+        assertEquals("\\u12 \\xZZ end\\", unescapeRjsPayload("\\u12 \\xZZ end\\"))
+    }
+
+    @Test
+    fun unknownEscapesDropTheBackslashLikeJs() {
+        assertEquals("q", unescapeRjsPayload("\\q"))
+    }
+
+    @Test
+    fun railsDollarAndBacktickEscapesDecode() {
+        assertEquals("cost \$5 `x`", unescapeRjsPayload("cost \\$5 \\`x\\`"))
     }
 
     @Test

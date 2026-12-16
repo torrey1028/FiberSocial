@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
@@ -21,6 +22,7 @@ object NewEventFormParser {
         val form = Ksoup.parse(html).selectFirst("form#new_event") ?: return null
         val token = ScrapedForm.hiddenFields(form).firstOrNull { it.first == "authenticity_token" }?.second
         val creationId = form.selectFirst("input#event_creation_id")?.attr("value")
+        if (token.isNullOrEmpty()) AppLog.d("NewEventFormParser: no hidden authenticity_token input in the form")
         if (token.isNullOrEmpty() || creationId.isNullOrEmpty()) return null
 
         return NewEventForm(
