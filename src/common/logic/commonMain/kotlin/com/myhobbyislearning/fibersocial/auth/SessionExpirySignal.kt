@@ -20,15 +20,42 @@ class SessionExpirySignal {
 
     val flow: Flow<Unit> = channel.receiveAsFlow()
 
+    private var generation = 0
+
     /**
-     * Discards a pending signal. Call on logout so a request that failed just before it
-     * cannot log the user out again right after the next login.
+     * Proof of which session a request started under. Take it with [token] BEFORE the
+     * request starts, and hand it to [signal] when the request fails with
+     * [SessionExpiredException].
+     */
+    @kotlin.jvm.JvmInline
+    value class Token internal constructor(internal val generation: Int)
+
+    /** Captures the current session. Call it when the operation starts, not when it fails. */
+    fun token(): Token = Token(generation)
+
+    /**
+     * Discards a pending signal and ends the current session for every [Token] taken so
+     * far. Call on logout so a request that failed just before it cannot log the user out
+     * again right after the next login, and a request that is still running cannot do it
+     * later either.
      */
     fun drain() {
+        generation++
         channel.tryReceive()
     }
 
-    /** Call from a caught [SessionExpiredException] to notify collectors of [flow]. */
+    /**
+     * Notifies collectors of [flow], unless [token] is stale: a [drain] ran after it was
+     * taken, so the request belongs to an earlier login and must not end the new one.
+     */
+    fun signal(token: Token) {
+        if (token.generation == generation) channel.trySend(Unit)
+    }
+
+    /**
+     * Notifies collectors of [flow] without a session check. Use it only where no request
+     * can outlive a logout; prefer [signal] with a [Token] from a launched coroutine.
+     */
     fun signal() {
         channel.trySend(Unit)
     }

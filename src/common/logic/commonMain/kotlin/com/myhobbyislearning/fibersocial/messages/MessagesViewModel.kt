@@ -180,9 +180,6 @@ class MessagesViewModel(
     private val _sendState = MutableStateFlow<SendMessageState>(SendMessageState.Idle)
     private val sessionExpirySignal = SessionExpirySignal()
 
-    /** Bumped by [resetSession], so a detached mark-read can tell that the user logged out. */
-    private var sessionGeneration = 0
-
     /** Observable conversation-list state. */
     val state: StateFlow<MessagesState> = _state.asStateFlow()
 
@@ -272,6 +269,7 @@ class MessagesViewModel(
         } else {
             MessagesState.Loading
         }
+        val expiry = sessionExpirySignal.token()
         loadJob = scope.launch {
             AppLog.d("MessagesViewModel.load user=$currentUsername")
             _state.value = try {
@@ -287,7 +285,7 @@ class MessagesViewModel(
                 // Signalled, never swallowed — the host logs the user out. A plain 403 is
                 // NOT this (issue #82); only the client's own expiry exception is.
                 AppLog.d("MessagesViewModel.load session expired")
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiry)
                 MessagesState.Loading
             } catch (e: CancellationException) {
                 throw e
@@ -309,6 +307,7 @@ class MessagesViewModel(
         val loaded = _state.value as? MessagesState.Loaded ?: return
         if (loaded.loadingMore || !loaded.hasMore) return
         _state.value = loaded.copy(loadingMore = true)
+        val expiry = sessionExpirySignal.token()
         loadMoreJob = scope.launch {
             _state.value = try {
                 val (messages, updated) = fetchRound(cursors)
@@ -320,7 +319,7 @@ class MessagesViewModel(
                 loadedState()
             } catch (e: SessionExpiredException) {
                 AppLog.d("MessagesViewModel.loadMore session expired")
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiry)
                 loadedState()
             } catch (e: CancellationException) {
                 throw e
@@ -416,9 +415,10 @@ class MessagesViewModel(
         // cancelled by closeThread: a mark-read POST that the user outran by tapping Back
         // must still land, or the dot they just cleared comes back. Late results can't
         // leak into the wrong thread because every write below re-checks the open rootId.
+        val expiry = sessionExpirySignal.token()
         scope.launch {
-            markThreadRead(thread, onMarkedRead)
-            backfillBodies(rootId)
+            markThreadRead(thread, onMarkedRead, expiry)
+            backfillBodies(rootId, expiry)
         }
     }
 
@@ -427,7 +427,6 @@ class MessagesViewModel(
      * state and the cached paging cursors. Cancels the loads that are still running.
      */
     override fun resetSession() {
-        sessionGeneration++
         loadJob?.cancel()
         loadMoreJob?.cancel()
         searchJob?.cancel()
@@ -468,14 +467,17 @@ class MessagesViewModel(
      * succeeded is still applied locally, and the thread stays open and readable. The
      * unmarked messages simply stay unread and get another chance next time.
      */
-    private suspend fun markThreadRead(thread: MessageThread, onMarkedRead: () -> Unit) {
+    private suspend fun markThreadRead(
+        thread: MessageThread,
+        onMarkedRead: () -> Unit,
+        expiry: SessionExpirySignal.Token,
+    ) {
         val unreadInbound = thread.messages.filter {
             !it.readMessage &&
                 messageDirection(it, currentUsername) == MessageDirection.INBOUND
         }
         if (unreadInbound.isEmpty()) return
 
-        val session = sessionGeneration
         val marked = mutableSetOf<Long>()
         for (message in unreadInbound) {
             try {
@@ -488,7 +490,7 @@ class MessagesViewModel(
                 // POST would fail the same way.
                 AppLog.d("MessagesViewModel mark-read session expired")
                 // A request that outlives logout must not log out the next session.
-                if (session == sessionGeneration) sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiry)
                 break
             } catch (e: Exception) {
                 AppLog.error("mark-read failed for message ${message.id}", e)
@@ -540,7 +542,7 @@ class MessagesViewModel(
      * reflect it yet; taking the fetched message whole could resurrect the unread dot this
      * open just cleared.
      */
-    private suspend fun backfillBodies(rootId: Long) {
+    private suspend fun backfillBodies(rootId: Long, expiry: SessionExpirySignal.Token) {
         val open = _openThread.value?.takeIf { it.thread.rootId == rootId } ?: return
         val missing = open.thread.messages.filter { it.contentHtml.isNullOrBlank() }
         if (missing.isEmpty()) {
@@ -563,7 +565,7 @@ class MessagesViewModel(
             AppLog.d("backfilled ${fetched.size} message body/bodies in thread $rootId")
         } catch (e: SessionExpiredException) {
             AppLog.d("MessagesViewModel body backfill session expired")
-            sessionExpirySignal.signal()
+            sessionExpirySignal.signal(expiry)
             updateOpen(rootId) { it.copy(loadingBodies = false) }
         } catch (e: CancellationException) {
             throw e
@@ -627,6 +629,7 @@ class MessagesViewModel(
         // Set BEFORE the delay, not inside the job after it: the spinner should appear on
         // the keystroke, not 300ms later, or the picker looks inert while it waits.
         _recipientSearch.value = RecipientSearchState.Searching
+        val expiry = sessionExpirySignal.token()
         searchJob = scope.launch {
             delay(RECIPIENT_SEARCH_DEBOUNCE_MS)
             _recipientSearch.value = try {
@@ -637,7 +640,7 @@ class MessagesViewModel(
                 throw e
             } catch (e: SessionExpiredException) {
                 AppLog.d("MessagesViewModel recipient search session expired")
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiry)
                 RecipientSearchState.Idle
             } catch (e: Exception) {
                 AppLog.error("MessagesViewModel recipient search failed", e)
@@ -673,8 +676,9 @@ class MessagesViewModel(
             return
         }
         _sendState.value = SendMessageState.Sending
+        val expiry = sessionExpirySignal.token()
         scope.launch {
-            runSend(parentId = null, fallbackCounterpart = RavelryUser(username = to)) {
+            runSend(parentId = null, fallbackCounterpart = RavelryUser(username = to), expiry = expiry) {
                 apiClient.sendMessage(to, trimmedSubject, trimmedContent)
             }
         }
@@ -743,8 +747,9 @@ class MessagesViewModel(
             return
         }
         _sendState.value = SendMessageState.Sending
+        val expiry = sessionExpirySignal.token()
         scope.launch {
-            runSend(parentId = target.id, fallbackCounterpart = thread.counterpart) {
+            runSend(parentId = target.id, fallbackCounterpart = thread.counterpart, expiry = expiry) {
                 apiClient.replyToMessage(target.id, replySubject(thread.subject), trimmedContent)
             }
         }
@@ -797,6 +802,7 @@ class MessagesViewModel(
     private suspend fun runSend(
         parentId: Long?,
         fallbackCounterpart: RavelryUser?,
+        expiry: SessionExpirySignal.Token,
         call: suspend () -> Message,
     ) {
         _sendState.value = try {
@@ -810,7 +816,7 @@ class MessagesViewModel(
         } catch (e: SessionExpiredException) {
             // The genuine expiry, and the only failure here that logs anyone out.
             AppLog.d("MessagesViewModel send session expired")
-            sessionExpirySignal.signal()
+            sessionExpirySignal.signal(expiry)
             SendMessageState.Idle
         } catch (e: ForbiddenException) {
             AppLog.error("MessagesViewModel send forbidden", e)

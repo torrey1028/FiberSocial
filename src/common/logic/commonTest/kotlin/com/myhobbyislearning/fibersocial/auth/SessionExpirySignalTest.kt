@@ -36,4 +36,28 @@ class SessionExpirySignalTest {
         signal.signal()
         assertEquals(Unit, signal.flow.first())
     }
+
+    @Test
+    fun `a fresh token fires the signal`() = runTest {
+        val signal = SessionExpirySignal()
+        signal.signal(signal.token())
+        assertEquals(Unit, signal.flow.first())
+    }
+
+    @Test
+    fun `a stale token is ignored`() = runTest {
+        val signal = SessionExpirySignal()
+        val stale = signal.token()
+        signal.drain()
+        signal.signal(stale)
+        assertNull(withTimeoutOrNull(100) { signal.flow.first() })
+    }
+
+    @Test
+    fun `a token taken after drain fires the signal`() = runTest {
+        val signal = SessionExpirySignal()
+        signal.drain()
+        signal.signal(signal.token())
+        assertEquals(Unit, signal.flow.first())
+    }
 }
