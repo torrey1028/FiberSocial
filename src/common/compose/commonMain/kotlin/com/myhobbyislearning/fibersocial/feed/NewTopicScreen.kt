@@ -78,12 +78,13 @@ fun NewTopicScreen(
     var body by rememberSaveable { mutableStateOf("") }
     val sending = state is NewTopicState.Sending
 
-    // Disabled while sending: leaving now would unmount this screen's collector on
+    // Ignored while sending (always enabled, so Back does not fall through to the Activity
+    // and background the app): leaving now would unmount this screen's collector on
     // NewTopicViewModel.state, so a Created/Error result that lands after navigating
     // away would never trigger onCreated or surface an error (reset() is a no-op
     // mid-send, but that only protects the ViewModel's state — not whether anyone's
     // still observing it).
-    BackHandler(enabled = !sending, onBack = onBack)
+    BackHandler { if (!sending) onBack() }
 
     InsertAttachmentEffect(
         attachment = attachment,
