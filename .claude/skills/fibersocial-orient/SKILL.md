@@ -72,13 +72,18 @@ src/
 
 Each Gradle module's `build.gradle.kts` lives inside its own `projectDir` (a
 Gradle requirement — see `src/common/logic/build.gradle.kts` /
-`src/common/compose/build.gradle.kts`) and explicitly overrides every source
-set's `kotlin` directory to point at these locations, since none of them match
-Kotlin's `<projectDir>/src/<sourceSetName>/kotlin` convention. Use the additive
-`kotlin.srcDir(...)`, not `kotlin.setSrcDirs(...)` — the latter replaces the
-whole source-dir list and can silently wipe out generated directories other
-plugins register on the same source set (this bit `:composeApp`'s Compose
-Resources `Res` accessor generation once already).
+`src/common/compose/build.gradle.kts`). None of these locations match Kotlin's
+`<projectDir>/src/<sourceSetName>/kotlin` convention, so **every source root is listed once, in
+`src/platform/android/gradle/source-roots.properties`** (`<module>.<sourceSet>=<path from the
+repo root>`). To add or move a source root, change that file only. Three things read it:
+the `fibersocial.kmp-library` convention plugin (`src/platform/android/build-logic`) adds each
+root with `kotlin.srcDir(...)`; `:common`'s Jacoco report; and `scripts/check_module_collisions.py`.
+Do not call `kotlin.setSrcDirs(...)` in a module: it replaces the whole source-dir list and
+silently wipes generated directories other plugins register (this broke `:composeApp`'s Compose
+Resources `Res` accessors once). The default `src/<set>/kotlin` stays on the list and stays empty.
+
+The same `build-logic` included build holds the shared Android/Kotlin settings (compileSdk,
+minSdk, Java 17, iOS framework targets, Robolectric resources). Add a setting there, not in a module.
 
 **TRAP:** most `git worktree add` traps, secret handling, and background-build
 rules live in the sibling skills below and in `CLAUDE.md` — read them, don't guess.

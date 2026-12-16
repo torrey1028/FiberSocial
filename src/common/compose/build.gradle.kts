@@ -1,44 +1,21 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-
 plugins {
-    kotlin("multiplatform")
-    id("com.android.library")
-    id("org.jetbrains.compose")
-    id("org.jetbrains.kotlin.plugin.compose")
+    // Kotlin Multiplatform, Android library settings, source roots: build-logic/.../KmpLibraryConventionPlugin.kt
+    id("fibersocial.kmp-library")
+    id("fibersocial.android-unit-test-resources")
+    id("fibersocial.compose-multiplatform")
 }
 
 kotlin {
-    androidTarget {
-        compilerOptions {
-            jvmTarget.set(JvmTarget.JVM_17)
-        }
-    }
+    androidTarget()
 
     // The framework the Xcode project (src/platform/ios) embeds via the
     // embedAndSignAppleFrameworkForXcode build phase. Static: single consumer, no
     // dynamic-framework embedding needed. :common links in transitively.
-    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
-        target.binaries.framework {
-            baseName = "ComposeApp"
-            isStatic = true
-        }
-    }
+    fiberSocial.iosFramework("ComposeApp")
 
     sourceSets {
-        // Issue #217: this module's projectDir is src/common/compose/ (see
-        // ../../platform/android/settings.gradle.kts). commonMain/commonTest stay under
-        // this module's own tree (with an explicit srcDir override to avoid Kotlin's
-        // default convention reintroducing a redundant "src" segment, same as :common's
-        // build.gradle.kts). androidMain/androidUnitTest and iosMain/iosTest moved out to
-        // platform/android/composeApp/ and platform/ios/composeApp/ respectively —
-        // platform actuals (and their tests) don't belong inside "common".
+        // Source directories: gradle/source-roots.properties (added by the convention plugin).
         commonMain {
-            // srcDir (additive), not setSrcDirs (replaces the whole set) — the Compose
-            // Resources plugin registers its generated Res/accessor output dir on this
-            // same source set during plugin application, before this block runs;
-            // setSrcDirs was wiping that registration out, leaving Res/painterResource
-            // unresolved despite prepareComposeResourcesTaskForCommonMain succeeding.
-            kotlin.srcDir("commonMain/kotlin")
             dependencies {
                 api(project(":common"))
                 api(compose.runtime)
@@ -59,18 +36,12 @@ kotlin {
             }
         }
         androidMain {
-            // srcDir, not setSrcDirs — see commonMain's comment above; the Compose
-            // Resources plugin also registers a generated actual-resource-collectors
-            // dir on androidMain.
-            kotlin.srcDir("../../platform/android/composeApp/androidMain/kotlin")
             dependencies {
                 // Image picker actual (rememberLauncherForActivityResult).
                 implementation(libs.androidx.activity.compose)
             }
         }
         iosMain {
-            // srcDir, not setSrcDirs — see commonMain's comment above.
-            kotlin.srcDir("../../platform/ios/composeApp/iosMain/kotlin")
             dependencies {
                 // Coil has no built-in network fetcher; on iOS it rides the Ktor 2 Darwin
                 // engine :common already uses (Android keeps its OkHttp fetcher in :app).
@@ -78,27 +49,18 @@ kotlin {
             }
         }
         commonTest {
-            // srcDir, not setSrcDirs — see commonMain's comment above.
-            kotlin.srcDir("commonTest/kotlin")
             dependencies {
                 implementation(kotlin("test"))
                 implementation(libs.kotlinx.coroutines.test)
             }
         }
         androidUnitTest {
-            kotlin.srcDir("../../platform/android/composeApp/androidUnitTest/kotlin")
             dependencies {
                 implementation(libs.junit)
                 implementation(libs.robolectric)
                 // androidx version matching the Compose version CMP 1.11.1 pins.
                 implementation(libs.compose.ui.test.junit4)
             }
-        }
-        iosTest {
-            // No custom dependencies (inherits commonTest's), but still needs the srcDir
-            // override — without one, Kotlin's default convention would look for iosTest
-            // sources back under this module's own tree and silently find none.
-            kotlin.srcDir("../../platform/ios/composeApp/iosTest/kotlin")
         }
     }
 }
@@ -110,33 +72,19 @@ dependencies {
 
 android {
     namespace = "com.myhobbyislearning.fibersocial.composeapp"
-    // 36 required by Coil 3.5; 35+ by the Compose 1.11 artifacts that Compose Multiplatform 1.11 pins.
-    compileSdk = libs.versions.compileSdk.get().toInt()
-    defaultConfig {
-        minSdk = libs.versions.minSdk.get().toInt()
-    }
     // For this module's own generated BuildConfig.DEBUG, which FeatureFlags.android.kt reads —
     // this module's debug/release variant always matches :app's (Gradle resolves the matching
     // build-type variant of a project dependency automatically), so no wiring from :app is needed.
     buildFeatures {
         buildConfig = true
     }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-    testOptions {
-        unitTests {
-            isIncludeAndroidResources = true
-        }
-    }
 }
 
 compose.resources {
     packageOfResClass = "com.myhobbyislearning.fibersocial.composeapp.resources"
     // Compose's resource-file discovery is hardcoded to <projectDir>/src/<sourceSet>/
-    // composeResources — it isn't derived from kotlin.srcDirs at all, so the srcDir
-    // overrides above (which fixed this for regular Kotlin sources) don't help here.
+    // composeResources — it isn't derived from kotlin.srcDirs at all, so the source
+    // roots in gradle/source-roots.properties don't help here.
     // customDirectory is the plugin's own escape hatch for a relocated source set.
     customDirectory(
         sourceSetName = "commonMain",
