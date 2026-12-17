@@ -1,16 +1,32 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.events.EventDetailViewModel
 import com.myhobbyislearning.fibersocial.events.EventsViewModel
 import com.myhobbyislearning.fibersocial.events.NewEventViewModel
 import com.myhobbyislearning.fibersocial.feedback.FeedbackViewModel
+import com.myhobbyislearning.fibersocial.feedback.SupportGroup
 import com.myhobbyislearning.fibersocial.messages.MessagesViewModel
 import com.myhobbyislearning.fibersocial.profile.UserProfileViewModel
 import com.myhobbyislearning.fibersocial.projects.ProjectPageViewModel
 import com.myhobbyislearning.fibersocial.projects.ProjectPhotoPickerViewModel
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.serialization.json.Json
 
 /** Shared by the FeedScreen tests: real view models over one API client, no network. */
 class MemoryTokens : TokenStorage {
@@ -59,3 +75,87 @@ class FakeFeedScreenModel(api: RavelryApiClient, scope: CoroutineScope) : FeedSc
     override fun debugForceFeedError() = Unit
 }
 
+/**
+ * One API client for the FeedScreen navigation tests. The mock routes by HTTP method and
+ * path, never by arrival order. Everything is invented data: the user "yarnie" belongs to
+ * "KAL Hub" (first, so it is the default group) and to the support group, which makes the
+ * drawer offer "Send feedback". Any route not listed answers an empty JSON object.
+ */
+fun navTestApiClient(myPostsGate: CompletableDeferred<Unit>? = null): RavelryApiClient {
+    val engine = MockEngine { request ->
+        val path = request.url.encodedPath
+        // Holds the My Posts feed page until the test opens the gate. The group feed and the
+        // drawer's unread probe (same path, a larger page size) are not held.
+        if (path.contains("/forums/filtered_topics") &&
+            request.url.parameters["page_size"] == DEFAULT_FEED_PAGE_SIZE.toString()
+        ) {
+            myPostsGate?.await()
+        }
+        val get = request.method == HttpMethod.Get
+        val body = when {
+            !get -> "{}"
+            path.contains("/current_user") -> """{"user":{"id":42,"username":"yarnie"}}"""
+            path.contains("memberships") ->
+                """<html><body><a href="https://www.ravelry.com/groups/kal-hub">KAL Hub</a>""" +
+                    """<a href="https://www.ravelry.com/groups/${SupportGroup.PERMALINK}">Support</a></body></html>"""
+            // The group page the events scrape reads: the "edit" link marks a moderator, which is
+            // what shows the events list's "Add event" button.
+            path == "/groups/kal-hub" ->
+                """<html><body><span class="breadcrumbs__tools"><a href="/groups/kal-hub/edit">Edit</a></span></body></html>"""
+            path.contains("/groups/search") ->
+                if (request.url.parameters["query"] == SupportGroup.PERMALINK.replace("-", " ")) {
+                    """{"groups":[{"id":11,"name":"Support","permalink":"${SupportGroup.PERMALINK}","forum_id":43}]}"""
+                } else {
+                    """{"groups":[{"id":10,"name":"KAL Hub","permalink":"kal-hub","forum_id":42}]}"""
+                }
+            path.contains("/messages/list") ->
+                """{"messages":[{"id":7,"subject":"Hello there","sender":{"id":5,"username":"pal"},""" +
+                    """"recipient":{"id":42,"username":"yarnie"},"sent_at":"2026-01-01T10:00:00Z",""" +
+                    """"read_message":true,"content_html":"<p>Hi</p>"}]}"""
+            path.contains("/forums/") ->
+                """{"topics":[{"id":100,"title":"Topic 100"}]}"""
+            path.contains("/topics/") ->
+                """{"topic":{"id":100,"title":"Topic 100","forum_posts_count":1,"created_by_user":{"username":"yarnie"}}}"""
+            else -> "{}"
+        }
+        respond(
+            content = body,
+            status = HttpStatusCode.OK,
+            headers = headersOf("Content-Type", ContentType.Application.Json.toString()),
+        )
+    }
+    val client = HttpClient(engine) {
+        install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+    }
+    return RavelryApiClient(client, MemoryTokens())
+}
+
+/** Waits for the frame to show [text]. The wait ends on the condition, never on a sleep. */
+fun ComposeTestRule.awaitText(text: String) = waitUntil(timeoutMillis = 10_000) {
+    onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+}
+
+fun ComposeTestRule.awaitNoText(text: String) = waitUntil(timeoutMillis = 10_000) {
+    onAllNodes(hasText(text)).fetchSemanticsNodes().isEmpty()
+}
+
+fun ComposeTestRule.awaitDescription(description: String) = waitUntil(timeoutMillis = 10_000) {
+    onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isNotEmpty()
+}
+
+fun ComposeTestRule.awaitNoDescription(description: String) = waitUntil(timeoutMillis = 10_000) {
+    onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isEmpty()
+}
+
+fun ComposeTestRule.awaitTag(tag: String) = waitUntil(timeoutMillis = 10_000) {
+    onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+}
+
+/**
+ * Waits for [condition] over view model state. It lets the main looper run between checks, so
+ * results the mock engine delivers from another thread land before the next look.
+ */
+fun ComposeTestRule.awaitState(condition: () -> Boolean) = waitUntil(timeoutMillis = 10_000) {
+    waitForIdle()
+    condition()
+}
