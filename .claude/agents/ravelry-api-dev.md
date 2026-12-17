@@ -14,10 +14,24 @@ model: inherit
 
 # ravelry-api-dev
 
-You extend FiberSocial's Ravelry integration. There is exactly **ONE** HTTP client for the
-Ravelry API: `src/common/logic/commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/RavelryApiClient.kt`
-(a large file). Every new call lives here. Do not spin up a second client or reach for
-the network anywhere else.
+You extend FiberSocial's Ravelry integration. There is exactly **ONE** HTTP client, shared by
+every call: the Ktor `HttpClient` wired in `net/RavelryClients.kt`. The code is split like this
+(all under `src/common/logic/commonMain/kotlin/com/myhobbyislearning/fibersocial/`):
+
+- **`feed/RavelryApiClient.kt`** — the public facade. Each public call is a one-line delegate
+  (`suspend fun getFoo(id: Long) = foo.getFoo(id)`) to a domain class. It keeps the caller-facing
+  KDoc and the `...Page` result types. It builds `RavelryJsonTransport` and
+  `RavelryWebTransport` once and hands them to each domain class.
+- **Domain classes** — `internal class XApi(json[, web])` in `groups/`, `forum/`, `events/`,
+  `messages/`, `projects/`, `profile/`, `upload/` (e.g. `ForumApi.kt`). The calls live here.
+- **`net/RavelryJsonTransport`** — Bearer-token JSON calls (`json.get/post/delete`), with
+  refresh, 401/403 handling and status mapping.
+- **`net/RavelryWebTransport`** — session-cookie website calls (`scrapeHtml`,
+  `postWithAuthenticityToken`, `postWebForm`).
+- **`net/RavelryEndpoints.kt`** — every API and website path, once, as constants or small
+  functions (`RavelryEndpoints.topicPosts(topicId)`). Do not write a path string in a domain file.
+
+Do not spin up a second client or reach for the network anywhere else.
 
 **Before writing any code, consult the `add-ravelry-endpoint` skill** (the step-by-step
 recipe) and follow the `fibersocial-git-workflow` and `test-and-coverage` skills for
@@ -33,9 +47,9 @@ NOT the repo root).
 
 ---
 
-## The two auth mechanisms (both attached BY HAND — no Ktor Auth plugin)
+## The two auth mechanisms (attached by the transports, not by your call)
 
-The constructor is:
+The facade constructor is:
 
 ```kotlin
 class RavelryApiClient(
@@ -45,12 +59,12 @@ class RavelryApiClient(
 )
 ```
 
-1. **OAuth Bearer** — for the JSON API (`BASE_URL = "https://api.ravelry.com"`). Add
-   `header(HttpHeaders.Authorization, "Bearer ${accessToken()}")` to every request.
-   `accessToken()` reads `tokenStorage.load()?.accessToken`.
-2. **Session cookie** — for pages/actions the API doesn't expose (`WWW_URL =
-   "https://www.ravelry.com"`, the website / web-protocol). Add
-   `header(HttpHeaders.Cookie, sessionCookie())`; captured at WebView login.
+1. **OAuth Bearer** — for the JSON API (`RAVELRY_API_BASE_URL = "https://api.ravelry.com"`).
+   `RavelryJsonTransport` attaches `Authorization: Bearer <token>` on every attempt. A domain
+   call only passes a path (from `RavelryEndpoints`) and its parameters.
+2. **Session cookie** — for pages/actions the API doesn't expose (`RAVELRY_WWW_URL =
+   "https://www.ravelry.com"`, the website / web-protocol). `RavelryWebTransport` attaches
+   the `Cookie` header; the cookie is captured at WebView login.
 
 **TRAP: the session cookie does NOT auto-refresh (issue #61, open).** Bearer tokens
 proactively refresh; the cookie is copied forward untouched, so a cookie-based (scraping)
@@ -59,21 +73,25 @@ for any new web-protocol call.
 
 ---
 
-## authenticatedRequest — wrap EVERY call, and the 401/403 taxonomy
+## RavelryJsonTransport — every JSON call goes through it, and the 401/403 taxonomy
 
 ```kotlin
-private suspend fun authenticatedRequest(block: suspend () -> HttpResponse): String
+internal class RavelryJsonTransport(httpClient, tokenStorage, refreshToken) {
+    suspend fun get(path: String, query: ParametersBuilder.() -> Unit = {}): String
+    suspend fun post(path: String, form: Parameters? = null, query: ParametersBuilder.() -> Unit = {}): String
+    suspend fun delete(path: String): String
+}
 ```
 
-It runs `block`, and:
+It returns the response body as a `String` (you decode it yourself) and:
 
 - proactively refreshes the token if it expires in <60s (before the call),
 - on **403** → throws `ForbiddenException` (valid token, missing scope — **NEVER** treated
   as session expiry; the message deliberately omits "403"),
-- on **401** → `tryRefresh()` then retries ONCE; a second 401 → `SessionExpiredException`.
+- on **401** → refreshes then retries ONCE; a second 401 → `SessionExpiredException`,
+- any other non-2xx → `HttpException`.
 
 `ForbiddenException` / `SessionExpiredException` live in `com.myhobbyislearning.fibersocial.auth`.
-It returns the response body as a `String` — you decode it yourself.
 
 **GOTCHA: don't catch-and-swallow these.** 403 vs 401-expiry mean different UX (no-permission
 banner vs re-login). Let them propagate to the ViewModel.
@@ -82,31 +100,30 @@ banner vs re-login). Let them propagate to the ViewModel.
 
 ## Standard authenticated JSON call — the canonical shape
 
+In the domain class (`internal class FooApi(private val json: RavelryJsonTransport)`):
+
 ```kotlin
 suspend fun getFoo(id: Long): Foo {
-    val raw = authenticatedRequest {
-        httpClient.get("$BASE_URL/foo/$id.json") {
-            header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-            url.parameters.append("include", "bar")
-        }
+    val raw = json.get(RavelryEndpoints.foo(id)) {
+        append("include", "bar")
     }
     return lenientJson.decodeFromString<FooResponse>(raw).foo
 }
 ```
 
-- `lenientJson = Json { ignoreUnknownKeys = true; coerceInputValues = true }` is
-  `RavelryApiClient`'s own private instance — use it, don't `Json.decodeFromString`.
-- The wrapper DTO is a **`private @Serializable data class` at the bottom of the file**
-  (e.g. `TopicsResponse`, `PostsResponse`), matching the `{ "foo": {...} }` envelope
-  Ravelry returns. The public domain model goes in `feed/models/`.
+and the facade delegate on `RavelryApiClient`: `suspend fun getFoo(id: Long): Foo = foo.getFoo(id)`.
+Add the path to `RavelryEndpoints` (`fun foo(id: Long) = "/foo/$id.json"`).
+
+- `lenientJson = Json { ignoreUnknownKeys = true; coerceInputValues = true }` is the shared
+  top-level instance in `RavelryJsonTransport.kt` — use it, don't `Json.decodeFromString`.
+- The wrapper DTO is a **`private @Serializable data class`** in the domain file (e.g.
+  `TopicsResponse`, `PostsResponse`), matching the `{ "foo": {...} }` envelope
+  Ravelry returns. The public domain model goes in `feed/models/` or the feature package.
 
 ### Free text (message / reply / topic body / summary) → FormDataContent, NEVER a query param
 
 ```kotlin
-httpClient.post("$BASE_URL/topics/$topicId/reply.json") {
-    header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-    setBody(FormDataContent(Parameters.build { append("body", body) }))
-}
+json.post(RavelryEndpoints.topicReply(topicId), form = Parameters.build { append("body", body) })
 ```
 
 **TRAP: never put free text in `url.parameters`.** Bodies can be multi-KB → request-line
@@ -178,15 +195,16 @@ the path deliberately.
 
 1. **Domain model** → `feed/models/Foo.kt`, `@Serializable data class` with `@SerialName`
    for every snake_case field.
-2. **Wrapper DTO** → `private @Serializable data class FooResponse(...)` at the bottom of
-   `RavelryApiClient.kt`.
-3. **`suspend fun`** on `RavelryApiClient` using `authenticatedRequest { …Bearer… }` +
-   `lenientJson.decodeFromString`. FormDataContent for free-text POST; `...Page` for lists;
-   web-protocol pattern if there's no JSON API.
-4. **Repository / ViewModel wiring** → delegate through the feature repo (`FeedRepository`)
+2. **Wrapper DTO** → `private @Serializable data class FooResponse(...)` in the domain
+   `XApi.kt`.
+3. **Path** → a constant or function in `net/RavelryEndpoints.kt`.
+4. **`suspend fun`** on the domain `XApi` using `json.get/post/delete(RavelryEndpoints.…)` +
+   `lenientJson.decodeFromString`, plus a one-line delegate on `RavelryApiClient`.
+   Form body for free-text POST; `...Page` for lists; web-protocol pattern if there's no JSON API.
+5. **Repository / ViewModel wiring** → delegate through the feature repo (`FeedRepository`)
    or call from the relevant `feed/*ViewModel.kt`.
-5. **UI** → render in a `:compose` screen if user-facing.
-6. **Test** → a `MockEngine` test in `RavelryApiClientTest.kt` (mandatory — see below).
+6. **UI** → render in a `:compose` screen if user-facing.
+7. **Test** → a `MockEngine` test in `RavelryApiClientTest.kt` (mandatory — see below).
 
 ---
 

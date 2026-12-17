@@ -112,7 +112,7 @@ data class ReplyContext(val counterpartName: String, val subject: String)
  * Ravelry messaging disabled, or the user's token predates `message-write` joining `SCOPE`
  * and every write will 403 until they sign out and back in. `RavelryApiClient` documents a
  * heuristic that could tell them apart: cause (b) fails EVERY message-write call, so a
- * silent [com.myhobbyislearning.fibersocial.feed.RavelryApiClient.archiveMessage] of some
+ * silent `archiveMessage` (since removed as unused) of some
  * message the user already has would succeed under (a) and fail under (b).
  *
  * That is deliberately NOT implemented, for three reasons:

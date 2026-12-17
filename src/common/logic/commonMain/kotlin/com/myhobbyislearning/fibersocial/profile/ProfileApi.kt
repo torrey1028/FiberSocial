@@ -2,14 +2,11 @@ package com.myhobbyislearning.fibersocial.profile
 
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
+import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.lenientJson
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-
-private const val CURRENT_USER_PATH = "/current_user.json"
-private const val PEOPLE_PATH = "/people"
-private const val SEARCH_PATH = "/search.json"
 
 // Every `/search.json` result type except `User`. A deny-list on purpose: if Ravelry
 // re-spells the user type, a stray row shows in the picker. An allow-list would instead
@@ -28,12 +25,12 @@ private val NON_USER_SEARCH_TYPES = listOf(
 internal class ProfileApi(private val json: RavelryJsonTransport) {
 
     suspend fun getCurrentUser(): RavelryUser {
-        val raw = json.get(CURRENT_USER_PATH)
+        val raw = json.get(RavelryEndpoints.CURRENT_USER)
         return lenientJson.decodeFromString<CurrentUserResponse>(raw).user
     }
 
     suspend fun getUserProfile(username: String): UserProfile {
-        val raw = json.get("$PEOPLE_PATH/$username.json")
+        val raw = json.get(RavelryEndpoints.person(username))
         return lenientJson.decodeFromString<UserProfileResponse>(raw).user
     }
 
@@ -43,7 +40,7 @@ internal class ProfileApi(private val json: RavelryJsonTransport) {
      * Results with no usable username are dropped.
      */
     suspend fun searchUsers(query: String, limit: Int): List<UserSearchResult> {
-        val raw = json.get(SEARCH_PATH) {
+        val raw = json.get(RavelryEndpoints.SEARCH) {
             append("query", query)
             append("types", "User")
             append("limit", limit.toString())

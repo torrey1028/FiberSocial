@@ -109,9 +109,10 @@ looking for the library — it isn't there.
 ## Two headline API truths
 
 1. **Half real JSON API, half HTML scraping.** The single central client
-   `src/common/logic/.../feed/RavelryApiClient.kt` talks to TWO hosts:
-   `BASE_URL = https://api.ravelry.com` (JSON API, most reads) and
-   `WWW_URL = https://www.ravelry.com` (website HTML scraped with Ksoup, plus
+   `src/common/logic/.../feed/RavelryApiClient.kt` (a thin facade of one-line
+   delegates to the per-domain `*Api` classes) talks to TWO hosts:
+   `RAVELRY_API_BASE_URL = https://api.ravelry.com` (JSON API, most reads) and
+   `RAVELRY_WWW_URL = https://www.ravelry.com` (website HTML scraped with Ksoup, plus
    Rails "web-protocol" form POSTs with `_method=put|delete` + scraped
    `authenticity_token` for actions the JSON API doesn't expose — joins, leaves,
    deletes, events).
@@ -130,7 +131,8 @@ looking for the library — it isn't there.
 | `src/common/logic/build.gradle.kts` | KMP targets, coverage report tasks |
 | `src/common/compose/build.gradle.kts` | Compose MP source sets |
 | `src/common/logic/.../net/RavelryClients.kt` | manual DI factories |
-| `src/common/logic/.../feed/RavelryApiClient.kt` | THE central API client (large; JSON + scraping) |
+| `src/common/logic/.../feed/RavelryApiClient.kt` | Public API facade: one-line delegates to the domain `internal class XApi` (`groups/`, `forum/`, `events/`, `messages/`, `projects/`, `profile/`, `upload/`) |
+| `src/common/logic/.../net/` | Shared transports (`RavelryJsonTransport`, `RavelryWebTransport`) and `RavelryEndpoints` (every path, once) |
 | `src/common/logic/.../feed/models/` | `@Serializable` domain models (`Topic`, `Post`, `Group`, ...) |
 | `src/common/logic/.../feed/html/` | `PostDocument` + `HtmlPostParser` / `MarkdownPostParser` |
 | `src/common/logic/.../auth/` | OAuth PKCE, `AuthRepository`, token storage |

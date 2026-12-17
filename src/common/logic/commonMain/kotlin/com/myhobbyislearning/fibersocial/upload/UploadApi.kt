@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.upload
 
 import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RAVELRY_API_BASE_URL
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.lenientJson
@@ -40,7 +41,7 @@ internal class UploadApi(
 
     suspend fun uploadForumImage(fileName: String, contentType: String, bytes: ByteArray): String {
         val tokenRaw = try {
-            json.post("/upload/request_token.json")
+            json.post(RavelryEndpoints.UPLOAD_REQUEST_TOKEN)
         } catch (e: ForbiddenException) {
             // Only create_attachment's 403 means "no Extras subscription" (which callers
             // map to an upsell message); a 403 here is some other authorization problem
@@ -64,7 +65,7 @@ internal class UploadApi(
         // Deliberately NOT via the JSON transport: the one-time upload_token alone
         // authorizes upload/image, so a 401/403 here can't be fixed by a token refresh
         // and must not be treated as one.
-        val uploadResponse = httpClient.post("$RAVELRY_API_BASE_URL/upload/image.json") {
+        val uploadResponse = httpClient.post(RAVELRY_API_BASE_URL + RavelryEndpoints.UPLOAD_IMAGE) {
             setBody(
                 MultiPartFormDataContent(
                     formData {
@@ -91,7 +92,7 @@ internal class UploadApi(
         }
         val imageId = parseUploadedImageId(uploadResponse.bodyAsText())
 
-        val attachmentRaw = json.post("/extras/create_attachment.json", form = Parameters.build { append("image_id", imageId.toString()) })
+        val attachmentRaw = json.post(RavelryEndpoints.EXTRAS_CREATE_ATTACHMENT, form = Parameters.build { append("image_id", imageId.toString()) })
         return runCatching { lenientJson.decodeFromString<AttachmentResponse>(attachmentRaw).imagePath }
             .getOrElse {
                 AppLog.d("uploadForumImage unexpected attachment response (${attachmentRaw.length} chars)")

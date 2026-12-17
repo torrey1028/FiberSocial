@@ -42,10 +42,6 @@ class RavelryApiClientHttpStatusTest {
     private val unitWrites: List<Pair<String, suspend RavelryApiClient.() -> Unit>> = listOf(
         "markTopicRead" to { markTopicRead(1L, 2) },
         "markMessageRead" to { markMessageRead(1L) },
-        "markMessageUnread" to { markMessageUnread(1L) },
-        "archiveMessage" to { archiveMessage(1L) },
-        "unarchiveMessage" to { unarchiveMessage(1L) },
-        "deleteMessage" to { deleteMessage(1L) },
         "deleteComment" to { deleteComment(1L) },
     )
 

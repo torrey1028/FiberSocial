@@ -47,7 +47,7 @@ cd "$(git rev-parse --show-toplevel)"
 git diff origin/main...HEAD | grep -nE 'parameters\.append\("(body|comment|text|message)"'
 ```
 
-Any free-text field appended to `url.parameters` is a finding; the fix is to move it into a `FormDataContent`/`setBody`. (All existing call sites in `RavelryApiClient.kt` already use `FormDataContent` — match them.)
+Any free-text field appended to `url.parameters` is a finding; the fix is to move it into a `FormDataContent`/`setBody`. (All existing call sites in the domain `*Api.kt` files already send free text as a form body — match them.)
 
 ### (d) Secret committed / `local.properties` / `client_secret` in the diff
 **NEVER `cat`/`Read`/`echo` `local.properties`** — it holds a real secret. Inspect only the diff and file *names*, redacted:
@@ -83,11 +83,11 @@ git diff origin/main...HEAD | grep -nE '403|Forbidden|SessionExpired'
 Flag any new `403` branch that refreshes the token, throws `SessionExpiredException`, or routes the user to re-login. Also flag a user-facing 403 message that says "403" (the real message deliberately omits the code). Web-protocol/scraping actions detect session expiry by redirect inspection, not by status code — don't confuse the two.
 
 ### (g) New API call with no MockEngine test / coverage-gate trip
-Every new `suspend fun` on `RavelryApiClient` needs a Ktor `MockEngine` test in `src/common/logic/commonTest/kotlin/com/myhobbyislearning/fibersocial/feed/RavelryApiClientTest.kt` (see also `RavelryClientsTest.kt`). New untested logic will also trip the coverage gate.
+Every new `suspend fun` in a domain `*Api.kt` file (and its one-line facade delegate on `RavelryApiClient`) needs a Ktor `MockEngine` test in `src/common/logic/commonTest/kotlin/com/myhobbyislearning/fibersocial/feed/RavelryApiClientTest.kt` (see also `RavelryClientsTest.kt`). New untested logic will also trip the coverage gate.
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
-git diff origin/main...HEAD -- 'src/common/logic/commonMain/**/RavelryApiClient.kt' | grep -nE 'suspend fun '
+git diff origin/main...HEAD -- 'src/common/logic/commonMain/**/*Api.kt' 'src/common/logic/commonMain/**/RavelryApiClient.kt' | grep -nE 'suspend fun '
 git diff origin/main...HEAD --stat -- 'src/common/logic/commonTest/**'   # did tests move at all?
 ```
 

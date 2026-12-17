@@ -4,11 +4,8 @@ import com.fleeksoft.ksoup.Ksoup
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
 import com.myhobbyislearning.fibersocial.debug.AppLog
-import com.myhobbyislearning.fibersocial.feed.ActivityPage
-import com.myhobbyislearning.fibersocial.feed.GroupActivityParser
-import com.myhobbyislearning.fibersocial.feed.models.ActivityType
 import com.myhobbyislearning.fibersocial.feed.unescapeRjsPayload
-import com.myhobbyislearning.fibersocial.net.RAVELRY_WWW_URL
+import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
 import com.myhobbyislearning.fibersocial.net.WebFormOutcome
@@ -18,8 +15,6 @@ import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import kotlinx.coroutines.CancellationException
-
-private const val WWW_URL = RAVELRY_WWW_URL
 
 /**
  * The events domain: the group page and activity scrape, event detail, attendance, saved
@@ -34,23 +29,8 @@ internal class EventsApi(
     private val web: RavelryWebTransport,
 ) {
 
-    suspend fun getGroupActivityPage(groupPermalink: String, page: Int): ActivityPage {
-        val types = ActivityType.allQueryKeys.joinToString("&") { "$it=1" }
-        val html = web.scrapeHtml(
-            "$WWW_URL/groups/browse/activity/$groupPermalink?page=$page&$types",
-            "/groups/",
-            "Activity page $page for $groupPermalink",
-        )
-        val activityPage = GroupActivityParser.parse(html)
-        AppLog.d(
-            "getGroupActivityPage(page=$page) -> " +
-                "${activityPage.items.size} items, hasMore=${activityPage.hasMore}",
-        )
-        return activityPage
-    }
-
     suspend fun getGroupPage(groupPermalink: String): GroupPageInfo {
-        val html = web.scrapeHtml("https://www.ravelry.com/groups/$groupPermalink", "/groups/",
+        val html = web.scrapeHtml(RavelryEndpoints.groupPage(groupPermalink), RavelryEndpoints.GROUPS_GUARD,
             "Group page for $groupPermalink")
         val info = GroupPageInfo(
             events = GroupEventsParser.parse(html),
@@ -61,7 +41,7 @@ internal class EventsApi(
     }
 
     suspend fun getEvent(eventPermalink: String): EventDetail? {
-        val html = web.scrapeHtml("https://www.ravelry.com/events/$eventPermalink", "/events/",
+        val html = web.scrapeHtml(RavelryEndpoints.eventPage(eventPermalink), RavelryEndpoints.EVENTS_GUARD,
             "Event page for $eventPermalink")
         val detail = EventPageParser.parse(html)
         AppLog.d("getEvent -> ${if (detail != null) "found" else "NOT AN EVENT PAGE"}")
@@ -69,7 +49,7 @@ internal class EventsApi(
     }
 
     suspend fun getEventAttendees(eventPermalink: String): List<EventAttendee> {
-        val html = web.scrapeHtml("https://www.ravelry.com/events/$eventPermalink/people", "/events/",
+        val html = web.scrapeHtml(RavelryEndpoints.eventPeople(eventPermalink), RavelryEndpoints.EVENTS_GUARD,
             "Event people page for $eventPermalink")
         val attendees = EventPeopleParser.parse(html)
         AppLog.d("getEventAttendees -> ${attendees.size} attendees")
@@ -81,7 +61,7 @@ internal class EventsApi(
         // to tolerate for this fixed page, and a session-limited redirect to another
         // /events/* page (search, landing) renders similar markup that would
         // otherwise parse as a bogus RSVP list.
-        val html = web.scrapeHtml("https://www.ravelry.com/events/saved", "/events/saved",
+        val html = web.scrapeHtml(RavelryEndpoints.EVENTS_SAVED, RavelryEndpoints.EVENTS_SAVED_GUARD,
             "Saved events page")
         val saved = SavedEventsParser.parse(html)
         AppLog.d("getSavedEvents -> ${saved.size} saved events")
@@ -89,7 +69,7 @@ internal class EventsApi(
     }
 
     suspend fun getNewEventForm(groupId: Long): NewEventForm {
-        val html = web.scrapeHtml("https://www.ravelry.com/events/new?group=$groupId", "/events/new",
+        val html = web.scrapeHtml(RavelryEndpoints.eventsNewForGroup(groupId), RavelryEndpoints.EVENTS_NEW_GUARD,
             "New event form for group $groupId")
         return NewEventFormParser.parse(html)
             ?: error("New event form for group $groupId didn't contain the expected form")
@@ -97,7 +77,7 @@ internal class EventsApi(
 
     suspend fun createEvent(form: NewEventForm, input: NewEventInput): String {
         val outcome = web.postWebForm(
-            "$WWW_URL/events",
+            RavelryEndpoints.EVENTS,
             buildEventFormParameters(form, input),
             what = "Event creation",
         )
@@ -127,7 +107,7 @@ internal class EventsApi(
             // hidden fields, including step=venue), falling back to the documented shape
             // if the response somehow lacked the embedded form.
             val venueForm = success.venueForm ?: EventVenueForm(
-                action = "/events/${success.permalink}",
+                action = RavelryEndpoints.eventPath(success.permalink),
                 hiddenFields = listOf(
                     "_method" to "put",
                     "authenticity_token" to form.authenticityToken,
@@ -188,7 +168,7 @@ internal class EventsApi(
         input: NewEventInput,
     ) {
         // The venue form came back in the response to the POST to /events.
-        val url = resolveFormAction(venueForm.action, "$WWW_URL/events")
+        val url = resolveFormAction(venueForm.action, RavelryEndpoints.EVENTS)
         val params = Parameters.build {
             venueForm.hiddenFields.forEach { (name, value) -> append(name, value) }
             input.venueName?.let { append("event[venue_name]", it) }
@@ -253,14 +233,14 @@ internal class EventsApi(
 
     suspend fun getStatesForCountry(countryId: Long, authenticityToken: String): List<EventState> {
         val outcome = web.postWebForm(
-            "$WWW_URL/locations/states",
+            RavelryEndpoints.LOCATIONS_STATES,
             Parameters.build {
                 append("authenticity_token", authenticityToken)
                 append("from", "event")
                 append("country_id", countryId.toString())
             },
             what = "States lookup for country $countryId",
-            xhr = WebXhr(referer = "$WWW_URL/events/new", csrfToken = authenticityToken),
+            xhr = WebXhr(referer = RavelryEndpoints.EVENTS_NEW, csrfToken = authenticityToken),
         )
         // An expired session 302s this POST to the login page; web.postWebForm turns that
         // into SessionExpiredException. Without it the login page's body fed
@@ -303,9 +283,9 @@ internal class EventsApi(
         csrfToken: String,
     ): Boolean {
         val url = if (attending) {
-            "https://www.ravelry.com/events/$eventPermalink/attend?attending=1"
+            RavelryEndpoints.eventAttend(eventPermalink)
         } else {
-            "https://www.ravelry.com/events/$eventPermalink/unattend"
+            RavelryEndpoints.eventUnattend(eventPermalink)
         }
         // An expired cookie throws SessionExpiredException (same shape as the other
         // cookie-authed POSTs): read as a plain `false`, the caller's expiry branch was dead

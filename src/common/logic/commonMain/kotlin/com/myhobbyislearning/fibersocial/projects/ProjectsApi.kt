@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.projects
 
 import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.lenientJson
 import io.ktor.http.Parameters
@@ -20,7 +21,7 @@ internal class ProjectsApi(
 
     suspend fun getProjects(username: String): List<ProjectSummary> {
         // Ravelry reverses a sort with a trailing "_": "created_" is newest first.
-        val raw = json.get("/projects/$username/list.json") {
+        val raw = json.get(RavelryEndpoints.projectList(username)) {
             append("sort", "created_")
         }
         return lenientJson.decodeFromString<ProjectsListResponse>(raw).projects
@@ -30,13 +31,13 @@ internal class ProjectsApi(
         getProjectDetail(username, projectId.toString()).photos
 
     suspend fun getProjectDetail(username: String, idOrPermalink: String): ProjectDetail {
-        val raw = json.get("/projects/$username/$idOrPermalink.json")
+        val raw = json.get(RavelryEndpoints.project(username, idOrPermalink))
         return lenientJson.decodeFromString<ProjectDetailResponse>(raw).project
     }
 
     suspend fun getProjectComments(username: String, projectId: Long): List<ProjectComment> {
         // Only the first page is fetched: ask for the maximum page size (100).
-        val raw = json.get("/projects/$username/$projectId/comments.json") {
+        val raw = json.get(RavelryEndpoints.projectComments(username, projectId)) {
             append("sort", "time")
             append("page_size", "100")
         }
@@ -45,7 +46,7 @@ internal class ProjectsApi(
 
     suspend fun postProjectComment(projectId: Long, body: String): ProjectComment {
         val raw = json.post(
-            "/comments/create.json",
+            RavelryEndpoints.COMMENTS_CREATE,
             form = Parameters.build {
                 append("type", "project")
                 append("commented_id", projectId.toString())
@@ -63,11 +64,11 @@ internal class ProjectsApi(
     }
 
     suspend fun deleteComment(commentId: Long) {
-        json.delete("/comments/$commentId.json")
+        json.delete(RavelryEndpoints.comment(commentId))
     }
 
     suspend fun getPatternInfo(patternId: Long): PatternInfo {
-        val raw = json.get("/patterns/$patternId.json")
+        val raw = json.get(RavelryEndpoints.pattern(patternId))
         return lenientJson.decodeFromString<PatternResponse>(raw).patternOrThrow
     }
 

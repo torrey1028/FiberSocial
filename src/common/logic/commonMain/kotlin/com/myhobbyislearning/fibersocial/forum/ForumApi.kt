@@ -14,8 +14,8 @@ import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.feed.models.VoteType
 import com.myhobbyislearning.fibersocial.feed.unescapeRjsPayload
+import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.Paginator
-import com.myhobbyislearning.fibersocial.net.RAVELRY_WWW_URL
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
 import com.myhobbyislearning.fibersocial.net.WebFormOutcome
@@ -25,8 +25,6 @@ import io.ktor.http.Parameters
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-
-private const val WWW_URL = RAVELRY_WWW_URL
 
 /**
  * The forum domain: topic lists, posts, replies, votes, edits and deletes, flagging and
@@ -45,7 +43,7 @@ internal class ForumApi(
         page: Int = 1,
         pageSize: Int = DEFAULT_FEED_PAGE_SIZE,
     ): TopicsPage {
-        val raw = json.get("/forums/$forumId/topics.json") {
+        val raw = json.get(RavelryEndpoints.forumTopics(forumId)) {
             append("page", page.toString())
             append("page_size", pageSize.toString())
         }
@@ -62,7 +60,7 @@ internal class ForumApi(
         page: Int = 1,
         pageSize: Int = DEFAULT_FEED_PAGE_SIZE,
     ): TopicsPage {
-        val raw = json.get("/forums/filtered_topics.json") {
+        val raw = json.get(RavelryEndpoints.FORUMS_FILTERED_TOPICS) {
             append("status", "posting")
             append("sort", "replied")
             append("page", page.toString())
@@ -82,7 +80,7 @@ internal class ForumApi(
         page: Int = 1,
         pageSize: Int = DEFAULT_POSTS_PAGE_SIZE,
     ): PostsPage {
-        val raw = json.get("/topics/$topicId/posts.json") {
+        val raw = json.get(RavelryEndpoints.topicPosts(topicId)) {
             append("include", "vote_totals user_votes")
             append("page", page.toString())
             append("page_size", pageSize.toString())
@@ -107,7 +105,7 @@ internal class ForumApi(
     }
 
     suspend fun voteOnPost(postId: Long, type: VoteType, voted: Boolean): VoteResult {
-        val raw = json.post("/forum_posts/$postId/vote.json") {
+        val raw = json.post(RavelryEndpoints.forumPostVote(postId)) {
             append("type", type.wireValue)
             append("vote", if (voted) "1" else "0")
         }
@@ -118,7 +116,7 @@ internal class ForumApi(
     suspend fun postReply(topicId: Long, body: String): Post {
         // Form body, not a query parameter: free text can be multi-KB (URLs
         // have request-line limits, 414s) and would land in server logs.
-        val raw = json.post("/topics/$topicId/reply.json", form = Parameters.build { append("body", body) })
+        val raw = json.post(RavelryEndpoints.topicReply(topicId), form = Parameters.build { append("body", body) })
         return try {
             lenientJson.decodeFromString<ForumPostResponse>(raw).forumPost
         } catch (e: Exception) {
@@ -130,7 +128,7 @@ internal class ForumApi(
     suspend fun createTopic(forumId: Long, title: String, body: String, summary: String? = null): Topic {
         // Form body, not query parameters — same reasoning as postReply.
         val raw = json.post(
-            "/topics/create.json",
+            RavelryEndpoints.TOPICS_CREATE,
             form = Parameters.build {
                 append("forum_id", forumId.toString())
                 append("title", title)
@@ -155,7 +153,7 @@ internal class ForumApi(
         // them apart; treating a login redirect as success would remove the post locally
         // while it lives on at Ravelry.
         val outcome = web.postWithAuthenticityToken(
-            "$WWW_URL/forum_posts/$postId",
+            RavelryEndpoints.forumPostPage(postId),
             what = "Delete of post $postId",
         ) { append("_method", "delete") }
         AppLog.d("deletePost($postId) -> ${outcome.status}")
@@ -167,10 +165,10 @@ internal class ForumApi(
     }
 
     suspend fun getFlagPostForm(postId: Long): FlagPostForm {
-        val pageUrl = "$WWW_URL/forum_posts/$postId/prepare_flag"
+        val pageUrl = RavelryEndpoints.forumPostPrepareFlag(postId)
         val body = web.scrapeHtml(
             pageUrl,
-            "/forum_posts/",
+            RavelryEndpoints.FORUM_POSTS_GUARD,
             "Flag form for post $postId",
             ajax = true,
         )
@@ -217,7 +215,7 @@ internal class ForumApi(
                 }
             },
             what = "Flag of post ${form.postId}",
-            xhr = WebXhr(referer = "$WWW_URL/forum_posts/${form.postId}", csrfToken = form.authenticityToken),
+            xhr = WebXhr(referer = RavelryEndpoints.forumPostPage(form.postId), csrfToken = form.authenticityToken),
         )
         if (outcome is WebFormOutcome.Redirected) {
             AppLog.d("flagPost(postId=${form.postId}, reason=$reasonId, escalate=$escalate) -> ${outcome.status}")
@@ -249,7 +247,7 @@ internal class ForumApi(
     suspend fun editPost(postId: Long, body: String): Post {
         // Form body for the same reasons as postReply: multi-KB free text
         // breaks URL length limits and leaks into server logs.
-        val raw = json.post("/forum_posts/$postId.json", form = Parameters.build { append("body", body) })
+        val raw = json.post(RavelryEndpoints.forumPost(postId), form = Parameters.build { append("body", body) })
         return try {
             lenientJson.decodeFromString<ForumPostResponse>(raw).forumPost
         } catch (e: Exception) {
@@ -259,12 +257,12 @@ internal class ForumApi(
     }
 
     suspend fun getTopicDetail(topicId: Long): Topic {
-        val raw = json.get("/topics/$topicId.json")
+        val raw = json.get(RavelryEndpoints.topic(topicId))
         return lenientJson.decodeFromString<TopicDetailResponse>(raw).topic
     }
 
     suspend fun markTopicRead(topicId: Long, lastRead: Int) {
-        json.post("/topics/$topicId/read.json", form = Parameters.build { append("last_read", lastRead.toString()) })
+        json.post(RavelryEndpoints.topicRead(topicId), form = Parameters.build { append("last_read", lastRead.toString()) })
     }
 
     @Serializable private data class PostsResponse(
