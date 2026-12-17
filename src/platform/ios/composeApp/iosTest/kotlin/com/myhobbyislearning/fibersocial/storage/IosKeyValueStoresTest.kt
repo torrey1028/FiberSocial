@@ -55,12 +55,6 @@ class NsUserDefaultsKeyValueStoreTest {
     }
 }
 
-/**
- * These also run as hosted XCTests (src/platform/ios/FiberSocialTests) where a real
- * keychain daemon exists. The bare simctl-spawned Kotlin/Native test process has none —
- * every write fails with errSecNotAvailable (-25291) — so here the write-path tests
- * skip themselves when the keychain isn't reachable rather than fail on environment.
- */
 /** Counts keychain tests that skipped themselves in this test process. */
 internal object KeychainSkips {
     private val skipped = mutableListOf<String>()
@@ -72,6 +66,12 @@ internal object KeychainSkips {
     }
 }
 
+/**
+ * These also run as hosted XCTests (src/platform/ios/FiberSocialTests) where a real
+ * keychain daemon exists. The bare simctl-spawned Kotlin/Native test process has none —
+ * every write fails with errSecNotAvailable (-25291) — so here the write-path tests
+ * skip themselves when the keychain isn't reachable rather than fail on environment.
+ */
 class KeychainKeyValueStoreTest {
 
     private val store = KeychainKeyValueStore("test_keychain")

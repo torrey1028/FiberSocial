@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.login
 
+import platform.Foundation.NSURLErrorCancelled
+import platform.Foundation.NSURLErrorDomain
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -31,6 +33,12 @@ class LoginWebViewLogicTest {
     }
 
     @Test
+    fun ravelryCookieNeverGoesToALookalikeHost() {
+        assertEquals("", cookieHeaderFor(listOf(CookieParts("ravelry.com", "s", "1")), "evilravelry.com"))
+        assertEquals("", cookieHeaderFor(listOf(CookieParts(".ravelry.com", "s", "1")), "evilravelry.com"))
+    }
+
+    @Test
     fun noCookiesGiveAnEmptyHeader() {
         assertEquals("", cookieHeaderFor(emptyList(), "www.ravelry.com"))
     }
@@ -38,6 +46,11 @@ class LoginWebViewLogicTest {
     @Test
     fun cancelledUrlLoadIsBenign() {
         assertTrue(isBenignLoadFailure("NSURLErrorDomain", -999))
+    }
+
+    @Test
+    fun platformCancelledConstantsAreBenign() {
+        assertTrue(isBenignLoadFailure(NSURLErrorDomain, NSURLErrorCancelled))
     }
 
     @Test

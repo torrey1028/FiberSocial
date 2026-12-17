@@ -21,8 +21,12 @@ internal sealed interface PickedImageType {
     data object TranscodeToJpeg : PickedImageType
 }
 
+/** Lower-cased extension of [fileName], or empty when it has none. */
+internal fun pickedImageExtension(fileName: String): String =
+    fileName.substringAfterLast('.', "").lowercase()
+
 internal fun pickedImageType(fileName: String): PickedImageType =
-    when (fileName.substringAfterLast('.', "").lowercase()) {
+    when (pickedImageExtension(fileName)) {
         "jpg", "jpeg" -> PickedImageType.Verbatim("image/jpeg")
         "png" -> PickedImageType.Verbatim("image/png")
         "gif" -> PickedImageType.Verbatim("image/gif")

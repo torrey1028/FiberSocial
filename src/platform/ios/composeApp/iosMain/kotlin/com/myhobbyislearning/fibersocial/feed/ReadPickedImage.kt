@@ -35,7 +35,7 @@ suspend fun readPickedImage(path: String): UploadableImage? = withContext(Dispat
             is PickedImageType.Verbatim -> UploadableImage(fileName, type.mimeType, data.toByteArray())
             PickedImageType.TranscodeToJpeg -> {
                 val image = UIImage.imageWithData(data) ?: run {
-                    AppLog.d("readPickedImage($path) — undecodable image (${fileName.substringAfterLast('.', "").lowercase()})")
+                    AppLog.d("readPickedImage($path) — undecodable image (${pickedImageExtension(fileName)})")
                     return@withContext null
                 }
                 val jpeg = UIImageJPEGRepresentation(image, 0.9) ?: return@withContext null

@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 
 class IosNotificationPlanTest {
 
@@ -28,13 +29,11 @@ class IosNotificationPlanTest {
 
     @Test
     fun twoRemindersOfOneEventNeverShareAnIdentifier() {
-        assertNotEqualsIds(
+        assertNotEquals(
             IosNotificationIds.reminder(reminder(ReminderKind.DAY_BEFORE)),
             IosNotificationIds.reminder(reminder(ReminderKind.SOON)),
         )
     }
-
-    private fun assertNotEqualsIds(a: String, b: String) = kotlin.test.assertNotEquals(a, b)
 
     @Test
     fun newEventUserInfoHasPermalinkAndGroupIdAsString() {
