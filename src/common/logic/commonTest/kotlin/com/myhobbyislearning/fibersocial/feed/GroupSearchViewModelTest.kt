@@ -387,6 +387,61 @@ class GroupSearchViewModelTest {
         }
 
     @Test
+    fun `loadMore before any search does nothing`() = runTest(UnconfinedTestDispatcher()) {
+        val calls = RequestCounter()
+        val vm = viewModel(this) { calls.increment(); searchJson() }
+        vm.loadMore()
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals(0, calls.count)
+    }
+
+    @Test
+    fun `a second loadMore while a page is loading adds that page only once`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val vm = gatedViewModel(this, gate)
+            vm.start()
+            vm.state.first { it is GroupSearchState.Loaded }
+            vm.loadMore()
+            vm.loadMore()
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            val state = vm.state.value as GroupSearchState.Loaded
+            assertEquals(listOf("result-1", "result-2"), state.groups.map { it.permalink })
+        }
+
+    @Test
+    fun `a failed page that lands after logout does not touch the next session`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val vm = gatedViewModel(this, gate)
+            vm.start()
+            vm.state.first { it is GroupSearchState.Loaded }
+            vm.loadMore()
+            vm.resetSession()
+            vm.start()
+            vm.state.first { it is GroupSearchState.Loaded }
+            gate.completeExceptionally(RuntimeException("page 2 boom"))
+            awaitChildren(coroutineContext[Job]!!)
+            val state = vm.state.value as GroupSearchState.Loaded
+            assertEquals(listOf("result-1"), state.groups.map { it.permalink })
+        }
+
+    @Test
+    fun `a session expiry while loading more clears the spinner and signals the host`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val vm = gatedViewModel(this, gate)
+            vm.start()
+            vm.state.first { it is GroupSearchState.Loaded }
+            vm.loadMore()
+            gate.completeExceptionally(SessionExpiredException("expired"))
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
+            assertTrue(!(vm.state.value as GroupSearchState.Loaded).loadingMore)
+        }
+
+    @Test
     fun `a join that fails with 401 after resetSession does not signal`() = runTest(UnconfinedTestDispatcher()) {
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         val joins = RequestCounter()
