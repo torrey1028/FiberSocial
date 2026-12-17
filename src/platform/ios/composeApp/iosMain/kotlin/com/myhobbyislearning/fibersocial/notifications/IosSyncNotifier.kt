@@ -98,14 +98,9 @@ class IosSyncNotifier(
             setTitle(EventNotificationContent.newEventTitle(notification.groupName))
             setBody(EventNotificationContent.newEventText(notification.eventTitle, notification.whenText))
             setSound(UNNotificationSound.defaultSound)
-            setUserInfo(
-                mapOf(
-                    NOTIFICATION_EVENT_PERMALINK_KEY to notification.eventPermalink,
-                    NOTIFICATION_EVENT_GROUP_ID_KEY to notification.groupId.toString(),
-                ),
-            )
+            setUserInfo(newEventUserInfo(notification))
         }
-        val identifier = "new-event/${notification.eventPermalink}"
+        val identifier = IosNotificationIds.newEvent(notification.eventPermalink)
         val request = UNNotificationRequest.requestWithIdentifier(
             identifier,
             content = content,
@@ -131,13 +126,13 @@ class IosSyncNotifier(
             // Opens the topic itself, over the My Posts feed so back lands there (#351).
             // iOS has no group-summary notification, so unlike Android there is no
             // spans-several-topics case that has to fall back to the bare feed.
-            setUserInfo(mapOf(NOTIFICATION_TOPIC_ID_KEY to notification.topicId.toString()))
+            setUserInfo(replyUserInfo(notification))
             // Coalesces all reply notifications into one Notification Center stack —
             // iOS's own grouping, so no explicit summary notification is needed here
             // (unlike Android's group-summary pattern).
             setThreadIdentifier("my-posts-replies")
         }
-        val identifier = "topic-replies/${notification.topicId}"
+        val identifier = IosNotificationIds.replies(notification.topicId)
         val request = UNNotificationRequest.requestWithIdentifier(
             identifier,
             content = content,
@@ -164,27 +159,20 @@ class IosSyncNotifier(
      * grouping, so no explicit summary notification is needed (unlike Android's).
      */
     fun showNewMessages(batch: List<NewMessageNotification>) {
-        batch.groupBy { it.threadRootId }.forEach { (rootId, messages) ->
-            // Newest message is the banner's face; the count covers the rest. Message ids
-            // are monotonic on Ravelry, so the max id really is the newest.
-            showNewMessage(messages.maxBy { it.messageId }, messages.size, rootId)
-        }
+        planMessageBanners(batch).forEach { showNewMessage(it) }
     }
 
-    private fun showNewMessage(notification: NewMessageNotification, count: Int, rootId: Long) {
+    private fun showNewMessage(banner: MessageBanner) {
+        val notification = banner.newest
+        val rootId = banner.rootId
         val content = UNMutableNotificationContent().apply {
             setTitle(MessageNotificationContent.messageTitle(notification))
-            setBody(MessageNotificationContent.messageText(notification, count))
+            setBody(MessageNotificationContent.messageText(notification, banner.count))
             setSound(UNNotificationSound.defaultSound)
-            setUserInfo(
-                mapOf(
-                    NOTIFICATION_MESSAGE_THREAD_ID_KEY to rootId.toString(),
-                    NOTIFICATION_MESSAGE_ID_KEY to notification.messageId.toString(),
-                ),
-            )
+            setUserInfo(banner.userInfo)
             setThreadIdentifier("new-messages")
         }
-        val identifier = "message-thread/$rootId"
+        val identifier = IosNotificationIds.messageThread(rootId)
         val request = UNNotificationRequest.requestWithIdentifier(
             identifier,
             content = content,
@@ -207,10 +195,10 @@ class IosSyncNotifier(
             setTitle(GroupPostsNotificationContent.groupPostsTitle(notification))
             setBody(GroupPostsNotificationContent.groupPostsText(notification))
             setSound(UNNotificationSound.defaultSound)
-            setUserInfo(mapOf(NOTIFICATION_GROUP_ID_KEY to notification.groupId.toString()))
+            setUserInfo(groupPostsUserInfo(notification))
             setThreadIdentifier("group-posts")
         }
-        val identifier = "group-posts/${notification.groupId}"
+        val identifier = IosNotificationIds.groupPosts(notification.groupId)
         val request = UNNotificationRequest.requestWithIdentifier(
             identifier,
             content = content,
@@ -247,7 +235,7 @@ class IosSyncNotifier(
             setTitle(EventNotificationContent.reminderTitle(reminder.kind))
             setBody(reminder.eventTitle)
             setSound(UNNotificationSound.defaultSound)
-            setUserInfo(mapOf(NOTIFICATION_EVENT_PERMALINK_KEY to reminder.eventPermalink))
+            setUserInfo(reminderUserInfo(reminder))
         }
         val fireDate = NSDate.dateWithTimeIntervalSince1970(reminder.fireAtEpochMs / 1000.0)
         val components = NSCalendar.currentCalendar.components(
@@ -277,5 +265,5 @@ class IosSyncNotifier(
     }
 
     private val ScheduledReminder.identifier: String
-        get() = "reminder/$eventPermalink/$kind/$fireAtEpochMs"
+        get() = IosNotificationIds.reminder(this)
 }

@@ -48,8 +48,6 @@ import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSError
 import platform.Foundation.NSHTTPCookie
 import platform.Foundation.NSURL
-import platform.Foundation.NSURLErrorCancelled
-import platform.Foundation.NSURLErrorDomain
 import platform.Foundation.NSURLRequest
 import platform.WebKit.WKNavigation
 import platform.WebKit.WKNavigationAction
@@ -203,9 +201,6 @@ private fun LoginWebView(
         modifier = Modifier.fillMaxSize(),
     )
 }
-
-/** See `contentProcessReloads` in [LoginNavigationDelegate]. */
-private const val MAX_CONTENT_PROCESS_RELOADS = 2
 
 @OptIn(ExperimentalForeignApi::class)
 private class LoginNavigationDelegate(
@@ -370,8 +365,7 @@ private class LoginNavigationDelegate(
         // in-flight load is superseded (Ravelry's login page redirects client-side),
         // and WebKit's 102 "Frame load interrupted" when our own decisionHandler
         // cancels the redirect-URI navigation above.
-        if (withError.domain == NSURLErrorDomain && withError.code == NSURLErrorCancelled) return
-        if (withError.domain == "WebKitErrorDomain" && withError.code == 102L) return
+        if (isBenignLoadFailure(withError.domain, withError.code)) return
         DebugLog.log(
             "WebView load failed: ${withError.domain} ${withError.code} " +
                 withError.localizedDescription,
@@ -393,18 +387,18 @@ private class LoginNavigationDelegate(
     // line is the evidence either way.
     override fun webViewWebContentProcessDidTerminate(webView: WKWebView) {
         val current = webView.URL?.absoluteString
-        when {
+        when (contentProcessRecovery(current, contentProcessReloads)) {
             // reload() re-requests the current back-forward item; with nothing committed
             // there is no item and it silently no-ops — log the truth instead of
             // claiming a recovery that cannot happen.
-            current == null ->
+            ContentProcessRecovery.NOTHING_TO_RELOAD ->
                 DebugLog.log("WebView content process terminated before any page committed — nothing to reload")
-            contentProcessReloads >= MAX_CONTENT_PROCESS_RELOADS ->
+            ContentProcessRecovery.BUDGET_SPENT ->
                 DebugLog.log("WebView content process terminated again — reload budget spent, leaving the page dead")
-            else -> {
+            ContentProcessRecovery.RELOAD -> {
                 contentProcessReloads++
                 DebugLog.log(
-                    "WebView content process terminated — reload #$contentProcessReloads of ${describeUrlForLog(current)}",
+                    "WebView content process terminated — reload #$contentProcessReloads of ${describeUrlForLog(current.orEmpty())}",
                 )
                 webView.reload()
             }
@@ -413,10 +407,5 @@ private class LoginNavigationDelegate(
 
     /** RFC 6265 Cookie header line for the cookies applicable to [host]. */
     private fun cookieHeader(cookies: List<NSHTTPCookie>, host: String): String =
-        cookies
-            .filter { cookie ->
-                val domain = cookie.domain.removePrefix(".")
-                host == domain || host.endsWith(".$domain")
-            }
-            .joinToString("; ") { "${it.name}=${it.value}" }
+        cookieHeaderFor(cookies.map { CookieParts(it.domain, it.name, it.value) }, host)
 }

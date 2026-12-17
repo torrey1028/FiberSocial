@@ -61,18 +61,37 @@ class NsUserDefaultsKeyValueStoreTest {
  * every write fails with errSecNotAvailable (-25291) — so here the write-path tests
  * skip themselves when the keychain isn't reachable rather than fail on environment.
  */
+/** Counts keychain tests that skipped themselves in this test process. */
+internal object KeychainSkips {
+    private val skipped = mutableListOf<String>()
+
+    /** Records a skip and returns how many tests have skipped so far. */
+    fun record(testName: String): Int {
+        skipped += testName
+        return skipped.size
+    }
+}
+
 class KeychainKeyValueStoreTest {
 
     private val store = KeychainKeyValueStore("test_keychain")
     private val other = KeychainKeyValueStore("other_keychain")
 
-    /** True when this process can write the keychain; logs a loud SKIP when it can't. */
-    private suspend fun keychainAvailable(): Boolean {
+    /**
+     * True when this process can write the keychain. When it can't, records the skip: one
+     * "SKIPPED (no keychain)" line per test with a running count, so a run's output shows
+     * how many keychain tests did not assert anything. The caller must return right after.
+     */
+    private suspend fun keychainAvailable(testName: String): Boolean {
         store.putString("availability_probe", "x")
         val available = store.getString("availability_probe") != null
         store.remove("availability_probe")
         if (!available) {
-            println("FiberSocial: SKIPPED Keychain test — no keychain in this test process (errSecNotAvailable)")
+            val count = KeychainSkips.record(testName)
+            println(
+                "FiberSocial: SKIPPED (no keychain) #$count: KeychainKeyValueStoreTest.$testName " +
+                    "— no keychain in this test process (errSecNotAvailable); nothing was asserted",
+            )
         }
         return available
     }
@@ -92,7 +111,7 @@ class KeychainKeyValueStoreTest {
 
     @Test
     fun putThenGetRoundTrips() = runTest {
-        if (!keychainAvailable()) return@runTest
+        if (!keychainAvailable("putThenGetRoundTrips")) return@runTest
         store.putString("k", """{"accessToken":"abc","sessionCookie":"_ravelry_session=x"}""")
         assertEquals(
             """{"accessToken":"abc","sessionCookie":"_ravelry_session=x"}""",
@@ -102,7 +121,7 @@ class KeychainKeyValueStoreTest {
 
     @Test
     fun putOverwritesExistingItem() = runTest {
-        if (!keychainAvailable()) return@runTest
+        if (!keychainAvailable("putOverwritesExistingItem")) return@runTest
         // Exercises the SecItemAdd -> errSecDuplicateItem -> SecItemUpdate path.
         store.putString("k", "first")
         store.putString("k", "second")
@@ -111,7 +130,7 @@ class KeychainKeyValueStoreTest {
 
     @Test
     fun removeDeletesAndIsIdempotent() = runTest {
-        if (!keychainAvailable()) return@runTest
+        if (!keychainAvailable("removeDeletesAndIsIdempotent")) return@runTest
         store.putString("k", "v")
         store.remove("k")
         assertNull(store.getString("k"))
@@ -120,7 +139,7 @@ class KeychainKeyValueStoreTest {
 
     @Test
     fun servicesAreNamespaced() = runTest {
-        if (!keychainAvailable()) return@runTest
+        if (!keychainAvailable("servicesAreNamespaced")) return@runTest
         store.putString("k", "mine")
         assertNull(other.getString("k"))
         other.putString("k", "theirs")
@@ -130,7 +149,7 @@ class KeychainKeyValueStoreTest {
 
     @Test
     fun unicodeSurvivesTheUtf8Bridge() = runTest {
-        if (!keychainAvailable()) return@runTest
+        if (!keychainAvailable("unicodeSurvivesTheUtf8Bridge")) return@runTest
         store.putString("k2", "füzzy yårn 🧶")
         assertEquals("füzzy yårn 🧶", store.getString("k2"))
     }
