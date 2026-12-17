@@ -46,7 +46,8 @@ import org.robolectric.annotation.Config
  * - a **recreation** (the rotation-like save and restore) keeps or drops it exactly as today.
  *
  * These tests describe what the app does now, so the sealed Screen stack (step 4) can be
- * checked against them. Where today's behaviour is a bug, the test is `@Ignore`d and says so.
+ * checked against them. Where today's behaviour is a bug, the test names it in a comment that
+ * points to the follow-up issue (#633).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h800dp")
@@ -121,6 +122,9 @@ class FeedScreenDestinationNavTest {
         compose.awaitDescription("Select group")
         compose.awaitState { (model.feed.state.value as? FeedState.Loaded)?.myPosts == true }
         compose.onAllNodesWithContentDescription("Back").assertCountEquals(0)
+        // The Messages list has the same app bar, so check that the feed body is the one shown.
+        compose.awaitNoDescription("New message")
+        compose.awaitText("Topic 100")
     }
 
     /** Every overlay the deep link must close is closed in the view models too. */
@@ -288,11 +292,30 @@ class FeedScreenDestinationNavTest {
         parent = ::assertOnMessagesList,
     )
     private val messageThread = Dest(open = ::openThread, parent = ::assertOnMessagesList)
+    private val replyComposer = Dest(
+        open = {
+            openThread()
+            compose.onNodeWithTag("ReplyFab").performClick()
+            compose.awaitText("Send")
+        },
+        parent = {
+            compose.awaitNoText("Send")
+            assertPushed()
+            compose.runOnIdle { assertNotNull(model.messages.openThread.value) }
+        },
+    )
 
     private fun backReturns(dest: Dest) {
         start()
         dest.open()
         back()
+        dest.parent()
+    }
+
+    private fun systemBackReturns(dest: Dest) {
+        start()
+        dest.open()
+        systemBack()
         dest.parent()
     }
 
@@ -321,6 +344,21 @@ class FeedScreenDestinationNavTest {
     @Test fun `event detail from a deep link Back returns to the events list`() = backReturns(eventDetail)
     @Test fun `new message Back returns to the messages list`() = backReturns(newMessage)
     @Test fun `message thread Back returns to the messages list`() = backReturns(messageThread)
+    @Test fun `reply composer Back returns to the thread`() = backReturns(replyComposer)
+
+    // ---- System Back returns to the same place as the on-screen Back -------------------
+
+    @Test fun `group preview system Back returns to the feed`() = systemBackReturns(groupPreview)
+    @Test fun `project page system Back returns to the feed`() = systemBackReturns(project)
+    @Test fun `blocked users system Back returns to Settings`() = systemBackReturns(blockedUsers)
+    @Test fun `feedback system Back returns to the feed`() = systemBackReturns(feedback)
+    @Test fun `group search system Back returns to the feed`() = systemBackReturns(groupSearch)
+    @Test fun `events list system Back returns to the feed`() = systemBackReturns(eventsList)
+    @Test fun `new event system Back returns to the events list`() = systemBackReturns(newEvent)
+    @Test fun `event detail system Back returns to the events list`() = systemBackReturns(eventDetail)
+    @Test fun `new message system Back returns to the messages list`() = systemBackReturns(newMessage)
+    @Test fun `message thread system Back returns to the messages list`() = systemBackReturns(messageThread)
+    @Test fun `reply composer system Back returns to the thread`() = systemBackReturns(replyComposer)
 
     @Test
     fun `event detail Back twice from a deep link reaches the feed`() {
@@ -487,6 +525,7 @@ class FeedScreenDestinationNavTest {
     @Test fun `a deep link over the messages list lands on My Posts`() = deepLinkClears(messagesList)
     @Test fun `a deep link over the new message composer lands on My Posts`() = deepLinkClears(newMessage)
     @Test fun `a deep link over a message thread lands on My Posts`() = deepLinkClears(messageThread)
+    @Test fun `a deep link over the reply composer lands on My Posts`() = deepLinkClears(replyComposer)
 
     @Test
     fun `a deep link over the debug panel clears the panel`() {
@@ -509,6 +548,7 @@ class FeedScreenDestinationNavTest {
         compose.awaitText("Debug Panel")
         compose.onNodeWithText("Force Feed Error").performClick()
         compose.awaitNoText("Debug Panel")
+        assertOnFeed()
     }
 
     @Test
@@ -529,6 +569,7 @@ class FeedScreenDestinationNavTest {
         linkTo(DeepLink.Topic(100))
         compose.awaitState { model.userProfile.state.value is UserProfileState.Hidden }
         assertPushed()
+        compose.awaitText("Topic 100")
         compose.awaitNoText("@sam")
         back()
         assertOnMyPostsFeed()
@@ -608,6 +649,31 @@ class FeedScreenDestinationNavTest {
         compose.runOnIdle { assertNull(deepLink) }
     }
 
+    @Test
+    fun `a parked topic link is dropped when an event link arrives before the load`() {
+        model = FakeFeedScreenModel(navTestApiClient(), scope)
+        restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            FeedScreen(
+                viewModel = model,
+                onLogout = {},
+                deepLink = deepLink,
+                onDeepLinkConsumed = { deepLink = null },
+            )
+        }
+        // Nothing has been asked to load yet, so the topic link is parked.
+        linkTo(DeepLink.Topic(100))
+        compose.waitForIdle()
+        linkTo(DeepLink.Event(permalink = "spring-meetup", groupId = 10))
+        compose.waitForIdle()
+        compose.runOnIdle { model.feed.load() }
+        assertPushed()
+        compose.awaitText("Event")
+        // The late topic must not cover the event: Back reaches the events list.
+        back()
+        assertOnEventsList()
+    }
+
     // ---- Recreation: today's behaviour ---------------------------------------------------
 
     private fun recreate() {
@@ -625,6 +691,7 @@ class FeedScreenDestinationNavTest {
 
     // showAbout is a plain remember, so a recreation falls back to the Settings screen that
     // sits underneath it. Pinned as it is today.
+    // Pins a bug: see #633 (rotation loses navigation state).
     @Test
     fun `recreation over About falls back to Settings`() {
         start()
@@ -633,6 +700,7 @@ class FeedScreenDestinationNavTest {
         assertOnSettings()
     }
 
+    // Pins a bug: see #633 (rotation loses navigation state).
     @Test
     fun `recreation over blocked users falls back to Settings`() {
         start()
@@ -661,6 +729,7 @@ class FeedScreenDestinationNavTest {
 
     // selectedTopic is a plain remember (see the r1 review of #603): a recreation closes the
     // topic and shows the feed.
+    // Pins a bug: see #633 (rotation loses navigation state).
     @Test
     fun `recreation closes an open topic`() {
         start()
@@ -669,6 +738,7 @@ class FeedScreenDestinationNavTest {
         assertOnFeed()
     }
 
+    // Pins a bug: see #633 (rotation loses navigation state).
     @Test
     fun `recreation closes the events list`() {
         start()
@@ -677,6 +747,7 @@ class FeedScreenDestinationNavTest {
         assertOnFeed()
     }
 
+    // Pins a bug: see #633 (rotation loses navigation state).
     @Test
     fun `recreation closes the new event form`() {
         start()
@@ -685,6 +756,7 @@ class FeedScreenDestinationNavTest {
         assertOnFeed()
     }
 
+    // Pins a bug: see #633 (rotation loses navigation state).
     @Test
     fun `recreation closes an event detail`() {
         start()
@@ -751,6 +823,7 @@ class FeedScreenDestinationNavTest {
         compose.awaitNoText("Debug Panel")
     }
 
+    // Pins a bug: see #633 (rotation loses navigation state).
     @Test
     fun `recreation keeps a group preview over the layered topic`() {
         // The preview is a view model destination and the topic a plain remember, so after a
