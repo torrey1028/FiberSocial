@@ -67,6 +67,7 @@ import com.myhobbyislearning.fibersocial.notifications.SettingsViewModel
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettingsStore
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
 import com.myhobbyislearning.fibersocial.settings.ThemeMode
+import kotlinx.coroutines.flow.first
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -371,25 +372,28 @@ fun FeedScreen(
         val username = user?.username ?: return@LaunchedEffect
         if (showingMessages) viewModel.messages.load(username)
     }
-    // Phase 2 of a Message deep link: the conversation can only be opened once the list has
-    // loaded. Declared after the load effect above so that effect has already moved the
-    // state to Loading by the time this one reads it, and a stale cached list is not used.
-    // The message id is the exact key (a best-effort root may no longer be a root); the
-    // root id is the fallback. A link whose thread is gone just leaves the list showing.
-    val messagesState by viewModel.messages.state.collectAsState()
-    LaunchedEffect(pendingDeepLinkMessage, messagesState) {
+    // Phase 2 of a Message deep link: open the conversation after a fresh load.
+    // The link starts its own load here. A cached list from an earlier visit may lack the
+    // new message, and a list that is already showing does not reload by itself.
+    // The effect then waits on the view model's own state flow for the first value that is
+    // not Loading. `load` sets Loading before it returns, so that value comes from this
+    // fetch. The wait does not depend on effect order or on when Compose collects the state.
+    // The message id is the exact key. A best-effort root may no longer be a root.
+    // The root id is the fallback. Only page 1 is searched.
+    // A thread that is not found, or a failed load, leaves the list showing. A later Retry
+    // does not open the thread, because the park is already gone.
+    LaunchedEffect(pendingDeepLinkMessage, user?.username) {
         val (rootId, messageId) = pendingDeepLinkMessage ?: return@LaunchedEffect
-        when (val state = messagesState) {
-            is MessagesState.Loaded -> {
-                val thread = state.threads.firstOrNull { t -> t.messages.any { it.id == messageId } }
-                    ?: state.threads.firstOrNull { it.rootId == rootId }
-                pendingDeepLinkMessage = null
-                if (thread != null) {
-                    viewModel.messages.openThread(thread.rootId) { viewModel.feed.refreshMessagesUnreadAfterReading() }
-                }
+        val username = user?.username ?: return@LaunchedEffect
+        viewModel.messages.load(username)
+        val state = viewModel.messages.state.first { it !is MessagesState.Loading }
+        pendingDeepLinkMessage = null
+        if (state is MessagesState.Loaded) {
+            val thread = state.threads.firstOrNull { t -> t.messages.any { it.id == messageId } }
+                ?: state.threads.firstOrNull { it.rootId == rootId }
+            if (thread != null) {
+                viewModel.messages.openThread(thread.rootId) { viewModel.feed.refreshMessagesUnreadAfterReading() }
             }
-            is MessagesState.Error -> pendingDeepLinkMessage = null
-            MessagesState.Loading -> Unit
         }
     }
     // The My Posts items available right now — Loaded, or a Refreshing snapshot of them.

@@ -48,8 +48,11 @@ sealed interface DeepLinkFeedAction {
  * @property eventsGroupId The group whose events list sits under the event, if loaded.
  * @property parkEventGroup A (permalink, group id) pair to park until groups load.
  * @property showMessages Open the Messages destination.
- * @property openMessage A (thread root id, message id) pair: the conversation to open once the
- *   Messages list has loaded. The message id is the exact key; the root id is the fallback.
+ * @property openMessage A (thread root id, message id) pair: the conversation to open.
+ *   The screen loads the list afresh and then opens the thread that holds the message id.
+ *   The root id is the fallback. Only page 1 of the list is searched, so a message on a
+ *   later page leaves the list showing. A parked pair is lost on rotation or process death,
+ *   like the other parked links. A failed load drops it, and a later Retry does not reopen it.
  * @property groupNotJoined The group link names a group the user has left.
  * @property persisted The [LastDestination] the view-model calls in [feedAction] save.
  *   Informational: the view model does the saving. Null means nothing is saved, which
@@ -121,9 +124,9 @@ fun routeDeepLink(
             )
         }
 
-    // Both Messages links act at once and are dropped where Messages is compiled out.
+    // Both Messages links act at once. Both are dropped where Messages is compiled out.
     // A Message link also names the conversation to open on top of the list.
-    is DeepLink.Message, DeepLink.Messages ->
+    is DeepLink.Message ->
         if (!messagesEnabled) {
             DeepLinkPlan(consume = true)
         } else {
@@ -131,8 +134,15 @@ fun routeDeepLink(
                 consume = true,
                 clearNavigation = true,
                 showMessages = true,
-                openMessage = (link as? DeepLink.Message)?.let { it.threadRootId to it.messageId },
+                openMessage = link.threadRootId to link.messageId,
             )
+        }
+
+    DeepLink.Messages ->
+        if (!messagesEnabled) {
+            DeepLinkPlan(consume = true)
+        } else {
+            DeepLinkPlan(consume = true, clearNavigation = true, showMessages = true)
         }
 }
 

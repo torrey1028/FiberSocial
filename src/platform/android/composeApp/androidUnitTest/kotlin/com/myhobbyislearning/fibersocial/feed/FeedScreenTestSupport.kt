@@ -76,6 +76,21 @@ class FakeFeedScreenModel(api: RavelryApiClient, scope: CoroutineScope) : FeedSc
     override fun debugForceFeedError() = Unit
 }
 
+/** The message list the navigation tests start with: one thread, id 7. */
+const val NAV_MESSAGES_JSON =
+    """{"messages":[{"id":7,"subject":"Hello there","sender":{"id":5,"username":"pal"},""" +
+        """"recipient":{"id":42,"username":"yarnie"},"sent_at":"2026-01-01T10:00:00Z",""" +
+        """"read_message":true,"content_html":"<p>Hi</p>"}]}"""
+
+/** [NAV_MESSAGES_JSON] plus a newer thread, id 8, that only a later fetch can see. */
+const val NAV_MESSAGES_WITH_NEW_JSON =
+    """{"messages":[{"id":8,"subject":"Brand new","sender":{"id":6,"username":"pen"},""" +
+        """"recipient":{"id":42,"username":"yarnie"},"sent_at":"2026-01-02T10:00:00Z",""" +
+        """"read_message":false,"content_html":"<p>New</p>"},""" +
+        """{"id":7,"subject":"Hello there","sender":{"id":5,"username":"pal"},""" +
+        """"recipient":{"id":42,"username":"yarnie"},"sent_at":"2026-01-01T10:00:00Z",""" +
+        """"read_message":true,"content_html":"<p>Hi</p>"}]}"""
+
 /**
  * One API client for the FeedScreen navigation tests. The mock routes by HTTP method and
  * path, never by arrival order. Everything is invented data: the user "yarnie" belongs to
@@ -88,6 +103,10 @@ fun navTestApiClient(
     sessionExpired: () -> Boolean = { false },
     // Gets "METHOD /path" of every request, so a test can count the loads a screen made.
     requestLog: MutableList<String>? = null,
+    // The body of every message list request. A test swaps it to model a mailbox that gains a message.
+    messagesBody: () -> String = { NAV_MESSAGES_JSON },
+    // While it returns true, every message list request answers 500.
+    messagesFailing: () -> Boolean = { false },
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
@@ -101,6 +120,9 @@ fun navTestApiClient(
             request.url.parameters["page_size"] == DEFAULT_FEED_PAGE_SIZE.toString()
         ) {
             myPostsGate?.await()
+        }
+        if (messagesFailing() && path.contains("/messages/list")) {
+            return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
         }
         val get = request.method == HttpMethod.Get
         val body = when {
@@ -123,10 +145,7 @@ fun navTestApiClient(
                 } else {
                     """{"groups":[{"id":10,"name":"KAL Hub","permalink":"kal-hub","forum_id":42}]}"""
                 }
-            path.contains("/messages/list") ->
-                """{"messages":[{"id":7,"subject":"Hello there","sender":{"id":5,"username":"pal"},""" +
-                    """"recipient":{"id":42,"username":"yarnie"},"sent_at":"2026-01-01T10:00:00Z",""" +
-                    """"read_message":true,"content_html":"<p>Hi</p>"}]}"""
+            path.contains("/messages/list") -> messagesBody()
             path.contains("/forums/") ->
                 """{"topics":[{"id":100,"title":"Topic 100"}]}"""
             path.contains("/topics/") ->
