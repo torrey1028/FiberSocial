@@ -55,11 +55,8 @@ class FeedAndroidViewModel private constructor(private val parts: Parts) :
         )
     }
 
-    val blockedUsersStore get() = parts.models.blockedUsersStore
-    val sessionExpired get() = parts.models.sessionExpired
-    val sessionEnd get() = parts.models.sessionEnd
-
-    fun load() = parts.models.load()
+    /** The shared models. The app root reads the session wiring and the stores from here. */
+    val models: FeedScreenModels get() = parts.models
 
     override fun onCleared() {
         super.onCleared()

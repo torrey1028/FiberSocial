@@ -23,11 +23,8 @@ class SharedPreferencesKeyValueStore(private val prefs: SharedPreferences) : Key
 /** `SharedPreferences` file names, centralized so every call site agrees on them. */
 const val AUTH_PREFS_NAME = "fibersocial_auth"
 const val NOTIFICATION_STATE_PREFS_NAME = StoreNames.NOTIFICATION_STATE
-const val NOTIFICATION_SETTINGS_PREFS_NAME = "notification_settings"
-const val THEME_SETTINGS_PREFS_NAME = "theme_settings"
-const val TERMS_ACCEPTANCE_PREFS_NAME = "terms_acceptance"
+const val NOTIFICATION_SETTINGS_PREFS_NAME = StoreNames.NOTIFICATION_SETTINGS
 const val BLOCKED_USERS_PREFS_NAME = StoreNames.BLOCKED_USERS
-const val LAST_DESTINATION_PREFS_NAME = StoreNames.LAST_DESTINATION
 
 /**
  * Plain `SharedPreferences`-backed store — for non-sensitive data.

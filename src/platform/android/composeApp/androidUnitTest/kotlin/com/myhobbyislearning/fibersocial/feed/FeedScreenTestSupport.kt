@@ -81,9 +81,16 @@ class FakeFeedScreenModel(api: RavelryApiClient, scope: CoroutineScope) : FeedSc
  * "KAL Hub" (first, so it is the default group) and to the support group, which makes the
  * drawer offer "Send feedback". Any route not listed answers an empty JSON object.
  */
-fun navTestApiClient(myPostsGate: CompletableDeferred<Unit>? = null): RavelryApiClient {
+fun navTestApiClient(
+    myPostsGate: CompletableDeferred<Unit>? = null,
+    // While it returns true, every forum request answers 401: an expired session.
+    sessionExpired: () -> Boolean = { false },
+): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
+        if (sessionExpired() && path.contains("/forums/")) {
+            return@MockEngine respond(content = "{}", status = HttpStatusCode.Unauthorized)
+        }
         // Holds the My Posts feed page until the test opens the gate. The group feed and the
         // drawer's unread probe (same path, a larger page size) are not held.
         if (path.contains("/forums/filtered_topics") &&

@@ -3,7 +3,6 @@ package com.myhobbyislearning.fibersocial.feed
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
-import com.fleeksoft.ksoup.Ksoup
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
 import com.myhobbyislearning.fibersocial.debug.AppLog
@@ -11,20 +10,17 @@ import com.myhobbyislearning.fibersocial.debug.describeException
 import com.myhobbyislearning.fibersocial.net.RAVELRY_WWW_URL
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
-import com.myhobbyislearning.fibersocial.net.WebFormOutcome
-import com.myhobbyislearning.fibersocial.net.WebXhr
 import com.myhobbyislearning.fibersocial.net.lenientJson
 import com.myhobbyislearning.fibersocial.net.resolveFormAction
 import com.myhobbyislearning.fibersocial.events.EventAttendee
+import com.myhobbyislearning.fibersocial.events.EventsApi
 import com.myhobbyislearning.fibersocial.events.EventDetail
 import com.myhobbyislearning.fibersocial.events.EventPageParser
 import com.myhobbyislearning.fibersocial.events.EventPeopleParser
 import com.myhobbyislearning.fibersocial.events.EventSummary
 import com.myhobbyislearning.fibersocial.events.EventCreateResponseParser
-import com.myhobbyislearning.fibersocial.events.EventCreateResult
 import com.myhobbyislearning.fibersocial.events.EventState
 import com.myhobbyislearning.fibersocial.events.EventVenueException
-import com.myhobbyislearning.fibersocial.events.EventVenueForm
 import com.myhobbyislearning.fibersocial.events.EventVenueSessionExpiredException
 import com.myhobbyislearning.fibersocial.events.GroupEventsParser
 import com.myhobbyislearning.fibersocial.events.GroupPageInfo
@@ -38,6 +34,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
+import com.myhobbyislearning.fibersocial.forum.ForumApi
 import com.myhobbyislearning.fibersocial.groups.GroupsApi
 import com.myhobbyislearning.fibersocial.net.Paginator
 import com.myhobbyislearning.fibersocial.profile.ProfileApi
@@ -51,7 +48,6 @@ import com.myhobbyislearning.fibersocial.projects.ProjectComment
 import com.myhobbyislearning.fibersocial.projects.ProjectDetail
 import com.myhobbyislearning.fibersocial.projects.ProjectPhoto
 import com.myhobbyislearning.fibersocial.projects.ProjectSummary
-import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 import io.ktor.client.HttpClient
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
@@ -63,7 +59,6 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.request
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import io.ktor.http.isSuccess
 import io.ktor.http.parameters
@@ -149,6 +144,12 @@ class RavelryApiClient(
 
     /** The groups domain (memberships, join/leave, directory search). */
     private val groups = GroupsApi(json, web)
+
+    /** The forum domain (topics, posts, replies, votes, flagging, read markers). */
+    private val forum = ForumApi(json, web)
+
+    /** The events domain (group page and activity scrape, event detail, RSVP, creation). */
+    private val events = EventsApi(json, web)
 
     /**
      * Returns the currently authenticated Ravelry user.
@@ -244,20 +245,8 @@ class RavelryApiClient(
      *   off the groups path — Ravelry sends expired sessions to the login page).
      * @throws IllegalStateException on any other non-2xx response.
      */
-    suspend fun getGroupActivityPage(groupPermalink: String, page: Int): ActivityPage {
-        val types = ActivityType.allQueryKeys.joinToString("&") { "$it=1" }
-        val html = web.scrapeHtml(
-            "$WWW_URL/groups/browse/activity/$groupPermalink?page=$page&$types",
-            "/groups/",
-            "Activity page $page for $groupPermalink",
-        )
-        val activityPage = GroupActivityParser.parse(html)
-        AppLog.d(
-            "getGroupActivityPage(page=$page) -> " +
-                "${activityPage.items.size} items, hasMore=${activityPage.hasMore}",
-        )
-        return activityPage
-    }
+    suspend fun getGroupActivityPage(groupPermalink: String, page: Int): ActivityPage =
+        events.getGroupActivityPage(groupPermalink, page)
 
     /**
      * Scrapes a group's page once for both its upcoming events and whether the current
@@ -271,16 +260,7 @@ class RavelryApiClient(
      *   redirect off the group page — Ravelry sends expired sessions to the login page).
      * @throws IllegalStateException on any other non-2xx response.
      */
-    suspend fun getGroupPage(groupPermalink: String): GroupPageInfo {
-        val html = web.scrapeHtml("https://www.ravelry.com/groups/$groupPermalink", "/groups/",
-            "Group page for $groupPermalink")
-        val info = GroupPageInfo(
-            events = GroupEventsParser.parse(html),
-            isModerator = GroupEventsParser.parseIsModerator(html),
-        )
-        AppLog.d("getGroupPage -> ${info.events.size} events, isModerator=${info.isModerator}")
-        return info
-    }
+    suspend fun getGroupPage(groupPermalink: String): GroupPageInfo = events.getGroupPage(groupPermalink)
 
     /**
      * Returns the full details of an event, or null when [eventPermalink] doesn't
@@ -296,13 +276,7 @@ class RavelryApiClient(
      *   redirect off the event page — Ravelry sends expired sessions to the login page).
      * @throws IllegalStateException on any other non-2xx response.
      */
-    suspend fun getEvent(eventPermalink: String): EventDetail? {
-        val html = web.scrapeHtml("https://www.ravelry.com/events/$eventPermalink", "/events/",
-            "Event page for $eventPermalink")
-        val detail = EventPageParser.parse(html)
-        AppLog.d("getEvent -> ${if (detail != null) "found" else "NOT AN EVENT PAGE"}")
-        return detail
-    }
+    suspend fun getEvent(eventPermalink: String): EventDetail? = events.getEvent(eventPermalink)
 
     /**
      * Returns the people attending an event, in the order the people page lists them.
@@ -316,13 +290,8 @@ class RavelryApiClient(
      *   redirect off the events path — Ravelry sends expired sessions to the login page).
      * @throws IllegalStateException on any other non-2xx response.
      */
-    suspend fun getEventAttendees(eventPermalink: String): List<EventAttendee> {
-        val html = web.scrapeHtml("https://www.ravelry.com/events/$eventPermalink/people", "/events/",
-            "Event people page for $eventPermalink")
-        val attendees = EventPeopleParser.parse(html)
-        AppLog.d("getEventAttendees -> ${attendees.size} attendees")
-        return attendees
-    }
+    suspend fun getEventAttendees(eventPermalink: String): List<EventAttendee> =
+        events.getEventAttendees(eventPermalink)
 
     /**
      * Returns the events the current user has saved (RSVP'd to), in the order the
@@ -337,17 +306,7 @@ class RavelryApiClient(
      * @throws ForbiddenException on 403 — valid session, but no permission for this page.
      * @throws SessionExpiredException per [RavelryWebTransport.scrapeHtml].
      */
-    suspend fun getSavedEvents(): List<SavedEvent> {
-        // Exact prefix, unlike the permalink scrapers: there is no canonicalization
-        // to tolerate for this fixed page, and a session-limited redirect to another
-        // /events/* page (search, landing) renders similar markup that would
-        // otherwise parse as a bogus RSVP list.
-        val html = web.scrapeHtml("https://www.ravelry.com/events/saved", "/events/saved",
-            "Saved events page")
-        val saved = SavedEventsParser.parse(html)
-        AppLog.d("getSavedEvents -> ${saved.size} saved events")
-        return saved
-    }
+    suspend fun getSavedEvents(): List<SavedEvent> = events.getSavedEvents()
 
     /**
      * Scrapes the "New Event" form for a group — a moderator-only page listing every
@@ -364,12 +323,7 @@ class RavelryApiClient(
      * @throws IllegalStateException on any other non-2xx response, or when the page
      *   loaded but didn't contain the expected form.
      */
-    suspend fun getNewEventForm(groupId: Long): NewEventForm {
-        val html = web.scrapeHtml("https://www.ravelry.com/events/new?group=$groupId", "/events/new",
-            "New event form for group $groupId")
-        return NewEventFormParser.parse(html)
-            ?: error("New event form for group $groupId didn't contain the expected form")
-    }
+    suspend fun getNewEventForm(groupId: Long): NewEventForm = events.getNewEventForm(groupId)
 
     /**
      * Creates a new event, moderator-only. There is no events API, so this replays the
@@ -392,162 +346,8 @@ class RavelryApiClient(
      * @throws EventVenueSessionExpiredException when the event was created but the session
      *   expired at the venue step — same rule: do not retry the whole call.
      */
-    suspend fun createEvent(form: NewEventForm, input: NewEventInput): String {
-        val outcome = web.postWebForm(
-            "$WWW_URL/events",
-            buildEventFormParameters(form, input),
-            what = "Event creation",
-        )
-        // Ravelry answers a creation, accepted or rejected, with a page; a stray redirect
-        // has no page to parse and reads as a failed creation.
-        val result = EventCreateResponseParser.parse(
-            when (outcome) {
-                is WebFormOutcome.Ok -> outcome.body
-                is WebFormOutcome.Rejected -> outcome.body
-                is WebFormOutcome.Redirected -> ""
-            },
-        )
-        // Never print $result: Success.venueForm.hiddenFields carries the CSRF authenticity_token.
-        AppLog.d(
-            "createEvent(groupId=${input.groupId}) -> " + when (result) {
-                is EventCreateResult.Success ->
-                    "created, venueForm=${result.venueForm != null}"
-                is EventCreateResult.ValidationFailed -> "rejected, ${result.errors.size} errors"
-            },
-        )
-        val success = when (result) {
-            is EventCreateResult.Success -> result
-            is EventCreateResult.ValidationFailed -> error(result.errors.joinToString("; "))
-        }
-        if (!input.online) {
-            // Replay the venue form exactly as the creation response served it (action +
-            // hidden fields, including step=venue), falling back to the documented shape
-            // if the response somehow lacked the embedded form.
-            val venueForm = success.venueForm ?: EventVenueForm(
-                action = "/events/${success.permalink}",
-                hiddenFields = listOf(
-                    "_method" to "put",
-                    "authenticity_token" to form.authenticityToken,
-                    "step" to "venue",
-                ),
-            )
-            try {
-                setEventVenue(success.permalink, venueForm, input)
-            } catch (e: SessionExpiredException) {
-                throw EventVenueSessionExpiredException(success.permalink, e.message ?: "Session expired", e)
-            } catch (e: EventVenueException) {
-                throw e
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: UnexpectedResponseException) {
-                // The venue form action was refused. The event already exists, so do not
-                // let the caller show the filled form again: a second submit would
-                // create a duplicate event.
-                throw EventVenueException(
-                    success.permalink,
-                    "The event was created, but the app did not send its venue details. " +
-                        "Edit the event on ravelry.com to add a venue.",
-                    e,
-                )
-            } catch (e: Exception) {
-                // Any other failure (403, network error, timeout). The event exists, so a
-                // resubmit would duplicate it. A 403 is never a session expiry, so it
-                // lands here and not in the branch above. The app may not know if Ravelry
-                // saved the venue, so the text says "could not confirm".
-                AppLog.error("createEvent venue step failed", e)
-                throw EventVenueException(
-                    success.permalink,
-                    "The event was created, but the app could not confirm that its venue was saved. " +
-                        "Check the event on ravelry.com and add a venue if it has none.",
-                    e,
-                )
-            }
-        }
-        return success.permalink
-    }
-
-    /**
-     * Completes an in-person event's venue details — the step Ravelry's own "Add Event"
-     * flow shows immediately after creation. [createEvent] found a venue name specifically
-     * to be required for the event to actually appear in the group's "upcoming events"
-     * listing (a bare creation without one is a real, loadable event page that never
-     * surfaces there; confirmed both through this client and manually on ravelry.com).
-     *
-     * Replays the website's own request — the [venueForm] embedded in the creation
-     * response: a POST to its `action` with its hidden fields (a Rails `_method=put`
-     * override plus `step=venue`) and the location fields. Success is a 302 back to the
-     * event page (captured in a browser HAR of the real flow); a rejected submission
-     * re-renders the venue form inline with a `ul.brief_error_messages` banner instead.
-     */
-    private suspend fun setEventVenue(
-        eventPermalink: String,
-        venueForm: EventVenueForm,
-        input: NewEventInput,
-    ) {
-        // The venue form came back in the response to the POST to /events.
-        val url = resolveFormAction(venueForm.action, "$WWW_URL/events")
-        val params = Parameters.build {
-            venueForm.hiddenFields.forEach { (name, value) -> append(name, value) }
-            input.venueName?.let { append("event[venue_name]", it) }
-            input.countryId?.let { append("event[country_id]", it.toString()) }
-            input.stateId?.let { append("event[state_id]", it.toString()) }
-            input.city?.let { append("event[city]", it) }
-            input.address?.let { append("event[address]", it) }
-        }
-        val outcome = web.postWebForm(url, params, what = "Venue step for event $eventPermalink")
-        // Success is a redirect back to the event page; anything else means the venue was
-        // NOT saved and the event won't be listed in the group — surface it rather than
-        // silently returning as if the whole creation worked.
-        val (status, body) = when (outcome) {
-            is WebFormOutcome.Redirected -> {
-                AppLog.d("setEventVenue -> ${outcome.status}")
-                return
-            }
-            is WebFormOutcome.Ok -> outcome.status to outcome.body
-            is WebFormOutcome.Rejected -> outcome.status to outcome.body
-        }
-        AppLog.d("setEventVenue -> $status")
-        val errors = EventCreateResponseParser.parseErrors(body)
-        // Shape only: the re-rendered venue form embeds the CSRF authenticity_token.
-        AppLog.d(
-            "setEventVenue rejected ($status), " +
-                "errors=$errors, bodyLength=${body.length}",
-        )
-        val detail = if (errors.isNotEmpty()) errors.joinToString("; ") else "HTTP ${status.value}"
-        throw EventVenueException(
-            eventPermalink,
-            "The event was created, but Ravelry didn't accept its venue details ($detail). " +
-                "Until a venue is saved (e.g. by editing the event on ravelry.com) it won't " +
-                "appear in the group's upcoming events.",
-        )
-    }
-
-    private fun buildEventFormParameters(form: NewEventForm, input: NewEventInput) = Parameters.build {
-        append("authenticity_token", form.authenticityToken)
-        append("event[creation_id]", form.creationId)
-        append("event[group_id]", input.groupId.toString())
-        append("event[name]", input.name)
-        append("event[event_setting_id]", if (input.online) "2" else "1")
-        if (input.online) {
-            input.categoryId?.let { append("event[online_event_type_id]", it.toString()) }
-            input.startTimezone?.let { append("event[start_timezone]", it) }
-            input.endTimezone?.let { append("event[end_timezone]", it) }
-        } else {
-            input.categoryId?.let { append("event[in_person_event_type_id]", it.toString()) }
-            input.estimatedAttendance?.let { append("event[estimated_attendance]", it.toString()) }
-            input.countryId?.let { append("event[country_id]", it.toString()) }
-            input.stateId?.let { append("event[state_id]", it.toString()) }
-            input.city?.let { append("event[city]", it) }
-        }
-        input.url?.takeIf { it.isNotBlank() }?.let { append("event[url]", it) }
-        append("event[start_date]", input.startDate)
-        append("event[start_time]", input.startTime)
-        input.endDate?.takeIf { it.isNotBlank() }?.let { append("event[end_date]", it) }
-        input.endTime?.takeIf { it.isNotBlank() }?.let { append("event[end_time]", it) }
-        input.description?.takeIf { it.isNotBlank() }?.let { append("event[description]", it) }
-        input.editorList?.takeIf { it.isNotBlank() }?.let { append("event[editor_list]", it) }
-    }
-
+    suspend fun createEvent(form: NewEventForm, input: NewEventInput): String =
+        events.createEvent(form, input)
     /**
      * Returns the state/region options for [countryId], for the "State/Region" dropdown
      * that appears after choosing a country on the new-event form.
@@ -571,51 +371,8 @@ class RavelryApiClient(
      *   every Ajax request. Sent both as the `authenticity_token` param and the
      *   `X-CSRF-Token` header to cover either verification path.
      */
-    suspend fun getStatesForCountry(countryId: Long, authenticityToken: String): List<EventState> {
-        val outcome = web.postWebForm(
-            "$WWW_URL/locations/states",
-            Parameters.build {
-                append("authenticity_token", authenticityToken)
-                append("from", "event")
-                append("country_id", countryId.toString())
-            },
-            what = "States lookup for country $countryId",
-            xhr = WebXhr(referer = "$WWW_URL/events/new", csrfToken = authenticityToken),
-        )
-        // An expired session 302s this POST to the login page; web.postWebForm turns that
-        // into SessionExpiredException. Without it the login page's body fed
-        // parseStateOptions and rendered as "this country has no states" — a silent
-        // dead-end in a form the user has already typed into.
-        // (NewEventViewModel.loadStates signals re-login on a session expiry and softens
-        // any other failure to an empty list.)
-        val rawBody = when (outcome) {
-            is WebFormOutcome.Ok -> outcome.body
-            is WebFormOutcome.Rejected -> outcome.body
-            is WebFormOutcome.Redirected -> ""
-        }
-        // Shape only: the page body can carry the CSRF authenticity_token.
-        AppLog.d(
-            "getStatesForCountry($countryId) raw; status=${outcome.status} bodyLength=${rawBody.length}",
-        )
-        val states = parseStateOptions(rawBody)
-        AppLog.d("getStatesForCountry($countryId) -> ${states.size} states")
-        return states
-    }
-
-    /**
-     * Extracts the state `<option>`s from the states response — an
-     * `Element.update("state_options", "...")` script whose HTML payload is a JS string
-     * literal with its markup escaped: angle brackets as JS unicode escapes (backslash-u003C
-     * / -u003E) and quotes as backslash-quote, confirmed on-device. It must be unescaped
-     * ([unescapeRjsPayload]) before it parses as HTML at all.
-     */
-    private fun parseStateOptions(raw: String): List<EventState> {
-        val html = unescapeRjsPayload(raw)
-        return ScrapedForm.options(Ksoup.parse(html)).mapNotNull { option ->
-            val id = option.value.toLongOrNull() ?: return@mapNotNull null
-            if (option.label.isEmpty()) null else EventState(id, option.label)
-        }
-    }
+    suspend fun getStatesForCountry(countryId: Long, authenticityToken: String): List<EventState> =
+        events.getStatesForCountry(countryId, authenticityToken)
 
     /**
      * Saves or un-saves an event on the current user's calendar (Ravelry's RSVP).
@@ -634,24 +391,7 @@ class RavelryApiClient(
         eventPermalink: String,
         attending: Boolean,
         csrfToken: String,
-    ): Boolean {
-        val url = if (attending) {
-            "https://www.ravelry.com/events/$eventPermalink/attend?attending=1"
-        } else {
-            "https://www.ravelry.com/events/$eventPermalink/unattend"
-        }
-        // An expired cookie throws SessionExpiredException (same shape as the other
-        // cookie-authed POSTs): read as a plain `false`, the caller's expiry branch was dead
-        // code and the RSVP toggle just snapped back with no re-login prompt, forever.
-        val outcome = web.postWebForm(
-            url,
-            Parameters.build { append("authenticity_token", csrfToken) },
-            what = "Attendance change for event $eventPermalink",
-        )
-        val accepted = outcome is WebFormOutcome.Ok && outcome.status == HttpStatusCode.OK
-        AppLog.d("setEventAttendance(attending=$attending) -> status=${outcome.status} accepted=$accepted")
-        return accepted
-    }
+    ): Boolean = events.setEventAttendance(eventPermalink, attending, csrfToken)
 
     /**
      * Joins the current user to a group. The API exposes no join endpoint, so this replays
@@ -717,19 +457,8 @@ class RavelryApiClient(
         forumId: Long,
         page: Int = 1,
         pageSize: Int = DEFAULT_FEED_PAGE_SIZE,
-    ): TopicsPage {
-        val raw = json.get("/forums/$forumId/topics.json") {
-            append("page", page.toString())
-            append("page_size", pageSize.toString())
-        }
-        val response = lenientJson.decodeFromString<TopicsResponse>(raw)
-        val paginator = response.paginator
-        return TopicsPage(
-            topics = response.topics,
-            page = paginator?.page ?: page,
-            hasMore = paginator != null && paginator.page < paginator.pageCount,
-        )
-    }
+    ): TopicsPage =
+        forum.getGroupTopics(forumId, page, pageSize)
 
     /**
      * Returns a page of topics the authenticated user has posted in, across ALL
@@ -759,21 +488,8 @@ class RavelryApiClient(
     suspend fun getMyTopics(
         page: Int = 1,
         pageSize: Int = DEFAULT_FEED_PAGE_SIZE,
-    ): TopicsPage {
-        val raw = json.get("/forums/filtered_topics.json") {
-            append("status", "posting")
-            append("sort", "replied")
-            append("page", page.toString())
-            append("page_size", pageSize.toString())
-        }
-        val response = lenientJson.decodeFromString<TopicsResponse>(raw)
-        val paginator = response.paginator
-        return TopicsPage(
-            topics = response.topics,
-            page = paginator?.page ?: page,
-            hasMore = paginator != null && paginator.page < paginator.pageCount,
-        )
-    }
+    ): TopicsPage =
+        forum.getMyTopics(page, pageSize)
 
     /**
      * Returns one page of a topic's posts (replies), ordered oldest-first, so post
@@ -795,30 +511,8 @@ class RavelryApiClient(
         topicId: Long,
         page: Int = 1,
         pageSize: Int = DEFAULT_POSTS_PAGE_SIZE,
-    ): PostsPage {
-        val raw = json.get("/topics/$topicId/posts.json") {
-            append("include", "vote_totals user_votes")
-            append("page", page.toString())
-            append("page_size", pageSize.toString())
-        }
-        val response = lenientJson.decodeFromString<PostsResponse>(raw)
-        // Unlike forum_posts/vote, this endpoint doesn't nest vote_totals/user_votes inside
-        // each post — it returns them as separate maps keyed by post ID (as a string),
-        // alongside the posts array. Merge them onto their matching post here.
-        val posts = response.posts.map { post ->
-            val postKey = post.id.toString()
-            post.copy(
-                voteTotals = response.voteTotals[postKey] ?: emptyMap(),
-                userVotes = response.userVotes[postKey] ?: emptyList(),
-            )
-        }
-        val paginator = response.paginator
-        return PostsPage(
-            posts = posts,
-            page = paginator?.page ?: page,
-            hasMore = paginator != null && paginator.page < paginator.pageCount,
-        )
-    }
+    ): PostsPage =
+        forum.getTopicPosts(topicId, page, pageSize)
 
     /**
      * Casts or clears the current user's vote of [type] on a forum post.
@@ -828,14 +522,8 @@ class RavelryApiClient(
      * @param voted `true` to cast the vote, `false` to clear it.
      * @return The post's updated vote totals and the current user's vote types.
      */
-    suspend fun voteOnPost(postId: Long, type: VoteType, voted: Boolean): VoteResult {
-        val raw = json.post("/forum_posts/$postId/vote.json") {
-            append("type", type.wireValue)
-            append("vote", if (voted) "1" else "0")
-        }
-        val response = lenientJson.decodeFromString<VoteResponse>(raw)
-        return VoteResult(voteTotals = response.voteTotals, userVotes = response.userVotes)
-    }
+    suspend fun voteOnPost(postId: Long, type: VoteType, voted: Boolean): VoteResult =
+        forum.voteOnPost(postId, type, voted)
 
     /**
      * Posts a plain-text reply to a topic.
@@ -844,17 +532,8 @@ class RavelryApiClient(
      * @param body Reply content.
      * @return The newly created post as returned by Ravelry.
      */
-    suspend fun postReply(topicId: Long, body: String): Post {
-        // Form body, not a query parameter: free text can be multi-KB (URLs
-        // have request-line limits, 414s) and would land in server logs.
-        val raw = json.post("/topics/$topicId/reply.json", form = Parameters.build { append("body", body) })
-        return try {
-            lenientJson.decodeFromString<ForumPostResponse>(raw).forumPost
-        } catch (e: Exception) {
-            AppLog.d("postReply($topicId) unexpected response (${raw.length} chars)")
-            error("Unexpected Ravelry response — check the thread before retrying, the reply may have posted.")
-        }
-    }
+    suspend fun postReply(topicId: Long, body: String): Post =
+        forum.postReply(topicId, body)
 
     /**
      * Creates a new topic, with [body] as its opening post, in a forum.
@@ -866,27 +545,8 @@ class RavelryApiClient(
      *   Omitted from the request when null or blank.
      * @return The newly created topic as returned by Ravelry.
      */
-    suspend fun createTopic(forumId: Long, title: String, body: String, summary: String? = null): Topic {
-        // Form body, not query parameters — same reasoning as postReply.
-        val raw = json.post(
-            "/topics/create.json",
-            form = Parameters.build {
-                append("forum_id", forumId.toString())
-                append("title", title)
-                append("body", body)
-                // Optional: only sent when the author wrote one.
-                summary?.takeIf { it.isNotBlank() }?.let { append("summary", it) }
-            },
-        )
-        return try {
-            lenientJson.decodeFromString<TopicCreateResponse>(raw).topic
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            AppLog.d("createTopic(forumId=$forumId) unexpected response (${raw.length} chars)")
-            error("Unexpected Ravelry response — check the forum before retrying, the topic may have been created.")
-        }
-    }
+    suspend fun createTopic(forumId: Long, title: String, body: String, summary: String? = null): Topic =
+        forum.createTopic(forumId, title, body, summary)
 
     /**
      * Deletes the current user's own forum post.
@@ -900,22 +560,8 @@ class RavelryApiClient(
      * @param postId Ravelry forum post ID; must belong to the signed-in user.
      * @throws IllegalStateException if Ravelry rejects the deletion (non-2xx/3xx response).
      */
-    suspend fun deletePost(postId: Long) {
-        // A redirect is how BOTH outcomes look: success bounces back to the topic, an
-        // expired session bounces to the login page. web.postWithAuthenticityToken tells
-        // them apart; treating a login redirect as success would remove the post locally
-        // while it lives on at Ravelry.
-        val outcome = web.postWithAuthenticityToken(
-            "$WWW_URL/forum_posts/$postId",
-            what = "Delete of post $postId",
-        ) { append("_method", "delete") }
-        AppLog.d("deletePost($postId) -> ${outcome.status}")
-        if (outcome is WebFormOutcome.Rejected) {
-            // The stale-token case rejects with 4xx; the transport already dropped the
-            // cached token so a retry re-scrapes a fresh one.
-            error("Delete rejected: HTTP ${outcome.status.value}")
-        }
-    }
+    suspend fun deletePost(postId: Long) =
+        forum.deletePost(postId)
 
     /**
      * Fetches Ravelry's "report a post" flag form for [postId] (issue #409 — Apple
@@ -943,36 +589,8 @@ class RavelryApiClient(
      * A relative `action` is resolved against the URL that was requested, not the URL
      * after any redirect.
      */
-    suspend fun getFlagPostForm(postId: Long): FlagPostForm {
-        val pageUrl = "$WWW_URL/forum_posts/$postId/prepare_flag"
-        val body = web.scrapeHtml(
-            pageUrl,
-            "/forum_posts/",
-            "Flag form for post $postId",
-            ajax = true,
-        )
-        val form = FlagPostFormParser.parse(postId, pageUrl, body)
-            ?: error("Flag form for post $postId didn't contain the expected form")
-        // What the parse *decided*, not the raw payload. Which control was taken as the
-        // reason picker is the thing that drifts silently (it's matched by shape, not by a
-        // fixed name — issue #470), so it's the diagnostic worth having, while the payload
-        // itself must not go to logcat: it carries the CSRF token, and for a post the user
-        // already reported Ravelry pre-fills the textarea with their own earlier comment.
-        AppLog.d(
-            "getFlagPostForm($postId) -> ${form.submitUrl} " +
-                "reason=${form.reasonFieldName} options=${form.reasons.size} " +
-                "grouped=${form.hasGroupedReasons} comment=${form.commentFieldName} " +
-                "escalate=${form.escalateField?.name} hidden=${form.fields.keys}",
-        )
-        // Rails embeds the CSRF token in every form, but if this one relies on the
-        // page-level `meta[name=authenticity-token]` instead (as the delete flow does),
-        // fill it in rather than posting a request Rails will bounce.
-        return if (form.authenticityToken.isNullOrEmpty()) {
-            form.copy(fields = form.fields + ("authenticity_token" to web.authenticityToken()))
-        } else {
-            form
-        }
-    }
+    suspend fun getFlagPostForm(postId: Long): FlagPostForm =
+        forum.getFlagPostForm(postId)
 
     /**
      * Submits a report ("flag") of the post [form] was fetched for, reaching the post's
@@ -1006,49 +624,8 @@ class RavelryApiClient(
         reasonId: String,
         escalate: Boolean,
         comment: String = "",
-    ): FlagPostResult {
-        val outcome = web.postWebForm(
-            form.submitUrl,
-            Parameters.build {
-                form.fields.forEach { (name, value) -> append(name, value) }
-                append(form.reasonFieldName, reasonId)
-                form.commentFieldName?.let { append(it, comment) }
-                // A checkbox is simply omitted when unchecked, as a browser does; a radio
-                // pair always submits one side, so send its off-value instead of nothing.
-                form.escalateField?.let { field ->
-                    val value = if (escalate) field.value else field.offValue
-                    value?.let { append(field.name, it) }
-                }
-            },
-            what = "Flag of post ${form.postId}",
-            xhr = WebXhr(referer = "$WWW_URL/forum_posts/${form.postId}", csrfToken = form.authenticityToken),
-        )
-        if (outcome is WebFormOutcome.Redirected) {
-            AppLog.d("flagPost(postId=${form.postId}, reason=$reasonId, escalate=$escalate) -> ${outcome.status}")
-            return FlagPostResult.Success
-        }
-        val rawBody = when (outcome) {
-            is WebFormOutcome.Ok -> outcome.body
-            is WebFormOutcome.Rejected -> outcome.body
-            is WebFormOutcome.Redirected -> ""
-        }
-        val body = unescapeRjsPayload(rawBody)
-        val errors = EventCreateResponseParser.parseErrors(body)
-        // Shape of the 2xx body, not its content: a success here is inferred from the
-        // *absence* of Ravelry's error banner, and whether an accepted report also
-        // re-renders the form is still unobserved (issue #469). These booleans answer that
-        // from a device trace without logging the body, which can carry the user's own
-        // free-text report back to them pre-filled.
-        AppLog.d(
-            "flagPost(postId=${form.postId}, reason=$reasonId, escalate=$escalate) -> " +
-                "${outcome.status} (${body.length} chars, errorBanner=${errors.isNotEmpty()}, " +
-                "redisplaysForm=${body.contains(form.reasonFieldName)})",
-        )
-        if (outcome is WebFormOutcome.Ok && errors.isEmpty()) return FlagPostResult.Success
-        return FlagPostResult.ValidationFailed(
-            errors.ifEmpty { listOf("Ravelry rejected the report (HTTP ${outcome.status.value}).") },
-        )
-    }
+    ): FlagPostResult =
+        forum.flagPost(form, reasonId, escalate, comment)
 
     /** Forgets the scraped CSRF token. Call when the account logs out. */
     suspend fun clearSessionCache() = web.clearSessionCache()
@@ -1060,27 +637,16 @@ class RavelryApiClient(
      * @param body New plain-text/markdown post body.
      * @return The updated post as returned by Ravelry.
      */
-    suspend fun editPost(postId: Long, body: String): Post {
-        // Form body for the same reasons as postReply: multi-KB free text
-        // breaks URL length limits and leaks into server logs.
-        val raw = json.post("/forum_posts/$postId.json", form = Parameters.build { append("body", body) })
-        return try {
-            lenientJson.decodeFromString<ForumPostResponse>(raw).forumPost
-        } catch (e: Exception) {
-            AppLog.d("editPost($postId) unexpected response (${raw.length} chars)")
-            error("Unexpected Ravelry response — check the thread before retrying, the edit may have applied.")
-        }
-    }
+    suspend fun editPost(postId: Long, body: String): Post =
+        forum.editPost(postId, body)
 
     /**
      * Returns the full detail for a single topic, including [Topic.createdByUser] and [Topic.summary].
      *
      * @param topicId Ravelry topic ID.
      */
-    suspend fun getTopicDetail(topicId: Long): Topic {
-        val raw = json.get("/topics/$topicId.json")
-        return lenientJson.decodeFromString<TopicDetailResponse>(raw).topic
-    }
+    suspend fun getTopicDetail(topicId: Long): Topic =
+        forum.getTopicDetail(topicId)
 
     /**
      * Advances the current user's read marker for a topic to [lastRead] (issue #185).
@@ -1091,9 +657,8 @@ class RavelryApiClient(
      * @param topicId Ravelry topic ID.
      * @param lastRead Post number to mark read up to (typically the topic's latest post).
      */
-    suspend fun markTopicRead(topicId: Long, lastRead: Int) {
-        json.post("/topics/$topicId/read.json", form = Parameters.build { append("last_read", lastRead.toString()) })
-    }
+    suspend fun markTopicRead(topicId: Long, lastRead: Int) =
+        forum.markTopicRead(topicId, lastRead)
 
     /**
      * Returns one page of the signed-in user's private messages from [folder]
@@ -1687,29 +1252,11 @@ class RavelryApiClient(
             }
     }
 
-    @Serializable private data class PostsResponse(
-        val posts: List<Post> = emptyList(),
-        @SerialName("vote_totals") val voteTotals: Map<String, Map<String, Int>> = emptyMap(),
-        @SerialName("user_votes") val userVotes: Map<String, List<String>> = emptyMap(),
-        val paginator: Paginator? = null,
-    )
-    @Serializable private data class ForumPostResponse(@SerialName("forum_post") val forumPost: Post)
-    @Serializable private data class TopicCreateResponse(val topic: Topic)
-    @Serializable private data class TopicsResponse(
-        val topics: List<Topic> = emptyList(),
-        val paginator: Paginator? = null,
-    )
-    @Serializable private data class TopicDetailResponse(val topic: Topic)
     @Serializable private data class MessagesResponse(
         val messages: List<Message> = emptyList(),
         val paginator: Paginator? = null,
     )
     @Serializable private data class MessageResponse(val message: Message)
-
-    @Serializable private data class VoteResponse(
-        @SerialName("vote_totals") val voteTotals: Map<String, Int> = emptyMap(),
-        @SerialName("user_votes") val userVotes: List<String> = emptyList(),
-    )
     @Serializable private data class UploadTokenResponse(@SerialName("upload_token") val uploadToken: String)
     @Serializable private data class AttachmentResponse(@SerialName("image_path") val imagePath: String)
     @Serializable private data class ProjectsListResponse(val projects: List<ProjectSummary> = emptyList())

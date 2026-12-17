@@ -100,12 +100,11 @@ looking for the library — it isn't there.
 - **No navigation library.** Navigation is hand-rolled `remember { mutableStateOf(...) }`
   flags inside `FeedScreen` (e.g. `selectedTopic`, `showSettings`, `composingTopic`,
   `eventsGroup`) switched with `when`. No NavHost, no routes.
-- **No single `App()` composable.** The post-auth root is DUPLICATED in Android
-  `MainActivity` (`setContent { ... }`) and iOS (the `IosApp` composable in
-  `MainViewController.kt`). The
-  shared post-login root both converge on is **`FeedScreen`**
-  (`src/common/compose/commonMain/.../feed/FeedScreen.kt`). Change post-login UI
-  wiring in one platform → check the other.
+- **One post-auth root: `App()`.** `app/App.kt` in `src/common/compose` holds the theme, the
+  terms gate, the login web view, session expiry and `FeedScreen`, for both platforms. The
+  platform files (`MainActivity.kt`, `MainViewController.kt`) only build the `AppHost` and
+  the models (`FeedScreenModels` and `AppStores`, from #638). Change post-login wiring in
+  `App.kt`; change a platform file only for a platform seam.
 
 ## Two headline API truths
 
@@ -135,10 +134,10 @@ looking for the library — it isn't there.
 | `src/common/logic/.../feed/models/` | `@Serializable` domain models (`Topic`, `Post`, `Group`, ...) |
 | `src/common/logic/.../feed/html/` | `PostDocument` + `HtmlPostParser` / `MarkdownPostParser` |
 | `src/common/logic/.../auth/` | OAuth PKCE, `AuthRepository`, token storage |
-| `src/common/compose/.../feed/FeedScreen.kt` | shared post-login root + hand-rolled nav |
+| `src/common/compose/.../feed/FeedScreen.kt` | shared feed UI + hand-rolled nav (inside `App()`) |
 | `src/common/compose/.../feed/PostBody.kt` | rich renderer for card + full post |
-| `src/platform/android/app/.../MainActivity.kt` | Android entry / post-auth root |
-| `src/platform/ios/composeApp/iosMain/.../app/MainViewController.kt` | iOS entry / post-auth root |
+| `src/platform/android/app/.../MainActivity.kt` | Android entry: builds the `AppHost` and models, calls `App()` |
+| `src/platform/ios/composeApp/iosMain/.../app/MainViewController.kt` | iOS entry: builds `IosAppHost` and models, calls `App()` |
 | `src/platform/android/{deploy.sh, test.sh}` | device deploy / test entry points |
 | `scripts/compare_coverage.py`, `scripts/release.sh` | coverage gate / release tagging |
 

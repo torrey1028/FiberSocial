@@ -7,8 +7,11 @@ import com.myhobbyislearning.fibersocial.feed.KeyValueGroupOrderStore
 import com.myhobbyislearning.fibersocial.feed.KeyValueLastDestinationStore
 import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
+import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationSettingsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueSubscribedGroupsStore
+import com.myhobbyislearning.fibersocial.settings.KeyValueTermsAcceptanceStore
+import com.myhobbyislearning.fibersocial.settings.KeyValueThemeSettingsStore
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import com.myhobbyislearning.fibersocial.storage.StoreNames
 
@@ -32,6 +35,11 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
     fun newLastDestination() = KeyValueLastDestinationStore(factory(StoreNames.LAST_DESTINATION))
     fun newGroupOrder() = KeyValueGroupOrderStore(factory(StoreNames.GROUP_ORDER))
     fun newGroupLastViewed() = KeyValueGroupLastViewedStore(factory(StoreNames.GROUP_LAST_VIEWED))
+
+    // App settings. They belong to the device, not to the account, so a logout keeps them.
+    fun newNotificationSettings() = KeyValueNotificationSettingsStore(factory(StoreNames.NOTIFICATION_SETTINGS))
+    fun newThemeSettings() = KeyValueThemeSettingsStore(factory(StoreNames.THEME_SETTINGS))
+    fun newTermsAcceptance() = KeyValueTermsAcceptanceStore(factory(StoreNames.TERMS_ACCEPTANCE))
 
     /** The stores that hold data of the logged-in account. A logout clears them. */
     fun newAccountStores(): List<AccountDataStore> = listOf(

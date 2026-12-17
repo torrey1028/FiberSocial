@@ -46,13 +46,10 @@ import platform.Security.kSecValueData
 // stay recognizably parallel (see :app storage/AndroidKeyValueStore.kt).
 const val AUTH_STORE_NAME = "fibersocial_auth"
 const val NOTIFICATION_STATE_STORE_NAME = StoreNames.NOTIFICATION_STATE
-const val NOTIFICATION_SETTINGS_STORE_NAME = "notification_settings"
-const val THEME_SETTINGS_STORE_NAME = "theme_settings"
-const val TERMS_ACCEPTANCE_STORE_NAME = "terms_acceptance"
+const val NOTIFICATION_SETTINGS_STORE_NAME = StoreNames.NOTIFICATION_SETTINGS
 const val GROUP_ORDER_STORE_NAME = StoreNames.GROUP_ORDER
 const val GROUP_LAST_VIEWED_STORE_NAME = StoreNames.GROUP_LAST_VIEWED
 const val BLOCKED_USERS_STORE_NAME = StoreNames.BLOCKED_USERS
-const val LAST_DESTINATION_STORE_NAME = StoreNames.LAST_DESTINATION
 
 /**
  * `NSUserDefaults`-backed [KeyValueStore] for non-secret state and settings — the iOS
