@@ -632,8 +632,28 @@ class FeedScreenDestinationNavTest {
     private fun openMessagesAfterTopic() {
         assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
         openTopic()
-        linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
+        linkTo(DeepLink.Message(threadRootId = 99, messageId = 99))
         assertOnMessagesList()
+    }
+
+    @Test
+    fun `a message deep link opens that thread and Back returns to the messages list`() {
+        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        start()
+        openTopic()
+        linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
+        compose.awaitTag("ReplyFab")
+        assertPushed()
+        back()
+        assertOnMessagesList()
+    }
+
+    @Test
+    fun `a message deep link finds the thread by message id when the root differs`() {
+        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        start()
+        linkTo(DeepLink.Message(threadRootId = 99, messageId = 7))
+        compose.awaitTag("ReplyFab")
     }
 
     @Test

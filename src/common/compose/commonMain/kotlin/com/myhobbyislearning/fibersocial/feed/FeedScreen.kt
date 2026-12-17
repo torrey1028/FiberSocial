@@ -53,6 +53,7 @@ import com.myhobbyislearning.fibersocial.projects.ProjectPageState
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
 import com.myhobbyislearning.fibersocial.messages.MessageThread
 import com.myhobbyislearning.fibersocial.messages.MessagesScreen
+import com.myhobbyislearning.fibersocial.messages.MessagesState
 import com.myhobbyislearning.fibersocial.messages.NewMessageScreen
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
@@ -295,6 +296,7 @@ fun FeedScreen(
     // Deep-link ids parked until the feed data needed to act on them arrives; see the
     // two resolver effects below for why each resolution has to be deferred.
     var pendingDeepLinkTopicId by remember { mutableStateOf<Long?>(null) }
+    var pendingDeepLinkMessage by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var pendingDeepLinkEventGroup by remember { mutableStateOf<Pair<String, Long>?>(null) }
 
     /**
@@ -318,6 +320,7 @@ fun FeedScreen(
         // would cover the event they actually asked for.
         pendingDeepLinkTopicId = null
         pendingDeepLinkEventGroup = null
+        pendingDeepLinkMessage = null
         // This path closes the composers without going through their onBack
         // handlers, so their attachment flows must be reset here too.
         viewModel.replyImage.reset()
@@ -367,6 +370,27 @@ fun FeedScreen(
     LaunchedEffect(showingMessages, user?.username) {
         val username = user?.username ?: return@LaunchedEffect
         if (showingMessages) viewModel.messages.load(username)
+    }
+    // Phase 2 of a Message deep link: the conversation can only be opened once the list has
+    // loaded. Declared after the load effect above so that effect has already moved the
+    // state to Loading by the time this one reads it, and a stale cached list is not used.
+    // The message id is the exact key (a best-effort root may no longer be a root); the
+    // root id is the fallback. A link whose thread is gone just leaves the list showing.
+    val messagesState by viewModel.messages.state.collectAsState()
+    LaunchedEffect(pendingDeepLinkMessage, messagesState) {
+        val (rootId, messageId) = pendingDeepLinkMessage ?: return@LaunchedEffect
+        when (val state = messagesState) {
+            is MessagesState.Loaded -> {
+                val thread = state.threads.firstOrNull { t -> t.messages.any { it.id == messageId } }
+                    ?: state.threads.firstOrNull { it.rootId == rootId }
+                pendingDeepLinkMessage = null
+                if (thread != null) {
+                    viewModel.messages.openThread(thread.rootId) { viewModel.feed.refreshMessagesUnreadAfterReading() }
+                }
+            }
+            is MessagesState.Error -> pendingDeepLinkMessage = null
+            MessagesState.Loading -> Unit
+        }
     }
     // The My Posts items available right now — Loaded, or a Refreshing snapshot of them.
     // This is the lookup table a Topic deep link resolves its id against.
@@ -419,15 +443,7 @@ fun FeedScreen(
         }
         if (plan.showMessages) {
             showingMessages = true
-            // PARKED FOR #371: selecting Messages is as far as a Message link routes
-            // today. When the conversation detail screen lands, park link.messageId here
-            // (not the best-effort threadRootId — see DeepLink.Message).
-            if (link is DeepLink.Message) {
-                AppLog.d(
-                    "message deep link -> thread ${link.threadRootId} " +
-                        "message ${link.messageId}; showing Messages (conversation detail is #371)",
-                )
-            }
+            pendingDeepLinkMessage = plan.openMessage
         }
         onDeepLinkConsumed()
     }

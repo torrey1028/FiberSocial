@@ -163,6 +163,17 @@ class DeepLinkRouterTest {
     }
 
     @Test
+    fun `message link names the conversation to open and messages link does not`() {
+        assertEquals(1L to 2L, route(DeepLink.Message(1L, 2L)).openMessage)
+        assertNull(route(DeepLink.Messages).openMessage)
+    }
+
+    @Test
+    fun `message link opens no conversation when messages are disabled`() {
+        assertNull(route(DeepLink.Message(1L, 2L), messages = false).openMessage)
+    }
+
+    @Test
     fun `message links are consumed and do nothing when messages are disabled`() {
         for (link in listOf(DeepLink.Message(1L, 2L), DeepLink.Messages)) {
             val plan = route(link, messages = false)
