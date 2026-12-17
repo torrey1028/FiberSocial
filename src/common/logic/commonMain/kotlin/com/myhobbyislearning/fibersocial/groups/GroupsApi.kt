@@ -7,7 +7,7 @@ import com.myhobbyislearning.fibersocial.feed.GroupsPage
 import com.myhobbyislearning.fibersocial.feed.UserGroupsResult
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.net.Paginator
-import com.myhobbyislearning.fibersocial.net.RAVELRY_WWW_URL
+import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
 import com.myhobbyislearning.fibersocial.net.WebFormOutcome
@@ -16,8 +16,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
-
-private const val WWW_URL = RAVELRY_WWW_URL
 
 // Ravelry has no API endpoint for "groups this user is a member of".
 // We scrape the memberships page on www.ravelry.com using the session cookie
@@ -44,8 +42,8 @@ internal class GroupsApi(
 
     suspend fun getUserGroupsResult(username: String): UserGroupsResult = coroutineScope {
         val html = web.scrapeHtml(
-            "https://www.ravelry.com/people/$username/groups/memberships",
-            "/people/",
+            RavelryEndpoints.userGroupMemberships(username),
+            RavelryEndpoints.PEOPLE_GUARD,
             "Group memberships",
         )
 
@@ -83,7 +81,7 @@ internal class GroupsApi(
      */
     private suspend fun membershipAction(permalink: String, action: String, verb: String) {
         val outcome = web.postWithAuthenticityToken(
-            "$WWW_URL/groups/$permalink/$action",
+            RavelryEndpoints.groupMembership(permalink, action),
             what = "$verb of group $permalink",
         ) { append("_method", "put") }
         AppLog.d("${verb}Group -> ${outcome.status}")
@@ -139,7 +137,7 @@ internal class GroupsApi(
     suspend fun searchGroups(query: String, pageSize: Int, sort: String = "", page: Int = 1): GroupsPage {
         // Ravelry treats an empty query as "no filter", but sending the
         // parameter at all with an empty value has no upside — omit it.
-        val raw = json.get("/groups/search.json") {
+        val raw = json.get(RavelryEndpoints.GROUPS_SEARCH) {
             if (query.isNotBlank()) append("query", query)
             if (sort.isNotBlank()) append("sort", sort)
             append("page", page.toString())

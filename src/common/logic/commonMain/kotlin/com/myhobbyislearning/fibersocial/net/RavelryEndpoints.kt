@@ -1,0 +1,93 @@
+package com.myhobbyislearning.fibersocial.net
+
+/**
+ * Every Ravelry path the domain `*Api` classes request, in one place, so a path appears
+ * once. Names mirror the Ravelry route, not the caller.
+ *
+ * Two kinds, kept apart on purpose:
+ *  - **JSON API** entries are paths relative to [RAVELRY_API_BASE_URL]. Pass them to
+ *    [RavelryJsonTransport].
+ *  - **Website** entries are full URLs under [RAVELRY_WWW_URL]. Pass them to
+ *    [RavelryWebTransport]. The `*_GUARD` constants are the path prefixes
+ *    [RavelryWebTransport.scrapeHtml] accepts after redirects.
+ *
+ * Ids, usernames and permalinks go into paths as-is (not encoded, as before). Free text
+ * (search terms, titles, bodies) never does: it goes in a query parameter or a form body at
+ * the call site.
+ *
+ * [UPLOAD_IMAGE] is joined to [RAVELRY_API_BASE_URL] by hand at its call site, because that
+ * call deliberately bypasses [RavelryJsonTransport].
+ */
+internal object RavelryEndpoints {
+
+    // --- JSON API (relative to RAVELRY_API_BASE_URL) -------------------------------------
+
+    const val CURRENT_USER = "/current_user.json"
+    const val SEARCH = "/search.json"
+    fun person(username: String) = "/people/$username.json"
+
+    const val GROUPS_SEARCH = "/groups/search.json"
+
+    fun forumTopics(forumId: Long) = "/forums/$forumId/topics.json"
+    const val FORUMS_FILTERED_TOPICS = "/forums/filtered_topics.json"
+    fun topic(topicId: Long) = "/topics/$topicId.json"
+    fun topicPosts(topicId: Long) = "/topics/$topicId/posts.json"
+    fun topicReply(topicId: Long) = "/topics/$topicId/reply.json"
+    fun topicRead(topicId: Long) = "/topics/$topicId/read.json"
+    const val TOPICS_CREATE = "/topics/create.json"
+    fun forumPost(postId: Long) = "/forum_posts/$postId.json"
+    fun forumPostVote(postId: Long) = "/forum_posts/$postId/vote.json"
+
+    const val MESSAGES_LIST = "/messages/list.json"
+    const val MESSAGES_CREATE = "/messages/create.json"
+    fun message(messageId: Long) = "/messages/$messageId.json"
+    fun messageMarkRead(messageId: Long) = "/messages/$messageId/mark_read.json"
+    fun messageReply(messageId: Long) = "/messages/$messageId/reply.json"
+    fun messageMarkUnread(messageId: Long) = "/messages/$messageId/mark_unread.json"
+    fun messageArchive(messageId: Long) = "/messages/$messageId/archive.json"
+    fun messageUnarchive(messageId: Long) = "/messages/$messageId/unarchive.json"
+
+    fun projectList(username: String) = "/projects/$username/list.json"
+    fun project(username: String, idOrPermalink: String) = "/projects/$username/$idOrPermalink.json"
+    fun projectComments(username: String, projectId: Long) = "/projects/$username/$projectId/comments.json"
+    const val COMMENTS_CREATE = "/comments/create.json"
+    fun comment(commentId: Long) = "/comments/$commentId.json"
+    fun pattern(patternId: Long) = "/patterns/$patternId.json"
+
+    const val UPLOAD_REQUEST_TOKEN = "/upload/request_token.json"
+    const val UPLOAD_IMAGE = "/upload/image.json"
+    const val EXTRAS_CREATE_ATTACHMENT = "/extras/create_attachment.json"
+
+    // --- Website (full URLs under RAVELRY_WWW_URL) ---------------------------------------
+
+    fun userGroupMemberships(username: String) = "$RAVELRY_WWW_URL/people/$username/groups/memberships"
+    fun groupPage(permalink: String) = "$RAVELRY_WWW_URL/groups/$permalink"
+    /** [types] is the pre-joined `type=1&type=1...` query fragment, see `ActivityType.allQueryKeys`. */
+    fun groupActivity(permalink: String, page: Int, types: String) =
+        "$RAVELRY_WWW_URL/groups/browse/activity/$permalink?page=$page&$types"
+    fun groupMembership(permalink: String, action: String) = "$RAVELRY_WWW_URL/groups/$permalink/$action"
+
+    const val EVENTS = "$RAVELRY_WWW_URL/events"
+    const val EVENTS_SAVED = "$RAVELRY_WWW_URL/events/saved"
+    const val EVENTS_NEW = "$RAVELRY_WWW_URL/events/new"
+    fun eventsNewForGroup(groupId: Long) = "$RAVELRY_WWW_URL/events/new?group=$groupId"
+    fun eventPage(eventPermalink: String) = "$RAVELRY_WWW_URL/events/$eventPermalink"
+    fun eventPeople(eventPermalink: String) = "$RAVELRY_WWW_URL/events/$eventPermalink/people"
+    fun eventAttend(eventPermalink: String) = "$RAVELRY_WWW_URL/events/$eventPermalink/attend?attending=1"
+    fun eventUnattend(eventPermalink: String) = "$RAVELRY_WWW_URL/events/$eventPermalink/unattend"
+    /** Path only: the form action to replay when the creation response lacked one. */
+    fun eventPath(eventPermalink: String) = "/events/$eventPermalink"
+    const val LOCATIONS_STATES = "$RAVELRY_WWW_URL/locations/states"
+
+    fun forumPostPage(postId: Long) = "$RAVELRY_WWW_URL/forum_posts/$postId"
+    fun forumPostPrepareFlag(postId: Long) = "$RAVELRY_WWW_URL/forum_posts/$postId/prepare_flag"
+
+    // --- scrapeHtml path guards ----------------------------------------------------------
+
+    const val PEOPLE_GUARD = "/people/"
+    const val GROUPS_GUARD = "/groups/"
+    const val EVENTS_GUARD = "/events/"
+    const val EVENTS_SAVED_GUARD = "/events/saved"
+    const val EVENTS_NEW_GUARD = "/events/new"
+    const val FORUM_POSTS_GUARD = "/forum_posts/"
+}

@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.feed.DEFAULT_MESSAGES_PAGE_SIZE
 import com.myhobbyislearning.fibersocial.feed.MessagesPage
 import com.myhobbyislearning.fibersocial.net.Paginator
+import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.lenientJson
 import io.ktor.http.Parameters
@@ -31,7 +32,7 @@ internal class MessagesApi(
     ): MessagesPage {
         val raw = withMessageReadScopeMessage {
             // Only `output_format` — NOT `format`, which is Rails-reserved. See KDoc.
-            json.get("/messages/list.json") {
+            json.get(RavelryEndpoints.MESSAGES_LIST) {
                 append("folder", folder.wireName)
                 append("sort", "time_")
                 append("page", page.toString())
@@ -51,26 +52,26 @@ internal class MessagesApi(
 
     suspend fun getMessage(messageId: Long): Message {
         val raw = withMessageReadScopeMessage {
-            json.get("/messages/$messageId.json")
+            json.get(RavelryEndpoints.message(messageId))
         }
         return lenientJson.decodeFromString<MessageResponse>(raw).message
     }
 
     suspend fun markMessageRead(messageId: Long) {
         withMessageReadScopeMessage {
-            json.post("/messages/$messageId/mark_read.json")
+            json.post(RavelryEndpoints.messageMarkRead(messageId))
         }
     }
 
     suspend fun markMessageUnread(messageId: Long) {
         withMessageReadScopeMessage {
-            json.post("/messages/$messageId/mark_unread.json")
+            json.post(RavelryEndpoints.messageMarkUnread(messageId))
         }
     }
 
     suspend fun sendMessage(recipientUsername: String, subject: String, content: String): Message {
         val raw = withMessagingForbiddenMessage {
-            json.post("/messages/create.json", form = messageBody(subject, content, recipientUsername))
+            json.post(RavelryEndpoints.MESSAGES_CREATE, form = messageBody(subject, content, recipientUsername))
         }
         return lenientJson.decodeFromString<MessageResponse>(raw).message
     }
@@ -78,21 +79,21 @@ internal class MessagesApi(
     suspend fun replyToMessage(messageId: Long, subject: String, content: String): Message {
         val raw = withMessagingForbiddenMessage {
             // No recipient: the endpoint derives it from the parent message.
-            json.post("/messages/$messageId/reply.json", form = messageBody(subject, content, recipientUsername = null))
+            json.post(RavelryEndpoints.messageReply(messageId), form = messageBody(subject, content, recipientUsername = null))
         }
         return lenientJson.decodeFromString<MessageResponse>(raw).message
     }
 
     suspend fun archiveMessage(messageId: Long) {
-        json.post("/messages/$messageId/archive.json")
+        json.post(RavelryEndpoints.messageArchive(messageId))
     }
 
     suspend fun unarchiveMessage(messageId: Long) {
-        json.post("/messages/$messageId/unarchive.json")
+        json.post(RavelryEndpoints.messageUnarchive(messageId))
     }
 
     suspend fun deleteMessage(messageId: Long) {
-        json.delete("/messages/$messageId.json")
+        json.delete(RavelryEndpoints.message(messageId))
     }
 
     /**
