@@ -9,7 +9,7 @@ import com.myhobbyislearning.fibersocial.feed.FeedRepository
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.readPickedImage
 import com.myhobbyislearning.fibersocial.net.ravelryApiClient
-import com.myhobbyislearning.fibersocial.notifications.EventSync
+import com.myhobbyislearning.fibersocial.notifications.NotificationSync
 import com.myhobbyislearning.fibersocial.net.ravelryAuthRepository
 import com.myhobbyislearning.fibersocial.net.ravelryHttpClient
 import com.myhobbyislearning.fibersocial.storage.AUTH_STORE_NAME
@@ -102,7 +102,7 @@ class IosFeedModel private constructor(private val parts: Parts) : FeedScreenMod
             stores = AppStores(::NsUserDefaultsKeyValueStore),
             sessionPlatform = IosSessionPlatform(),
             readImage = ::readPickedImage,
-            onAttendanceChanged = { EventSync.runOnce() },
+            onAttendanceChanged = { NotificationSync.runOnce() },
         )
     }
 

@@ -3,7 +3,7 @@ package com.myhobbyislearning.fibersocial.app
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
-import com.myhobbyislearning.fibersocial.notifications.EventSync
+import com.myhobbyislearning.fibersocial.notifications.NotificationSync
 import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_EVENT_GROUP_ID_KEY
 import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_EVENT_PERMALINK_KEY
 import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_GROUP_ID_KEY
@@ -46,7 +46,7 @@ fun onAppLaunch() {
     // A BGAppRefreshTask can launch the process with no scene, so MainViewController never
     // runs. Set the debug gate here, the earliest point. It fails closed if it is missed.
     DebugFlags.initDebugBuild(Platform.isDebugBinary)
-    EventSync.registerBackgroundTask()
+    NotificationSync.registerBackgroundTask()
     UNUserNotificationCenter.currentNotificationCenter().delegate = notificationDelegate
 
     val center = NSNotificationCenter.defaultCenter
@@ -57,7 +57,7 @@ fun onAppLaunch() {
         `object` = null,
         queue = NSOperationQueue.mainQueue,
     ) { _ ->
-        EventSync.runOnce()
+        NotificationSync.runOnce()
         // Same activation drives the drawer's unread dots (issue #350 part 1) — reuse
         // this observer rather than registering a second one for the same notification.
         ForegroundActivations.notifyForegrounded()
@@ -69,7 +69,7 @@ fun onAppLaunch() {
         `object` = null,
         queue = NSOperationQueue.mainQueue,
     ) { _ ->
-        EventSync.scheduleBackgroundRefresh()
+        NotificationSync.scheduleBackgroundRefresh()
     }
 }
 

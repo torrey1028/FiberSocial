@@ -43,7 +43,7 @@ commonMain. Each move is mechanical and immediately gains commonTest coverage.
 | `relativeTime(dateString)` — "5m/3h/2d ago" formatting | `feed/DiscussionTopicCard.kt:23-33` (also used by `TopicDetailScreen.kt:195`) | **The one real JVM leak**: built on `java.time` (`OffsetDateTime`, `DateTimeFormatter`). Rewrite on `kotlinx.datetime` in commonMain; both platforms need identical output. |
 | `resolveRavelryHref` + `ALLOWED_LINK_SCHEMES` + `URL_SCHEME` | `feed/PostBody.kt:345-365` | Pure link-target resolution/sanitizing (`javascript:`/`intent:` rejection). Security-relevant — must be one implementation. → `common/.../feed/html/`. |
 | `splitOnImages` + `ParagraphSegment` | `feed/PostBody.kt:317-340` | Pure transform over commonMain `Inline` types. → same package as `PostDocument`. |
-| Notification ID math (`NEW_EVENT_ID_MASK`, reminder `and mask.inv()`, new-event `or mask`) and notification copy ("Tomorrow", "Starting in 15 minutes", title — when joins) | `notifications/EventNotifier.kt:51-76,125` | iOS must derive *identical* IDs/copy or the replace/stack semantics and wording drift. → a common `ReminderPresentation`/`NotificationIds` helper. |
+| Notification ID math (`NEW_EVENT_ID_MASK`, reminder `and mask.inv()`, new-event `or mask`) and notification copy ("Tomorrow", "Starting in 15 minutes", title — when joins) | `notifications/SyncNotifier.kt:51-76,125` | iOS must derive *identical* IDs/copy or the replace/stack semantics and wording drift. → a common `ReminderPresentation`/`NotificationIds` helper. |
 | JSON encode/decode + `runCatching` fallback shape in stores | `notifications/AndroidNotificationStores.kt:7,20-45` | The codec is pure kotlinx.serialization; only the SharedPreferences line is Android. Absorbed by the `KeyValueStore` abstraction (§3.3). |
 | `intervalLabel(hours)` | `settings/SettingsScreen.kt:130` | Trivial; move alongside `NotificationSettings` so both platforms label choices identically. |
 | `VOTE_TYPE_EMOJI` map | `feed/TopicDetailScreen.kt:141` | Pure data over the commonMain `VoteType` enum. → next to `VoteType`. |
@@ -146,11 +146,11 @@ native-feel becomes a hard requirement.
 |---|---|---|---|
 | OAuth login + session cookie | WebView; captures `code` + `_ravelry_session` cookie at redirect (`WebViewLoginScreen.kt:38-47`) | `WKWebView` + `WKHTTPCookieStore` | Must read cookies for `www.ravelry.com` **and** `ravelry.com` (same fallback as Android). `ASWebAuthenticationSession` is *not* suitable — it hides its cookie jar; the scraping design needs that cookie. Downstream (`AuthViewModel.onAuthCodeReceived`) is already common. |
 | Token storage | EncryptedSharedPreferences | Keychain | Behind `KeyValueStore` (§3.3). |
-| Reminders (T-24h/T-15m) | `AlarmManager` exact alarms + `ReminderReceiver` + boot/`MY_PACKAGE_REPLACED` re-registration (#90) | `UNCalendarNotificationTrigger` local notifications | **iOS is simpler here**: local notifications are scheduled with the OS and fire without the app running — no receiver, no boot rescheduling, no exact-alarm permission. The planner's `SyncPlan` maps 1:1 (schedule → `add(request)`, cancel → `removePendingNotificationRequests(ids)`). Constraint: 64 pending-notification cap per app (2/event → fine; enforce nearest-32-events if ever needed). |
+| Reminders (T-24h/T-15m) | `AlarmManager` exact alarms + `ReminderReceiver` + boot/`MY_PACKAGE_REPLACED` re-registration (#90) | `UNCalendarNotificationTrigger` local notifications | **iOS is simpler here**: local notifications are scheduled with the OS and fire without the app running — no receiver, no boot rescheduling, no exact-alarm permission. The planner's `NotificationSyncPlan` maps 1:1 (schedule → `add(request)`, cancel → `removePendingNotificationRequests(ids)`). Constraint: 64 pending-notification cap per app (2/event → fine; enforce nearest-32-events if ever needed). |
 | New-event polling | WorkManager periodic (user-picks a qualitative cadence — Hourly/A few times a day/Once a day — mapped to a 1/6/24h interval, network-constrained) | `BGAppRefreshTask` | **The big behavioral gap.** iOS background refresh is opportunistic: the OS decides cadence from usage patterns; `earliestBeginDate` is a floor, not a schedule, and force-quit apps don't refresh. Mitigate: qualitative cadence labels (phase 0f, landed) so the setting promises nothing iOS can't keep, plus a sync on every foreground activation (cheap, already idempotent). |
 | Notification channels/permission | Two channels; `POST_NOTIFICATIONS` runtime prompt | `UNUserNotificationCenter.requestAuthorization`; category per kind | ID math + copy shared via §2 so replace/stack semantics match. |
 | Deep link (notification tap → event) | Intent extra → `singleTop`/`onNewIntent` → `FeedScreen` | `UNNotificationResponse` handler → same shared navigation state | Navigation is manual Compose state — works unchanged under CMP. |
-| Debug panel "Run sync now" | WorkManager one-shot | direct `EventSyncRunner` invocation in a Task | Runner is common; trivial. |
+| Debug panel "Run sync now" | WorkManager one-shot | direct `NotificationSyncRunner` invocation in a Task | Runner is common; trivial. |
 | Secrets (`RAVELRY_CLIENT_ID/SECRET`) | `local.properties` → `BuildConfig` | `Config.xcconfig` (gitignored) → Info.plist read, or generated Kotlin | Keep out of the repo either way; document the clean-build inlining gotcha's iOS analog. |
 
 **No iOS blocker exists in the scraping design** — Ktor Darwin sends the same
@@ -206,7 +206,7 @@ Windows setup and improve the Android app on their own merit.
   `WKWebView` actual (code + cookie capture); Keychain/NSUserDefaults stores; secrets
   via xcconfig. Exit criterion: log in, browse feed/topics/events on simulator.
 - **Phase 4 — iOS notifications**
-  `UNUserNotificationCenter` reminders driven by the shared `SyncPlan`;
+  `UNUserNotificationCenter` reminders driven by the shared `NotificationSyncPlan`;
   `BGAppRefreshTask` + on-foreground sync for new events; notification-tap deep link.
   Exit criterion: the same live test matrix the Android build passed (new-event
   notification with app backgrounded, RSVP → immediate reminder scheduling, tap →

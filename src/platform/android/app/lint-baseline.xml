@@ -6,7 +6,7 @@
         errorLine1="        NotificationManagerCompat.from(context).notify(&quot;topic-${notification.topicId}&quot;, id, built)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/EventNotifier.kt"
+            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
             line="198"
             column="9"/>
     </issue>
@@ -16,7 +16,7 @@
         errorLine1="        NotificationManagerCompat.from(context).notify(MY_POSTS_SUMMARY_TAG, 0, summary)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/EventNotifier.kt"
+            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
             line="225"
             column="9"/>
     </issue>
@@ -26,7 +26,7 @@
         errorLine1="        NotificationManagerCompat.from(context)"
         errorLine2="        ^">
         <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/EventNotifier.kt"
+            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
             line="269"
             column="9"/>
     </issue>
@@ -36,7 +36,7 @@
         errorLine1="        NotificationManagerCompat.from(context).notify(MESSAGES_SUMMARY_TAG, 0, summary)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/EventNotifier.kt"
+            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
             line="296"
             column="9"/>
     </issue>
@@ -46,7 +46,7 @@
         errorLine1="            NotificationManagerCompat.from(context).notify(groupTag(notification.groupId), id, built)"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/EventNotifier.kt"
+            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
             line="325"
             column="13"/>
     </issue>
@@ -56,7 +56,7 @@
         errorLine1="        NotificationManagerCompat.from(context).notify(eventPermalink, id, notification)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/EventNotifier.kt"
+            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
             line="457"
             column="9"/>
     </issue>
@@ -126,7 +126,7 @@
         errorLine1="            data = Uri.parse(&quot;fibersocial://group/$groupId&quot;)"
         errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/EventNotifier.kt"
+            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
             line="336"
             column="20"/>
     </issue>
@@ -136,7 +136,7 @@
         errorLine1="            data = Uri.parse(&quot;fibersocial://messages&quot;)"
         errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/EventNotifier.kt"
+            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
             line="355"
             column="20"/>
     </issue>
@@ -146,7 +146,7 @@
         errorLine1="            data = Uri.parse(&quot;fibersocial://message/${notification.threadRootId}&quot;)"
         errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/EventNotifier.kt"
+            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
             line="373"
             column="20"/>
     </issue>
@@ -156,7 +156,7 @@
         errorLine1="            data = Uri.parse(&quot;fibersocial://my-posts&quot;)"
         errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/EventNotifier.kt"
+            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
             line="390"
             column="20"/>
     </issue>
@@ -166,7 +166,7 @@
         errorLine1="            data = Uri.parse(&quot;fibersocial://topic/$topicId&quot;)"
         errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/EventNotifier.kt"
+            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
             line="408"
             column="20"/>
     </issue>
@@ -176,7 +176,7 @@
         errorLine1="            data = Uri.parse(&quot;fibersocial://event/$eventPermalink&quot;)"
         errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/EventNotifier.kt"
+            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
             line="437"
             column="20"/>
     </issue>
