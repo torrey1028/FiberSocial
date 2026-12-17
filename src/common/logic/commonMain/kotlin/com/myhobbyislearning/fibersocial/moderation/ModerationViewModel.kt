@@ -1,13 +1,11 @@
 package com.myhobbyislearning.fibersocial.moderation
 
 import com.myhobbyislearning.fibersocial.notifications.MutedTopicsStore
+import com.myhobbyislearning.fibersocial.storage.launchDurable
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Owns the block, unblock and mute writes that the feed screen used to launch from composition.
@@ -32,13 +30,13 @@ class ModerationViewModel(
     /** Blocks [username]. */
     fun block(username: String) {
         val store = blockedUsersStore ?: return
-        scope.launch { withContext(NonCancellable) { store.block(username) } }
+        scope.launchDurable { store.block(username) }
     }
 
     /** Unblocks [username]. */
     fun unblock(username: String) {
         val store = blockedUsersStore ?: return
-        scope.launch { withContext(NonCancellable) { store.unblock(username) } }
+        scope.launchDurable { store.unblock(username) }
     }
 
     /** Reads the muted topics from the store into [mutedTopicIds]. */
@@ -55,10 +53,8 @@ class ModerationViewModel(
     fun setMuted(topicId: Long, muted: Boolean) {
         val store = mutedTopicsStore ?: return
         _mutedTopicIds.value = if (muted) _mutedTopicIds.value + topicId else _mutedTopicIds.value - topicId
-        scope.launch {
-            withContext(NonCancellable) {
-                store.mutate { current -> if (muted) current + topicId else current - topicId }
-            }
+        scope.launchDurable {
+            store.mutate { current -> if (muted) current + topicId else current - topicId }
         }
     }
 }

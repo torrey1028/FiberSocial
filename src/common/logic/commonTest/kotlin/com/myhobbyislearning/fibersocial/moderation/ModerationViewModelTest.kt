@@ -4,8 +4,9 @@ package com.myhobbyislearning.fibersocial.moderation
 
 import com.myhobbyislearning.fibersocial.notifications.MutedTopicsStore
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,7 +50,8 @@ private class GatedMutedTopicsStore(
     }
 }
 
-private fun TestScope.appScope() = CoroutineScope(Job() + StandardTestDispatcher(testScheduler))
+private fun TestScope.appScope(errors: MutableList<Throwable> = mutableListOf()) =
+    CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler) + CoroutineExceptionHandler { _, e -> errors += e })
 
 class ModerationViewModelTest {
     @Test
@@ -163,5 +165,67 @@ class ModerationViewModelTest {
         advanceUntilIdle()
 
         assertEquals(setOf(7L), store.muted)
+    }
+
+    @Test
+    fun `a failed block is reported to the scope and the next write still runs`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val store = GatedBlockedUsersStore(gate)
+        val errors = mutableListOf<Throwable>()
+        val vm = ModerationViewModel(appScope(errors), blockedUsersStore = store)
+
+        vm.block("yarnie")
+        runCurrent()
+        gate.completeExceptionally(IllegalStateException("disk full"))
+        advanceUntilIdle()
+        assertEquals(listOf("disk full"), errors.map { it.message })
+        assertEquals(emptySet(), store.blockedUsernames.value)
+
+        store.useGate(CompletableDeferred<Unit>().also { it.complete(Unit) })
+        vm.block("knitter")
+        advanceUntilIdle()
+        assertEquals(setOf("knitter"), store.blockedUsernames.value)
+    }
+
+    @Test
+    fun `a failed unblock is reported to the scope`() = runTest {
+        val store = GatedBlockedUsersStore()
+        val errors = mutableListOf<Throwable>()
+        val vm = ModerationViewModel(appScope(errors), blockedUsersStore = store)
+        vm.block("yarnie")
+        advanceUntilIdle()
+
+        val gate = CompletableDeferred<Unit>()
+        store.useGate(gate)
+        vm.unblock("yarnie")
+        runCurrent()
+        gate.completeExceptionally(IllegalStateException("disk full"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("disk full"), errors.map { it.message })
+        assertEquals(setOf("yarnie"), store.blockedUsernames.value)
+    }
+
+    @Test
+    fun `a failed mute write is reported to the scope`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val store = GatedMutedTopicsStore(gate = gate)
+        val errors = mutableListOf<Throwable>()
+        val vm = ModerationViewModel(appScope(errors), mutedTopicsStore = store)
+
+        vm.setMuted(7L, true)
+        runCurrent()
+        gate.completeExceptionally(IllegalStateException("disk full"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("disk full"), errors.map { it.message })
+        assertEquals(emptySet(), store.muted)
+    }
+
+    @Test
+    fun `loadMuted without a store keeps the set empty`() = runTest {
+        val vm = ModerationViewModel(appScope())
+        vm.loadMuted()
+        assertEquals(emptySet(), vm.mutedTopicIds.value)
     }
 }

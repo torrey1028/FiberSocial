@@ -2,13 +2,11 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.LastDestination
 import com.myhobbyislearning.fibersocial.feed.LastDestinationStore
+import com.myhobbyislearning.fibersocial.storage.launchDurable
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Owns the writes of the app settings that the feed screen used to launch from composition:
@@ -55,18 +53,18 @@ class SettingsViewModel(
     fun update(transform: (NotificationSettings) -> NotificationSettings) {
         val updated = _settings.value?.let(transform) ?: return
         _settings.value = updated
-        scope.launch { withContext(NonCancellable) { notificationSettingsStore?.save(updated) } }
+        scope.launchDurable { notificationSettingsStore?.save(updated) }
     }
 
     /** Subscribes to or unsubscribes from the notifications of group [groupId]. */
     fun setSubscribed(groupId: Long, subscribe: Boolean) {
         val store = subscribedGroupsStore ?: return
-        scope.launch { withContext(NonCancellable) { store.setSubscribed(groupId, subscribe) } }
+        scope.launchDurable { store.setSubscribed(groupId, subscribe) }
     }
 
     /** Saves [destination] as the last viewed feed destination. */
     fun saveLastDestination(destination: LastDestination) {
         val store = lastDestinationStore ?: return
-        scope.launch { withContext(NonCancellable) { store.save(destination) } }
+        scope.launchDurable { store.save(destination) }
     }
 }

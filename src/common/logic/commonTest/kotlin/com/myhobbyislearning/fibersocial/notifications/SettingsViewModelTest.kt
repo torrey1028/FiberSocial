@@ -5,8 +5,9 @@ package com.myhobbyislearning.fibersocial.notifications
 import com.myhobbyislearning.fibersocial.feed.LastDestination
 import com.myhobbyislearning.fibersocial.feed.LastDestinationStore
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -53,7 +54,8 @@ private class GatedDestinationStore(private val gate: CompletableDeferred<Unit>?
     }
 }
 
-private fun TestScope.appScope() = CoroutineScope(Job() + StandardTestDispatcher(testScheduler))
+private fun TestScope.appScope(errors: MutableList<Throwable> = mutableListOf()) =
+    CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler) + CoroutineExceptionHandler { _, e -> errors += e })
 
 class SettingsViewModelTest {
     @Test
@@ -190,5 +192,55 @@ class SettingsViewModelTest {
         vm.saveLastDestination(LastDestination.Messages)
         advanceUntilIdle()
         assertNull(vm.settings.value)
+    }
+
+    @Test
+    fun `a failed settings save is reported to the scope and keeps the optimistic value`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val store = GatedSettingsStore(gate = gate)
+        val errors = mutableListOf<Throwable>()
+        val vm = SettingsViewModel(appScope(errors), store)
+        vm.load()
+
+        vm.update { it.copy(eventRemindersEnabled = false) }
+        runCurrent()
+        gate.completeExceptionally(IllegalStateException("disk full"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("disk full"), errors.map { it.message })
+        assertFalse(vm.settings.value!!.eventRemindersEnabled)
+        assertTrue(store.stored.eventRemindersEnabled)
+    }
+
+    @Test
+    fun `a failed subscribe is reported to the scope`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val store = GatedSubscribedStore(gate)
+        val errors = mutableListOf<Throwable>()
+        val vm = SettingsViewModel(appScope(errors), subscribedGroupsStore = store)
+
+        vm.setSubscribed(3L, true)
+        runCurrent()
+        gate.completeExceptionally(IllegalStateException("disk full"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("disk full"), errors.map { it.message })
+        assertEquals(emptySet(), store.subscribedGroupIds.value)
+    }
+
+    @Test
+    fun `a failed last destination save is reported to the scope`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val store = GatedDestinationStore(gate)
+        val errors = mutableListOf<Throwable>()
+        val vm = SettingsViewModel(appScope(errors), lastDestinationStore = store)
+
+        vm.saveLastDestination(LastDestination.Messages)
+        runCurrent()
+        gate.completeExceptionally(IllegalStateException("disk full"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("disk full"), errors.map { it.message })
+        assertNull(store.stored)
     }
 }
