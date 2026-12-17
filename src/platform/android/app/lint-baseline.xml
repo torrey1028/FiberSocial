@@ -103,46 +103,6 @@
     <issue
         id="UseKtx"
         message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="        prefs.edit().putString(KEY, json.encodeToString(lastViewed)).apply()"
-        errorLine2="        ~~~~~~~~~~~~">
-        <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/feed/AndroidGroupLastViewedStore.kt"
-            line="27"
-            column="9"/>
-    </issue>
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="        prefs.edit().remove(KEY).apply()"
-        errorLine2="        ~~~~~~~~~~~~">
-        <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/feed/AndroidGroupLastViewedStore.kt"
-            line="31"
-            column="9"/>
-    </issue>
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="        prefs.edit().putString(KEY, json.encodeToString(order)).apply()"
-        errorLine2="        ~~~~~~~~~~~~">
-        <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/feed/AndroidGroupOrderStore.kt"
-            line="26"
-            column="9"/>
-    </issue>
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="        prefs.edit().remove(KEY).apply()"
-        errorLine2="        ~~~~~~~~~~~~">
-        <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/feed/AndroidGroupOrderStore.kt"
-            line="30"
-            column="9"/>
-    </issue>
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
         errorLine1="        prefs.edit().putString(key, value).apply()"
         errorLine2="        ~~~~~~~~~~~~">
         <location

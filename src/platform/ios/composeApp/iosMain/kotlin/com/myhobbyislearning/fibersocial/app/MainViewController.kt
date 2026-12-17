@@ -1,53 +1,16 @@
 package com.myhobbyislearning.fibersocial.app
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.window.ComposeUIViewController
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.ktor2.KtorNetworkFetcherFactory
-import com.myhobbyislearning.fibersocial.auth.AuthState
-import com.myhobbyislearning.fibersocial.debug.DebugFlags
+import com.myhobbyislearning.fibersocial.app.deepLink as notificationDeepLink
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
-import com.myhobbyislearning.fibersocial.feed.FeedScreen
-import com.myhobbyislearning.fibersocial.feed.KeyValueLastDestinationStore
-import com.myhobbyislearning.fibersocial.feed.LocalProjectLinkOpener
-import com.myhobbyislearning.fibersocial.profile.LocalProfileOpener
-import com.myhobbyislearning.fibersocial.login.LoginScreen
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
+import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.notifications.EventSync
 import com.myhobbyislearning.fibersocial.notifications.IosEventNotifier
-import com.myhobbyislearning.fibersocial.login.WebViewLoginScreen
-import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
-import com.myhobbyislearning.fibersocial.notifications.KeyValueSubscribedGroupsStore
-import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationSettingsStore
-import com.myhobbyislearning.fibersocial.settings.CURRENT_TERMS_VERSION
-import com.myhobbyislearning.fibersocial.settings.KeyValueTermsAcceptanceStore
-import com.myhobbyislearning.fibersocial.settings.KeyValueThemeSettingsStore
-import com.myhobbyislearning.fibersocial.settings.TermsAcceptance
-import com.myhobbyislearning.fibersocial.settings.ThemeMode
-import com.myhobbyislearning.fibersocial.settings.ThemeSettings
-import com.myhobbyislearning.fibersocial.settings.shouldShowTermsGate
-import com.myhobbyislearning.fibersocial.storage.LAST_DESTINATION_STORE_NAME
-import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_SETTINGS_STORE_NAME
-import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_STATE_STORE_NAME
-import com.myhobbyislearning.fibersocial.storage.TERMS_ACCEPTANCE_STORE_NAME
-import com.myhobbyislearning.fibersocial.storage.THEME_SETTINGS_STORE_NAME
-import com.myhobbyislearning.fibersocial.storage.NsUserDefaultsKeyValueStore
-import com.myhobbyislearning.fibersocial.terms.TermsGateScreen
-import com.myhobbyislearning.fibersocial.ui.FiberSocialTheme
+import com.myhobbyislearning.fibersocial.notifications.PollCadence
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.darwin.Darwin
 import io.ktor.client.plugins.api.createClientPlugin
@@ -55,14 +18,15 @@ import kotlin.experimental.ExperimentalNativeApi
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.StateFlow
 import platform.Foundation.NSBundle
 import platform.UIKit.UIDevice
 import platform.UIKit.UIViewController
 
 /**
  * The app's Compose root, embedded by the SwiftUI host (src/platform/ios). The iOS
- * counterpart of `MainActivity.onCreate/setContent`.
+ * counterpart of `MainActivity.onCreate/setContent`: it builds the models and the [AppHost],
+ * then hands both to the shared [App].
  */
 @OptIn(ExperimentalNativeApi::class)
 fun MainViewController(): UIViewController {
@@ -77,8 +41,9 @@ fun MainViewController(): UIViewController {
     val authModel = IosAuthModel(scope)
     val feedModel = IosFeedModel(scope)
     configureImageLoader(feedModel.tokenStorage)
+    val host = IosAppHost(authModel)
     return ComposeUIViewController {
-        IosApp(authModel, feedModel)
+        App(host, feedModel.models)
     }
 }
 
@@ -125,182 +90,44 @@ private fun configureImageLoader(tokenStorage: KeyValueTokenStorage) {
 
 private val CACHE_TTL = 30.seconds
 
+/**
+ * The iOS side of the shared app root. The notification delegate owns the deep link (see
+ * `AppSetup.kt`); sync is the foreground sync plus opportunistic `BGAppRefreshTask`.
+ */
 @OptIn(ExperimentalNativeApi::class)
-@Composable
-private fun IosApp(authModel: IosAuthModel, feedModel: IosFeedModel) {
-    // Hoisted above the theme so the Settings screen's override applies instantly,
-    // app-wide; null until the store loads, rendering the SYSTEM default in the gap
-    // (same reasoning as MainActivity).
-    val themeStore = remember {
-        KeyValueThemeSettingsStore(NsUserDefaultsKeyValueStore(THEME_SETTINGS_STORE_NAME))
+private class IosAppHost(private val authModel: IosAuthModel) : AppHost {
+
+    override val auth get() = authModel.auth
+
+    override val isDebugBuild: Boolean = Platform.isDebugBinary
+
+    override val deviceInfo: String = deviceContext()
+
+    override val deepLink: StateFlow<DeepLink?> = notificationDeepLink
+
+    override fun consumeDeepLink() {
+        notificationDeepLink.value = null
     }
-    var themeMode by remember { mutableStateOf<ThemeMode?>(null) }
-    LaunchedEffect(Unit) { if (themeMode == null) themeMode = themeStore.load().mode }
-    val themeScope = rememberCoroutineScope()
 
-    FiberSocialTheme(mode = themeMode ?: ThemeMode.SYSTEM) {
-        val authState by authModel.auth.state.collectAsState()
-        var showWebView by remember { mutableStateOf(false) }
+    override fun buildAuthUrl(): String = authModel.buildAuthUrl()
 
-        // Terms-of-use gate (issue #408, Apple Guideline 1.2) — same shape as MainActivity.
-        // Since issue #424 it also gates an authenticated user whose acceptance is wiped
-        // (the iOS uninstall/reinstall case: the Keychain token survives, the
-        // NSUserDefaults acceptance doesn't) or stale. null while loading; the null-hold
-        // branch below keeps EVERYTHING back for that gap.
-        val termsStore = remember {
-            KeyValueTermsAcceptanceStore(NsUserDefaultsKeyValueStore(TERMS_ACCEPTANCE_STORE_NAME))
-        }
-        var termsAcceptance by remember { mutableStateOf<TermsAcceptance?>(null) }
-        LaunchedEffect(Unit) {
-            if (termsAcceptance == null) {
-                // Fail CLOSED: an unreadable store gates rather than leaving the hold
-                // branch below blank forever — same as MainActivity.
-                termsAcceptance = runCatching { termsStore.load() }.getOrElse { TermsAcceptance() }
-            }
-        }
-        val termsScope = rememberCoroutineScope()
+    override fun handleAuthCode(code: String, state: String?, sessionCookie: String) =
+        authModel.handleAuthCode(code, state, sessionCookie)
 
-        // Branch order is load-bearing (issue #424) — same reasoning as MainActivity:
-        // 1. While the acceptance store is still loading (null), hold everything — a
-        //    brief blank frame. Rendering the normal branches in that gap showed feed
-        //    content, fired its network load, and popped the notification-permission
-        //    prompt for the first frames of a launch that then turned out to need the
-        //    gate (the exact reinstall cohort this fix exists for) — content before
-        //    agreement, the exact thing Guideline 1.2 forbids.
-        // 2. The gate outranks showWebView: agreeing leaves showWebView untouched, so a
-        //    login WebView pending behind the gate opens right after.
-        // 3. The Error-retry path (issue #149) is unaffected: shouldShowTermsGate
-        //    deliberately never gates AuthState.Error.
-        if (termsAcceptance == null) {
-            Box(Modifier.fillMaxSize())
-        } else if (shouldShowTermsGate(authState, termsAcceptance)) {
-            val uriHandler = LocalUriHandler.current
-            TermsGateScreen(
-                onOpenFullTerms = {
-                    uriHandler.openUri("https://torrey1028.github.io/FiberSocial/terms-of-use.html")
-                },
-                onAgree = {
-                    val updated = TermsAcceptance(version = CURRENT_TERMS_VERSION)
-                    termsAcceptance = updated
-                    termsScope.launch { termsStore.save(updated) }
-                },
-            )
-        } else if (showWebView) {
-            WebViewLoginScreen(
-                // A supplier, not a pre-built URL: the WebView mints a fresh authorize
-                // URL when the server derails the flow (stale challenge) and it needs
-                // to restart — same as MainActivity.
-                buildAuthUrl = { authModel.buildAuthUrl() },
-                onAuthComplete = { code, state, cookie ->
-                    showWebView = false
-                    authModel.handleAuthCode(code, state, cookie)
-                },
-                // Leave the web view and report it, rather than sitting on a dead
-                // authorize page (issue #394) — same routing as MainActivity.
-                onAuthError = { message ->
-                    showWebView = false
-                    authModel.auth.failLogin(message)
-                },
-                onBack = { showWebView = false },
-            )
-        } else {
-            when (authState) {
-                is AuthState.Unauthenticated ->
-                    LoginScreen(onLoginClick = { showWebView = true })
-                is AuthState.Error ->
-                    LoginScreen(
-                        errorMessage = (authState as AuthState.Error).message,
-                        onLoginClick = { showWebView = true },
-                    )
-                AuthState.Loading ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                is AuthState.Authenticated -> {
-                    val notificationSettingsStore = remember {
-                        KeyValueNotificationSettingsStore(
-                            NsUserDefaultsKeyValueStore(NOTIFICATION_SETTINGS_STORE_NAME),
-                        )
-                    }
-                    val mutedTopicsStore = remember {
-                        KeyValueMutedTopicsStore(
-                            NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME),
-                        )
-                    }
-                    // Per-group notification subscriptions (issue #510). One shared
-                    // instance for the whole tree — see MainActivity's twin for why.
-                    val subscribedGroupsStore = remember {
-                        KeyValueSubscribedGroupsStore(
-                            NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME),
-                        )
-                    }
-                    // Local blocked-users list (issue #410): the one instance of the model,
-                    // see MainActivity's twin.
-                    val blockedUsersStore = feedModel.blockedUsersStore
-                    // Last viewed feed destination (issue #381): FeedScreen reads and
-                    // writes the Messages leg; IosModels wraps the same defaults
-                    // namespace for the group / My Posts legs.
-                    val lastDestinationStore = remember {
-                        KeyValueLastDestinationStore(
-                            NsUserDefaultsKeyValueStore(LAST_DESTINATION_STORE_NAME),
-                        )
-                    }
-                    LaunchedEffect(Unit) {
-                        feedModel.load()
-                        // Same point in the flow where Android prompts (MainActivity
-                        // requests POST_NOTIFICATIONS at launch).
-                        IosEventNotifier().requestAuthorization()
-                    }
-                    LaunchedEffect(blockedUsersStore) { blockedUsersStore.load() }
-                    LaunchedEffect(subscribedGroupsStore) { subscribedGroupsStore.load() }
-                    // On session expiry: show WebView login before clearing auth so
-                    // there's no LoginScreen flash (same as MainActivity).
-                    LaunchedEffect(feedModel) {
-                        feedModel.sessionExpired.collect {
-                            // The same reset as an explicit logout: nothing of this
-                            // account may survive re-login into another one.
-                            feedModel.sessionEnd.onSessionExpired(
-                                showLogin = { showWebView = true },
-                                logout = { authModel.auth.logout() },
-                            )
-                        }
-                    }
-                    val pendingDeepLink by deepLink.collectAsState()
-                    // Project links tapped in post content open the in-app project page
-                    // (issue #103); tapping a username opens the profile (issue #194).
-                    CompositionLocalProvider(
-                        LocalProjectLinkOpener provides { link -> feedModel.projectPage.open(link) },
-                        LocalProfileOpener provides { username -> feedModel.userProfile.open(username) },
-                    ) {
-                        FeedScreen(
-                            viewModel = feedModel,
-                            // Reset first: the models outlive the session, and a
-                            // different account logging in next must not see this
-                            // one's data.
-                            onLogout = { feedModel.sessionEnd.onExplicitLogout { authModel.auth.logout() } },
-                            deepLink = pendingDeepLink,
-                            onDeepLinkConsumed = { deepLink.value = null },
-                            themeMode = themeMode,
-                            onThemeModeSelected = { mode ->
-                                themeMode = mode
-                                themeScope.launch { themeStore.save(ThemeSettings(mode = mode)) }
-                            },
-                            notificationSettingsStore = notificationSettingsStore,
-                            mutedTopicsStore = mutedTopicsStore,
-                            subscribedGroupsStore = subscribedGroupsStore,
-                            blockedUsersStore = blockedUsersStore,
-                            lastDestinationStore = lastDestinationStore,
-                            // A cadence change re-baselines the next background-refresh
-                            // request (iOS treats it as a floor, not a schedule).
-                            onPollCadenceChanged = { EventSync.scheduleBackgroundRefresh(it) },
-                            debugPanelEnabled = Platform.isDebugBinary,
-                            onRunEventSync = { EventSync.runOnce() },
-                            deviceInfo = deviceContext(),
-                        )
-                    }
-                }
-            }
-        }
+    // iOS has no periodic job to start. It asks for the notification permission here, after the
+    // login, where Android asks at launch.
+    override suspend fun onAuthenticated(pollCadence: PollCadence) {
+        IosEventNotifier().requestAuthorization()
+    }
+
+    // A cadence change re-baselines the next background-refresh request (iOS treats it as a
+    // floor, not a schedule).
+    override fun onPollCadenceChanged(pollCadence: PollCadence) {
+        EventSync.scheduleBackgroundRefresh(pollCadence)
+    }
+
+    override fun runEventSync() {
+        EventSync.runOnce()
     }
 }
 
