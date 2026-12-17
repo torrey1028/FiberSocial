@@ -90,7 +90,7 @@ Ravelry sort params are **ascending by default. A trailing `_` reverses to desce
 - `sort=created_` = NEWEST first ← what "most recent" UX almost always wants.
 - Same for `name` (A→Z) vs `name_` (Z→A).
 
-Confirmed live in `getProjects()`: `url.parameters.append("sort", "created_")`. When you add any sorted list, decide the direction explicitly and append the `_` if you want descending. (See also the reference_ravelry_sort_convention memory note.)
+Confirmed live in `ProjectsApi.getProjects()` (`projects/ProjectsApi.kt`): `append("sort", "created_")`. When you add any sorted list, decide the direction explicitly and append the `_` if you want descending. (See also the reference_ravelry_sort_convention memory note.)
 
 **THE INVERSION: check what the sort FIELD measures before appending `_`.** The
 ascending-default rule is consistent, but some endpoints sort on a "time since X" field

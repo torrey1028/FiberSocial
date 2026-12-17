@@ -5,12 +5,9 @@ import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
-import com.myhobbyislearning.fibersocial.debug.AppLog
-import com.myhobbyislearning.fibersocial.debug.describeException
 import com.myhobbyislearning.fibersocial.net.RAVELRY_WWW_URL
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
-import com.myhobbyislearning.fibersocial.net.lenientJson
 import com.myhobbyislearning.fibersocial.net.resolveFormAction
 import com.myhobbyislearning.fibersocial.events.EventAttendee
 import com.myhobbyislearning.fibersocial.events.EventsApi
@@ -49,30 +46,11 @@ import com.myhobbyislearning.fibersocial.projects.ProjectDetail
 import com.myhobbyislearning.fibersocial.projects.ProjectPhoto
 import com.myhobbyislearning.fibersocial.projects.ProjectSummary
 import com.myhobbyislearning.fibersocial.projects.ProjectsApi
+import com.myhobbyislearning.fibersocial.upload.UploadApi
 import io.ktor.client.HttpClient
-import io.ktor.client.request.forms.MultiPartFormDataContent
-import io.ktor.client.request.forms.formData
-import io.ktor.client.request.get
-import io.ktor.client.request.header
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.request
-import io.ktor.http.Headers
-import io.ktor.http.HttpHeaders
-import io.ktor.http.Parameters
-import io.ktor.http.isSuccess
 import io.ktor.http.parameters
-import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 
-private const val BASE_URL = "https://api.ravelry.com"
 private const val WWW_URL = RAVELRY_WWW_URL
 
 /**
@@ -154,6 +132,9 @@ class RavelryApiClient(
 
     /** The projects domain (project list, detail, photos, comments, pattern info). */
     private val projects = ProjectsApi(json)
+
+    /** The upload domain (image upload and attachment creation). */
+    private val upload = UploadApi(json, httpClient)
 
     /** The events domain (group page and activity scrape, event detail, RSVP, creation). */
     private val events = EventsApi(json, web)
@@ -904,6 +885,7 @@ class RavelryApiClient(
 
     /**
      * Returns the comments on one of [username]'s projects, oldest first.
+     * Returns at most 100 comments (first page only).
      *
      * @param username Ravelry username who owns the project.
      * @param projectId Ravelry project ID.
@@ -948,10 +930,6 @@ class RavelryApiClient(
      * Uploads an image and converts it into an attachment that can be referenced from a
      * forum post body (or any other markdown field).
      *
-     * Ravelry's documented three-step flow: `upload/request_token` issues a one-time
-     * token, `upload/image` takes the multipart file data, and `extras/create_attachment`
-     * turns the uploaded image into a hosted attachment.
-     *
      * @param fileName Display name of the picked file, sent as the multipart filename.
      * @param contentType MIME type of the image (Ravelry accepts PNG, JPEG and HEIF/HEIC).
      * @param bytes Raw image data; a single upload POST is capped at 50 MB by Ravelry.
@@ -959,94 +937,8 @@ class RavelryApiClient(
      * @throws ForbiddenException if the account has no Ravelry Extras subscription —
      *   attachment hosting is an Extras feature, per the `extras/create_attachment` docs.
      */
-    suspend fun uploadForumImage(fileName: String, contentType: String, bytes: ByteArray): String {
-        val tokenRaw = try {
-            json.post("/upload/request_token.json")
-        } catch (e: ForbiddenException) {
-            // Only create_attachment's 403 means "no Extras subscription" (which callers
-            // map to an upsell message); a 403 here is some other authorization problem
-            // and must not masquerade as one.
-            error("Ravelry denied the upload token request (HTTP 403).")
-        }
-        val uploadToken = runCatching { lenientJson.decodeFromString<UploadTokenResponse>(tokenRaw).uploadToken }
-            .getOrElse {
-                // the JSON transport throws HttpException for non-2xx statuses, so this is
-                // a 2xx body of the wrong shape; the raw SerializationException text must
-                // not reach the composer.
-                //
-                // tokenRaw is a raw upload_token response body — never log it directly
-                // (issue #395's sweep for credential-shaped values in logs). A decode
-                // failure here is usually an HTML error page or a differently-shaped JSON
-                // error, but "usually" isn't a guarantee the real token isn't present under
-                // an unexpected key, so this stays to shape/length diagnostics only.
-                val looksLikeHtml = tokenRaw.trimStart().startsWith("<")
-                AppLog.d(
-                    "uploadForumImage unexpected token response " +
-                        "(${tokenRaw.length} chars, looks like ${if (looksLikeHtml) "HTML" else "JSON/other"})",
-                )
-                error("Unexpected Ravelry response requesting an upload token.")
-            }
-
-        // Deliberately NOT via the JSON transport: the docs state upload/image takes no
-        // OAuth headers — the one-time upload_token alone authorizes it — so a 401/403
-        // here can't be fixed by a token refresh and must not be treated as one.
-        val uploadResponse = httpClient.post("$BASE_URL/upload/image.json") {
-            setBody(
-                MultiPartFormDataContent(
-                    formData {
-                        append("upload_token", uploadToken)
-                        append(
-                            "file0",
-                            bytes,
-                            Headers.build {
-                                append(HttpHeaders.ContentType, contentType)
-                                // Stripped rather than escaped: a quote or backslash inside a
-                                // filename would terminate/escape the header parameter early,
-                                // and control characters (CR/LF from a hostile provider's
-                                // DISPLAY_NAME) make Ktor's header validation throw.
-                                val safeName = fileName.filter { it.code >= 0x20 && it != '"' && it != '\\' }
-                                append(HttpHeaders.ContentDisposition, "filename=\"$safeName\"")
-                            },
-                        )
-                    },
-                ),
-            )
-        }
-        if (!uploadResponse.status.isSuccess()) {
-            error("Image upload failed: HTTP ${uploadResponse.status.value}")
-        }
-        val imageId = parseUploadedImageId(uploadResponse.bodyAsText())
-
-        val attachmentRaw = json.post("/extras/create_attachment.json", form = Parameters.build { append("image_id", imageId.toString()) })
-        return runCatching { lenientJson.decodeFromString<AttachmentResponse>(attachmentRaw).imagePath }
-            .getOrElse {
-                AppLog.d("uploadForumImage unexpected attachment response (${attachmentRaw.length} chars)")
-                error("Unexpected Ravelry response creating the attachment.")
-            }
-    }
-
-    /**
-     * Extracts `file0`'s `image_id` from an `upload/image` response. The docs' prose says
-     * the result is keyed by file parameter (`{"uploads": {"file0": {"image_id": 16}}}`)
-     * while their example wraps each key in an array element
-     * (`{"uploads": [{"file0": {"image_id": 16}}]}`) — accept both shapes.
-     */
-    private fun parseUploadedImageId(raw: String): Long {
-        val uploads = runCatching { lenientJson.parseToJsonElement(raw).jsonObject["uploads"] }.getOrNull()
-        val entry = when (uploads) {
-            is JsonObject -> uploads["file0"]
-            is JsonArray -> uploads.filterIsInstance<JsonObject>().firstNotNullOfOrNull { it["file0"] }
-            else -> null
-        }
-        return (entry as? JsonObject)?.get("image_id")?.jsonPrimitive?.longOrNull
-            ?: run {
-                AppLog.d("uploadForumImage unexpected upload response (${raw.length} chars)")
-                error("Unexpected Ravelry response — the image may not have uploaded.")
-            }
-    }
-
-    @Serializable private data class UploadTokenResponse(@SerialName("upload_token") val uploadToken: String)
-    @Serializable private data class AttachmentResponse(@SerialName("image_path") val imagePath: String)
+    suspend fun uploadForumImage(fileName: String, contentType: String, bytes: ByteArray): String =
+        upload.uploadForumImage(fileName, contentType, bytes)
 }
 
 /**

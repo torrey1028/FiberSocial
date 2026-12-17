@@ -37,7 +37,7 @@ cd "$(git rev-parse --show-toplevel)"
 git diff origin/main...HEAD | grep -nE 'append\("sort"'
 ```
 
-Flag any new/changed `append("sort", "created")` (or any sort where the UX wants newest/most-recent first but the value lacks the trailing `_`). Canonical correct example lives in `RavelryApiClient.getProjects()` → `append("sort", "created_")`. See the `add-ravelry-endpoint` skill.
+Flag any new/changed `append("sort", "created")` (or any sort where the UX wants newest/most-recent first but the value lacks the trailing `_`). Canonical correct example lives in `ProjectsApi.getProjects()` → `append("sort", "created_")`. See the `add-ravelry-endpoint` skill.
 
 ### (c) Free-text body sent as a query param instead of a form body
 Message / reply / topic bodies must go in the request body as `FormDataContent(Parameters.build { append("body", body) })` — NOT `url.parameters.append("body", …)` (URL-length + it leaks the text into request logs).

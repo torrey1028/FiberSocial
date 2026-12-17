@@ -118,7 +118,7 @@ Optional fields are appended conditionally: `summary?.takeIf { it.isNotBlank() }
 **TRAP: Ravelry sort params are ASCENDING by default; append `_` to reverse.**
 `created` = oldest first (buries recent items); `created_` = newest first; `name_` = Z→A.
 "Newest first" (the usual UX) *requires* the trailing underscore. Confirmed:
-`getProjects()` does `url.parameters.append("sort", "created_")`.
+`ProjectsApi.getProjects()` does `append("sort", "created_")` (in `projects/ProjectsApi.kt`).
 
 ### Pagination — the ...Page struct
 
