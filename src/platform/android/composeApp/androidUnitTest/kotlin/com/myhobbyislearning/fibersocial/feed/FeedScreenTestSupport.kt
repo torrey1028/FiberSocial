@@ -66,6 +66,7 @@ class FakeFeedScreenModel(api: RavelryApiClient, scope: CoroutineScope) : FeedSc
     override val eventDetail = EventDetailViewModel(api, scope)
     override val newEvent = NewEventViewModel(api, scope)
     override val messages = MessagesViewModel(api, scope)
+    override val persistenceScope: CoroutineScope = scope
 
     override fun attachNewTopicImage(uri: String) = Unit
     override fun attachReplyImage(uri: String) = Unit
