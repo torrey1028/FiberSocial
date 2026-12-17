@@ -21,11 +21,20 @@ import com.myhobbyislearning.fibersocial.notifications.ScheduledReminder
 import com.myhobbyislearning.fibersocial.settings.CURRENT_TERMS_VERSION
 import com.myhobbyislearning.fibersocial.settings.TermsAcceptance
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
+import com.myhobbyislearning.fibersocial.storage.StoreNames
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.onAllNodesWithText
+import com.myhobbyislearning.fibersocial.auth.AuthState
+import com.myhobbyislearning.fibersocial.feed.awaitNoText
+import com.myhobbyislearning.fibersocial.feed.awaitState
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondOk
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -90,21 +99,48 @@ class AppTest {
         override fun runEventSync() {}
     }
 
-    private class Fixture(val host: FakeHost, val models: FeedScreenModels, val stores: AppStores)
+    /** A store that counts its reads and, when [gate] is set, holds each read until it opens. */
+    private class ProbeStore(private val gate: CompletableDeferred<Unit>?) : KeyValueStore {
+        private val inner = MemoryStore()
+        var reads = 0
+        override suspend fun getString(key: String): String? {
+            reads++
+            gate?.await()
+            return inner.getString(key)
+        }
+        override suspend fun putString(key: String, value: String) = inner.putString(key, value)
+        override suspend fun remove(key: String) = inner.remove(key)
+    }
 
-    private fun fixture(loggedIn: Boolean, termsVersion: Int?): Fixture {
+    private class Fixture(
+        val host: FakeHost,
+        val models: FeedScreenModels,
+        val stores: AppStores,
+        val probes: Map<String, ProbeStore>,
+    )
+
+    private fun fixture(
+        loggedIn: Boolean,
+        termsVersion: Int?,
+        termsGate: CompletableDeferred<Unit>? = null,
+        sessionExpired: () -> Boolean = { false },
+    ): Fixture {
         val token = AuthToken("token", "refresh", Long.MAX_VALUE, "sess=1")
         val tokens = MemoryTokens(if (loggedIn) token else null)
         val authRepository = AuthRepository(
             RavelryOAuthClient(HttpClient(MockEngine { respondOk() }), "id", "secret"),
             tokens,
         )
-        val memory = mutableMapOf<String, KeyValueStore>()
-        val stores = AppStores { name -> memory.getOrPut(name) { MemoryStore() } }
+        val probes = mutableMapOf<String, ProbeStore>()
+        val stores = AppStores { name ->
+            probes.getOrPut(name) {
+                ProbeStore(if (name == StoreNames.TERMS_ACCEPTANCE) termsGate else null)
+            }
+        }
         if (termsVersion != null) {
             runBlocking { stores.newTermsAcceptance().save(TermsAcceptance(version = termsVersion)) }
         }
-        val api = navTestApiClient()
+        val api = navTestApiClient(sessionExpired = sessionExpired)
         val models = FeedScreenModels(
             apiClient = api,
             repository = FeedRepository(api),
@@ -117,13 +153,13 @@ class AppTest {
             onAttendanceChanged = {},
         )
         val auth = AuthViewModel(authRepository, scope).also { it.checkStoredAuth() }
-        return Fixture(FakeHost(auth), models, stores)
+        return Fixture(FakeHost(auth), models, stores, probes)
     }
 
     @Test
     fun `a first launch shows the terms gate and then the login screen`() {
         val f = fixture(loggedIn = false, termsVersion = null)
-        compose.setContent { App(f.host, f.models, f.stores) }
+        compose.setContent { App(f.host, f.models) }
 
         compose.awaitText("Before you continue")
         compose.onNodeWithText("Agree and continue").performClick()
@@ -135,7 +171,7 @@ class AppTest {
     @Test
     fun `accepted terms and no session show the login screen`() {
         val f = fixture(loggedIn = false, termsVersion = CURRENT_TERMS_VERSION)
-        compose.setContent { App(f.host, f.models, f.stores) }
+        compose.setContent { App(f.host, f.models) }
 
         compose.awaitText("Log in with Ravelry")
     }
@@ -143,7 +179,7 @@ class AppTest {
     @Test
     fun `a logged in user with accepted terms sees the feed and the host is told`() {
         val f = fixture(loggedIn = true, termsVersion = CURRENT_TERMS_VERSION)
-        compose.setContent { App(f.host, f.models, f.stores) }
+        compose.setContent { App(f.host, f.models) }
 
         compose.awaitText("Topic 100")
         compose.awaitDescription("Select group")
@@ -153,9 +189,75 @@ class AppTest {
     @Test
     fun `a logged in user with stale terms sees the gate instead of the feed`() {
         val f = fixture(loggedIn = true, termsVersion = 0)
-        compose.setContent { App(f.host, f.models, f.stores) }
+        compose.setContent { App(f.host, f.models) }
 
         compose.awaitText("Before you continue")
         assertTrue(f.host.authenticatedCadence == null)
+    }
+
+    @Test
+    fun `nothing shows while the terms store is still loading`() {
+        val gate = CompletableDeferred<Unit>()
+        val f = fixture(loggedIn = true, termsVersion = CURRENT_TERMS_VERSION, termsGate = gate)
+        compose.setContent { App(f.host, f.models) }
+
+        // The session is known and the effects have run, but the terms read is held.
+        compose.awaitState { f.host.auth.state.value is AuthState.Authenticated }
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Topic 100").assertCountEquals(0)
+        compose.onAllNodesWithText("Log in with Ravelry").assertCountEquals(0)
+        compose.onAllNodesWithText("Before you continue").assertCountEquals(0)
+        assertTrue(f.host.authenticatedCadence == null)
+
+        gate.complete(Unit)
+        compose.awaitText("Topic 100")
+        compose.waitUntil(5_000) { f.host.authenticatedCadence != null }
+    }
+
+    @Test
+    fun `the login web view takes the place of the login screen`() {
+        val f = fixture(loggedIn = false, termsVersion = CURRENT_TERMS_VERSION)
+        compose.setContent { App(f.host, f.models) }
+
+        compose.awaitText("Log in with Ravelry")
+        compose.onNodeWithText("Log in with Ravelry").performClick()
+
+        compose.awaitNoText("Log in with Ravelry")
+    }
+
+    @Test
+    fun `an expired session on the feed opens the login web view and logs out`() {
+        var expired = false
+        val f = fixture(loggedIn = true, termsVersion = CURRENT_TERMS_VERSION, sessionExpired = { expired })
+        compose.setContent { App(f.host, f.models) }
+        compose.awaitText("Topic 100")
+
+        expired = true
+        f.models.feed.load()
+
+        compose.awaitState { f.host.auth.state.value is AuthState.Unauthenticated }
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Topic 100").assertCountEquals(0)
+        // The web view, not the login screen, takes over.
+        compose.onAllNodesWithText("Log in with Ravelry").assertCountEquals(0)
+    }
+
+    @Test
+    fun `theme and terms survive a recreation without a second read`() {
+        val f = fixture(loggedIn = false, termsVersion = CURRENT_TERMS_VERSION)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { App(f.host, f.models) }
+        compose.awaitText("Log in with Ravelry")
+        val theme = f.probes.getValue(StoreNames.THEME_SETTINGS)
+        val terms = f.probes.getValue(StoreNames.TERMS_ACCEPTANCE)
+        compose.awaitState { theme.reads == 1 }
+        val termsReads = terms.reads
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.awaitText("Log in with Ravelry")
+        compose.waitForIdle()
+        assertEquals(1, theme.reads)
+        assertEquals(termsReads, terms.reads)
     }
 }

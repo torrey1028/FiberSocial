@@ -41,12 +41,12 @@ private val ThemeModeSaver = Saver<ThemeMode?, String>(
 /**
  * The root of the app on both platforms: theme, terms gate, login, session expiry and the feed.
  * The platform supplies only what differs through [host]. Its view models come in [models].
- *
- * @param stores Where the app keeps its settings. Use the instance that [models] was built from,
- *   so every part of the tree sees the same data.
+ * The settings stores come from [FeedScreenModels.stores], so every part of the tree sees the
+ * same data.
  */
 @Composable
-fun App(host: AppHost, models: FeedScreenModels, stores: AppStores = models.stores) {
+fun App(host: AppHost, models: FeedScreenModels) {
+    val stores = models.stores
     // Hoisted above the theme so the Settings screen's override applies instantly, app-wide.
     // null until the store loads; rendering the SYSTEM default in that gap matches the launch
     // window theme, so SYSTEM and matching users see no flash.
