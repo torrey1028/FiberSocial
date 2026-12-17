@@ -28,6 +28,8 @@ import com.myhobbyislearning.fibersocial.auth.ravelryAccountDeletionUrl
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugPanel
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
+import com.myhobbyislearning.fibersocial.events.EventDetailState
+import com.myhobbyislearning.fibersocial.events.NewEventState
 import com.myhobbyislearning.fibersocial.feed.routes.AboutRoute
 import com.myhobbyislearning.fibersocial.feed.routes.BlockedUsersRoute
 import com.myhobbyislearning.fibersocial.feed.routes.DeleteAccountRoute
@@ -227,6 +229,28 @@ fun FeedScreen(
     // their own) and are layered against this stack by Screen.layer. The Messages tab flag
     // above is a drawer destination of the home, not a pushed screen, so it stays a flag.
     val stack = rememberScreenStack()
+    // Process death restores the stack but not the view models: a restored Topic,
+    // EventDetail or NewEvent meets a fresh model in Loading with no load behind it, and
+    // a restored ReplyMessage meets a closed thread. The stack is read once, at first
+    // composition: a normal open starts empty, so it never loads here (the click handler
+    // loads), and a rotation finds its models already loaded, so the guards skip it.
+    val restoredScreens = remember { stack.entries }
+    LaunchedEffect(Unit) {
+        restoredScreens.filterIsInstance<Screen.Topic>().lastOrNull()?.let {
+            if (viewModel.topicDetail.state.value is TopicDetailState.Loading) viewModel.topicDetail.load(it.item.id)
+        }
+        restoredScreens.filterIsInstance<Screen.EventDetail>().lastOrNull()?.let {
+            if (viewModel.eventDetail.state.value is EventDetailState.Loading) viewModel.eventDetail.load(it.permalink)
+        }
+        restoredScreens.filterIsInstance<Screen.NewEvent>().lastOrNull()?.let {
+            if (viewModel.newEvent.state.value is NewEventState.Loading) viewModel.newEvent.loadForm(it.group.id)
+        }
+        // The thread the reply belongs to is gone and cannot be shown again from the root
+        // id alone, so the reply screen is dropped and the user lands on the Messages list.
+        if (viewModel.messages.openThread.value == null) {
+            stack.removeAll { it is Screen.ReplyMessage }
+        }
+    }
     // Declared here (not at the feed chrome below) so the Settings block above can open it (#207).
     var showDebugPanel by remember { mutableStateOf(false) }
     // Declared here (not inside the Settings block above) so it outlives that subtree (#343).
@@ -459,7 +483,9 @@ fun FeedScreen(
         viewModel.replyImage.reset()
         viewModel.projectPicker.dismiss()
         viewModel.topicDetail.load(topic.id)
-        stack.push(Screen.Topic(topic))
+        // Under any screen the user opened while the link waited, as before: Settings stays
+        // on top and the topic shows after Back.
+        stack.pushBelowHigher(Screen.Topic(topic))
     }
 
     // Phase 2 of an Event deep link whose group wasn't loaded when the tap arrived.
@@ -627,7 +653,11 @@ fun FeedScreen(
                 lockedRecipient = null,
                 onLeave = { stack.remove(topScreen) },
             )
-            else -> error("layer says $topScreen is below the overlays")
+            // Low-layer screens are drawn further down. Listing them keeps the `when`
+            // exhaustive: a new high-layer Screen without a branch is a compile error.
+            is Screen.Topic, Screen.GroupSearch, Screen.NewTopic, is Screen.EventDetail,
+            is Screen.NewEvent, is Screen.Events,
+            -> Unit
         }
         return
     }
@@ -675,8 +705,9 @@ fun FeedScreen(
                 initialGroup = loaded?.selectedGroup,
                 user = loaded?.user,
                 onClose = { stack.remove(Screen.NewTopic) },
-                // The form is replaced by the new topic, so Back from it lands on the feed.
-                onCreated = { item -> stack.replace(Screen.NewTopic, Screen.Topic(item)) },
+                // onClose has already removed the form, so this pushes the new topic and Back
+                // from it lands on the feed, as on main.
+                onCreated = { item -> stack.push(Screen.Topic(item)) },
             )
             return
         }

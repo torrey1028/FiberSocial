@@ -65,8 +65,9 @@ sealed interface Screen {
 }
 
 /**
- * The back stack of pushed [Screen]s over the feed home. Back pops the top screen; with the
- * stack empty, Back is the home's own business (see [backGoesToDefault]).
+ * The back stack of pushed [Screen]s over the feed home. Back removes the screen that
+ * closes, with [remove] (a close callback may fire after another push, so it is not a plain
+ * pop); with the stack empty, Back is the home's own business (see [backGoesToDefault]).
  *
  * Backed by one snapshot state value, so reads recompose and a recreation can save it with
  * [saver].
@@ -87,15 +88,20 @@ class ScreenStack(initial: List<Screen> = emptyList()) {
         if (screens.lastOrNull() != screen) screens = screens + screen
     }
 
-    /** Pops the top screen. */
-    fun pop() {
-        if (screens.isNotEmpty()) screens = screens.dropLast(1)
-    }
-
     /** Removes the last occurrence of [screen] wherever it sits: a close callback may fire after another push. */
     fun remove(screen: Screen) {
         val index = screens.lastIndexOf(screen)
         if (index >= 0) screens = screens.toMutableList().also { it.removeAt(index) }
+    }
+
+    /**
+     * Puts [screen] under the first screen that draws over it (a higher [Screen.layer]),
+     * or on top when there is none. A screen opened while a link waited keeps its place.
+     */
+    fun pushBelowHigher(screen: Screen) {
+        if (screen in screens) return
+        val index = screens.indexOfFirst { it.layer > screen.layer }
+        screens = if (index >= 0) screens.toMutableList().also { it.add(index, screen) } else screens + screen
     }
 
     /** Removes every screen that matches [predicate]. */
@@ -152,7 +158,11 @@ private fun encode(screen: Screen): List<Any?> = when (screen) {
     is Screen.Events -> listOf("events", encodeGroup(screen.group))
 }
 
-/** Null for an entry this build can't read, so one bad entry drops itself and not the whole stack. */
+/**
+ * Null for an entry this build can't read, so one bad entry drops itself and not the whole
+ * stack. An entry is unreadable only across a change of the saved format. Back then skips
+ * the dropped screen and lands on the one below it.
+ */
 @Suppress("UNCHECKED_CAST")
 private fun decode(saved: List<Any?>): Screen? = runCatching {
     when (saved[0] as String) {

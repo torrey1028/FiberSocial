@@ -85,9 +85,12 @@ fun navTestApiClient(
     myPostsGate: CompletableDeferred<Unit>? = null,
     // While it returns true, every forum request answers 401: an expired session.
     sessionExpired: () -> Boolean = { false },
+    // Gets "METHOD /path" of every request, so a test can count the loads a screen made.
+    requestLog: MutableList<String>? = null,
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
+        requestLog?.add("${request.method.value} $path")
         if (sessionExpired() && path.contains("/forums/")) {
             return@MockEngine respond(content = "{}", status = HttpStatusCode.Unauthorized)
         }
@@ -100,6 +103,10 @@ fun navTestApiClient(
         }
         val get = request.method == HttpMethod.Get
         val body = when {
+            // Keyed on method and path, never on arrival order.
+            request.method == HttpMethod.Post && path.endsWith("/topics/create.json") ->
+                """{"topic":{"id":200,"title":"Freshly posted","forum_posts_count":1,""" +
+                    """"created_by_user":{"username":"yarnie"}}}"""
             !get -> "{}"
             path.contains("/current_user") -> """{"user":{"id":42,"username":"yarnie"}}"""
             path.contains("memberships") ->

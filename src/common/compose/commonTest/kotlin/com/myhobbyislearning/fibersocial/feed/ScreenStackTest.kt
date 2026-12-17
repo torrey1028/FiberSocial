@@ -29,16 +29,25 @@ class ScreenStackTest {
     }
 
     @Test
-    fun `push then pop returns to the screen below`() {
-        val stack = ScreenStack()
-        stack.push(Screen.Settings)
-        stack.push(Screen.About)
+    fun `pushBelowHigher goes on top when no screen draws over it`() {
+        val stack = ScreenStack(listOf(Screen.GroupSearch))
+        stack.pushBelowHigher(Screen.Topic(item))
+        assertEquals(listOf(Screen.GroupSearch, Screen.Topic(item)), stack.entries)
+    }
+
+    @Test
+    fun `pushBelowHigher goes under a screen that draws over it`() {
+        val stack = ScreenStack(listOf(Screen.Settings, Screen.About))
+        stack.pushBelowHigher(Screen.Topic(item))
+        assertEquals(listOf(Screen.Topic(item), Screen.Settings, Screen.About), stack.entries)
         assertEquals(Screen.About, stack.top)
-        stack.pop()
-        assertEquals(Screen.Settings, stack.top)
-        stack.pop()
-        stack.pop()
-        assertNull(stack.top)
+    }
+
+    @Test
+    fun `pushBelowHigher ignores a screen already on the stack`() {
+        val stack = ScreenStack(listOf(Screen.Topic(item), Screen.Settings))
+        stack.pushBelowHigher(Screen.Topic(item))
+        assertEquals(listOf(Screen.Topic(item), Screen.Settings), stack.entries)
     }
 
     @Test

@@ -566,6 +566,28 @@ class FeedScreenDestinationNavTest {
         assertOnMyPostsFeed()
     }
 
+    // On main a parked topic link showed only under a screen the user opened meanwhile:
+    // Settings stayed on top and the topic showed after Back.
+    @Test
+    fun `a parked topic link keeps Settings on top and shows the topic after Back`() {
+        val gate = CompletableDeferred<Unit>()
+        start(myPostsGate = gate)
+        linkTo(DeepLink.Topic(100))
+        // The link is consumed and parked: My Posts has no content to look the id up in.
+        compose.waitUntil(timeoutMillis = 10_000) { compose.runOnIdle { deepLink == null } }
+        openSettings()
+        gate.complete(Unit)
+        compose.awaitState { model.topicDetail.state.value !is TopicDetailState.Loading }
+        // Settings is still what shows.
+        assertOnSettings()
+        back()
+        // The parked topic is under Settings.
+        assertPushed()
+        compose.awaitText("Topic 100")
+        back()
+        assertOnMyPostsFeed()
+    }
+
     @Test
     fun `a topic deep link over a profile opens the topic and closes the profile`() {
         start()
