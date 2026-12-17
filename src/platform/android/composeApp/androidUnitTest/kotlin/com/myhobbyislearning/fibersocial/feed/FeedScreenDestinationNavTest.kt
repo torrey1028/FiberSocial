@@ -20,6 +20,7 @@ import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.profile.UserProfileState
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
 import com.myhobbyislearning.fibersocial.projects.ProjectPageState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,8 +69,11 @@ class FeedScreenDestinationNavTest {
         scope.cancel()
     }
 
-    private fun start(debugPanelEnabled: Boolean = false) {
-        model = FakeFeedScreenModel(navTestApiClient(), scope)
+    private fun start(
+        debugPanelEnabled: Boolean = false,
+        myPostsGate: CompletableDeferred<Unit>? = null,
+    ) {
+        model = FakeFeedScreenModel(navTestApiClient(myPostsGate), scope)
         model.feed.load()
         restoration = StateRestorationTester(compose)
         restoration.setContent {
@@ -650,26 +654,22 @@ class FeedScreenDestinationNavTest {
     }
 
     @Test
-    fun `a parked topic link is dropped when an event link arrives before the load`() {
-        model = FakeFeedScreenModel(navTestApiClient(), scope)
-        restoration = StateRestorationTester(compose)
-        restoration.setContent {
-            FeedScreen(
-                viewModel = model,
-                onLogout = {},
-                deepLink = deepLink,
-                onDeepLinkConsumed = { deepLink = null },
-            )
-        }
-        // Nothing has been asked to load yet, so the topic link is parked.
+    fun `a parked topic link is dropped when an event link arrives`() {
+        // Hold My Posts so the topic stays parked: the feed is loaded, the topic link is
+        // consumed, but the resolver has no My Posts content to look the id up in yet.
+        val gate = CompletableDeferred<Unit>()
+        start(myPostsGate = gate)
         linkTo(DeepLink.Topic(100))
-        compose.waitForIdle()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.runOnIdle { deepLink == null } }
         linkTo(DeepLink.Event(permalink = "spring-meetup", groupId = 10))
-        compose.waitForIdle()
-        compose.runOnIdle { model.feed.load() }
         assertPushed()
         compose.awaitText("Event")
+        // Let the event group resolver run before anything else moves.
+        compose.waitForIdle()
+        gate.complete(Unit)
+        compose.waitForIdle()
         // The late topic must not cover the event: Back reaches the events list.
+        compose.awaitNoText("Topic 100")
         back()
         assertOnEventsList()
     }
@@ -825,7 +825,7 @@ class FeedScreenDestinationNavTest {
 
     // Pins a bug: see #633 (rotation loses navigation state).
     @Test
-    fun `recreation keeps a group preview over the layered topic`() {
+    fun `recreation loses the topic over a group preview`() {
         // The preview is a view model destination and the topic a plain remember, so after a
         // recreation the topic is gone and the preview is what shows.
         start()

@@ -24,6 +24,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.Json
 
@@ -80,9 +81,16 @@ class FakeFeedScreenModel(api: RavelryApiClient, scope: CoroutineScope) : FeedSc
  * "KAL Hub" (first, so it is the default group) and to the support group, which makes the
  * drawer offer "Send feedback". Any route not listed answers an empty JSON object.
  */
-fun navTestApiClient(): RavelryApiClient {
+fun navTestApiClient(myPostsGate: CompletableDeferred<Unit>? = null): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
+        // Holds the My Posts feed page until the test opens the gate. The group feed and the
+        // drawer's unread probe (same path, a larger page size) are not held.
+        if (path.contains("/forums/filtered_topics") &&
+            request.url.parameters["page_size"] == DEFAULT_FEED_PAGE_SIZE.toString()
+        ) {
+            myPostsGate?.await()
+        }
         val get = request.method == HttpMethod.Get
         val body = when {
             !get -> "{}"
