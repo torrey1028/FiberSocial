@@ -13,7 +13,7 @@ yarn-ball-with-needles monogram (brand purple `#7950f2`).
 
 ## Launcher icon
 
-Built as an adaptive icon (`res/mipmap-anydpi-v26/ic_launcher.xml`):
+Built as an adaptive icon (`res/mipmap-anydpi/ic_launcher.xml`):
 a lavender `#EEE9FF` background (`@color/ic_launcher_background`) behind the
 transparent logo foreground (`res/mipmap-*/ic_launcher_foreground.png`, the
 logo scaled to ~62 % of the 108 dp layer so it sits inside the mask safe zone).

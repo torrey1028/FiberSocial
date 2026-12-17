@@ -40,6 +40,10 @@ class AndroidAppConventionPlugin : Plugin<Project> {
                     // Fires as soon as Google publishes a new API level, so a warning would fail
                     // unrelated PRs on that day. Raising targetSdk is a manual decision (#613).
                     disable += "OldTargetApi"
+                    // Date-based: it compares targetSdk with Play's deadline and today's date. It
+                    // would fail unrelated PRs and tag builds the day Play's window opens. Raising
+                    // targetSdk stays a manual decision that the owner tracks (#613).
+                    disable += "ExpiringTargetSdkVersion"
                     // Lint cannot read Kotlin 2.4 metadata ("metadata is 2.4.0, expected version is
                     // 2.2.0"). It cannot resolve top-level functions from the stdlib or :common, so it
                     // flags correct `remember` blocks as returning Unit. Enable this check again after
