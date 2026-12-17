@@ -2,7 +2,7 @@ package com.myhobbyislearning.fibersocial.events
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import org.junit.Rule
