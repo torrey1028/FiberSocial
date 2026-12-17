@@ -39,15 +39,15 @@ import platform.Foundation.dateWithTimeIntervalSinceNow
 /**
  * iOS event-notification sync: the counterpart of Android's `EventSyncWorker`.
  *
- * One sync cycle scrapes, plans, persists, then applies the [SyncPlan] through
- * [IosEventNotifier]. Triggers:
+ * One sync cycle scrapes, plans, persists, then applies the [NotificationSyncPlan] through
+ * [IosSyncNotifier]. Triggers:
  * - every foreground activation (registered in AppSetup) — the primary path, since
  *   iOS background refresh is opportunistic;
  * - `BGAppRefreshTask` when the OS grants a background slot;
  * - RSVP changes and the debug panel's "Run sync now" (immediate).
  */
 @OptIn(ExperimentalForeignApi::class)
-object EventSync {
+object NotificationSync {
 
     const val REFRESH_TASK_IDENTIFIER = "com.myhobbyislearning.fibersocial.refresh"
 
@@ -77,12 +77,12 @@ object EventSync {
 
     /** One sync cycle; returns false on failure. Skips (successfully) when logged out. */
     private suspend fun syncNow(): Boolean {
-        AppLog.d("EventSync starting")
+        AppLog.d("NotificationSync starting")
         val httpClient = ravelryHttpClient()
         return try {
             val tokenStorage = KeyValueTokenStorage(KeychainKeyValueStore(AUTH_STORE_NAME))
             if (tokenStorage.load() == null) {
-                AppLog.d("EventSync skipping — not logged in")
+                AppLog.d("NotificationSync skipping — not logged in")
                 return true
             }
             val authRepository = ravelryAuthRepository(
@@ -92,7 +92,7 @@ object EventSync {
                 clientSecret = ravelryClientSecret(),
             )
             val apiClient = ravelryApiClient(httpClient, tokenStorage, authRepository)
-            val runner = EventSyncRunner(
+            val runner = NotificationSyncRunner(
                 apiClient,
                 KeyValueNotificationStateStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
                 KeyValueNotificationSettingsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_SETTINGS_STORE_NAME)),
@@ -108,25 +108,25 @@ object EventSync {
             throw e
         } catch (e: SessionExpiredException) {
             // Re-login needs the WebView; syncs resume after the user next signs in.
-            AppLog.d("EventSync skipping — session expired")
+            AppLog.d("NotificationSync skipping — session expired")
             true
         } catch (e: Exception) {
-            AppLog.error("EventSync failed", e)
+            AppLog.error("NotificationSync failed", e)
             false
         } finally {
             httpClient.close()
         }
     }
 
-    private fun apply(plan: SyncPlan) {
-        val notifier = IosEventNotifier()
+    private fun apply(plan: NotificationSyncPlan) {
+        val notifier = IosSyncNotifier()
         plan.newEventNotifications.forEach { notifier.showNewEvent(it) }
         plan.newReplyNotifications.forEach { notifier.showNewReplies(it) }
         // Messages is compile-time gated out of release builds (see FeatureFlags) — a
         // notification that deep-links to a hidden destination would be a dead end.
         //
         // Whole batch, not forEach: the messages notifier collapses several messages in one
-        // conversation into a single banner (see IosEventNotifier.showNewMessages).
+        // conversation into a single banner (see IosSyncNotifier.showNewMessages).
         if (FeatureFlags.messagesEnabled) notifier.showNewMessages(plan.newMessageNotifications)
         plan.newGroupPostsNotifications.forEach { notifier.showGroupPosts(it) }
         plan.remindersToCancel.forEach { notifier.cancelReminder(it) }

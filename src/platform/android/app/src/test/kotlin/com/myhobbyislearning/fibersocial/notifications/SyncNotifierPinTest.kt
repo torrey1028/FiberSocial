@@ -20,17 +20,17 @@ import kotlin.test.assertTrue
 /** Pins the channel table and the tap-intent wiring of every notification kind. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
-class EventNotifierPinTest {
+class SyncNotifierPinTest {
 
     private lateinit var app: Application
-    private lateinit var notifier: EventNotifier
+    private lateinit var notifier: SyncNotifier
     private lateinit var manager: NotificationManager
 
     @Before
     fun setUp() {
         app = RuntimeEnvironment.getApplication()
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
-        notifier = EventNotifier(app)
+        notifier = SyncNotifier(app)
         notifier.ensureChannels()
         manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     }

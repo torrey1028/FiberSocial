@@ -8,8 +8,8 @@ import com.myhobbyislearning.fibersocial.app.deepLink as notificationDeepLink
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
-import com.myhobbyislearning.fibersocial.notifications.EventSync
-import com.myhobbyislearning.fibersocial.notifications.IosEventNotifier
+import com.myhobbyislearning.fibersocial.notifications.NotificationSync
+import com.myhobbyislearning.fibersocial.notifications.IosSyncNotifier
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.darwin.Darwin
@@ -117,17 +117,17 @@ private class IosAppHost(private val authModel: IosAuthModel) : AppHost {
     // iOS has no periodic job to start. It asks for the notification permission here, after the
     // login, where Android asks at launch.
     override suspend fun onAuthenticated(pollCadence: PollCadence) {
-        IosEventNotifier().requestAuthorization()
+        IosSyncNotifier().requestAuthorization()
     }
 
     // A cadence change re-baselines the next background-refresh request (iOS treats it as a
     // floor, not a schedule).
     override fun onPollCadenceChanged(pollCadence: PollCadence) {
-        EventSync.scheduleBackgroundRefresh(pollCadence)
+        NotificationSync.scheduleBackgroundRefresh(pollCadence)
     }
 
     override fun runEventSync() {
-        EventSync.runOnce()
+        NotificationSync.runOnce()
     }
 }
 

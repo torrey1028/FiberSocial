@@ -32,7 +32,7 @@ import kotlinx.datetime.TimeZone
 
 /**
  * Periodic background sync for event, reply and group-posts notifications: scrapes the
- * user's groups and saved events, then applies the [EventSyncRunner]'s plan — posts
+ * user's groups and saved events, then applies the [NotificationSyncRunner]'s plan — posts
  * "new event", "new reply" and "new posts in a group" notifications and (re)schedules
  * reminder alarms.
  */
@@ -57,7 +57,7 @@ class EventSyncWorker(
                 clientSecret = BuildConfig.RAVELRY_CLIENT_SECRET,
             )
             val apiClient = ravelryApiClient(httpClient, tokenStorage, authRepository)
-            val runner = EventSyncRunner(
+            val runner = NotificationSyncRunner(
                 apiClient,
                 KeyValueNotificationStateStore(plainKeyValueStore(applicationContext, NOTIFICATION_STATE_PREFS_NAME)),
                 KeyValueNotificationSettingsStore(plainKeyValueStore(applicationContext, NOTIFICATION_SETTINGS_PREFS_NAME)),
@@ -87,8 +87,8 @@ class EventSyncWorker(
         }
     }
 
-    private fun apply(plan: SyncPlan) {
-        val notifier = EventNotifier(applicationContext).apply { ensureChannels() }
+    private fun apply(plan: NotificationSyncPlan) {
+        val notifier = SyncNotifier(applicationContext).apply { ensureChannels() }
         plan.newEventNotifications.forEach { notifier.showNewEvent(it) }
         notifier.showNewReplies(plan.newReplyNotifications)
         // Messages is compile-time gated out of release builds (see FeatureFlags) — a

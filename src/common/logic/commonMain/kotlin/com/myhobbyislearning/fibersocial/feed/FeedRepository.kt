@@ -92,7 +92,7 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
     // A group page fans out one getTopicDetail request per topic (up to ~25) with no cap,
     // so a single refresh on an image-heavy group could fire two dozen simultaneous
     // requests — rate-limit bait, and a burst of concurrent 401s races the token refresh.
-    // EventSyncRunner already caps its own fan-out at 4 for the same reason; mirrored here.
+    // NotificationSyncRunner already caps its own fan-out at 4 for the same reason; mirrored here.
     private val topicFetchConcurrency = Semaphore(4)
 
     /** @see RavelryApiClient.getCurrentUser */

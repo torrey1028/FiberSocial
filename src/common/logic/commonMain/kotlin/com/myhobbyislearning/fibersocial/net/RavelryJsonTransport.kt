@@ -223,7 +223,7 @@ internal class RavelryJsonTransport(
 
     private companion object {
         // Process-wide, not per-instance: the foreground UI and a background sync
-        // (EventSyncWorker/EventSync) each construct their OWN RavelryApiClient against
+        // (EventSyncWorker/NotificationSync) each construct their OWN RavelryApiClient against
         // the SAME underlying token storage — e.g. toggling event attendance in the
         // foreground UI deliberately spins up a concurrent background sync while the
         // foreground client is still in active use. A per-instance mutex only serializes

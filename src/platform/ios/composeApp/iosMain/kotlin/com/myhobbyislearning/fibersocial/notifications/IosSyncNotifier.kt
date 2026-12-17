@@ -66,7 +66,7 @@ const val NOTIFICATION_GROUP_ID_KEY = "group_id"
 
 /**
  * Posts the event notifications (reminders and new events) via `UNUserNotificationCenter` — the iOS
- * counterpart of Android's `EventNotifier` + `ReminderScheduler` in one: on iOS a
+ * counterpart of Android's `SyncNotifier` + `ReminderScheduler` in one: on iOS a
  * scheduled local notification IS the reminder, fired by the OS with no receiver or
  * boot-rescheduling machinery.
  *
@@ -79,7 +79,7 @@ const val NOTIFICATION_GROUP_ID_KEY = "group_id"
  * notification replacement keys on the identifier) — the event's two reminders can
  * both sit in Notification Center. Display copy comes from the shared helper.
  */
-class IosEventNotifier(
+class IosSyncNotifier(
     private val center: UNUserNotificationCenter = UNUserNotificationCenter.currentNotificationCenter(),
 ) {
 

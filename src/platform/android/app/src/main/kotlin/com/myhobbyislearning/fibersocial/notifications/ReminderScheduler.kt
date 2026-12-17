@@ -59,7 +59,7 @@ class ReminderScheduler(private val context: Context) {
             // Identity lives in the data URI, not just the requestCode hash:
             // Intent.filterEquals includes data, so two reminders whose Int hashes
             // collide still map to distinct PendingIntents (same hardening as the
-            // notification tap intents in EventNotifier).
+            // notification tap intents in SyncNotifier).
             data = Uri.parse(
                 "fibersocial://reminder/${reminder.eventPermalink}/${reminder.kind.name}/${reminder.fireAtEpochMs}",
             )

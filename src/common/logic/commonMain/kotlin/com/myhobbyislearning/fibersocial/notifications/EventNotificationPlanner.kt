@@ -48,12 +48,12 @@ data class SavedEventWithTime(
  * postponed after a reminder already fired, the reminder is re-armed for the new time
  * (the user hears "tomorrow" again — deliberate: the old fire no longer applies).
  */
-data class SyncPlan(
+data class NotificationSyncPlan(
     val newEventNotifications: List<NewEventNotification>,
     val remindersToSchedule: List<ScheduledReminder>,
     val remindersToCancel: List<ScheduledReminder>,
     val newState: NotificationState,
-    // Defaulted because EventNotificationPlanner plans events only; EventSyncRunner
+    // Defaulted because EventNotificationPlanner plans events only; NotificationSyncRunner
     // merges the My Posts leg ([MyPostsNotificationPlanner]), the messages leg
     // ([MessageNotificationPlanner]) and the group-posts leg
     // ([GroupPostsNotificationPlanner]) in afterwards.
@@ -65,7 +65,7 @@ data class SyncPlan(
     val failedLegs: Set<SyncLeg> = emptySet(),
 )
 
-/** The independent parts of one sync cycle, for [SyncPlan.failedLegs]. */
+/** The independent parts of one sync cycle, for [NotificationSyncPlan.failedLegs]. */
 enum class SyncLeg { SAVED_EVENTS, GROUP_EVENTS, MY_TOPICS, CURRENT_USER, MEMBERSHIPS, MESSAGES, GROUP_POSTS }
 
 /**
@@ -101,7 +101,7 @@ object EventNotificationPlanner {
         saved: List<SavedEventWithTime>,
         now: Instant,
         timeZone: TimeZone,
-    ): SyncPlan {
+    ): NotificationSyncPlan {
         val known = state?.knownEvents ?: emptyMap()
         val nowMs = now.toEpochMilliseconds()
 
@@ -144,7 +144,7 @@ object EventNotificationPlanner {
             it.identity !in desiredIdentities && it.fireAtEpochMs > nowMs
         }
 
-        return SyncPlan(
+        return NotificationSyncPlan(
             newEventNotifications = newEventNotifications,
             remindersToSchedule = toSchedule,
             remindersToCancel = toCancel,

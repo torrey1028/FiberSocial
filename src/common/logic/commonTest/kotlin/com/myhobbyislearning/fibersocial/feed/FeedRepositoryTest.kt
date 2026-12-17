@@ -64,7 +64,7 @@ class FeedRepositoryTest {
         // Issue #258: a group page fans out one getTopicDetail request per topic with no
         // cap, so an image-heavy group with many topics fired a burst of simultaneous
         // requests — rate-limit bait, and a burst of concurrent 401s races the token
-        // refresh. EventSyncRunner already caps its own fan-out at 4 for the same reason.
+        // refresh. NotificationSyncRunner already caps its own fan-out at 4 for the same reason.
         val topicIds = (1L..10L).toList()
         // MockEngine dispatches concurrent requests on real threads (not the runTest
         // virtual scheduler), so plain vars here would race — a Mutex-guarded update

@@ -15,7 +15,7 @@ class ReminderReceiver : BroadcastReceiver() {
             ?.let { name -> ReminderKind.entries.firstOrNull { it.name == name } }
             ?: return
         AppLog.d("ReminderReceiver firing $kind for $permalink")
-        EventNotifier(context).apply {
+        SyncNotifier(context).apply {
             ensureChannels()
             showReminder(permalink, title, kind)
         }

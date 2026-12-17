@@ -24,11 +24,11 @@ import kotlinx.datetime.TimeZone
  * One event-notification sync cycle: scrape → plan → persist.
  *
  * Pure orchestration over [RavelryApiClient] and [EventNotificationPlanner]; applying
- * the returned [SyncPlan] (posting notifications, alarm scheduling) is the platform
+ * the returned [NotificationSyncPlan] (posting notifications, alarm scheduling) is the platform
  * worker's job. The state store is updated before returning, so a crash while applying
  * platform effects can drop a notification but never duplicate one.
  */
-class EventSyncRunner(
+class NotificationSyncRunner(
     private val apiClient: RavelryApiClient,
     private val stateStore: NotificationStateStore,
     private val settingsStore: NotificationSettingsStore,
@@ -63,7 +63,7 @@ class EventSyncRunner(
      * @param now Current instant.
      * @param timeZone Zone for interpreting venue-local event times (pass the device zone).
      */
-    suspend fun sync(now: Instant, timeZone: TimeZone): SyncPlan = coroutineScope {
+    suspend fun sync(now: Instant, timeZone: TimeZone): NotificationSyncPlan = coroutineScope {
         val settings = settingsStore.load()
         val messagesWanted = messagesEnabled && settings.newMessagesEnabled
         // Reminders need each RSVP'd event's page for its start time; skip the whole
@@ -207,7 +207,7 @@ class EventSyncRunner(
                             throw e
                         } catch (e: Exception) {
                             val kind = if (e is ForbiddenException) " (403, forum not accessible)" else ""
-                            AppLog.error("EventSyncRunner: skipping group ${group.id}$kind", e)
+                            AppLog.error("NotificationSyncRunner: skipping group ${group.id}$kind", e)
                             null
                         }
                     }
@@ -407,7 +407,7 @@ class EventSyncRunner(
         )
         stateStore.save(plan.newState)
         AppLog.d(
-            "EventSyncRunner -> ${plan.newEventNotifications.size} new events, " +
+            "NotificationSyncRunner -> ${plan.newEventNotifications.size} new events, " +
                 "${plan.remindersToSchedule.size} reminders to schedule, " +
                 "${plan.remindersToCancel.size} to cancel, " +
                 "${plan.newReplyNotifications.size} topics with new replies, " +
@@ -439,7 +439,7 @@ class EventSyncRunner(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        AppLog.error("EventSyncRunner: no starter for topic ${topic.id}", e)
+                        AppLog.error("NotificationSyncRunner: no starter for topic ${topic.id}", e)
                         topic.id to null
                     }
                 }
@@ -478,7 +478,7 @@ class EventSyncRunner(
             is ForbiddenException -> " (403)"
             else -> ""
         }
-        AppLog.error("EventSyncRunner: skipping messages leg$kind", e)
+        AppLog.error("NotificationSyncRunner: skipping messages leg$kind", e)
         Result.failure(e)
     }
 
@@ -495,7 +495,7 @@ class EventSyncRunner(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        AppLog.error("EventSyncRunner: skipping $what", e)
+        AppLog.error("NotificationSyncRunner: skipping $what", e)
         Result.failure(e)
     }
 
@@ -505,11 +505,11 @@ class EventSyncRunner(
      * desired". A failed listing keeps every saved reminder.
      */
     private fun withKeptReminders(
-        plan: SyncPlan,
+        plan: NotificationSyncPlan,
         previous: List<ScheduledReminder>,
         savedLeg: SavedLeg,
         nowMs: Long,
-    ): SyncPlan {
+    ): NotificationSyncPlan {
         if (!savedLeg.listFailed && savedLeg.failedPermalinks.isEmpty()) return plan
         val kept = previous.filter {
             (savedLeg.listFailed || it.eventPermalink in savedLeg.failedPermalinks) && it.fireAtEpochMs > nowMs
