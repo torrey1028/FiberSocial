@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalUriHandler
@@ -14,18 +13,14 @@ import com.myhobbyislearning.fibersocial.feed.TopicDetailRoute
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
+import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
 import com.myhobbyislearning.fibersocial.moderation.blockUserEmailUri
 import com.myhobbyislearning.fibersocial.moderation.reportPostEmailUri
-import com.myhobbyislearning.fibersocial.notifications.MutedTopicsStore
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * A topic's thread view. [groups] and [currentUsername] come from the feed's loaded state
  * (empty / null while it has none). [onClose] clears the caller's selected-topic flag;
- * [muteScope] and [blockScope] outlive this route so a write started just before Back is
+ * [moderation] runs its writes outside this route, so a write started just before Back is
  * not cancelled with it.
  */
 @Composable
@@ -34,10 +29,8 @@ internal fun TopicRoute(
     topic: FeedItem,
     groups: List<Group>,
     currentUsername: String?,
-    mutedTopicsStore: MutedTopicsStore?,
     blockedUsersStore: BlockedUsersStore?,
-    muteScope: CoroutineScope,
-    blockScope: CoroutineScope,
+    moderation: ModerationViewModel,
     onClose: () -> Unit,
 ) {
     val topicDetailState by viewModel.topicDetail.state.collectAsState()
@@ -58,29 +51,15 @@ internal fun TopicRoute(
     }
     // Per-topic reply mute (issue #338): load this topic's muted state, then persist a
     // toggle back to the dedicated store. Keyed on topic.id so re-entry reloads it.
-    var topicMuted by remember(topic.id) { mutableStateOf(false) }
-    LaunchedEffect(topic.id) {
-        mutedTopicsStore?.let { topicMuted = topic.id in it.load() }
-    }
+    val mutedTopicIds by moderation.mutedTopicIds.collectAsState()
+    val topicMuted = topic.id in mutedTopicIds
+    LaunchedEffect(topic.id) { moderation.loadMuted() }
     TopicDetailRoute(
         topic = topic,
         postsState = topicDetailState,
         isMuted = topicMuted,
         onToggleMute = {
-            val store = mutedTopicsStore ?: return@TopicDetailRoute
-            val nowMuted = !topicMuted
-            topicMuted = nowMuted // optimistic; the store write follows
-            muteScope.launch {
-                // mutate(), not load()-then-save(): a background sync's retention
-                // pruning can run concurrently, and separate load/save calls here
-                // could race it and silently lose this toggle (or resurrect a mute
-                // the sync just pruned).
-                withContext(NonCancellable) {
-                    store.mutate { current ->
-                        if (nowMuted) current + topic.id else current - topic.id
-                    }
-                }
-            }
+            moderation.setMuted(topic.id, !topicMuted)
         },
         replyState = replyState,
         onVote = { post, type -> viewModel.topicDetail.toggleVote(post, type) },
@@ -141,9 +120,7 @@ internal fun TopicRoute(
         onBlockUser = { post, notifyDeveloper ->
             val username = post.user?.username
             if (username != null) {
-                blockScope.launch {
-                    withContext(NonCancellable) { blockedUsersStore?.block(username) }
-                }
+                moderation.block(username)
                 if (notifyDeveloper) {
                     uriHandler.openUri(blockUserEmailUri(username, topic, post, groupPermalink))
                 }

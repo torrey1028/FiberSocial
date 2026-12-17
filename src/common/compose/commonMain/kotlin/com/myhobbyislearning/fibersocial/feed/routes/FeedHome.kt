@@ -34,7 +34,6 @@ import com.myhobbyislearning.fibersocial.feed.FeedState
 import com.myhobbyislearning.fibersocial.feed.FeedTopBar
 import com.myhobbyislearning.fibersocial.feed.GroupDrawer
 import com.myhobbyislearning.fibersocial.feed.LastDestination
-import com.myhobbyislearning.fibersocial.feed.LastDestinationStore
 import com.myhobbyislearning.fibersocial.feed.NoGroupsOnboarding
 import com.myhobbyislearning.fibersocial.feed.UnreadFilterEmptyState
 import com.myhobbyislearning.fibersocial.feed.backGoesToDefault
@@ -48,12 +47,10 @@ import com.myhobbyislearning.fibersocial.messages.MessagesScreen
 import com.myhobbyislearning.fibersocial.messages.MessagesState
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettings
+import com.myhobbyislearning.fibersocial.notifications.SettingsViewModel
 import com.myhobbyislearning.fibersocial.notifications.SubscribedGroupsStore
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * The main feed: the drawer, the top bar, the FABs and the body (Messages list, group feed
@@ -84,9 +81,8 @@ internal fun FeedHome(
     notificationSettings: NotificationSettings?,
     blockedUsersStore: BlockedUsersStore?,
     subscribedGroupsStore: SubscribedGroupsStore?,
-    lastDestinationStore: LastDestinationStore?,
-    // Outlives this route so tapping the bell then opening a topic can't cancel the write.
-    subscribeScope: CoroutineScope,
+    // Runs the subscribe and last-destination writes outside this route's composition.
+    settings: SettingsViewModel,
     onOpenTopic: (FeedItem) -> Unit,
     onOpenGroupSearch: () -> Unit,
     onOpenGroupEvents: (Group) -> Unit,
@@ -171,9 +167,7 @@ internal fun FeedHome(
                     onShowingMessagesChange(true)
                     // The Messages leg of the issue #381 persist; the Posts and group
                     // rows persist theirs inside selectMyPosts/selectGroup.
-                    lastDestinationStore?.let { store ->
-                        scope.launch { store.save(LastDestination.Messages) }
-                    }
+                    settings.saveLastDestination(LastDestination.Messages)
                 },
                 messagesHasUnread = drawerUnread.messagesHaveUnread,
                 unreadGroupForumIds = drawerUnread.unreadGroupForumIds,
@@ -256,10 +250,7 @@ internal fun FeedHome(
                             subscribedGroupsStore != null && notificationSettings?.groupPostsEnabled == true
                         },
                         onToggleSubscribe = { group, subscribe ->
-                            val store = subscribedGroupsStore ?: return@FeedFabs
-                            subscribeScope.launch {
-                                withContext(NonCancellable) { store.setSubscribed(group.id, subscribe) }
-                            }
+                            settings.setSubscribed(group.id, subscribe)
                         },
                         onGroupEventsClick = onOpenGroupEvents,
                         onNewTopicClick = onNewTopic,

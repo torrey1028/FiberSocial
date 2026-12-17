@@ -21,7 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import com.myhobbyislearning.fibersocial.app.ForegroundActivations
 import com.myhobbyislearning.fibersocial.auth.ravelryAccountDeletionUrl
@@ -56,18 +55,17 @@ import com.myhobbyislearning.fibersocial.messages.MessageThread
 import com.myhobbyislearning.fibersocial.messages.MessagesScreen
 import com.myhobbyislearning.fibersocial.messages.NewMessageScreen
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
+import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
 import com.myhobbyislearning.fibersocial.profile.UserProfileState
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.notifications.MutedTopicsStore
 import com.myhobbyislearning.fibersocial.notifications.SubscribedGroupsStore
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettings
+import com.myhobbyislearning.fibersocial.notifications.SettingsViewModel
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettingsStore
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
 import com.myhobbyislearning.fibersocial.settings.ThemeMode
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -253,47 +251,38 @@ fun FeedScreen(
     }
     // Declared here (not at the feed chrome below) so the Settings block above can open it (#207).
     var showDebugPanel by remember { mutableStateOf(false) }
-    // Declared here (not inside the Settings block above) so it outlives that subtree (#343).
-    // The block is an early return, so tapping Back drops it out of composition immediately —
-    // a scope remembered in there would be cancelled with it, killing an in-flight settings
-    // save mid-write and silently reverting the toggle the user just flipped.
-    val settingsScope = rememberCoroutineScope()
-    // Hoisted here for the same lifetime reason as settingsScope, one step further (#360).
+    // The persistence view models run their writes in the app-lifetime scope of the view
+    // models, not in a composition scope: the Settings, topic and profile blocks are early
+    // returns, so Back drops them from composition at once, and a composition scope would
+    // cancel an in-flight write (#343, #360, #410). The writes are also NonCancellable.
+    val settingsViewModel = remember(viewModel, notificationSettingsStore, subscribedGroupsStore, lastDestinationStore) {
+        SettingsViewModel(
+            viewModel.persistenceScope,
+            notificationSettingsStore,
+            subscribedGroupsStore,
+            lastDestinationStore,
+        )
+    }
+    val moderationViewModel = remember(viewModel, blockedUsersStore, mutedTopicsStore) {
+        ModerationViewModel(viewModel.persistenceScope, blockedUsersStore, mutedTopicsStore)
+    }
     // The whole NotificationSettings object is held (not just the cadence) so a per-kind
     // toggle change (issue #335) saves a mutated copy and never clobbers the cadence or the
     // other toggles — they all live in one serialized object.
     //
-    // Remembered at screen lifetime rather than inside the Settings block because a
-    // block-scoped `remember` + one-shot load re-read disk on *every* entry: toggle, Back,
-    // reopen faster than the (now NonCancellable) save lands, and the fresh load returned
-    // the pre-write value and rendered the toggle back where it started, with nothing left
-    // to re-trigger a reload. The app is the only writer of this store — the event sync only
-    // load()s it — so once loaded the in-memory value is authoritative and re-reading buys
-    // nothing but that race.
-    var notificationSettings by remember { mutableStateOf<NotificationSettings?>(null) }
+    // Held at screen lifetime rather than inside the Settings block because a
+    // block-scoped one-shot load re-read disk on *every* entry: toggle, Back, reopen faster
+    // than the save lands, and the fresh load returned the pre-write value and rendered the
+    // toggle back where it started. The app is the only writer of this store — the event
+    // sync only load()s it — so once loaded the in-memory value is authoritative.
+    val notificationSettings by settingsViewModel.settings.collectAsState()
     // Loaded once on first composition, not lazily on the first Settings open as it was
     // before #510: the feed's own subscribe control is gated on groupPostsEnabled, so
     // the value is needed by users who never open Settings at all. Still one local disk
-    // read for the whole session — the null guard is what makes it once-only, so this
-    // re-runs on each Settings open and immediately no-ops rather than clobbering an
-    // in-flight optimistic edit. A cancelled read leaves it null and the next open retries.
-    LaunchedEffect(Screen.Settings in stack) {
-        if (notificationSettings == null) {
-            notificationSettingsStore?.let { notificationSettings = it.load() }
-        }
-    }
-    // Same reasoning as the scopes below, for the subscribe control's write: tapping the
-    // bell and immediately opening a topic (or backing out of the group) must not cancel
-    // the persist half of the optimistic update.
-    val subscribeScope = rememberCoroutineScope()
-    // Same reasoning as settingsScope above, for the topic-detail mute toggle's early-return
-    // block: hoisted here so tapping Back right after toggling mute doesn't cancel the write.
-    val muteScope = rememberCoroutineScope()
-    // Same reasoning again, for block/unblock writes (issue #410): hoisted so navigating
-    // away from the post/profile that triggered the write (which the confirmation dialog
-    // dismisses immediately, before the suspend call above necessarily lands) can't cancel
-    // it mid-flight.
-    val blockScope = rememberCoroutineScope()
+    // read for the whole session — load() is a no-op once the value is there, so this
+    // re-runs on each Settings open without clobbering an in-flight optimistic edit. A
+    // cancelled read leaves it null and the next open retries.
+    LaunchedEffect(Screen.Settings in stack) { settingsViewModel.load() }
     // The message composer (issue #374) has two entries with different ways back: Screen.NewMessage
     // (the Messages FAB, or a profile with a locked recipient, issue #373) lands on the list
     // and Screen.ReplyMessage (from an open thread) lands on the still-open thread. Two
@@ -530,17 +519,6 @@ fun FeedScreen(
         stack.push(Screen.Topic(topic))
     }
 
-    // Optimistically update local state, then persist. Null (still loading) is a no-op.
-    // settingsScope is hoisted to FeedScreen's state block (see #343 there) so leaving
-    // Settings doesn't cancel the save; NonCancellable covers the remaining case that
-    // hoisting can't — FeedScreen itself leaving composition (logout, teardown) while a
-    // save is in flight — so a started write always runs to completion either way.
-    fun updateSettings(transform: (NotificationSettings) -> NotificationSettings) {
-        val updated = notificationSettings?.let(transform) ?: return
-        notificationSettings = updated
-        settingsScope.launch { withContext(NonCancellable) { notificationSettingsStore?.save(updated) } }
-    }
-
     // THE DESTINATION ORDER. Each early return below is one destination and the order is the
     // z-order: a destination listed earlier shows over every later one, and backing out of it
     // returns to whichever is still open underneath. Each route collects only the flows it
@@ -566,7 +544,7 @@ fun FeedScreen(
             state = userProfileState,
             currentUsername = user?.username,
             blockedUsersStore = blockedUsersStore,
-            blockScope = blockScope,
+            moderation = moderationViewModel,
             onSendMessage = { recipient ->
                 stack.push(Screen.NewMessage(recipient))
             },
@@ -606,11 +584,11 @@ fun FeedScreen(
             )
             Screen.About -> AboutRoute(onBack = { stack.remove(Screen.About) })
             Screen.BlockedUsers ->
-                BlockedUsersRoute(blockedUsersStore, blockScope, onBack = { stack.remove(Screen.BlockedUsers) })
+                BlockedUsersRoute(blockedUsersStore, moderationViewModel, onBack = { stack.remove(Screen.BlockedUsers) })
             Screen.Settings -> SettingsRoute(
                 user = user,
                 notificationSettings = notificationSettings,
-                onUpdateSettings = { transform -> updateSettings(transform) },
+                onUpdateSettings = { transform -> settingsViewModel.update(transform) },
                 themeMode = themeMode,
                 onThemeModeSelected = onThemeModeSelected,
                 onPollCadenceChanged = onPollCadenceChanged,
@@ -686,10 +664,8 @@ fun FeedScreen(
                 topic = topScreen.item,
                 groups = groups,
                 currentUsername = user?.username,
-                mutedTopicsStore = mutedTopicsStore,
                 blockedUsersStore = blockedUsersStore,
-                muteScope = muteScope,
-                blockScope = blockScope,
+                moderation = moderationViewModel,
                 onClose = { stack.remove(topScreen) },
             )
             return
@@ -771,8 +747,7 @@ fun FeedScreen(
         notificationSettings = notificationSettings,
         blockedUsersStore = blockedUsersStore,
         subscribedGroupsStore = subscribedGroupsStore,
-        lastDestinationStore = lastDestinationStore,
-        subscribeScope = subscribeScope,
+        settings = settingsViewModel,
         onOpenTopic = { openTopic(it) },
         onOpenGroupSearch = { stack.push(Screen.GroupSearch) },
         onOpenGroupEvents = { group -> stack.push(Screen.Events(group)) },

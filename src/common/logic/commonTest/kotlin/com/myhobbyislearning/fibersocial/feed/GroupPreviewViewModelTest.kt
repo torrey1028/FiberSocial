@@ -401,4 +401,100 @@ class GroupPreviewViewModelTest {
 
             assertEquals(Unit, vm.sessionExpired.awaitSignal())
         }
+
+    /** Page 1 answers at once; the second topic-list request waits on [gate]. */
+    private fun gatedPageTwoClient(gate: CompletableDeferred<Unit>): com.myhobbyislearning.fibersocial.feed.RavelryApiClient {
+        val topicListCalls = RequestCounter()
+        return suspendableRoutingApiClient { url ->
+            if (url.encodedPath.contains("/topics.json")) {
+                topicListCalls.increment()
+                if (topicListCalls.count > 1) gate.await()
+                """{"topics":[{"id":100,"title":"T"}],"paginator":{"page":1,"page_count":3}}"""
+            } else {
+                """{"topic":{"id":100,"title":"T","posts_count":1,"created_by":{"username":"knitwit"}}}"""
+            }
+        }
+    }
+
+    @Test
+    fun `loadMore does nothing while the preview is hidden`() = runTest(UnconfinedTestDispatcher()) {
+        val calls = RequestCounter()
+        val vm = GroupPreviewViewModel(
+            FeedRepository(routingApiClient { calls.increment(); "{}" }),
+            this,
+        )
+        vm.loadMore()
+        awaitChildren(coroutineContext[Job]!!)
+        assertIs<GroupPreviewState.Hidden>(vm.state.value)
+        assertEquals(0, calls.count)
+    }
+
+    @Test
+    fun `a second loadMore while a page is loading adds that page only once`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val vm = GroupPreviewViewModel(FeedRepository(gatedPageTwoClient(gate)), this)
+            vm.open(lace)
+            awaitChildren(coroutineContext[Job]!!)
+            vm.loadMore()
+            assertTrue(assertIs<GroupPreviewState.Loaded>(vm.state.value).loadingMore)
+            vm.loadMore()
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            val state = assertIs<GroupPreviewState.Loaded>(vm.state.value)
+            assertEquals(2, state.page)
+            assertEquals(2, state.items.size)
+        }
+
+    @Test
+    fun `retry while the first page is loading starts the load again`() = runTest(UnconfinedTestDispatcher()) {
+        val release = CompletableDeferred<Unit>()
+        val vm = GroupPreviewViewModel(
+            FeedRepository(
+                suspendableRoutingApiClient { url ->
+                    release.await()
+                    if (url.encodedPath.contains("/topics.json")) {
+                        """{"topics":[{"id":100,"title":"T"}],"paginator":{"page":1,"page_count":1}}"""
+                    } else {
+                        """{"topic":{"id":100,"title":"T","posts_count":1,"created_by":{"username":"knitwit"}}}"""
+                    }
+                },
+            ),
+            this,
+        )
+        vm.open(lace)
+        assertEquals(lace, assertIs<GroupPreviewState.Loading>(vm.state.value).group)
+        vm.retry()
+        assertEquals(lace, assertIs<GroupPreviewState.Loading>(vm.state.value).group)
+        release.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals(1, assertIs<GroupPreviewState.Loaded>(vm.state.value).items.size)
+    }
+
+    @Test
+    fun `a loadMore failure that lands after the preview closed is dropped`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val vm = GroupPreviewViewModel(FeedRepository(gatedPageTwoClient(gate)), this)
+            vm.open(lace)
+            awaitChildren(coroutineContext[Job]!!)
+            vm.loadMore()
+            vm.close()
+            gate.completeExceptionally(RuntimeException("page 2 boom"))
+            awaitChildren(coroutineContext[Job]!!)
+            assertIs<GroupPreviewState.Hidden>(vm.state.value)
+        }
+
+    @Test
+    fun `a session expiry while loading more signals the host`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val vm = GroupPreviewViewModel(FeedRepository(gatedPageTwoClient(gate)), this)
+        vm.open(lace)
+        awaitChildren(coroutineContext[Job]!!)
+        vm.loadMore()
+        gate.completeExceptionally(com.myhobbyislearning.fibersocial.auth.SessionExpiredException("expired"))
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
+        assertTrue(!assertIs<GroupPreviewState.Loaded>(vm.state.value).loadingMore)
+    }
 }

@@ -7,16 +7,13 @@ import androidx.compose.ui.platform.LocalUriHandler
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
+import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
 import com.myhobbyislearning.fibersocial.moderation.blockUserEmailUri
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
 import com.myhobbyislearning.fibersocial.profile.UserProfileScreen
 import com.myhobbyislearning.fibersocial.profile.UserProfileState
 import com.myhobbyislearning.fibersocial.projects.ProjectPageScreen
 import com.myhobbyislearning.fibersocial.projects.ProjectPageState
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * A project page, shown over whichever screen opened it — backing out returns there
@@ -61,7 +58,7 @@ internal fun ProfileRoute(
     state: UserProfileState,
     currentUsername: String?,
     blockedUsersStore: BlockedUsersStore?,
-    blockScope: CoroutineScope,
+    moderation: ModerationViewModel,
     onSendMessage: (UserSearchResult) -> Unit,
 ) {
     val blockedUsernames by collectBlockedUsernames(blockedUsersStore)
@@ -82,9 +79,7 @@ internal fun ProfileRoute(
         isBlocked = blockedUsernames.containsUsername(profileUsername),
         onBlockUser = { notifyDeveloper ->
             if (profileUsername != null) {
-                blockScope.launch {
-                    withContext(NonCancellable) { blockedUsersStore?.block(profileUsername) }
-                }
+                moderation.block(profileUsername)
                 if (notifyDeveloper) {
                     profileUriHandler.openUri(blockUserEmailUri(profileUsername))
                 }
@@ -92,9 +87,7 @@ internal fun ProfileRoute(
         },
         onUnblockUser = {
             if (profileUsername != null) {
-                blockScope.launch {
-                    withContext(NonCancellable) { blockedUsersStore?.unblock(profileUsername) }
-                }
+                moderation.unblock(profileUsername)
             }
         },
         // Opens the composer addressed to this person (issue #373). The profile is

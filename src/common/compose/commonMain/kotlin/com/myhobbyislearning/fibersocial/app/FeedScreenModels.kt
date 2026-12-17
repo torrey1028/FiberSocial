@@ -58,6 +58,8 @@ class FeedScreenModels(
      */
     val blockedUsersStore = stores.blockedUsers
 
+    override val persistenceScope: CoroutineScope = scope
+
     override val feed = FeedViewModel(
         repository,
         scope,
