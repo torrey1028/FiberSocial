@@ -134,7 +134,11 @@ fun EventsScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            "No upcoming events in this group.",
+                            if (group.id in displayState.failedGroupIds) {
+                                "Couldn't load this group's events. Pull down to try again."
+                            } else {
+                                "No upcoming events in this group."
+                            },
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
