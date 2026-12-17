@@ -43,6 +43,7 @@ actual fun PlatformWebView(
             WebView(context).apply {
                 // Ravelry's pages are unusable without both — the sign-in form and the
                 // profile editor are script-driven.
+                applyHardenedSettings()
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 // Ravelry renders wider than a phone screen; without these the page does
