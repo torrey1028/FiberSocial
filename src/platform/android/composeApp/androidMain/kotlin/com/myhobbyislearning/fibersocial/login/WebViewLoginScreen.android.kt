@@ -42,6 +42,7 @@ import com.myhobbyislearning.fibersocial.auth.parseAuthCallback
 import com.myhobbyislearning.fibersocial.debug.DebugLog
 import com.myhobbyislearning.fibersocial.debug.describeSessionCookie
 import com.myhobbyislearning.fibersocial.debug.describeUrlForLog
+import com.myhobbyislearning.fibersocial.ui.applyHardenedSettings
 
 @Composable
 actual fun WebViewLoginScreen(
@@ -86,6 +87,7 @@ actual fun WebViewLoginScreen(
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
                     WebView(context).apply {
+                        applyHardenedSettings()
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         // Ravelry's authorize page renders wider than the screen (more so as the
@@ -103,6 +105,9 @@ actual fun WebViewLoginScreen(
                         CookieManager.getInstance().removeAllCookies(null)
                         CookieManager.getInstance().flush()
                         CookieManager.getInstance().setAcceptCookie(true)
+                        // Stays enabled on purpose: Ravelry's login can bounce through other
+                        // hosts, and a third-party cookie block could break that. Turning it off
+                        // needs a real-device login check first (BLD-S5).
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         webViewClient = object : WebViewClient() {
                             // Restarts performed by this screen; caps the recovery loop.
