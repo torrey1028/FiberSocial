@@ -1,5 +1,5 @@
-# Dependabot keeps the SHA-pinned GitHub Actions current (pinned in #572).
-# Actions only: no Gradle or other library ecosystems.
+# Dependabot keeps the SHA-pinned GitHub Actions current (pinned in #572) and the Gradle
+# dependencies (#613). The iOS project has no package manager, so there is no entry for it.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -21,5 +21,31 @@ updates:
         update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "ci(deps)"
+    labels:
+      - "area:ci"
+
+  - package-ecosystem: "gradle"
+    # One directory is enough. It holds the settings, the wrapper properties and the only
+    # version catalog (gradle/libs.versions.toml). build-logic is an included build that reads
+    # that same catalog and declares no versions of its own.
+    directory: "/src/platform/android"
+    schedule:
+      interval: "monthly"
+    # One PR a month for all Gradle updates.
+    groups:
+      gradle:
+        patterns:
+          - "*"
+    ignore:
+      # The owner reviews these major bumps by hand. The Kotlin entry also covers the
+      # Compose compiler plugin, which shares the Kotlin version.
+      - dependency-name: "com.android.tools.build:gradle"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.jetbrains.kotlin:*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.jetbrains.kotlin.*"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: "build(deps)"
     labels:
       - "area:ci"
