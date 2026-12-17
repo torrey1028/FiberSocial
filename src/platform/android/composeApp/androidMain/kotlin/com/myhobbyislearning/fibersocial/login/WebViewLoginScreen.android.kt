@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -58,7 +59,7 @@ actual fun WebViewLoginScreen(
     // an in-flight load, and a stale entry here means swiping back lands on the dead-end
     // "check your email" page the reset exists to escape. A fresh view also re-runs the
     // cookie clear in the factory, so the restarted login starts genuinely logged out.
-    var loginFlowKey by remember { mutableStateOf(0) }
+    var loginFlowKey by remember { mutableIntStateOf(0) }
     var showEmailSentNotice by rememberSaveable { mutableStateOf(false) }
     // System back navigates the WEB flow's own history first — e.g. backing out of the
     // sign-up or password-reset detour taken from the login page — and only leaves the
