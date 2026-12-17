@@ -38,6 +38,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
+import com.myhobbyislearning.fibersocial.forum.ForumApi
 import com.myhobbyislearning.fibersocial.groups.GroupsApi
 import com.myhobbyislearning.fibersocial.net.Paginator
 import com.myhobbyislearning.fibersocial.profile.ProfileApi
@@ -149,6 +150,9 @@ class RavelryApiClient(
 
     /** The groups domain (memberships, join/leave, directory search). */
     private val groups = GroupsApi(json, web)
+
+    /** The forum domain (topics, posts, replies, votes, flagging, read markers). */
+    private val forum = ForumApi(json, web)
 
     /**
      * Returns the currently authenticated Ravelry user.
@@ -717,19 +721,8 @@ class RavelryApiClient(
         forumId: Long,
         page: Int = 1,
         pageSize: Int = DEFAULT_FEED_PAGE_SIZE,
-    ): TopicsPage {
-        val raw = json.get("/forums/$forumId/topics.json") {
-            append("page", page.toString())
-            append("page_size", pageSize.toString())
-        }
-        val response = lenientJson.decodeFromString<TopicsResponse>(raw)
-        val paginator = response.paginator
-        return TopicsPage(
-            topics = response.topics,
-            page = paginator?.page ?: page,
-            hasMore = paginator != null && paginator.page < paginator.pageCount,
-        )
-    }
+    ): TopicsPage =
+        forum.getGroupTopics(forumId, page, pageSize)
 
     /**
      * Returns a page of topics the authenticated user has posted in, across ALL
@@ -759,21 +752,8 @@ class RavelryApiClient(
     suspend fun getMyTopics(
         page: Int = 1,
         pageSize: Int = DEFAULT_FEED_PAGE_SIZE,
-    ): TopicsPage {
-        val raw = json.get("/forums/filtered_topics.json") {
-            append("status", "posting")
-            append("sort", "replied")
-            append("page", page.toString())
-            append("page_size", pageSize.toString())
-        }
-        val response = lenientJson.decodeFromString<TopicsResponse>(raw)
-        val paginator = response.paginator
-        return TopicsPage(
-            topics = response.topics,
-            page = paginator?.page ?: page,
-            hasMore = paginator != null && paginator.page < paginator.pageCount,
-        )
-    }
+    ): TopicsPage =
+        forum.getMyTopics(page, pageSize)
 
     /**
      * Returns one page of a topic's posts (replies), ordered oldest-first, so post
@@ -795,30 +775,8 @@ class RavelryApiClient(
         topicId: Long,
         page: Int = 1,
         pageSize: Int = DEFAULT_POSTS_PAGE_SIZE,
-    ): PostsPage {
-        val raw = json.get("/topics/$topicId/posts.json") {
-            append("include", "vote_totals user_votes")
-            append("page", page.toString())
-            append("page_size", pageSize.toString())
-        }
-        val response = lenientJson.decodeFromString<PostsResponse>(raw)
-        // Unlike forum_posts/vote, this endpoint doesn't nest vote_totals/user_votes inside
-        // each post — it returns them as separate maps keyed by post ID (as a string),
-        // alongside the posts array. Merge them onto their matching post here.
-        val posts = response.posts.map { post ->
-            val postKey = post.id.toString()
-            post.copy(
-                voteTotals = response.voteTotals[postKey] ?: emptyMap(),
-                userVotes = response.userVotes[postKey] ?: emptyList(),
-            )
-        }
-        val paginator = response.paginator
-        return PostsPage(
-            posts = posts,
-            page = paginator?.page ?: page,
-            hasMore = paginator != null && paginator.page < paginator.pageCount,
-        )
-    }
+    ): PostsPage =
+        forum.getTopicPosts(topicId, page, pageSize)
 
     /**
      * Casts or clears the current user's vote of [type] on a forum post.
@@ -828,14 +786,8 @@ class RavelryApiClient(
      * @param voted `true` to cast the vote, `false` to clear it.
      * @return The post's updated vote totals and the current user's vote types.
      */
-    suspend fun voteOnPost(postId: Long, type: VoteType, voted: Boolean): VoteResult {
-        val raw = json.post("/forum_posts/$postId/vote.json") {
-            append("type", type.wireValue)
-            append("vote", if (voted) "1" else "0")
-        }
-        val response = lenientJson.decodeFromString<VoteResponse>(raw)
-        return VoteResult(voteTotals = response.voteTotals, userVotes = response.userVotes)
-    }
+    suspend fun voteOnPost(postId: Long, type: VoteType, voted: Boolean): VoteResult =
+        forum.voteOnPost(postId, type, voted)
 
     /**
      * Posts a plain-text reply to a topic.
@@ -844,17 +796,8 @@ class RavelryApiClient(
      * @param body Reply content.
      * @return The newly created post as returned by Ravelry.
      */
-    suspend fun postReply(topicId: Long, body: String): Post {
-        // Form body, not a query parameter: free text can be multi-KB (URLs
-        // have request-line limits, 414s) and would land in server logs.
-        val raw = json.post("/topics/$topicId/reply.json", form = Parameters.build { append("body", body) })
-        return try {
-            lenientJson.decodeFromString<ForumPostResponse>(raw).forumPost
-        } catch (e: Exception) {
-            AppLog.d("postReply($topicId) unexpected response (${raw.length} chars)")
-            error("Unexpected Ravelry response — check the thread before retrying, the reply may have posted.")
-        }
-    }
+    suspend fun postReply(topicId: Long, body: String): Post =
+        forum.postReply(topicId, body)
 
     /**
      * Creates a new topic, with [body] as its opening post, in a forum.
@@ -866,27 +809,8 @@ class RavelryApiClient(
      *   Omitted from the request when null or blank.
      * @return The newly created topic as returned by Ravelry.
      */
-    suspend fun createTopic(forumId: Long, title: String, body: String, summary: String? = null): Topic {
-        // Form body, not query parameters — same reasoning as postReply.
-        val raw = json.post(
-            "/topics/create.json",
-            form = Parameters.build {
-                append("forum_id", forumId.toString())
-                append("title", title)
-                append("body", body)
-                // Optional: only sent when the author wrote one.
-                summary?.takeIf { it.isNotBlank() }?.let { append("summary", it) }
-            },
-        )
-        return try {
-            lenientJson.decodeFromString<TopicCreateResponse>(raw).topic
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            AppLog.d("createTopic(forumId=$forumId) unexpected response (${raw.length} chars)")
-            error("Unexpected Ravelry response — check the forum before retrying, the topic may have been created.")
-        }
-    }
+    suspend fun createTopic(forumId: Long, title: String, body: String, summary: String? = null): Topic =
+        forum.createTopic(forumId, title, body, summary)
 
     /**
      * Deletes the current user's own forum post.
@@ -900,22 +824,8 @@ class RavelryApiClient(
      * @param postId Ravelry forum post ID; must belong to the signed-in user.
      * @throws IllegalStateException if Ravelry rejects the deletion (non-2xx/3xx response).
      */
-    suspend fun deletePost(postId: Long) {
-        // A redirect is how BOTH outcomes look: success bounces back to the topic, an
-        // expired session bounces to the login page. web.postWithAuthenticityToken tells
-        // them apart; treating a login redirect as success would remove the post locally
-        // while it lives on at Ravelry.
-        val outcome = web.postWithAuthenticityToken(
-            "$WWW_URL/forum_posts/$postId",
-            what = "Delete of post $postId",
-        ) { append("_method", "delete") }
-        AppLog.d("deletePost($postId) -> ${outcome.status}")
-        if (outcome is WebFormOutcome.Rejected) {
-            // The stale-token case rejects with 4xx; the transport already dropped the
-            // cached token so a retry re-scrapes a fresh one.
-            error("Delete rejected: HTTP ${outcome.status.value}")
-        }
-    }
+    suspend fun deletePost(postId: Long) =
+        forum.deletePost(postId)
 
     /**
      * Fetches Ravelry's "report a post" flag form for [postId] (issue #409 — Apple
@@ -943,36 +853,8 @@ class RavelryApiClient(
      * A relative `action` is resolved against the URL that was requested, not the URL
      * after any redirect.
      */
-    suspend fun getFlagPostForm(postId: Long): FlagPostForm {
-        val pageUrl = "$WWW_URL/forum_posts/$postId/prepare_flag"
-        val body = web.scrapeHtml(
-            pageUrl,
-            "/forum_posts/",
-            "Flag form for post $postId",
-            ajax = true,
-        )
-        val form = FlagPostFormParser.parse(postId, pageUrl, body)
-            ?: error("Flag form for post $postId didn't contain the expected form")
-        // What the parse *decided*, not the raw payload. Which control was taken as the
-        // reason picker is the thing that drifts silently (it's matched by shape, not by a
-        // fixed name — issue #470), so it's the diagnostic worth having, while the payload
-        // itself must not go to logcat: it carries the CSRF token, and for a post the user
-        // already reported Ravelry pre-fills the textarea with their own earlier comment.
-        AppLog.d(
-            "getFlagPostForm($postId) -> ${form.submitUrl} " +
-                "reason=${form.reasonFieldName} options=${form.reasons.size} " +
-                "grouped=${form.hasGroupedReasons} comment=${form.commentFieldName} " +
-                "escalate=${form.escalateField?.name} hidden=${form.fields.keys}",
-        )
-        // Rails embeds the CSRF token in every form, but if this one relies on the
-        // page-level `meta[name=authenticity-token]` instead (as the delete flow does),
-        // fill it in rather than posting a request Rails will bounce.
-        return if (form.authenticityToken.isNullOrEmpty()) {
-            form.copy(fields = form.fields + ("authenticity_token" to web.authenticityToken()))
-        } else {
-            form
-        }
-    }
+    suspend fun getFlagPostForm(postId: Long): FlagPostForm =
+        forum.getFlagPostForm(postId)
 
     /**
      * Submits a report ("flag") of the post [form] was fetched for, reaching the post's
@@ -1006,49 +888,8 @@ class RavelryApiClient(
         reasonId: String,
         escalate: Boolean,
         comment: String = "",
-    ): FlagPostResult {
-        val outcome = web.postWebForm(
-            form.submitUrl,
-            Parameters.build {
-                form.fields.forEach { (name, value) -> append(name, value) }
-                append(form.reasonFieldName, reasonId)
-                form.commentFieldName?.let { append(it, comment) }
-                // A checkbox is simply omitted when unchecked, as a browser does; a radio
-                // pair always submits one side, so send its off-value instead of nothing.
-                form.escalateField?.let { field ->
-                    val value = if (escalate) field.value else field.offValue
-                    value?.let { append(field.name, it) }
-                }
-            },
-            what = "Flag of post ${form.postId}",
-            xhr = WebXhr(referer = "$WWW_URL/forum_posts/${form.postId}", csrfToken = form.authenticityToken),
-        )
-        if (outcome is WebFormOutcome.Redirected) {
-            AppLog.d("flagPost(postId=${form.postId}, reason=$reasonId, escalate=$escalate) -> ${outcome.status}")
-            return FlagPostResult.Success
-        }
-        val rawBody = when (outcome) {
-            is WebFormOutcome.Ok -> outcome.body
-            is WebFormOutcome.Rejected -> outcome.body
-            is WebFormOutcome.Redirected -> ""
-        }
-        val body = unescapeRjsPayload(rawBody)
-        val errors = EventCreateResponseParser.parseErrors(body)
-        // Shape of the 2xx body, not its content: a success here is inferred from the
-        // *absence* of Ravelry's error banner, and whether an accepted report also
-        // re-renders the form is still unobserved (issue #469). These booleans answer that
-        // from a device trace without logging the body, which can carry the user's own
-        // free-text report back to them pre-filled.
-        AppLog.d(
-            "flagPost(postId=${form.postId}, reason=$reasonId, escalate=$escalate) -> " +
-                "${outcome.status} (${body.length} chars, errorBanner=${errors.isNotEmpty()}, " +
-                "redisplaysForm=${body.contains(form.reasonFieldName)})",
-        )
-        if (outcome is WebFormOutcome.Ok && errors.isEmpty()) return FlagPostResult.Success
-        return FlagPostResult.ValidationFailed(
-            errors.ifEmpty { listOf("Ravelry rejected the report (HTTP ${outcome.status.value}).") },
-        )
-    }
+    ): FlagPostResult =
+        forum.flagPost(form, reasonId, escalate, comment)
 
     /** Forgets the scraped CSRF token. Call when the account logs out. */
     suspend fun clearSessionCache() = web.clearSessionCache()
@@ -1060,27 +901,16 @@ class RavelryApiClient(
      * @param body New plain-text/markdown post body.
      * @return The updated post as returned by Ravelry.
      */
-    suspend fun editPost(postId: Long, body: String): Post {
-        // Form body for the same reasons as postReply: multi-KB free text
-        // breaks URL length limits and leaks into server logs.
-        val raw = json.post("/forum_posts/$postId.json", form = Parameters.build { append("body", body) })
-        return try {
-            lenientJson.decodeFromString<ForumPostResponse>(raw).forumPost
-        } catch (e: Exception) {
-            AppLog.d("editPost($postId) unexpected response (${raw.length} chars)")
-            error("Unexpected Ravelry response — check the thread before retrying, the edit may have applied.")
-        }
-    }
+    suspend fun editPost(postId: Long, body: String): Post =
+        forum.editPost(postId, body)
 
     /**
      * Returns the full detail for a single topic, including [Topic.createdByUser] and [Topic.summary].
      *
      * @param topicId Ravelry topic ID.
      */
-    suspend fun getTopicDetail(topicId: Long): Topic {
-        val raw = json.get("/topics/$topicId.json")
-        return lenientJson.decodeFromString<TopicDetailResponse>(raw).topic
-    }
+    suspend fun getTopicDetail(topicId: Long): Topic =
+        forum.getTopicDetail(topicId)
 
     /**
      * Advances the current user's read marker for a topic to [lastRead] (issue #185).
@@ -1091,9 +921,8 @@ class RavelryApiClient(
      * @param topicId Ravelry topic ID.
      * @param lastRead Post number to mark read up to (typically the topic's latest post).
      */
-    suspend fun markTopicRead(topicId: Long, lastRead: Int) {
-        json.post("/topics/$topicId/read.json", form = Parameters.build { append("last_read", lastRead.toString()) })
-    }
+    suspend fun markTopicRead(topicId: Long, lastRead: Int) =
+        forum.markTopicRead(topicId, lastRead)
 
     /**
      * Returns one page of the signed-in user's private messages from [folder]
@@ -1687,29 +1516,11 @@ class RavelryApiClient(
             }
     }
 
-    @Serializable private data class PostsResponse(
-        val posts: List<Post> = emptyList(),
-        @SerialName("vote_totals") val voteTotals: Map<String, Map<String, Int>> = emptyMap(),
-        @SerialName("user_votes") val userVotes: Map<String, List<String>> = emptyMap(),
-        val paginator: Paginator? = null,
-    )
-    @Serializable private data class ForumPostResponse(@SerialName("forum_post") val forumPost: Post)
-    @Serializable private data class TopicCreateResponse(val topic: Topic)
-    @Serializable private data class TopicsResponse(
-        val topics: List<Topic> = emptyList(),
-        val paginator: Paginator? = null,
-    )
-    @Serializable private data class TopicDetailResponse(val topic: Topic)
     @Serializable private data class MessagesResponse(
         val messages: List<Message> = emptyList(),
         val paginator: Paginator? = null,
     )
     @Serializable private data class MessageResponse(val message: Message)
-
-    @Serializable private data class VoteResponse(
-        @SerialName("vote_totals") val voteTotals: Map<String, Int> = emptyMap(),
-        @SerialName("user_votes") val userVotes: List<String> = emptyList(),
-    )
     @Serializable private data class UploadTokenResponse(@SerialName("upload_token") val uploadToken: String)
     @Serializable private data class AttachmentResponse(@SerialName("image_path") val imagePath: String)
     @Serializable private data class ProjectsListResponse(val projects: List<ProjectSummary> = emptyList())
