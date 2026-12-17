@@ -162,15 +162,19 @@ jobs:
         run: ./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest
 
       # Ungated Jacoco reports for :composeApp and :app (TST-F4; the coverage gate in
-      # tests.yml covers :common only). The test tasks above already wrote the
-      # execution data, so this only builds the reports. A report failure must not
+      # tests.yml covers :common only). The test steps above already wrote the
+      # execution data (.exec files). The -x options stop Gradle from running the tests
+      # again, also after a test failure: this step only reads the existing data. --continue
+      # lets the second module try when the first one fails. A report failure must not
       # fail the job: continue-on-error, and the summary step marks a missing report.
-      # Runs after a test failure too, but then the data may be incomplete.
       - name: Generate ungated coverage reports
         if: ${{ !cancelled() }}
         continue-on-error: true
         working-directory: src/platform/android
-        run: ./gradlew :composeApp:debugUnitTestCoverageReport :app:debugUnitTestCoverageReport
+        run: >
+          ./gradlew --continue
+          :composeApp:debugUnitTestCoverageReport :app:debugUnitTestCoverageReport
+          -x :composeApp:testDebugUnitTest -x :app:testDebugUnitTest
 
       - name: Coverage totals in the job summary
         if: ${{ !cancelled() }}

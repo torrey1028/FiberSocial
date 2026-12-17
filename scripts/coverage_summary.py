@@ -34,7 +34,9 @@ def main(argv):
         label, _, path = arg.partition("=")
         try:
             t = totals(path)
-        except (OSError, ET.ParseError) as e:
+            if "LINE" not in t:
+                raise ValueError("no LINE counter")
+        except (OSError, ET.ParseError, ValueError) as e:
             print(f"| {label} | MISSING | MISSING |")
             print(f"::warning::No coverage report for {label} ({path}): {e}", file=sys.stderr)
             continue

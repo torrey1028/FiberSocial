@@ -15,8 +15,15 @@ import org.gradle.testing.jacoco.tasks.JacocoReport
  * Apply after the Android plugin. Source directories come from `gradle/source-roots.properties`:
  * every root of the module that is not a test root and not an iOS root.
  *
- * Excluded from the report: generated code that has no logic to test (BuildConfig, R classes,
- * the Compose compiler's `ComposableSingletons`, and the generated Compose Resources accessors (`composeapp/resources`)).
+ * Excluded from the report:
+ * - The Compose compiler's `ComposableSingletons` classes. They also hold the bodies of static
+ *   slot lambdas, so this drops some real UI code. The numbers are an upper bound.
+ * - The generated Compose Resources accessors (`composeapp/resources`).
+ * - `BuildConfig` and `R` classes. These excludes do nothing today: those classes are not in
+ *   `tmp/kotlin-classes/debug`. They stay, so that adding a Java class directory later
+ *   does not put them in the report.
+ *
+ * Only `testDebugUnitTest` has the Jacoco agent. It is off for the other test tasks.
  */
 class AndroidCoverageReportConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {
@@ -25,11 +32,13 @@ class AndroidCoverageReportConventionPlugin : Plugin<Project> {
             // The same version as :common (see jacoco in src/common/logic/build.gradle.kts).
             extensions.configure<JacocoPluginExtension> { toolVersion = "0.8.16" }
             tasks.withType(Test::class.java).configureEach {
-                if (name == "testDebugUnitTest") {
-                    extensions.configure<JacocoTaskExtension> {
+                extensions.configure<JacocoTaskExtension> {
+                    if (name == "testDebugUnitTest") {
                         // Robolectric loads the app classes through its own class loader.
                         isIncludeNoLocationClasses = true
                         excludes = listOf("jdk.internal.*")
+                    } else {
+                        isEnabled = false
                     }
                 }
             }
