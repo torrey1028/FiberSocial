@@ -128,3 +128,9 @@ tasks.withType<Test>().configureEach {
         )
     }
 }
+
+// A passing Kotlin/Native test prints nothing by default, so the "SKIPPED (no keychain)"
+// lines the keychain tests write (IosKeyValueStoresTest) would never reach the CI log.
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach {
+    testLogging { showStandardStreams = true }
+}
