@@ -40,5 +40,9 @@ gradlePlugin {
             id = "fibersocial.android-unit-test-resources"
             implementationClass = "AndroidUnitTestResourcesConventionPlugin"
         }
+        register("androidCoverageReport") {
+            id = "fibersocial.android-coverage-report"
+            implementationClass = "AndroidCoverageReportConventionPlugin"
+        }
     }
 }

@@ -161,6 +161,46 @@ jobs:
         working-directory: src/platform/android
         run: ./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest
 
+      # Ungated Jacoco reports for :composeApp and :app (TST-F4; the coverage gate in
+      # tests.yml covers :common only). The test tasks above already wrote the
+      # execution data, so this only builds the reports. A report failure must not
+      # fail the job: continue-on-error, and the summary step marks a missing report.
+      # Runs after a test failure too, but then the data may be incomplete.
+      - name: Generate ungated coverage reports
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        working-directory: src/platform/android
+        run: ./gradlew :composeApp:debugUnitTestCoverageReport :app:debugUnitTestCoverageReport
+
+      - name: Coverage totals in the job summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### Unit-test coverage (ungated)"
+            echo
+            python3 scripts/coverage_summary.py \
+              "composeApp=src/common/compose/build/reports/jacoco/debugUnitTestCoverageReport/report.xml" \
+              "app=src/platform/android/app/build/reports/jacoco/debugUnitTestCoverageReport/report.xml"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload :composeApp coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: composeapp-coverage-report
+          path: src/common/compose/build/reports/jacoco/debugUnitTestCoverageReport/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload :app coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-coverage-report
+          path: src/platform/android/app/build/reports/jacoco/debugUnitTestCoverageReport/
+          if-no-files-found: warn
+          retention-days: 7
+
       # A new error-severity issue fails the build; known ones live in app/lint-baseline.xml.
       # Warnings fail it too, unless baselined (#613).
       # Runs on :app and, via checkDependencies, the androidMain source of :common and

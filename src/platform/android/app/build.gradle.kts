@@ -3,6 +3,8 @@ import java.util.Properties
 plugins {
     // SDK levels, Java 17, the Kotlin and Compose plugins: build-logic/.../AndroidAppConventionPlugin.kt
     id("fibersocial.android-app")
+    // Ungated Jacoco report of the debug unit tests (CI uploads it): debugUnitTestCoverageReport.
+    id("fibersocial.android-coverage-report")
 }
 
 fun gitVersionName(): String {
