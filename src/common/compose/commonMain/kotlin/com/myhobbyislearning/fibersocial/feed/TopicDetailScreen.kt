@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -56,10 +55,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -195,22 +192,6 @@ fun TopicDetailScreen(
             )
         }
     }
-    // Furthest post number the user has scrolled to this visit (issue #206): the read
-    // marker follows how far they actually got, not how many posts the app fetched. A
-    // high-water mark, so scrolling down then back up still counts the deepest post seen.
-    // Reset per topic so a new thread starts from nothing.
-    var furthestSeen by remember(topic.id) { mutableIntStateOf(0) }
-    // Set when the user taps "mark all as read" (issue #227): advances the marker to the
-    // last post without scrolling, and hides the jump-to-last-read button afterwards.
-    var markedAllRead by remember(topic.id) { mutableStateOf(false) }
-    // Every way out of the thread (system back, top-bar arrow) syncs the marker first.
-    val handleBack: () -> Unit = {
-        onMarkRead(furthestSeen)
-        onBack()
-    }
-    // The system back button must mirror the top-bar back arrow instead of
-    // finishing the activity (issue #38).
-    BackHandler(onBack = handleBack)
 
     // Pull-to-refresh calls onRefresh(), which re-triggers load(topic.id); that briefly
     // reports TopicDetailState.Loading again. Falling back to the last Loaded snapshot
@@ -227,6 +208,26 @@ fun TopicDetailScreen(
     } else {
         postsState
     }
+
+    // Read-marker and jump state (issues #206, #257, #309). The list state is hoisted here, not
+    // created inside the Scaffold, because the back handlers below read the furthest-seen mark.
+    // Seeded from the ViewModel (issue #243) so a re-entry after the composable was torn down
+    // (e.g. a project page shown over it) lands back where the user left off instead of at the
+    // top. rememberLazyListState only reads these initial* values on first composition.
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialScrollPosition.index,
+        initialFirstVisibleItemScrollOffset = initialScrollPosition.offset,
+    )
+    val loaded = displayState as? TopicDetailState.Loaded
+    val jump = rememberTopicJumpState(listState, topic, loaded, onLoadUntil)
+    // Every way out of the thread (system back, top-bar arrow) syncs the marker first.
+    val handleBack: () -> Unit = {
+        onMarkRead(jump.furthestSeen)
+        onBack()
+    }
+    // The system back button must mirror the top-bar back arrow instead of
+    // finishing the activity (issue #38).
+    BackHandler(onBack = handleBack)
 
     // The post currently being edited, if any. Drives the bottom edit bar (below) instead
     // of a modal dialog so the text field and its confirm/cancel controls sit directly
@@ -269,7 +270,7 @@ fun TopicDetailScreen(
                     // "Mark all as read" (issue #227) is only offered while something is
                     // still unread and not already cleared; the mute toggle (issue #338)
                     // is always offered, so the overflow button is always present.
-                    val showMarkAllRead = topic.unreadCount > 0 && !markedAllRead
+                    val showMarkAllRead = topic.unreadCount > 0 && !jump.markedAllRead
                     IconButton(onClick = { menuOpen = true }) {
                         Icon(Icons.Default.MoreVert, contentDescription = "More options")
                     }
@@ -280,7 +281,7 @@ fun TopicDetailScreen(
                                 onClick = {
                                     menuOpen = false
                                     onMarkRead(topic.postCount)
-                                    markedAllRead = true
+                                    jump.markedAllRead = true
                                 },
                             )
                         }
@@ -322,233 +323,30 @@ fun TopicDetailScreen(
             }
         },
     ) { padding ->
-        // Seeded from the ViewModel (issue #243) so a re-entry after the composable was torn
-        // down (e.g. a project page shown over it) lands back where the user left off instead
-        // of at the top. rememberLazyListState only reads these initial* values the first time
-        // this composable enters composition, matching when they need to apply.
-        val listState = rememberLazyListState(
-            initialFirstVisibleItemIndex = initialScrollPosition.index,
-            initialFirstVisibleItemScrollOffset = initialScrollPosition.offset,
-        )
         LaunchedEffect(listState) {
             snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
                 .collect { (index, offset) -> onScrollPositionChanged(index, offset) }
         }
-        val jumpScope = rememberCoroutineScope()
-        // "Jump to last read" targets the first unread post's number when there's a real
-        // one to resume from (issue #185); it targets the very last post instead when
-        // either nothing is unread, or NOTHING has ever been read (firstUnread == post 1,
-        // where "resuming" at post 1 is meaningless — the user is already there, and the
-        // genuinely useful jump is to the most recent activity). Same button, same label,
-        // same behavior either way. The header is list index 0 and posts follow, so post
-        // number N is list index N.
-        val firstUnread = topic.firstUnreadPostNumber
-        val jumpTarget = if (firstUnread == null || firstUnread <= 1) topic.postCount else firstUnread
-        // Once the user has scrolled deeper than the original jumpTarget, that deeper point
-        // (furthestSeen, below) becomes the more useful thing to jump back to — otherwise
-        // scrolling back up from post 200 after reading past post 50's original marker finds
-        // no way back to 200 (issue #257). Read directly inside showJump's derivedStateOf
-        // below (not via this val) so its remember(jumpTarget)-cached calculation still
-        // reacts to furthestSeen changing on its own. Safe to use here for the scroll
-        // targets: unlike that calculation, these aren't cached across recompositions.
-        val effectiveJumpTarget = maxOf(jumpTarget, furthestSeen)
-        // A deep jump may have to wait for pages to load in before it can scroll there
-        // (issue #205); while it does, the button shows a spinner and this stays true.
-        var pendingJump by remember(topic.id) { mutableStateOf(false) }
-        // The index of the last visible item — shared by the jump button's visibility gate,
-        // the load-more trigger, and the furthest-seen high-water mark below, which each
-        // independently recomputed this identically (issue #271).
-        val lastVisibleIndex by remember {
-            derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
-        }
-        // Suppresses the furthestSeen tracker (below) while a programmatic jump is in
-        // flight. scrollToItem/animateScrollToItem land the target at the TOP of the
-        // viewport, transiently showing posts well past it at the bottom BEFORE
-        // snapTargetToBottom corrects it — and furthestSeen is a high-water mark, so even
-        // that one transient frame would latch it past the target permanently, immune to
-        // the correction that follows (issue #257 follow-up, found on-device). The jump's
-        // own completion explicitly sets furthestSeen once landed (see below) instead.
-        var isJumping by remember(topic.id) { mutableStateOf(false) }
-        // Show the jump button until the effective jump target is already visible on screen,
-        // or while a deep jump is still loading the pages in between. Gated on jumpTarget,
-        // not unconditionally on the topic's very last post (postCount): on a long-running
-        // thread (hundreds of posts over months), postCount can sit far beyond the real
-        // target, so the button would otherwise linger — and visually overlap content —
-        // long after the user has already scrolled past what they needed to catch up on.
-        // (issue #255's original complaint — "you can see the whole topic" — is still
-        // covered: for a short, fully-read topic, jumpTarget IS postCount, so the two
-        // checks agree there.)
-        val showJump by remember(jumpTarget) {
-            derivedStateOf {
-                if (markedAllRead) return@derivedStateOf false
-                if (pendingJump) return@derivedStateOf true
-                lastVisibleIndex < maxOf(jumpTarget, furthestSeen)
-            }
-        }
         // Load the next page as the user nears the end of the thread (issue #202). The
         // ViewModel no-ops unless there's actually more to load and none is already in
         // flight, so firing a little early (within a few items) just keeps scrolling smooth.
-        val loaded = displayState as? TopicDetailState.Loaded
         val shouldLoadMore by remember(loaded?.hasMore, loaded?.isLoadingMore) {
             derivedStateOf {
                 if (loaded == null || !loaded.hasMore || loaded.isLoadingMore) return@derivedStateOf false
                 val total = listState.layoutInfo.totalItemsCount
-                total > 0 && lastVisibleIndex >= total - 3
+                total > 0 && jump.lastVisibleIndex >= total - 3
             }
         }
         LaunchedEffect(shouldLoadMore) {
             if (shouldLoadMore) onLoadMore()
         }
-        // Advance the furthest-seen high-water mark as the user scrolls (issue #206). The
-        // header is index 0 and posts occupy 1..postCount, so a last-visible index of N
-        // means post N was shown; clamp so the trailing footer row (index postCount+1)
-        // doesn't over-count. rememberUpdatedState keeps the post count current as pages
-        // load without restarting the snapshot collector.
-        val postCount = (displayState as? TopicDetailState.Loaded)?.posts?.size ?: 0
-        val postCountState = rememberUpdatedState(postCount)
-        // A deep jump-to-newest may also have to wait for pages to load (mirrors
-        // pendingJump above, but always loads to the true end rather than a specific
-        // post number — see the LaunchedEffect below).
-        var pendingJumpToNewest by remember(topic.id) { mutableStateOf(false) }
-        // "Jump to newest" (issue #309 follow-up) is a distinct action from "jump to last
-        // read": it's always available as a plain "scroll to the end" shortcut regardless
-        // of read state — unlike showJump, NOT gated on markedAllRead, since skipping to
-        // the end is a navigation aid, not a read-tracking one. Shown whenever the true
-        // last post isn't on screen yet, including while further pages remain to load.
-        // Keyed on loaded?.hasMore and postCount (mirrors shouldLoadMore below): both are
-        // plain vals derived from displayState, not genuine State reads, so a key-less
-        // remember would freeze this derivedStateOf's closure on whatever they were on the
-        // FIRST composition — typically Loading, i.e. loaded=null/postCount=0 — and never
-        // see the topic actually finish loading (found on-device: the button never
-        // appeared at all).
-        val showJumpToNewest by remember(loaded?.hasMore, postCount) {
-            derivedStateOf {
-                if (pendingJumpToNewest) return@derivedStateOf true
-                loaded?.hasMore == true || lastVisibleIndex < postCount
-            }
-        }
-        LaunchedEffect(listState, topic.id) {
-            snapshotFlow { lastVisibleIndex }
-                .collect { lastIndex ->
-                    if (isJumping) return@collect
-                    val seen = lastIndex.coerceIn(0, postCountState.value)
-                    if (seen > furthestSeen) furthestSeen = seen
-                }
-        }
-        // Finish a pending deep jump once the load-more driving it settles — reached the
-        // target, hit the end of the thread, or errored (all clear isLoadingMore). Land on
-        // the target (or as far as we got) and drop the spinner (issue #205). Uses
-        // scrollToItem, not animateScrollToItem: animating across hundreds of posts would
-        // compose and parse every one it flies past (janky); a jump should land instantly.
-        LaunchedEffect(pendingJump, loaded?.isLoadingMore) {
-            if (pendingJump && loaded?.isLoadingMore == false) {
-                isJumping = true
-                // try/finally: if this jump's scroll is cancelled by a competing one (see
-                // the mutual isJumping guards on both FABs' onClick below — a jump started
-                // while another is still resolving from a deep load is the case this
-                // protects against), isJumping/pendingJump must still reset. Compose's
-                // scroll APIs share one MutatorMutex per LazyListState, so a second
-                // concurrent scroll call cancels the first — without this, the cancelled
-                // coroutine would skip past these resets, permanently stuck, silently
-                // freezing the furthest-seen tracker below for the rest of the session.
-                try {
-                    val target = effectiveJumpTarget.coerceIn(0, postCount)
-                    listState.scrollToItem(target)
-                    listState.snapTargetToBottom(target)
-                    if (target > furthestSeen) furthestSeen = target
-                } finally {
-                    isJumping = false
-                    pendingJump = false
-                }
-            }
-        }
-        // Mirrors the pendingJump effect above, but for jump-to-newest: onLoadUntil is
-        // called with Int.MAX_VALUE (below) so TopicDetailViewModel.loadUntilPost's own
-        // "while (loaded.hasMore) load another page" loop naturally keeps going until
-        // hasMore is false — i.e. until the true end, whatever post number that turns out
-        // to be — rather than stopping at a specific known target.
-        LaunchedEffect(pendingJumpToNewest, loaded?.isLoadingMore) {
-            if (pendingJumpToNewest && loaded?.isLoadingMore == false) {
-                isJumping = true
-                // See the twin comment on the pendingJump effect above: try/finally
-                // guarantees isJumping/pendingJumpToNewest reset even if this jump's
-                // scroll gets cancelled by the OTHER jump control's scroll racing it on
-                // the same LazyListState.
-                try {
-                    val target = postCount
-                    listState.scrollToItem(target.coerceIn(0, postCount))
-                    listState.snapTargetToBottom(target.coerceIn(0, postCount))
-                    if (target > furthestSeen) furthestSeen = target
-                } finally {
-                    isJumping = false
-                    pendingJumpToNewest = false
-                }
-            }
-        }
         // Whether the FAB below is showing its two-way chooser (issue #309 follow-up:
         // "last read" and "newest" are distinct destinations, both potentially useful
-        // regardless of read state — rather than two separately-floating buttons, which
-        // read as competing/cluttered since "newest" differs from "last read" for the
-        // WHOLE time you're catching up on a thread, not just occasionally, a single
-        // entry point that expands into a choice keeps only one control on screen at once).
+        // regardless of read state — a single entry point that expands into a choice keeps
+        // only one control on screen at once rather than two competing floating buttons).
         var jumpMenuExpanded by remember(topic.id) { mutableStateOf(false) }
-        val jumpToLastRead: () -> Unit = {
-            // isJumping also guards against the OTHER destination (jump-to-newest) being
-            // mid-scroll — both share one LazyListState, so starting a second scroll here
-            // would cancel it via Compose's MutatorMutex rather than queue politely, which
-            // (absent this guard) is exactly what leaves the cancelled coroutine's
-            // isJumping/pending flag stuck permanently true.
-            if (!pendingJump && !isJumping) {
-                val count = loaded?.posts?.size ?: 0
-                if (count >= effectiveJumpTarget || loaded?.hasMore != true) {
-                    // Target already loaded (or nothing more to load): scroll now.
-                    jumpScope.launch {
-                        isJumping = true
-                        // try/finally: if this jump's scroll is cancelled by a competing
-                        // one, isJumping must still reset — see the LaunchedEffect
-                        // versions of this same guard above for the full reasoning.
-                        try {
-                            val target = effectiveJumpTarget.coerceIn(0, count)
-                            listState.animateScrollToItem(target)
-                            listState.snapTargetToBottom(target)
-                            if (target > furthestSeen) furthestSeen = target
-                        } finally {
-                            isJumping = false
-                        }
-                    }
-                } else {
-                    // Target is pages away: load forward, then the effect above scrolls.
-                    pendingJump = true
-                    onLoadUntil(effectiveJumpTarget)
-                }
-            }
-        }
-        val jumpToNewest: () -> Unit = {
-            // See the twin comment on jumpToLastRead above: isJumping guards against
-            // racing that destination's own in-flight scroll on the same LazyListState.
-            if (!pendingJumpToNewest && !isJumping) {
-                if (loaded?.hasMore != true) {
-                    // Already fully loaded: scroll now.
-                    jumpScope.launch {
-                        isJumping = true
-                        try {
-                            val target = postCount
-                            listState.animateScrollToItem(target.coerceIn(0, postCount))
-                            listState.snapTargetToBottom(target.coerceIn(0, postCount))
-                            if (target > furthestSeen) furthestSeen = target
-                        } finally {
-                            isJumping = false
-                        }
-                    }
-                } else {
-                    // More pages remain: load everything, then the effect above scrolls.
-                    // MAX_VALUE makes loadUntilPost's own loop run until hasMore is false
-                    // rather than stopping at some specific (not yet known) post number.
-                    pendingJumpToNewest = true
-                    onLoadUntil(Int.MAX_VALUE)
-                }
-            }
-        }
+        val showJump = jump.showJump
+        val showJumpToNewest = jump.showJumpToNewest
         Box(modifier = Modifier.padding(padding)) {
         PullToRefreshBox(
             refreshing = isRefreshing,
@@ -696,7 +494,7 @@ fun TopicDetailScreen(
                 // animating — that branch never sets pendingJump/pendingJumpToNewest, only
                 // isJumping, so without this a second tap mid-animation could still race
                 // the first jump's scroll on the same LazyListState.
-                val pending = pendingJump || pendingJumpToNewest || isJumping
+                val pending = jump.isBusy
                 FloatingActionButton(
                     onClick = { if (!pending) jumpMenuExpanded = true },
                     // The spinner shown while pending has no contentDescription of its own
@@ -734,7 +532,7 @@ fun TopicDetailScreen(
                             text = { Text("Jump to last read") },
                             onClick = {
                                 jumpMenuExpanded = false
-                                jumpToLastRead()
+                                jump.jumpToLastRead()
                             },
                         )
                     }
@@ -743,7 +541,7 @@ fun TopicDetailScreen(
                             text = { Text("Jump to newest") },
                             onClick = {
                                 jumpMenuExpanded = false
-                                jumpToNewest()
+                                jump.jumpToNewest()
                             },
                         )
                     }
@@ -752,37 +550,6 @@ fun TopicDetailScreen(
         }
         }
     }
-}
-
-/**
- * Nudges the list so [index] sits at the BOTTOM of the viewport, correcting a scroll that
- * already landed [index] at the top (`scrollToItem`/`animateScrollToItem`'s default).
- *
- * Landing the jump target at the top pulls a whole extra screenful of posts the user hasn't
- * actually read into view below it. [furthestSeen] tracks the LAST visible item, so those
- * freshly-visible-but-unread posts immediately count as "seen" too — advancing the read
- * marker past where the user actually left off, and making repeated jumps creep further and
- * further ahead each time (issue #257 follow-up, found on-device). Anchoring the target to
- * the bottom instead means nothing past it is visible until the user actually scrolls there.
- *
- * No-ops if [index] isn't currently laid out (shouldn't happen right after scrolling to it,
- * but layout info can theoretically lag a frame) or doesn't need to move (already at/above
- * the bottom edge — e.g. a target near the very end of a short thread).
- */
-private suspend fun LazyListState.snapTargetToBottom(index: Int) {
-    val info = layoutInfo
-    val item = info.visibleItemsInfo.find { it.index == index } ?: return
-    // viewportEndOffset is the physical viewport's bottom edge — NOT reduced by
-    // afterContentPadding, which only extends how far you can overscroll past the true
-    // last item and has no bearing on a middle item's alignment. Subtracting it here would
-    // align to a boundary that itself moves once the jump button's own reserved bottom
-    // padding shrinks back down after showJump flips off below, reintroducing drift.
-    val viewportEnd = info.viewportEndOffset
-    // Positive when the item's bottom is above the viewport's bottom edge (the common case
-    // right after landing it at the TOP) — closing that gap means bringing EARLIER items
-    // into view above it, i.e. scrolling backward, hence the negated delta.
-    val gap = viewportEnd - (item.offset + item.size)
-    if (gap > 0) scrollBy(-gap.toFloat())
 }
 
 /**
