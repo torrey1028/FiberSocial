@@ -37,6 +37,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlinx.coroutines.CancellationException
+import io.ktor.utils.io.errors.IOException
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.request.HttpResponseData
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
@@ -3037,22 +3042,54 @@ class RavelryApiClientTest {
         }
     }
 
-    @Test
-    fun `createEvent venue step throws ForbiddenException on 403 rather than bouncing to login`() = runTest {
-        val engine = MockEngine { request ->
+    /** Client whose creation POST succeeds and whose venue POST runs [venue]. Routes by path. */
+    private fun venueStepEngine(venue: MockRequestHandleScope.() -> HttpResponseData) =
+        MockEngine { request ->
             when (request.url.encodedPath) {
                 "/events" -> respond(
                     EVENT_CREATE_RESPONSE_HTML,
                     HttpStatusCode.OK,
                     headersOf("Content-Type", ContentType.Text.Html.toString()),
                 )
-                else -> respond("", HttpStatusCode.Forbidden)
+                else -> venue()
             }
         }
-        val e = assertFailsWith<ForbiddenException> {
+
+    @Test
+    fun `createEvent maps a venue step 403 to EventVenueException and never to session expiry`() = runTest {
+        val engine = venueStepEngine { respond("", HttpStatusCode.Forbidden) }
+        val e = assertFailsWith<EventVenueException> {
             htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
         }
-        assertFalse(e.message!!.contains("403"))
+        assertEquals("another-test-event", e.permalink)
+        assertIs<ForbiddenException>(e.cause)
+    }
+
+    @Test
+    fun `createEvent maps a venue step network error to EventVenueException`() = runTest {
+        val engine = venueStepEngine { throw IOException("connection reset") }
+        val e = assertFailsWith<EventVenueException> {
+            htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
+        }
+        assertEquals("another-test-event", e.permalink)
+        assertIs<IOException>(e.cause)
+    }
+
+    @Test
+    fun `createEvent maps a venue step 500 to EventVenueException`() = runTest {
+        val engine = venueStepEngine { respond("", HttpStatusCode.InternalServerError) }
+        val e = assertFailsWith<EventVenueException> {
+            htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
+        }
+        assertEquals("another-test-event", e.permalink)
+    }
+
+    @Test
+    fun `createEvent lets cancellation at the venue step propagate`() = runTest {
+        val engine = venueStepEngine { throw CancellationException("cancelled") }
+        assertFailsWith<CancellationException> {
+            htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
+        }
     }
 
     @Test

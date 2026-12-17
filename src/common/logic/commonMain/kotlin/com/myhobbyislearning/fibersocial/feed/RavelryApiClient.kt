@@ -433,8 +433,10 @@ class RavelryApiClient(
      * @return The new event's permalink.
      * @throws IllegalStateException wrapping Ravelry's own validation messages (e.g.
      *   "City is required") when [input] is rejected.
-     * @throws EventVenueException when the event was created but the venue step was
-     *   rejected — the event exists, so callers must not blindly retry the whole call.
+     * @throws EventVenueException when the event was created but the venue step failed for
+     *   any reason other than a session expiry (rejected, 403, network error, timeout,
+     *   HTTP 5xx, unreadable response) — the event exists, so callers must not blindly
+     *   retry the whole call.
      * @throws EventVenueSessionExpiredException when the event was created but the session
      *   expired at the venue step — same rule: do not retry the whole call.
      */
@@ -481,6 +483,10 @@ class RavelryApiClient(
                 setEventVenue(success.permalink, venueForm, input)
             } catch (e: SessionExpiredException) {
                 throw EventVenueSessionExpiredException(success.permalink, e.message ?: "Session expired", e)
+            } catch (e: EventVenueException) {
+                throw e
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: UnexpectedResponseException) {
                 // The venue form action was refused. The event already exists, so do not
                 // let the caller show the filled form again: a second submit would
@@ -489,6 +495,18 @@ class RavelryApiClient(
                     success.permalink,
                     "The event was created, but the app did not send its venue details. " +
                         "Edit the event on ravelry.com to add a venue.",
+                    e,
+                )
+            } catch (e: Exception) {
+                // Any other failure (403, network, timeout, HTTP 5xx, parse error). The
+                // event exists, so a resubmit would duplicate it. A 403 is never a
+                // session expiry, so it lands here and not in the branch above.
+                AppLog.error("createEvent venue step failed", e)
+                throw EventVenueException(
+                    success.permalink,
+                    "The event was created, but the app could not save its venue. " +
+                        "Edit the event on ravelry.com to add a venue.",
+                    e,
                 )
             }
         }

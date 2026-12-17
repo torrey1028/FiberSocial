@@ -26,7 +26,11 @@ data class EventVenueForm(
  *
  * @property permalink The created event's slug, still valid despite the failure.
  */
-class EventVenueException(val permalink: String, message: String) : Exception(message)
+class EventVenueException(
+    val permalink: String,
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause)
 
 /**
  * Thrown when the event was created but the venue step hit a session expiry (401 or a
