@@ -14,7 +14,7 @@ import com.myhobbyislearning.fibersocial.app.ForegroundActivations
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.feed.FeedAndroidViewModel
 import com.myhobbyislearning.fibersocial.login.AuthAndroidViewModel
-import com.myhobbyislearning.fibersocial.notifications.EventNotifier
+import com.myhobbyislearning.fibersocial.notifications.SyncNotifier
 import com.myhobbyislearning.fibersocial.notifications.toDeepLink
 
 class MainActivity : ComponentActivity() {
@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
         // system-bar icon contrast is still handled dynamically in SystemBarStyle,
         // since it depends on the in-app theme choice, not just device config.
         enableEdgeToEdge()
-        EventNotifier(this).ensureChannels()
+        SyncNotifier(this).ensureChannels()
         requestNotificationPermissionIfNeeded()
         // Only a genuinely new launch carries a fresh notification tap: on recreation
         // (rotation, process restore) the retained launch intent would replay a deep

@@ -130,7 +130,7 @@ private const val SUMMARY_REQUEST_CODE = -1
  * earlier sibling for the same event (the T-15m notification supersedes the T-24h one)
  * while different events stack.
  */
-class EventNotifier(private val context: Context) {
+class SyncNotifier(private val context: Context) {
 
     /** Creates the notification channels; safe to call repeatedly. */
     fun ensureChannels() {
@@ -389,7 +389,7 @@ class EventNotifier(private val context: Context) {
         eventGroupId: Long?,
     ) {
         if (!canNotify()) {
-            AppLog.d("EventNotifier skipping \"$title\" — notifications not permitted")
+            AppLog.d("SyncNotifier skipping \"$title\" — notifications not permitted")
             return
         }
         val notification = NotificationCompat.Builder(context, channel)
@@ -409,7 +409,7 @@ class EventNotifier(private val context: Context) {
     private fun canPostBatch(size: Int, kind: String): Boolean {
         if (size == 0) return false
         if (!canNotify()) {
-            AppLog.d("EventNotifier skipping $size $kind notifications — not permitted")
+            AppLog.d("SyncNotifier skipping $size $kind notifications — not permitted")
             return false
         }
         return true

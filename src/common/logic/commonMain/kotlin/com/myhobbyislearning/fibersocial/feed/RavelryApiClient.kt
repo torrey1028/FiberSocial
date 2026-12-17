@@ -48,6 +48,7 @@ import com.myhobbyislearning.fibersocial.projects.ProjectComment
 import com.myhobbyislearning.fibersocial.projects.ProjectDetail
 import com.myhobbyislearning.fibersocial.projects.ProjectPhoto
 import com.myhobbyislearning.fibersocial.projects.ProjectSummary
+import com.myhobbyislearning.fibersocial.projects.ProjectsApi
 import io.ktor.client.HttpClient
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
@@ -150,6 +151,9 @@ class RavelryApiClient(
 
     /** The messages domain (inbox, read state, send/reply, filing, delete). */
     private val messages = MessagesApi(json)
+
+    /** The projects domain (project list, detail, photos, comments, pattern info). */
+    private val projects = ProjectsApi(json)
 
     /** The events domain (group page and activity scrape, event detail, RSVP, creation). */
     private val events = EventsApi(json, web)
@@ -875,15 +879,7 @@ class RavelryApiClient(
      *
      * @param username Ravelry username whose projects to list.
      */
-    suspend fun getProjects(username: String): List<ProjectSummary> {
-        // Newest first: the photo someone wants to share is usually on a
-        // recent project. Ravelry reverses a sort with a trailing "_", so
-        // "created_" is descending (newest first); plain "created" is oldest first.
-        val raw = json.get("/projects/$username/list.json") {
-            append("sort", "created_")
-        }
-        return lenientJson.decodeFromString<ProjectsListResponse>(raw).projects
-    }
+    suspend fun getProjects(username: String): List<ProjectSummary> = projects.getProjects(username)
 
     /**
      * Returns all photos on one of [username]'s projects, via the project-detail
@@ -893,40 +889,30 @@ class RavelryApiClient(
      * @param projectId Ravelry project ID.
      */
     suspend fun getProjectPhotos(username: String, projectId: Long): List<ProjectPhoto> =
-        getProjectDetail(username, projectId.toString()).photos
+        projects.getProjectPhotos(username, projectId)
 
     /**
-     * Returns a project's full detail for the in-app project page (issue #103).
+     * Returns a project's full detail for the in-app project page.
      *
      * @param username Ravelry username who owns the project.
      * @param idOrPermalink Ravelry project ID or its URL permalink — the endpoint
      *   accepts either, which lets a tapped `/projects/{user}/{permalink}` link be
      *   resolved without a search round-trip.
      */
-    suspend fun getProjectDetail(username: String, idOrPermalink: String): ProjectDetail {
-        val raw = json.get("/projects/$username/$idOrPermalink.json")
-        return lenientJson.decodeFromString<ProjectDetailResponse>(raw).project
-    }
+    suspend fun getProjectDetail(username: String, idOrPermalink: String): ProjectDetail =
+        projects.getProjectDetail(username, idOrPermalink)
 
     /**
-     * Returns the comments on one of [username]'s projects, oldest first (issue #103).
+     * Returns the comments on one of [username]'s projects, oldest first.
      *
      * @param username Ravelry username who owns the project.
      * @param projectId Ravelry project ID.
      */
-    suspend fun getProjectComments(username: String, projectId: Long): List<ProjectComment> {
-        // Ravelry paginates comments at page_size=25 (max 100). Only the first
-        // page is fetched, so ask for the max — a project with >100 comments
-        // would still truncate; full pagination is a follow-up.
-        val raw = json.get("/projects/$username/$projectId/comments.json") {
-            append("sort", "time")
-            append("page_size", "100")
-        }
-        return lenientJson.decodeFromString<ProjectCommentsResponse>(raw).comments
-    }
+    suspend fun getProjectComments(username: String, projectId: Long): List<ProjectComment> =
+        projects.getProjectComments(username, projectId)
 
     /**
-     * Posts a comment on a project (issue #103).
+     * Posts a comment on a project.
      *
      * @param projectId Ravelry project ID being commented on.
      * @param body Comment content (Markdown accepted).
@@ -935,49 +921,28 @@ class RavelryApiClient(
      * @throws ForbiddenException when the token lacks `message-write` — older tokens
      *   predate the scope, so the caller surfaces a re-login prompt.
      */
-    suspend fun postProjectComment(projectId: Long, body: String): ProjectComment {
-        val raw = json.post(
-            "/comments/create.json",
-            form = Parameters.build {
-                append("type", "project")
-                append("commented_id", projectId.toString())
-                append("body", body)
-            },
-        )
-        return try {
-            lenientJson.decodeFromString<ProjectCommentResponse>(raw).comment
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            AppLog.d("postProjectComment($projectId) unexpected response (${raw.length} chars)")
-            error("Unexpected Ravelry response — check the project before retrying, the comment may have posted.")
-        }
-    }
+    suspend fun postProjectComment(projectId: Long, body: String): ProjectComment =
+        projects.postProjectComment(projectId, body)
 
     /**
-     * Deletes a comment the signed-in user authored (issue #103). Ravelry enforces
+     * Deletes a comment the signed-in user authored. Ravelry enforces
      * ownership server-side; a delete of someone else's comment 403s.
      *
      * @param commentId Ravelry comment ID.
      * @throws ForbiddenException when the token lacks `message-write`, or the comment
      *   isn't the user's to delete.
      */
-    suspend fun deleteComment(commentId: Long) {
-        json.delete("/comments/$commentId.json")
-    }
+    suspend fun deleteComment(commentId: Long) = projects.deleteComment(commentId)
 
     /**
      * Returns display info for a Ravelry database pattern, used to link a project's
-     * pattern to its library page and show the designer (issue #103). Best-effort:
+     * pattern to its library page and show the designer. Best-effort:
      * a project may reference a pattern the caller can't see, so failures are the
      * caller's to swallow.
      *
      * @param patternId Ravelry pattern ID (from [ProjectDetail.patternId]).
      */
-    suspend fun getPatternInfo(patternId: Long): PatternInfo {
-        val raw = json.get("/patterns/$patternId.json")
-        return lenientJson.decodeFromString<PatternResponse>(raw).patternOrThrow
-    }
+    suspend fun getPatternInfo(patternId: Long): PatternInfo = projects.getPatternInfo(patternId)
 
     /**
      * Uploads an image and converts it into an attachment that can be referenced from a
@@ -1082,18 +1047,6 @@ class RavelryApiClient(
 
     @Serializable private data class UploadTokenResponse(@SerialName("upload_token") val uploadToken: String)
     @Serializable private data class AttachmentResponse(@SerialName("image_path") val imagePath: String)
-    @Serializable private data class ProjectsListResponse(val projects: List<ProjectSummary> = emptyList())
-    @Serializable private data class ProjectDetailResponse(val project: ProjectDetail)
-    @Serializable private data class ProjectCommentsResponse(val comments: List<ProjectComment> = emptyList())
-    @Serializable private data class ProjectCommentResponse(val comment: ProjectComment)
-    // Ravelry's patterns/show nests the pattern under "pattern"; some doc revisions say
-    // "patterns" — accept either so a wording drift can't blank the pattern link.
-    @Serializable private data class PatternResponse(
-        val pattern: PatternInfo? = null,
-        val patterns: PatternInfo? = null,
-    ) {
-        val patternOrThrow: PatternInfo get() = pattern ?: patterns ?: error("No pattern in response")
-    }
 }
 
 /**

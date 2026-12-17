@@ -100,7 +100,7 @@ deep links); each platform owns scheduling and delivery. On Android, a WorkManag
 periodic worker (`EventSyncWorker` in `:app`) polls for new events and posts
 notifications, and alarms drive reminders. On iOS, reminders are OS-scheduled local
 notifications and new-event polling runs on every foreground activation plus an
-opportunistic background refresh task (`EventSync.kt`).
+opportunistic background refresh task (`NotificationSync.kt`).
 
 ## Tests
 

@@ -1006,7 +1006,7 @@ class RavelryApiClientTest {
     @Test
     fun `concurrent 401s across two separate client instances still serialize behind one refresh`() = runTest {
         // Issue #258 follow-up: the foreground UI and a background sync (EventSyncWorker
-        // on Android, EventSync on iOS) each construct their OWN RavelryApiClient against
+        // on Android, NotificationSync on iOS) each construct their OWN RavelryApiClient against
         // the SAME underlying token storage — e.g. toggling event attendance in the
         // foreground UI deliberately spins up a concurrent background sync. A mutex scoped
         // to a single instance wouldn't stop two SEPARATE instances from racing their own

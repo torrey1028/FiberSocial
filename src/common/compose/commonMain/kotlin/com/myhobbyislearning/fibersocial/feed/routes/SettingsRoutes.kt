@@ -19,16 +19,13 @@ import com.myhobbyislearning.fibersocial.feedback.FeedbackScreen
 import com.myhobbyislearning.fibersocial.feedback.SupportGroup
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersScreen
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
+import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
 import com.myhobbyislearning.fibersocial.moderation.CHILD_SAFETY_REPORT_EMAIL_URI
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettings
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
 import com.myhobbyislearning.fibersocial.settings.SettingsScreen
 import com.myhobbyislearning.fibersocial.settings.ThemeMode
 import com.myhobbyislearning.fibersocial.ui.WebPageScreen
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** "Send feedback" (opened from Settings or the drawer). Shows over Settings. */
 @Composable
@@ -130,7 +127,7 @@ internal fun AboutRoute(onBack: () -> Unit) {
 @Composable
 internal fun BlockedUsersRoute(
     blockedUsersStore: BlockedUsersStore?,
-    blockScope: CoroutineScope,
+    moderation: ModerationViewModel,
     onBack: () -> Unit,
 ) {
     val blockedUsernames by collectBlockedUsernames(blockedUsersStore)
@@ -141,7 +138,7 @@ internal fun BlockedUsersRoute(
         blockedUsernames = remember(blockedUsernames) { blockedUsernames.sorted() },
         onBack = onBack,
         onUnblock = { username ->
-            blockScope.launch { withContext(NonCancellable) { blockedUsersStore?.unblock(username) } }
+            moderation.unblock(username)
         },
     )
 }

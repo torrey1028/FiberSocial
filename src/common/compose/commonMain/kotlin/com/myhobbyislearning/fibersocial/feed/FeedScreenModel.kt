@@ -8,6 +8,7 @@ import com.myhobbyislearning.fibersocial.messages.MessagesViewModel
 import com.myhobbyislearning.fibersocial.profile.UserProfileViewModel
 import com.myhobbyislearning.fibersocial.projects.ProjectPageViewModel
 import com.myhobbyislearning.fibersocial.projects.ProjectPhotoPickerViewModel
+import kotlinx.coroutines.CoroutineScope
 
 /**
  * The bundle of common-module ViewModels (plus the platform image-upload bridge) that
@@ -31,6 +32,13 @@ interface FeedScreenModel {
     val eventDetail: EventDetailViewModel
     val newEvent: NewEventViewModel
     val messages: MessagesViewModel
+
+    /**
+     * The app-lifetime scope that the persistence view models launch their writes in. It is the
+     * scope of the view models above, so it outlives every screen: a write started on a screen
+     * is not cancelled when the user leaves that screen.
+     */
+    val persistenceScope: CoroutineScope
 
     /** Reads the picked image behind [uri] (a platform URI string) and uploads it for the new-topic composer. */
     fun attachNewTopicImage(uri: String)

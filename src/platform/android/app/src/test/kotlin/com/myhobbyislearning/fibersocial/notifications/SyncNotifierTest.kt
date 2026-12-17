@@ -17,17 +17,17 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
-class EventNotifierTest {
+class SyncNotifierTest {
 
     private lateinit var app: Application
-    private lateinit var notifier: EventNotifier
+    private lateinit var notifier: SyncNotifier
     private lateinit var manager: NotificationManager
 
     @Before
     fun setUp() {
         app = RuntimeEnvironment.getApplication()
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
-        notifier = EventNotifier(app)
+        notifier = SyncNotifier(app)
         notifier.ensureChannels()
         manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     }
@@ -110,7 +110,7 @@ class EventNotifierTest {
         // cross-type collision: reminders always clear the bit, new events always set it.
         val trickyPermalink = generateSequence(0) { it + 1 }
             .map { "event-$it" }
-            .first { it.hashCode() and EventNotifier.NEW_EVENT_ID_MASK != 0 }
+            .first { it.hashCode() and SyncNotifier.NEW_EVENT_ID_MASK != 0 }
         notifier.showReminder(trickyPermalink, "T", ReminderKind.SOON)
         notifier.showNewEvent(
             NewEventNotification("plain-event", "T", "Group", 1L, "July 10"),
@@ -118,8 +118,8 @@ class EventNotifierTest {
 
         val ids = manager.activeNotifications.map { it.id }
         assertEquals(2, ids.size)
-        assertEquals(1, ids.count { it and EventNotifier.NEW_EVENT_ID_MASK == 0 })
-        assertEquals(1, ids.count { it and EventNotifier.NEW_EVENT_ID_MASK != 0 })
+        assertEquals(1, ids.count { it and SyncNotifier.NEW_EVENT_ID_MASK == 0 })
+        assertEquals(1, ids.count { it and SyncNotifier.NEW_EVENT_ID_MASK != 0 })
     }
 
     @Test
@@ -333,7 +333,7 @@ class EventNotifierTest {
         // by the two-bit kind field in EventNotificationContent.
         val trickyPermalink = generateSequence(0) { it + 1 }
             .map { "event-$it" }
-            .first { it.hashCode() and EventNotifier.NEW_EVENT_ID_MASK != 0 }
+            .first { it.hashCode() and SyncNotifier.NEW_EVENT_ID_MASK != 0 }
         notifier.showReminder(trickyPermalink, "T", ReminderKind.SOON)
         notifier.showNewEvent(NewEventNotification("plain-event", "T", "Group", 1L, "July 10"))
         notifier.showNewMessages(listOf(newMessage(1L)))
@@ -343,7 +343,7 @@ class EventNotifierTest {
         assertEquals(3, childIds.toSet().size)
         // Reminder 00, new event 10, message 01 across bits 30 and 29.
         val kinds = childIds.map {
-            (it and EventNotifier.NEW_EVENT_ID_MASK != 0) to (it and EventNotifier.NEW_MESSAGE_ID_MASK != 0)
+            (it and SyncNotifier.NEW_EVENT_ID_MASK != 0) to (it and SyncNotifier.NEW_MESSAGE_ID_MASK != 0)
         }
         assertEquals(setOf(false to false, true to false, false to true), kinds.toSet())
     }

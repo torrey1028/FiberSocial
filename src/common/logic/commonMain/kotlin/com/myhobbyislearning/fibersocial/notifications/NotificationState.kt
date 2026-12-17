@@ -122,7 +122,7 @@ fun pollCadenceLabel(cadence: PollCadence): String = when (cadence) {
  * The five per-kind switches all default on and are defaulted fields, so JSON stored
  * before they existed (issues #335, #375, #510) deserializes with every kind enabled — the
  * pre-#335 behavior. They gate *what* to notify about; [pollCadence] stays orthogonal
- * (*how often* to check). See [EventSyncRunner] for how a disabled kind skips its scrape
+ * (*how often* to check). See [NotificationSyncRunner] for how a disabled kind skips its scrape
  * and re-seeds silently on re-enable.
  */
 @Serializable
@@ -184,7 +184,7 @@ interface MutedTopicsStore {
      * [load]/[save] calls, so a concurrent mutator (the UI's mute toggle racing the
      * sync's retention pruning, or two rapid toggle taps racing each other) can't land
      * its own read-modify-write in between and get silently clobbered by the other's
-     * stale write. Both mutation sites in this codebase ([EventSyncRunner]'s pruning and
+     * stale write. Both mutation sites in this codebase ([NotificationSyncRunner]'s pruning and
      * the topic-detail mute toggle) go through this rather than raw [load]/[save].
      *
      * @return The set after applying [transform] (whether or not anything changed).
@@ -194,7 +194,7 @@ interface MutedTopicsStore {
     companion object {
         /**
          * A store that mutes nothing and persists nothing — the null-object default for
-         * an [EventSyncRunner] whose caller doesn't wire mute persistence (and for tests
+         * an [NotificationSyncRunner] whose caller doesn't wire mute persistence (and for tests
          * that don't exercise muting). Real callers inject a [KeyValueMutedTopicsStore].
          */
         val EMPTY: MutedTopicsStore = object : MutedTopicsStore {
@@ -246,7 +246,7 @@ interface SubscribedGroupsStore {
     companion object {
         /**
          * A store that subscribes to nothing and persists nothing — the null-object
-         * default for an [EventSyncRunner] whose caller doesn't wire subscriptions (and
+         * default for an [NotificationSyncRunner] whose caller doesn't wire subscriptions (and
          * for tests that don't exercise them). Real callers inject a
          * [KeyValueSubscribedGroupsStore].
          */

@@ -145,12 +145,12 @@ private fun syncApiClient(
     return RavelryApiClient(client, storage)
 }
 
-class EventSyncRunnerTest {
+class NotificationSyncRunnerTest {
 
     @Test
     fun `first sync seeds known events silently and schedules RSVP reminders`() = runTest {
         val store = InMemoryStateStore()
-        val plan = EventSyncRunner(syncApiClient(), store, InMemorySettingsStore()).sync(NOW, ZONE)
+        val plan = NotificationSyncRunner(syncApiClient(), store, InMemorySettingsStore()).sync(NOW, ZONE)
 
         assertTrue(plan.newEventNotifications.isEmpty())
         assertEquals(setOf("sunday-circle"), plan.newState.knownEvents.keys)
@@ -207,7 +207,7 @@ class EventSyncRunnerTest {
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val runner = EventSyncRunner(RavelryApiClient(client, FakeFeedTokenStorage()), InMemoryStateStore(), InMemorySettingsStore())
+        val runner = NotificationSyncRunner(RavelryApiClient(client, FakeFeedTokenStorage()), InMemoryStateStore(), InMemorySettingsStore())
 
         val plan = runner.sync(NOW, ZONE)
 
@@ -246,7 +246,7 @@ class EventSyncRunnerTest {
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val runner = EventSyncRunner(RavelryApiClient(client, FakeFeedTokenStorage()), InMemoryStateStore(), InMemorySettingsStore())
+        val runner = NotificationSyncRunner(RavelryApiClient(client, FakeFeedTokenStorage()), InMemoryStateStore(), InMemorySettingsStore())
 
         val plan = runner.sync(NOW, ZONE)
 
@@ -256,7 +256,7 @@ class EventSyncRunnerTest {
     @Test
     fun `second sync over unchanged data is a no-op plan`() = runTest {
         val store = InMemoryStateStore()
-        val runner = EventSyncRunner(syncApiClient(), store, InMemorySettingsStore())
+        val runner = NotificationSyncRunner(syncApiClient(), store, InMemorySettingsStore())
         runner.sync(NOW, ZONE)
         val second = runner.sync(NOW, ZONE)
 
@@ -269,9 +269,9 @@ class EventSyncRunnerTest {
     @Test
     fun `state saved by one runner is visible to the next`() = runTest {
         val store = InMemoryStateStore()
-        EventSyncRunner(syncApiClient(), store, InMemorySettingsStore()).sync(NOW, ZONE)
+        NotificationSyncRunner(syncApiClient(), store, InMemorySettingsStore()).sync(NOW, ZONE)
         // A brand-new runner (fresh worker process) sees the seeded state.
-        val plan = EventSyncRunner(syncApiClient(), store, InMemorySettingsStore()).sync(NOW, ZONE)
+        val plan = NotificationSyncRunner(syncApiClient(), store, InMemorySettingsStore()).sync(NOW, ZONE)
         assertTrue(plan.newEventNotifications.isEmpty())
     }
 
@@ -310,7 +310,7 @@ class EventSyncRunnerTest {
     fun `a topic that grew unread posts since the last sync yields a reply notification`() = runTest {
         var posts = 3
         val store = InMemoryStateStore()
-        val runner = EventSyncRunner(syncApiClientWithMyTopic({ posts }), store, InMemorySettingsStore())
+        val runner = NotificationSyncRunner(syncApiClientWithMyTopic({ posts }), store, InMemorySettingsStore())
 
         val first = runner.sync(NOW, ZONE)
         assertTrue(first.newReplyNotifications.isEmpty()) // first sync seeds silently
@@ -333,7 +333,7 @@ class EventSyncRunnerTest {
         var posts = 3
         var lastRead = 3
         val store = InMemoryStateStore()
-        val runner = EventSyncRunner(syncApiClientWithMyTopic({ posts }, { lastRead }), store, InMemorySettingsStore())
+        val runner = NotificationSyncRunner(syncApiClientWithMyTopic({ posts }, { lastRead }), store, InMemorySettingsStore())
         runner.sync(NOW, ZONE)
 
         // Two new posts arrive but the user has read everything (e.g. their own reply
@@ -354,12 +354,12 @@ class EventSyncRunnerTest {
         var posts = 3
         val store = InMemoryStateStore()
         // Seed knownTopics with replies enabled.
-        EventSyncRunner(syncApiClientWithMyTopic({ posts }), store, InMemorySettingsStore()).sync(NOW, ZONE)
+        NotificationSyncRunner(syncApiClientWithMyTopic({ posts }), store, InMemorySettingsStore()).sync(NOW, ZONE)
 
         // With replies off, a grown topic notifies nothing and its state is cleared so a
         // later re-enable seeds silently instead of firing the backlog.
         posts = 9
-        val plan = EventSyncRunner(
+        val plan = NotificationSyncRunner(
             syncApiClientWithMyTopic({ posts }),
             store,
             InMemorySettingsStore(NotificationSettings(topicRepliesEnabled = false)),
@@ -376,28 +376,28 @@ class EventSyncRunnerTest {
         val enabled = InMemorySettingsStore()
         val disabled = InMemorySettingsStore(NotificationSettings(topicRepliesEnabled = false))
 
-        EventSyncRunner(syncApiClientWithMyTopic({ posts }), store, enabled).sync(NOW, ZONE)
+        NotificationSyncRunner(syncApiClientWithMyTopic({ posts }), store, enabled).sync(NOW, ZONE)
         // A pile of replies arrive while replies are off.
         posts = 30
-        EventSyncRunner(syncApiClientWithMyTopic({ posts }), store, disabled).sync(NOW, ZONE)
+        NotificationSyncRunner(syncApiClientWithMyTopic({ posts }), store, disabled).sync(NOW, ZONE)
         // First sync after re-enabling must NOT announce the 27-post backlog.
-        val reenabled = EventSyncRunner(syncApiClientWithMyTopic({ posts }), store, enabled).sync(NOW, ZONE)
+        val reenabled = NotificationSyncRunner(syncApiClientWithMyTopic({ posts }), store, enabled).sync(NOW, ZONE)
 
         assertTrue(reenabled.newReplyNotifications.isEmpty())
         assertEquals(30, reenabled.newState.knownTopics.getValue(500L).postCount)
 
         // A genuine new reply after re-seeding notifies from the fresh baseline.
         posts = 32
-        val next = EventSyncRunner(syncApiClientWithMyTopic({ posts }), store, enabled).sync(NOW, ZONE)
+        val next = NotificationSyncRunner(syncApiClientWithMyTopic({ posts }), store, enabled).sync(NOW, ZONE)
         assertEquals(2, next.newReplyNotifications.single().newReplyCount)
     }
 
     @Test
     fun `new group events disabled produces no event notifications and clears known events`() = runTest {
         val store = InMemoryStateStore()
-        EventSyncRunner(syncApiClient(), store, InMemorySettingsStore()).sync(NOW, ZONE)
+        NotificationSyncRunner(syncApiClient(), store, InMemorySettingsStore()).sync(NOW, ZONE)
 
-        val plan = EventSyncRunner(
+        val plan = NotificationSyncRunner(
             syncApiClient(),
             store,
             InMemorySettingsStore(NotificationSettings(newGroupEventsEnabled = false)),
@@ -414,7 +414,7 @@ class EventSyncRunnerTest {
         var posts = 3
         val store = InMemoryStateStore()
         val muted = InMemoryMutedTopicsStore(setOf(500L))
-        val runner = EventSyncRunner(
+        val runner = NotificationSyncRunner(
             syncApiClientWithMyTopic({ posts }),
             store,
             InMemorySettingsStore(),
@@ -435,7 +435,7 @@ class EventSyncRunnerTest {
         // its mute is pruned so the set can't grow forever.
         val store = InMemoryStateStore()
         val muted = InMemoryMutedTopicsStore(setOf(999L))
-        EventSyncRunner(syncApiClient(), store, InMemorySettingsStore(), muted).sync(NOW, ZONE)
+        NotificationSyncRunner(syncApiClient(), store, InMemorySettingsStore(), muted).sync(NOW, ZONE)
 
         assertTrue(muted.muted.isEmpty())
         assertEquals(1, muted.saveCount)
@@ -445,7 +445,7 @@ class EventSyncRunnerTest {
     fun `mutes are left untouched when replies are disabled`() = runTest {
         val store = InMemoryStateStore()
         val muted = InMemoryMutedTopicsStore(setOf(500L))
-        EventSyncRunner(
+        NotificationSyncRunner(
             syncApiClientWithMyTopic({ 5 }),
             store,
             InMemorySettingsStore(NotificationSettings(topicRepliesEnabled = false)),
@@ -500,7 +500,7 @@ class EventSyncRunnerTest {
         // The highest-risk bug in #375: an inbox full of unread history must produce no
         // notifications at all on the first sync after upgrading.
         val store = InMemoryStateStore()
-        val plan = EventSyncRunner(
+        val plan = NotificationSyncRunner(
             syncApiClientWithInbox { listOf(101L, 102L, 103L) },
             store,
             InMemorySettingsStore(),
@@ -514,7 +514,7 @@ class EventSyncRunnerTest {
     fun `a message arriving after the first sync notifies`() = runTest {
         var unread = listOf(101L)
         val store = InMemoryStateStore()
-        val runner = EventSyncRunner(syncApiClientWithInbox { unread }, store, InMemorySettingsStore())
+        val runner = NotificationSyncRunner(syncApiClientWithInbox { unread }, store, InMemorySettingsStore())
 
         assertTrue(runner.sync(NOW, ZONE).newMessageNotifications.isEmpty()) // seeds
 
@@ -532,12 +532,12 @@ class EventSyncRunnerTest {
     fun `messages disabled skips the messages leg and clears the mark`() = runTest {
         var unread = listOf(101L)
         val store = InMemoryStateStore()
-        EventSyncRunner(syncApiClientWithInbox { unread }, store, InMemorySettingsStore()).sync(NOW, ZONE)
+        NotificationSyncRunner(syncApiClientWithInbox { unread }, store, InMemorySettingsStore()).sync(NOW, ZONE)
 
         // With messages off, new arrivals notify nothing and the mark is cleared so a
         // later re-enable seeds silently instead of firing the backlog.
         unread = listOf(101L, 102L, 103L)
-        val plan = EventSyncRunner(
+        val plan = NotificationSyncRunner(
             syncApiClientWithInbox { unread },
             store,
             InMemorySettingsStore(NotificationSettings(newMessagesEnabled = false)),
@@ -554,19 +554,19 @@ class EventSyncRunnerTest {
         val enabled = InMemorySettingsStore()
         val disabled = InMemorySettingsStore(NotificationSettings(newMessagesEnabled = false))
 
-        EventSyncRunner(syncApiClientWithInbox { unread }, store, enabled).sync(NOW, ZONE)
+        NotificationSyncRunner(syncApiClientWithInbox { unread }, store, enabled).sync(NOW, ZONE)
         // A pile of messages arrives while the kind is off.
         unread = (101L..130L).toList()
-        EventSyncRunner(syncApiClientWithInbox { unread }, store, disabled).sync(NOW, ZONE)
+        NotificationSyncRunner(syncApiClientWithInbox { unread }, store, disabled).sync(NOW, ZONE)
         // First sync after re-enabling must NOT announce the 29-message backlog.
-        val reenabled = EventSyncRunner(syncApiClientWithInbox { unread }, store, enabled).sync(NOW, ZONE)
+        val reenabled = NotificationSyncRunner(syncApiClientWithInbox { unread }, store, enabled).sync(NOW, ZONE)
 
         assertTrue(reenabled.newMessageNotifications.isEmpty())
         assertEquals(130L, reenabled.newState.knownMessages?.newestMessageId)
 
         // A genuine new message after re-seeding notifies from the fresh baseline.
         unread = unread + 131L
-        val next = EventSyncRunner(syncApiClientWithInbox { unread }, store, enabled).sync(NOW, ZONE)
+        val next = NotificationSyncRunner(syncApiClientWithInbox { unread }, store, enabled).sync(NOW, ZONE)
         assertEquals(listOf(131L), next.newMessageNotifications.map { it.messageId })
     }
 
@@ -575,7 +575,7 @@ class EventSyncRunnerTest {
         // A regression guard for the newState.copy() merge: adding knownMessages must not
         // drop knownEvents or knownTopics on the way through.
         val store = InMemoryStateStore()
-        val plan = EventSyncRunner(syncApiClient(), store, InMemorySettingsStore()).sync(NOW, ZONE)
+        val plan = NotificationSyncRunner(syncApiClient(), store, InMemorySettingsStore()).sync(NOW, ZONE)
 
         assertEquals(setOf("sunday-circle"), plan.newState.knownEvents.keys)
         assertTrue(plan.newState.scheduledReminders.isNotEmpty())
@@ -583,7 +583,7 @@ class EventSyncRunnerTest {
 
     @Test
     fun `a message-read 403 leaves the other legs working`() = runTest {
-        val plan = EventSyncRunner(
+        val plan = NotificationSyncRunner(
             syncApiClient(
                 messagesStatus = HttpStatusCode.Forbidden,
                 messagesBody = """{"error":"message-read scope is required for this action"}""",
@@ -599,7 +599,7 @@ class EventSyncRunnerTest {
 
     @Test
     fun `any other message-list 403 also leaves the other legs working`() = runTest {
-        val plan = EventSyncRunner(
+        val plan = NotificationSyncRunner(
             syncApiClient(messagesStatus = HttpStatusCode.Forbidden, messagesBody = "{}"),
             InMemoryStateStore(),
             InMemorySettingsStore(),
@@ -611,7 +611,7 @@ class EventSyncRunnerTest {
     @Test
     fun `messages flag off makes no message requests`() = runTest {
         val paths = requestRecorder<String>()
-        val plan = EventSyncRunner(
+        val plan = NotificationSyncRunner(
             syncApiClient(requestedPaths = paths),
             InMemoryStateStore(),
             InMemorySettingsStore(),
@@ -629,7 +629,7 @@ class EventSyncRunnerTest {
         // capture. The saved-events scrape throws SessionExpiredException, which ends the
         // whole sync, so no partial plan and no notification comes out. A new login fixes it.
         val token = FakeFeedTokenStorage().load()!!.copy(sessionCookie = null)
-        val runner = EventSyncRunner(
+        val runner = NotificationSyncRunner(
             syncApiClient(storage = FakeFeedTokenStorage(initial = token)),
             InMemoryStateStore(),
             InMemorySettingsStore(),
@@ -640,7 +640,7 @@ class EventSyncRunnerTest {
 
     @Test
     fun `session expiry on the messages leg still propagates`() = runTest {
-        val runner = EventSyncRunner(
+        val runner = NotificationSyncRunner(
             syncApiClient(messagesStatus = HttpStatusCode.Unauthorized, messagesBody = "{}"),
             InMemoryStateStore(),
             InMemorySettingsStore(),
@@ -652,10 +652,10 @@ class EventSyncRunnerTest {
     @Test
     fun `event reminders disabled schedules none and cancels the pending ones`() = runTest {
         val store = InMemoryStateStore()
-        val first = EventSyncRunner(syncApiClient(), store, InMemorySettingsStore()).sync(NOW, ZONE)
+        val first = NotificationSyncRunner(syncApiClient(), store, InMemorySettingsStore()).sync(NOW, ZONE)
         assertTrue(first.remindersToSchedule.isNotEmpty())
 
-        val plan = EventSyncRunner(
+        val plan = NotificationSyncRunner(
             syncApiClient(),
             store,
             InMemorySettingsStore(NotificationSettings(eventRemindersEnabled = false)),
@@ -716,7 +716,7 @@ class EventSyncRunnerTest {
     fun `a subscribed group seeds silently then notifies on the next new post`() = runTest {
         var repliedAt = "2026/07/02 06:00:00 +0000"
         val store = InMemoryStateStore()
-        val runner = EventSyncRunner(
+        val runner = NotificationSyncRunner(
             syncApiClientWithGroupTopic({ repliedAt }),
             store,
             InMemorySettingsStore(),
@@ -740,7 +740,7 @@ class EventSyncRunnerTest {
     fun `an unsubscribed group is never scraped`() = runTest {
         // The base fixture errors on /forums/, so a scrape here would fail the sync
         // outright. Subscription is opt-in: an empty store means no per-group requests.
-        val plan = EventSyncRunner(
+        val plan = NotificationSyncRunner(
             syncApiClient(),
             InMemoryStateStore(),
             InMemorySettingsStore(),
@@ -754,7 +754,7 @@ class EventSyncRunnerTest {
     @Test
     fun `group posts disabled skips the scrape even for a subscribed group`() = runTest {
         // Same proof-by-fixture: reaching /forums/ would throw.
-        val plan = EventSyncRunner(
+        val plan = NotificationSyncRunner(
             syncApiClient(),
             InMemoryStateStore(),
             InMemorySettingsStore(NotificationSettings(groupPostsEnabled = false)),
@@ -772,17 +772,17 @@ class EventSyncRunnerTest {
         val enabled = InMemorySettingsStore()
         val disabled = InMemorySettingsStore(NotificationSettings(groupPostsEnabled = false))
 
-        EventSyncRunner(
+        NotificationSyncRunner(
             syncApiClientWithGroupTopic({ repliedAt }), store, enabled, subscribedGroupsStore = subscribed,
         ).sync(NOW, ZONE)
         // A week of posts arrives while the kind is off; the marks are cleared.
-        val off = EventSyncRunner(
+        val off = NotificationSyncRunner(
             syncApiClient(), store, disabled, subscribedGroupsStore = subscribed,
         ).sync(NOW, ZONE)
         assertTrue(off.newState.knownGroups.isEmpty())
 
         repliedAt = "2026/07/03 06:00:00 +0000"
-        val reenabled = EventSyncRunner(
+        val reenabled = NotificationSyncRunner(
             syncApiClientWithGroupTopic({ repliedAt }), store, enabled, subscribedGroupsStore = subscribed,
         ).sync(NOW, ZONE)
 
@@ -794,7 +794,7 @@ class EventSyncRunnerTest {
     fun `a subscription to a group the user has left is dropped`() = runTest {
         // The fixture's membership list holds only group 1, so 77 is a group they left.
         val subscribed = InMemorySubscribedGroupsStore(setOf(1L, 77L))
-        EventSyncRunner(
+        NotificationSyncRunner(
             syncApiClientWithGroupTopic({ "2026/07/02 06:00:00 +0000" }),
             InMemoryStateStore(),
             InMemorySettingsStore(),
@@ -808,7 +808,7 @@ class EventSyncRunnerTest {
     fun `a topic muted from its thread stays quiet on the group leg too`() = runTest {
         var repliedAt = "2026/07/02 06:00:00 +0000"
         val store = InMemoryStateStore()
-        val runner = EventSyncRunner(
+        val runner = NotificationSyncRunner(
             syncApiClientWithGroupTopic({ repliedAt }),
             store,
             InMemorySettingsStore(),
@@ -854,7 +854,7 @@ class EventSyncRunnerTest {
         }
         val store = InMemoryStateStore()
 
-        val plan = EventSyncRunner(
+        val plan = NotificationSyncRunner(
             RavelryApiClient(client, FakeFeedTokenStorage()),
             store,
             InMemorySettingsStore(),
@@ -874,7 +874,7 @@ class EventSyncRunnerTest {
         // knownTopics never sees topic 800 (the user hasn't posted in it), so pruning
         // against knownTopics alone would silently un-mute it on the next sync.
         val muted = InMemoryMutedTopicsStore(setOf(800L))
-        EventSyncRunner(
+        NotificationSyncRunner(
             syncApiClientWithGroupTopic({ "2026/07/02 06:00:00 +0000" }),
             InMemoryStateStore(),
             InMemorySettingsStore(),
@@ -941,7 +941,7 @@ class EventSyncRunnerTest {
         // Group 2's search 429s, so it is missing from the resolved groups exactly as a
         // left group would be. Pruning against that list used to delete the subscription.
         val subscribed = InMemorySubscribedGroupsStore(setOf(1L, 2L))
-        EventSyncRunner(
+        NotificationSyncRunner(
             twoGroupClient(searchFails = { "second" in it }),
             InMemoryStateStore(),
             InMemorySettingsStore(),
@@ -954,7 +954,7 @@ class EventSyncRunnerTest {
     @Test
     fun `a subscription to a left group is still dropped when every lookup succeeds`() = runTest {
         val subscribed = InMemorySubscribedGroupsStore(setOf(1L, 2L, 77L))
-        EventSyncRunner(
+        NotificationSyncRunner(
             twoGroupClient(),
             InMemoryStateStore(),
             InMemorySettingsStore(),
@@ -968,7 +968,7 @@ class EventSyncRunnerTest {
     fun `a mute survives when its topic falls off the subscribed group's page`() = runTest {
         // Topic 800 is muted but the page the sync reads only holds newer topics.
         val muted = InMemoryMutedTopicsStore(setOf(800L))
-        EventSyncRunner(
+        NotificationSyncRunner(
             twoGroupClient(topics = {
                 """{"topics":[{"id":900,"title":"Newer","forum_id":9,"forum_posts_count":3,
                     "replied_at":"2026/07/02 06:00:00 +0000"}]}"""
@@ -991,7 +991,7 @@ class EventSyncRunnerTest {
         }
         val subscribed = InMemorySubscribedGroupsStore(setOf(1L))
         val store = InMemoryStateStore()
-        val runner = EventSyncRunner(
+        val runner = NotificationSyncRunner(
             twoGroupClient(topics = topics), store, InMemorySettingsStore(), subscribedGroupsStore = subscribed,
         )
         runner.sync(NOW, ZONE)
@@ -1021,7 +1021,7 @@ class EventSyncRunnerTest {
             """{"topics":[{"id":800,"title":"Rude title","forum_id":9,"forum_posts_count":12,
                 "replied_at":"$repliedAt"}]}"""
         }
-        val runner = EventSyncRunner(
+        val runner = NotificationSyncRunner(
             twoGroupClient(topics = topics, detail = detail, detailRequests = requests),
             InMemoryStateStore(),
             InMemorySettingsStore(),
@@ -1053,7 +1053,7 @@ class EventSyncRunnerTest {
             initial = emptySet(),
             perAccount = mapOf("42" to setOf("troll"), "99" to emptySet()),
         )
-        val runner = EventSyncRunner(
+        val runner = NotificationSyncRunner(
             twoGroupClient(
                 topics = { _ ->
                     """{"topics":[{"id":800,"title":"Rude title","forum_id":9,
@@ -1083,7 +1083,7 @@ class EventSyncRunnerTest {
             override suspend fun block(username: String) = Unit
             override suspend fun unblock(username: String) = Unit
         }
-        val runner = EventSyncRunner(
+        val runner = NotificationSyncRunner(
             twoGroupClient(topics = { _ -> """{"topics":[]}""" }, detail = { null }, detailRequests = RequestRecorder()),
             InMemoryStateStore(),
             InMemorySettingsStore(
