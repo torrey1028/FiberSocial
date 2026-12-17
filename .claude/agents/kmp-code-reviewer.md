@@ -73,7 +73,7 @@ git branch --show-current                            # must NOT be main/master
 Flag: a review branch that is `main`, evidence of a rebase on an already-pushed branch, or a diff that looks like it was authored in the primary checkout (mixed-in unrelated WIP). See the `fibersocial-git-workflow` skill.
 
 ### (f) 403 handled as session-expiry
-A `403` means a valid token lacking permission (missing OAuth scope) → it must surface as `ForbiddenException`, NEVER `SessionExpiredException` and never trigger a token refresh/re-login. Only `401` refreshes-then-retries and (on a second `401`) throws `SessionExpiredException`. The canonical handling is `authenticatedRequest {}` in `RavelryApiClient.kt`.
+A `403` means a valid token lacking permission (missing OAuth scope) → it must surface as `ForbiddenException`, NEVER `SessionExpiredException` and never trigger a token refresh/re-login. Only `401` refreshes-then-retries and (on a second `401`) throws `SessionExpiredException`. The canonical handling is in the shared transports under `net/` (`RavelryJsonTransport`, `RavelryWebTransport`).
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
