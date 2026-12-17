@@ -893,7 +893,7 @@ class MessagesViewModelTest {
             vm.sendNewMessage("friend", "Hello", "Body text")
             awaitChildren(coroutineContext[Job]!!)
 
-            assertNotNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
         }
 
     @Test

@@ -73,6 +73,12 @@ android {
     }
 }
 
+// Jacoco 0.8.13 (the Gradle 8.14 default) misreads the suspend-lambda bytecode of Kotlin 2.5
+// and counts its state-machine branches as missed. A newer Jacoco knows that bytecode.
+jacoco {
+    toolVersion = "0.8.16"
+}
+
 // Generates HTML + XML reports.
 // CI compares the XML against the last successful main-branch run and fails if coverage dropped.
 tasks.register<JacocoReport>("jvmCoverageReport") {
