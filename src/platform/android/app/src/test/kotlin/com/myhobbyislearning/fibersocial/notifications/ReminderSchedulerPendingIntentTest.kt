@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
 
 /**
  * Pins what the alarm carries: the explicit-component broadcast, its extras and identity, and the
- * inexact fallback. The basic schedule and cancel cases are in `NotificationInfraTest`.
+ * inexact fallback. The basic schedule and cancel cases (schedule then cancel leaves no alarm) are in `NotificationInfraTest`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -54,10 +54,15 @@ class ReminderSchedulerPendingIntentTest {
     }
 
     @Test
-    fun `cancel of a reminder that was never scheduled does nothing`() {
-        scheduler.cancel(reminder)
+    fun `with the exact alarm permission the reminder is scheduled with the same fire time`() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
 
-        assertTrue(shadowOf(alarmManager).scheduledAlarms.isEmpty())
+        scheduler.schedule(reminder)
+
+        val alarm = shadowOf(alarmManager).scheduledAlarms.single()
+        assertEquals(reminder.fireAtEpochMs, alarm.triggerAtTime)
+        assertEquals(AlarmManager.RTC_WAKEUP, alarm.type)
+        assertTrue(alarm.allowWhileIdle)
     }
 
     @Test
@@ -65,6 +70,8 @@ class ReminderSchedulerPendingIntentTest {
         // The shadow records an exact and an inexact idle-safe alarm the same way, so this pins
         // the degrade-instead-of-crash behaviour (a revoked SCHEDULE_EXACT_ALARM must not crash
         // a sync or the boot receiver), not which AlarmManager method was used.
+        // Robolectric's canScheduleExactAlarms default is false; it is set here so the test does
+        // not depend on that default.
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
 
         scheduler.schedule(reminder)

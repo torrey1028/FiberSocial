@@ -14,6 +14,7 @@ import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.storage.AUTH_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_SETTINGS_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.encryptedKeyValueStore
+import com.myhobbyislearning.fibersocial.storage.plainKeyValueStore
 import com.myhobbyislearning.fibersocial.testing.FakeAndroidKeyStore
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
@@ -67,8 +68,20 @@ class EventSyncWorkerTest {
 
     @Test
     fun `an expired session is success so the poll resumes after the next login`() = runBlocking {
-        // A token without a session cookie: the saved events scrape throws SessionExpiredException
-        // before any request is sent.
+        // Only the reminders leg is on, so the saved events scrape is the only leg that runs. With
+        // no session cookie it throws SessionExpiredException before any request is sent. With
+        // the default settings the other legs would start real requests to the Ravelry API.
+        runBlocking {
+            KeyValueNotificationSettingsStore(plainKeyValueStore(app, NOTIFICATION_SETTINGS_PREFS_NAME)).save(
+                NotificationSettings(
+                    eventRemindersEnabled = true,
+                    newGroupEventsEnabled = false,
+                    topicRepliesEnabled = false,
+                    newMessagesEnabled = false,
+                    groupPostsEnabled = false,
+                ),
+            )
+        }
         saveToken(AuthToken(accessToken = "a", refreshToken = "r", expiresAt = Long.MAX_VALUE, sessionCookie = null))
         assertEquals(Result.success(), worker().doWork())
     }
@@ -119,10 +132,13 @@ class EventSyncWorkerTest {
     @Test
     fun `scheduling again replaces the interval and keeps one work item`() {
         EventSyncWorker.schedulePeriodic(app, PollCadence.HOURLY)
+        val first = WorkManager.getInstance(app).getWorkInfosForUniqueWork("event_sync").get().single().id
         EventSyncWorker.schedulePeriodic(app, PollCadence.ONCE_A_DAY)
 
         val infos = WorkManager.getInstance(app).getWorkInfosForUniqueWork("event_sync").get()
         assertEquals(1, infos.size)
+        // UPDATE keeps the work id and its run history; REPLACE would cancel it and issue a new id.
+        assertEquals(first, infos.single().id)
         assertEquals(TimeUnit.HOURS.toMillis(24), infos.single().periodicityInfo?.repeatIntervalMillis)
     }
 

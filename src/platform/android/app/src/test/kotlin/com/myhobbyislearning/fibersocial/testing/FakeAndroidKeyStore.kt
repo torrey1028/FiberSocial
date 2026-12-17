@@ -24,6 +24,9 @@ import javax.crypto.spec.SecretKeySpec
  * its production path (`encryptedKeyValueStore`) instead of a test seam.
  *
  * Keys live in one process-wide map, like the real key store lives outside any one app run.
+ * The provider is also process-wide: [install] adds it to `java.security.Security` once and
+ * it stays for the rest of the test JVM, so call it from every test class that reaches an
+ * encrypted store, whatever order the classes run in.
  */
 object FakeAndroidKeyStore {
     private const val NAME = "AndroidKeyStore"
