@@ -8,9 +8,9 @@ import kotlinx.serialization.json.Json
 private val json = Json { ignoreUnknownKeys = true }
 
 /**
- * [KeyValueStore]-backed [GroupOrderStore] — same JSON blob + decode-fallback shape as
- * Android's `AndroidGroupOrderStore`, over the platform store instead of
- * `SharedPreferences`.
+ * [KeyValueStore]-backed [GroupOrderStore]: one JSON blob with a decode fallback. Android opens it on
+ * the `SharedPreferences` file of the same name and key as its former SharedPreferences-direct
+ * store, so the data already on disk reads back unchanged. iOS opens it on `NSUserDefaults`.
  */
 class KeyValueGroupOrderStore(private val store: KeyValueStore) : GroupOrderStore, AccountDataStore {
 

@@ -3,17 +3,12 @@ package com.myhobbyislearning.fibersocial.feed
 import android.app.Application
 import com.myhobbyislearning.fibersocial.auth.AccountDataStore
 import com.myhobbyislearning.fibersocial.auth.AccountScopedStore
-import com.myhobbyislearning.fibersocial.auth.SessionScoped
-import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
-import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_PREFS_NAME
+import com.myhobbyislearning.fibersocial.app.AppStores
 import com.myhobbyislearning.fibersocial.storage.plainKeyValueStore
 import java.io.File
-import java.lang.reflect.Method
 import java.lang.reflect.Modifier
-import java.lang.reflect.Proxy
 import java.util.jar.JarFile
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -21,8 +16,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * Guards for the lists that decide what a session reset touches. A new view model or a new
- * account store that is not in a list would keep the data of the old account silently.
+ * Guard for the lists that decide what a session reset touches. A new account store that is not
+ * in a list would keep the data of the old account silently. The view-model lists are guarded by
+ * `FeedScreenModelsTest`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -31,40 +27,12 @@ class SessionWiringTest {
     private val app: Application = RuntimeEnvironment.getApplication()
 
     @Test
-    fun `every SessionScoped view model of the screen model is in the reset list`() {
-        // Every getter of FeedScreenModel that returns a SessionScoped class.
-        val getters: List<Method> = FeedScreenModel::class.java.methods
-            .filter { SessionScoped::class.java.isAssignableFrom(it.returnType) }
-        assertTrue(getters.size >= 16, "the screen model has ${getters.size} session-scoped view models")
-
-        // A screen model whose getters return a distinct instance each, made without a constructor.
-        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe")
-            .apply { isAccessible = true }.get(null)
-        val allocate = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
-        val instances = getters.associateWith { allocate.invoke(unsafe, it.returnType) as SessionScoped }
-        val model = Proxy.newProxyInstance(
-            FeedScreenModel::class.java.classLoader,
-            arrayOf(FeedScreenModel::class.java),
-        ) { _, method, _ -> instances[method] ?: error("unexpected call of ${method.name}") } as FeedScreenModel
-
-        val listed = model.sessionScopedViewModels()
-
-        assertEquals(
-            instances.values.toSet(),
-            listed.toSet(),
-            "view models missing from sessionScopedViewModels(): " +
-                getters.filter { instances.getValue(it) !in listed }.map { it.name },
-        )
-        assertEquals(listed.size, listed.toSet().size, "a view model is listed twice")
-    }
-
-    @Test
     fun `every account store class is in the Android account store lists`() {
-        val blockedUsers = KeyValueBlockedUsersStore(plainKeyValueStore(app, BLOCKED_USERS_PREFS_NAME))
-        val wired = (androidAccountStores(app) + androidAccountScopedStores(blockedUsers)).map { it.javaClass.name }.toSet()
+        val stores = AppStores { name -> plainKeyValueStore(app, name) }
+        val wired = (stores.newAccountStores() + stores.accountScopedStores()).map { it.javaClass.name }.toSet()
         val existing = concreteClassesOf(AccountDataStore::class.java, AccountScopedStore::class.java)
 
-        assertEquals(existing, wired, "store classes that are not in androidAccountStores/androidAccountScopedStores")
+        assertEquals(existing, wired, "store classes that are not in AppStores.newAccountStores/accountScopedStores")
     }
 
     /** The directory or the jar that holds [clazz]. */
