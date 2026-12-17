@@ -37,7 +37,7 @@ cd "$(git rev-parse --show-toplevel)"
 git diff origin/main...HEAD | grep -nE 'append\("sort"'
 ```
 
-Flag any new/changed `append("sort", "created")` (or any sort where the UX wants newest/most-recent first but the value lacks the trailing `_`). Canonical correct example lives in `RavelryApiClient.getProjects()` → `append("sort", "created_")`. See the `add-ravelry-endpoint` skill.
+Flag any new/changed `append("sort", "created")` (or any sort where the UX wants newest/most-recent first but the value lacks the trailing `_`). Canonical correct example lives in `ProjectsApi.getProjects()` → `append("sort", "created_")`. See the `add-ravelry-endpoint` skill.
 
 ### (c) Free-text body sent as a query param instead of a form body
 Message / reply / topic bodies must go in the request body as `FormDataContent(Parameters.build { append("body", body) })` — NOT `url.parameters.append("body", …)` (URL-length + it leaks the text into request logs).
@@ -73,7 +73,7 @@ git branch --show-current                            # must NOT be main/master
 Flag: a review branch that is `main`, evidence of a rebase on an already-pushed branch, or a diff that looks like it was authored in the primary checkout (mixed-in unrelated WIP). See the `fibersocial-git-workflow` skill.
 
 ### (f) 403 handled as session-expiry
-A `403` means a valid token lacking permission (missing OAuth scope) → it must surface as `ForbiddenException`, NEVER `SessionExpiredException` and never trigger a token refresh/re-login. Only `401` refreshes-then-retries and (on a second `401`) throws `SessionExpiredException`. The canonical handling is `authenticatedRequest {}` in `RavelryApiClient.kt`.
+A `403` means a valid token lacking permission (missing OAuth scope) → it must surface as `ForbiddenException`, NEVER `SessionExpiredException` and never trigger a token refresh/re-login. Only `401` refreshes-then-retries and (on a second `401`) throws `SessionExpiredException`. The canonical handling is in the shared transports under `net/` (`RavelryJsonTransport`, `RavelryWebTransport`).
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"

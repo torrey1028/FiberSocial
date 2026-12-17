@@ -137,7 +137,7 @@ summary; keep this principle in mind before adding any reply-preview field.)
 - `unreadCount` is computed in `FeedRepository.toFeedItem` as
   `(postsCount - lastRead).coerceAtLeast(0)`. **GOTCHA: it uses `postsCount` (the latest post
   number), NOT Ravelry's `latest_reply` field — `latest_reply` comes back `0` in practice.**
-- `RavelryApiClient.markTopicRead(topicId, lastRead)` → `POST $BASE_URL/topics/{id}/read.json`.
+- `RavelryApiClient.markTopicRead(topicId, lastRead)` (implemented in `forum/ForumApi.kt`) → `POST /topics/{id}/read.json`.
   Ravelry only ever advances the marker, so it is safe to over-call.
 - `TopicDetailScreen` tracks a high-water mark `furthestSeen` (`mutableStateOf(0)`, keyed on
   `topic.id`). **Every exit path must sync it first:** `handleBack = { onMarkRead(furthestSeen); ... }`
