@@ -123,28 +123,30 @@ val html = web.scrapeHtml(RavelryEndpoints.groupPage(permalink), RavelryEndpoint
 val events = GroupEventsParser.parse(html)     // Ksoup parser in feed/.../events/
 ```
 
-`RavelryWebTransport.scrapeHtml(url, expectedPathPrefix, what)` sends the session cookie + `Accept: text/html` and fails LOUDLY so an auth failure can't masquerade as "page just lacks the markup":
+`web.scrapeHtml(url, expectedPathPrefix, what)` (on `RavelryWebTransport`) sends the session cookie + `Accept: text/html` and fails LOUDLY so an auth failure can't masquerade as "page just lacks the markup":
 - `403` → `ForbiddenException` (permission, not expiry — same reasoning as above).
 - `401` → `SessionExpiredException`.
 - **Session-expiry detected by redirect inspection:** Ktor follows the redirect; if the landed `encodedPath` no longer starts with `expectedPathPrefix`, that's an expired-cookie bounce to the login page → `SessionExpiredException`. Redirects that STAY inside the prefix (permalink canonicalization) are fine. Pick `expectedPathPrefix` tight enough to catch a login bounce but loose enough to allow canonicalization (compare `getGroupPage` using `GROUPS_GUARD` vs `getSavedEvents` using the exact `EVENTS_SAVED_GUARD`).
 
-### Writes → `submitForm` with a Rails method override + scraped CSRF token
+### Writes → `web.postWithAuthenticityToken` with a Rails method override + CSRF token
 
 Ravelry's website buttons fire Prototype.js `Ajax.Request(url, {method:'put'|'delete'})`, which tunnels as a POST carrying `_method=put|delete`:
 
 ```kotlin
-val token = fetchAuthenticityToken()           // cached; scrapes <meta name="authenticity-token">
-httpClient.submitForm(
-    url = RavelryEndpoints.groupMembership(permalink, action), // e.g. join / leave
-    formParameters = parameters {
-        append("_method", "put")               // or "delete"
-        append("authenticity_token", token)
-    },
-) { header(HttpHeaders.Cookie, cookie) }
+val outcome = web.postWithAuthenticityToken(
+    RavelryEndpoints.groupMembership(permalink, action), // e.g. join / leave
+    what = "Join of group $permalink",
+) { append("_method", "put") }                           // or "delete"
+when (outcome) {                                          // WebFormOutcome
+    is WebFormOutcome.Rejected -> error("rejected: HTTP ${outcome.status.value}")
+    else -> Unit                                          // Ok / Redirected = success
+}
 ```
 
-- `fetchAuthenticityToken()` scrapes `<meta name="authenticity-token">` (selector also accepts `meta#authenticity-token` / `meta[name=csrf-token]`) via Ksoup and **caches it in `cachedAuthenticityToken`** (session-stable, so repeated writes don't re-fetch the homepage).
-- **Ktor does NOT follow redirects for POST**, so the 3xx surfaces directly. Both success and expired-session look like a redirect — the `Location` path is the only discriminator. **Use the shared `isLoginRedirect(response)` helper on `RavelryWebTransport` (`net/RavelryWebTransport.kt`) — do NOT hand-inline the check** (`if (isLoginRedirect(response)) throw SessionExpiredException(...)`). The helper encodes the trap: it matches the redirect's URL `encodedPath` (starting with `/login` or `/account`), NOT a raw substring of the whole Location string — else a real permalink containing "login"/"account" (a group literally named `login-fanatics`) false-positives as expiry. A hand-inlined copy gets missed when the redirect shapes change. On a rejection, null out `cachedAuthenticityToken` so a retry re-scrapes a fresh one (only relevant for endpoints using the cached token).
+- `postWithAuthenticityToken` gets the cached token from `authenticityToken()` (scraped from `<meta name="authenticity-token">` via Ksoup; session-stable, so repeated writes don't re-fetch the homepage) and drops it on expiry or rejection, so a retry scrapes a fresh one.
+- **Never hand-roll `httpClient.submitForm` with a `Cookie` header.** It skips the transport's login-redirect → `SessionExpiredException` mapping, the 401/403 mapping and the stale-CSRF drop.
+- **Ktor does NOT follow redirects for POST**, so the 3xx surfaces as `WebFormOutcome.Redirected`. A login redirect is detected inside the transport with `isLoginRedirect(response)` (`net/RavelryWebTransport.kt`): it matches the redirect's URL `encodedPath` (starting with `/login` or `/account`), NOT a raw substring of the Location string — else a real permalink containing "login"/"account" (a group literally named `login-fanatics`) false-positives as expiry. Do not hand-inline that check.
+- Domain classes are `XApi(json[, web])`; only the upload's token-only multipart takes `httpClient`.
 
 See `joinGroup`/`leaveGroup` (`membershipAction`), `deletePost`, and `setEventAttendance` for the worked examples.
 

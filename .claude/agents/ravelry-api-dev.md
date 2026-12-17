@@ -157,33 +157,36 @@ pagination shape.
 Joins, leaves, deletes, event RSVPs, etc. go through the website with a Rails
 method-override tunnel. Two building blocks:
 
-**Actions (`submitForm` with `_method` + CSRF):**
+**Actions (`web.postWithAuthenticityToken` with `_method` + CSRF):**
 
 ```kotlin
-val token = fetchAuthenticityToken()           // scrapes <meta name="authenticity-token"> via Ksoup, cached
-val response = httpClient.submitForm(
-    url = "$WWW_URL/groups/$permalink/$action",
-    formParameters = parameters {
-        append("_method", "put")                // or "delete"; form body, NOT a query param
-        append("authenticity_token", token)
-    },
-) {
-    header(HttpHeaders.Cookie, sessionCookie())
+val outcome = web.postWithAuthenticityToken(
+    RavelryEndpoints.groupMembership(permalink, action),
+    what = "$verb of group $permalink",
+) { append("_method", "put") }                  // or "delete"; form body, NOT a query param
+when (outcome) {                                 // WebFormOutcome
+    is WebFormOutcome.Rejected -> error("$verb rejected: HTTP ${outcome.status.value}")
+    else -> Unit                                 // Ok / Redirected both mean success
 }
 ```
 
-**Reads (`scrapeHtml`):**
+`postWithAuthenticityToken` gets the cached token from `authenticityToken()` (scraped
+from `<meta name="authenticity-token">` via Ksoup) and drops it on expiry or rejection.
+Do NOT hand-roll `httpClient.submitForm` with a `Cookie` header: it skips the
+transport's login-redirect -> `SessionExpiredException` mapping, the 401/403 mapping and
+the stale-CSRF drop. See `GroupsApi.membershipAction` and `ForumApi.deletePost`.
+
+**Reads (`web.scrapeHtml`):**
 
 ```kotlin
-val html = scrapeHtml("$WWW_URL/events/$permalink", "/events/", "event page")
+val html = web.scrapeHtml(RavelryEndpoints.eventPage(permalink), RavelryEndpoints.EVENTS_GUARD, "event page")
 // then parse with a Ksoup parser (see events/ for existing parsers, e.g. EventPageParser.kt)
 ```
 
-`scrapeHtml(url, expectedPathPrefix, what)` fetches HTML and detects an expired session by
+`web.scrapeHtml(url, expectedPathPrefix, what)` fetches HTML and detects an expired session by
 **redirect inspection**, NOT status code: if the response's final `encodedPath` no longer
 starts with `expectedPathPrefix`, or a `Location` path starts with `/login` or `/account`,
-it throws `SessionExpiredException`. Match that pattern for any new action too (check
-`response.headers[HttpHeaders.Location]` → compare the path).
+it throws `SessionExpiredException`. The transport does this for you; never re-implement it.
 
 **GOTCHA: compare the redirect's URL *path*, not a raw substring of the whole Location
 string** — a query value could contain "/login" and false-trip. The existing code parses

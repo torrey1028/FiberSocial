@@ -11,9 +11,12 @@ package com.myhobbyislearning.fibersocial.net
  *    [RavelryWebTransport]. The `*_GUARD` constants are the path prefixes
  *    [RavelryWebTransport.scrapeHtml] accepts after redirects.
  *
- * Only path segments the caller does not control are written here. Free text (search
- * terms, titles, bodies) is never part of a path: it goes in a query parameter or a form
- * body at the call site.
+ * Ids, usernames and permalinks go into paths as-is (not encoded, as before). Free text
+ * (search terms, titles, bodies) never does: it goes in a query parameter or a form body at
+ * the call site.
+ *
+ * [UPLOAD_IMAGE] is joined to [RAVELRY_API_BASE_URL] by hand at its call site, because that
+ * call deliberately bypasses [RavelryJsonTransport].
  */
 internal object RavelryEndpoints {
 

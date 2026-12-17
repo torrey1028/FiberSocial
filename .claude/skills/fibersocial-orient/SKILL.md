@@ -152,7 +152,7 @@ looking for the library — it isn't there.
   ./platform/android/test.sh`, Jacoco baseline, false
   positives) → the **test-and-coverage** skill.
 - **Add a Ravelry endpoint or scraping action** (JSON recipe vs web-protocol
-  pattern, models, `authenticatedRequest`, `MockEngine` tests) → the
+  pattern, models, `RavelryJsonTransport` / `RavelryEndpoints`, `MockEngine` tests) → the
   **add-ravelry-endpoint** skill.
 - **Work on feed/post rendering** (`PostDocument`, the single `toPlainText()`
   flattener, `PostBody`, which HTML/Markdown source wins) → the

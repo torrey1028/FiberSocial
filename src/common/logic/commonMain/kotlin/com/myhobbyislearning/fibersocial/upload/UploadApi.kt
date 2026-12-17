@@ -1,8 +1,8 @@
 package com.myhobbyislearning.fibersocial.upload
 
 import com.myhobbyislearning.fibersocial.debug.AppLog
-import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RAVELRY_API_BASE_URL
+import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.lenientJson
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
