@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -30,10 +31,13 @@ sealed class EventsState {
      * @property moderatedGroupIds [com.myhobbyislearning.fibersocial.feed.models.Group.id]s
      *   the current user moderates, from the same group-page scrape as [events] — drives
      *   whether a group's [EventsScreen] offers an "Add Event" entry point.
+     * @property failedGroupIds Groups whose page could not be read this load (issue #329).
+     *   Their events are missing from [events]; the others still show.
      */
     data class Loaded(
         val events: List<GroupEvent>,
         val moderatedGroupIds: Set<Long> = emptySet(),
+        val failedGroupIds: Set<Long> = emptySet(),
     ) : EventsState()
 
     /**
@@ -80,11 +84,30 @@ class EventsViewModel(
             AppLog.d("EventsViewModel.load(${groups.size} groups)")
             _state.value = EventsState.Loading
             val result = try {
-                val perGroup = coroutineScope {
+                // One group's failed page skips only that group (issue #329). Session expiry
+                // and cancellation still propagate: they are not a per-group failure.
+                val outcomes = coroutineScope {
                     groups.map { group ->
-                        async { group to apiClient.getGroupPage(group.permalink) }
+                        async {
+                            group to try {
+                                Result.success(apiClient.getGroupPage(group.permalink))
+                            } catch (e: SessionExpiredException) {
+                                throw e
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                AppLog.error("EventsViewModel: skipping a group", e)
+                                Result.failure(e)
+                            }
+                        }
                     }.awaitAll()
                 }
+                // Every group failed: nothing to show, so keep the error state.
+                if (outcomes.isNotEmpty() && outcomes.all { it.second.isFailure }) {
+                    throw outcomes.first().second.exceptionOrNull()!!
+                }
+                val perGroup = outcomes.mapNotNull { (group, r) -> r.getOrNull()?.let { group to it } }
+                val failedGroupIds = outcomes.filter { it.second.isFailure }.mapTo(mutableSetOf()) { it.first.id }
                 val events = perGroup
                     .flatMap { (group, page) -> page.events.map { GroupEvent(group, it) } }
                     .distinctBy { it.event.permalink }
@@ -93,7 +116,7 @@ class EventsViewModel(
                     .filter { (_, page) -> page.isModerator }
                     .mapTo(mutableSetOf()) { (group, _) -> group.id }
                 AppLog.d("EventsViewModel loaded ${events.size} events, moderates ${moderatedGroupIds.size} groups")
-                EventsState.Loaded(events, moderatedGroupIds)
+                EventsState.Loaded(events, moderatedGroupIds, failedGroupIds)
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("EventsViewModel.load session expired")

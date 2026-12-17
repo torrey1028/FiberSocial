@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
+import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.nullMessageApiClient
@@ -7,6 +9,12 @@ import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -107,6 +115,82 @@ class EventsViewModelTest {
         vm.load(listOf(group("g")))
         awaitChildren(coroutineContext[Job]!!)
         assertIs<EventsState.Error>(vm.state.value)
+    }
+
+    /**
+     * Group page per permalink segment; [failing] ones answer with [status]. [failing] is read on
+     * every request, so a test can change it between loads.
+     */
+    private fun partialClient(failing: Set<String>, status: HttpStatusCode = HttpStatusCode.Forbidden): RavelryApiClient {
+        val engine = MockEngine { request ->
+            val path = request.url.encodedPath
+            check(request.method == HttpMethod.Get) { "Unexpected ${request.method} $path" }
+            if (failing.any { path == "/groups/$it" }) {
+                respond("denied", status, headersOf("Content-Type", "text/html"))
+            } else {
+                respond(
+                    eventBox(Triple("${path.substringAfterLast('/')}-event", "Ev", "July 3, 2026 @ 9:00 AM")),
+                    HttpStatusCode.OK,
+                    headersOf("Content-Type", "text/html"),
+                )
+            }
+        }
+        return RavelryApiClient(HttpClient(engine), FakeFeedTokenStorage())
+    }
+
+    @Test
+    fun `one failing group page keeps the events of the other groups`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = EventsViewModel(partialClient(failing = setOf("spinners")), this)
+        val knitters = group("knitters")
+        val spinners = group("spinners")
+        vm.load(listOf(knitters, spinners))
+        awaitChildren(coroutineContext[Job]!!)
+
+        val state = assertIs<EventsState.Loaded>(vm.state.value)
+        assertEquals(listOf("knitters-event"), state.events.map { it.event.permalink })
+        assertEquals(setOf(spinners.id), state.failedGroupIds)
+    }
+
+    @Test
+    fun `a clean load reports no failed groups`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = EventsViewModel(partialClient(failing = emptySet()), this)
+        vm.load(listOf(group("knitters")))
+        awaitChildren(coroutineContext[Job]!!)
+        assertTrue(assertIs<EventsState.Loaded>(vm.state.value).failedGroupIds.isEmpty())
+    }
+
+    @Test
+    fun `a successful refresh clears the failed groups`() = runTest(UnconfinedTestDispatcher()) {
+        val failing = mutableSetOf("spinners")
+        val vm = EventsViewModel(partialClient(failing), this)
+        val groups = listOf(group("knitters"), group("spinners"))
+        vm.load(groups)
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals(1, assertIs<EventsState.Loaded>(vm.state.value).failedGroupIds.size)
+
+        failing.clear()
+        vm.load(groups)
+        awaitChildren(coroutineContext[Job]!!)
+        val state = assertIs<EventsState.Loaded>(vm.state.value)
+        assertTrue(state.failedGroupIds.isEmpty())
+        assertEquals(2, state.events.size)
+    }
+
+    @Test
+    fun `every group failing still ends in the error state`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = EventsViewModel(partialClient(failing = setOf("knitters", "spinners")), this)
+        vm.load(listOf(group("knitters"), group("spinners")))
+        awaitChildren(coroutineContext[Job]!!)
+        assertIs<EventsState.Error>(vm.state.value)
+    }
+
+    @Test
+    fun `session expiry in one group still ends the whole load`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = EventsViewModel(partialClient(failing = setOf("spinners"), status = HttpStatusCode.Unauthorized), this)
+        vm.load(listOf(group("knitters"), group("spinners")))
+        awaitChildren(coroutineContext[Job]!!)
+        assertIs<EventsState.Loading>(vm.state.value)
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test

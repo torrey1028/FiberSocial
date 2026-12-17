@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
@@ -134,8 +135,14 @@ fun EventsScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            "No upcoming events in this group.",
+                            if (group.id in displayState.failedGroupIds) {
+                                "Couldn't load this group's events. Pull down to try again."
+                            } else {
+                                "No upcoming events in this group."
+                            },
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 24.dp),
                         )
                     }
                 } else {
