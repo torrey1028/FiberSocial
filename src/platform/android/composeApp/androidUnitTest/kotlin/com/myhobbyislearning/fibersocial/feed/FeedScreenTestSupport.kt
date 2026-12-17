@@ -107,6 +107,8 @@ fun navTestApiClient(
     messagesBody: () -> String = { NAV_MESSAGES_JSON },
     // While it returns true, every message list request answers 500.
     messagesFailing: () -> Boolean = { false },
+    // Holds every message list request until the test completes it.
+    messagesGate: CompletableDeferred<Unit>? = null,
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
@@ -121,6 +123,7 @@ fun navTestApiClient(
         ) {
             myPostsGate?.await()
         }
+        if (path.contains("/messages/list")) messagesGate?.await()
         if (messagesFailing() && path.contains("/messages/list")) {
             return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
         }
