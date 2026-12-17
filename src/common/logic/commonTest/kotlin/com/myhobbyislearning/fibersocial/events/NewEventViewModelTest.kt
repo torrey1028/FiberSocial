@@ -22,6 +22,7 @@ import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -332,6 +333,35 @@ class NewEventViewModelTest {
             else -> null
         }
     }
+
+    @Test
+    fun `a 403 at the venue step lands on Created with a warning and no duplicate event`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val counts = mutableMapOf<String, Int>()
+            val client = methodRoutedClient(counts) { method, path ->
+                when {
+                    method == HttpMethod.Get && path.endsWith("/events/new") -> respond(FORM_HTML, HttpStatusCode.OK)
+                    method == HttpMethod.Post && path == "/events" -> respond(CREATE_SUCCESS_HTML, HttpStatusCode.OK)
+                    method == HttpMethod.Post && path == "/events/my-event" -> respond("", HttpStatusCode.Forbidden)
+                    else -> null
+                }
+            }
+            val vm = NewEventViewModel(client, this)
+
+            vm.loadForm(1L)
+            awaitChildren(coroutineContext[Job]!!)
+            vm.create(inPersonInput())
+            awaitChildren(coroutineContext[Job]!!)
+
+            val created = assertIs<NewEventState.Created>(vm.state.value)
+            assertEquals("my-event", created.permalink)
+            assertNotNull(created.venueWarning)
+            assertFalse(created.reloginRequired)
+            vm.create(inPersonInput())
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(1, counts["POST /events"])
+            assertEquals(1, counts["POST /events/my-event"])
+        }
 
     @Test
     fun `session expiry at the venue step lands on Created with a held back relogin`() =
