@@ -53,6 +53,7 @@ import com.myhobbyislearning.fibersocial.projects.ProjectPageState
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
 import com.myhobbyislearning.fibersocial.messages.MessageThread
 import com.myhobbyislearning.fibersocial.messages.MessagesScreen
+import com.myhobbyislearning.fibersocial.messages.MessagesState
 import com.myhobbyislearning.fibersocial.messages.NewMessageScreen
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
@@ -66,6 +67,7 @@ import com.myhobbyislearning.fibersocial.notifications.SettingsViewModel
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettingsStore
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
 import com.myhobbyislearning.fibersocial.settings.ThemeMode
+import kotlinx.coroutines.flow.first
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -295,6 +297,7 @@ fun FeedScreen(
     // Deep-link ids parked until the feed data needed to act on them arrives; see the
     // two resolver effects below for why each resolution has to be deferred.
     var pendingDeepLinkTopicId by remember { mutableStateOf<Long?>(null) }
+    var pendingDeepLinkMessage by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var pendingDeepLinkEventGroup by remember { mutableStateOf<Pair<String, Long>?>(null) }
 
     /**
@@ -318,6 +321,7 @@ fun FeedScreen(
         // would cover the event they actually asked for.
         pendingDeepLinkTopicId = null
         pendingDeepLinkEventGroup = null
+        pendingDeepLinkMessage = null
         // This path closes the composers without going through their onBack
         // handlers, so their attachment flows must be reset here too.
         viewModel.replyImage.reset()
@@ -367,6 +371,30 @@ fun FeedScreen(
     LaunchedEffect(showingMessages, user?.username) {
         val username = user?.username ?: return@LaunchedEffect
         if (showingMessages) viewModel.messages.load(username)
+    }
+    // Phase 2 of a Message deep link: open the conversation after a fresh load.
+    // The link starts its own load here. A cached list from an earlier visit may lack the
+    // new message, and a list that is already showing does not reload by itself.
+    // The effect then waits on the view model's own state flow for the first value that is
+    // not Loading. `load` sets Loading before it returns, so that value comes from this
+    // fetch. The wait does not depend on effect order or on when Compose collects the state.
+    // The message id is the exact key. A best-effort root may no longer be a root.
+    // The root id is the fallback. Only page 1 is searched.
+    // A thread that is not found, or a failed load, leaves the list showing. A later Retry
+    // does not open the thread, because the park is already gone.
+    LaunchedEffect(pendingDeepLinkMessage, user?.username) {
+        val (rootId, messageId) = pendingDeepLinkMessage ?: return@LaunchedEffect
+        val username = user?.username ?: return@LaunchedEffect
+        viewModel.messages.load(username)
+        val state = viewModel.messages.state.first { it !is MessagesState.Loading }
+        pendingDeepLinkMessage = null
+        if (state is MessagesState.Loaded) {
+            val thread = state.threads.firstOrNull { t -> t.messages.any { it.id == messageId } }
+                ?: state.threads.firstOrNull { it.rootId == rootId }
+            if (thread != null) {
+                viewModel.messages.openThread(thread.rootId) { viewModel.feed.refreshMessagesUnreadAfterReading() }
+            }
+        }
     }
     // The My Posts items available right now — Loaded, or a Refreshing snapshot of them.
     // This is the lookup table a Topic deep link resolves its id against.
@@ -419,15 +447,7 @@ fun FeedScreen(
         }
         if (plan.showMessages) {
             showingMessages = true
-            // PARKED FOR #371: selecting Messages is as far as a Message link routes
-            // today. When the conversation detail screen lands, park link.messageId here
-            // (not the best-effort threadRootId — see DeepLink.Message).
-            if (link is DeepLink.Message) {
-                AppLog.d(
-                    "message deep link -> thread ${link.threadRootId} " +
-                        "message ${link.messageId}; showing Messages (conversation detail is #371)",
-                )
-            }
+            pendingDeepLinkMessage = plan.openMessage
         }
         onDeepLinkConsumed()
     }

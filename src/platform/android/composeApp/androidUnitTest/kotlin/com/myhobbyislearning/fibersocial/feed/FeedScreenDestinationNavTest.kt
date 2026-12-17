@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -72,8 +73,13 @@ class FeedScreenDestinationNavTest {
     private fun start(
         debugPanelEnabled: Boolean = false,
         myPostsGate: CompletableDeferred<Unit>? = null,
+        messagesBody: () -> String = { NAV_MESSAGES_JSON },
+        messagesFailing: () -> Boolean = { false },
     ) {
-        model = FakeFeedScreenModel(navTestApiClient(myPostsGate), scope)
+        model = FakeFeedScreenModel(
+            navTestApiClient(myPostsGate, messagesBody = messagesBody, messagesFailing = messagesFailing),
+            scope,
+        )
         model.feed.load()
         restoration = StateRestorationTester(compose)
         restoration.setContent {
@@ -632,8 +638,68 @@ class FeedScreenDestinationNavTest {
     private fun openMessagesAfterTopic() {
         assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
         openTopic()
-        linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
+        linkTo(DeepLink.Message(threadRootId = 99, messageId = 99))
         assertOnMessagesList()
+    }
+
+    @Test
+    fun `a message deep link opens that thread and Back returns to the messages list`() {
+        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        start()
+        openTopic()
+        linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
+        compose.awaitTag("ReplyFab")
+        assertPushed()
+        back()
+        assertOnMessagesList()
+    }
+
+    @Test
+    fun `a message deep link finds the thread by message id when the root differs`() {
+        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        start()
+        linkTo(DeepLink.Message(threadRootId = 99, messageId = 7))
+        compose.awaitTag("ReplyFab")
+    }
+
+    @Test
+    fun `a message deep link after an earlier messages visit opens the thread`() {
+        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        start()
+        openMessages()
+        compose.awaitText("Hello there")
+        systemBack()
+        assertOnFeed()
+        openTopic()
+        linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
+        compose.awaitTag("ReplyFab")
+    }
+
+    @Test
+    fun `a message deep link while the messages list is showing finds a message that arrived since`() {
+        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        var newMessageArrived = false
+        start(messagesBody = { if (newMessageArrived) NAV_MESSAGES_WITH_NEW_JSON else NAV_MESSAGES_JSON })
+        openMessages()
+        compose.awaitText("Hello there")
+        newMessageArrived = true
+        linkTo(DeepLink.Message(threadRootId = 8, messageId = 8))
+        compose.awaitTag("ReplyFab")
+        compose.awaitText("Brand new")
+    }
+
+    @Test
+    fun `a message deep link whose load fails drops the link and a retry does not open the thread`() {
+        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        var failing = true
+        start(messagesFailing = { failing })
+        linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
+        compose.awaitText("Retry")
+        failing = false
+        compose.onNodeWithText("Retry").performClick()
+        compose.awaitText("Hello there")
+        assertOnMessagesList()
+        compose.onAllNodesWithTag("ReplyFab").assertCountEquals(0)
     }
 
     @Test
