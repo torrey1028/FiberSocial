@@ -56,6 +56,15 @@ class GroupDrawerTest {
     }
 
     @Test
+    fun `scrollbarThumb tracks the first visible index and hides when nothing scrolls`() {
+        assertEquals(null, scrollbarThumb(total = 0, visible = 0, firstVisibleIndex = 0))
+        assertEquals(null, scrollbarThumb(total = 5, visible = 5, firstVisibleIndex = 0))
+        assertEquals(0.5f to 0f, scrollbarThumb(total = 10, visible = 5, firstVisibleIndex = 0))
+        assertEquals(0.5f to 0.6f, scrollbarThumb(total = 10, visible = 5, firstVisibleIndex = 3))
+        assertEquals(0.5f to 1f, scrollbarThumb(total = 10, visible = 5, firstVisibleIndex = 9))
+    }
+
+    @Test
     fun `profile footer shows username and opens settings on click`() {
         var settingsClicks = 0
         compose.setContent {

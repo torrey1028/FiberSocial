@@ -56,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -528,7 +529,7 @@ private fun FullScreenPhoto(photos: List<ProjectPhoto>, initialIndex: Int, onDis
         // Pinch-to-zoom state for the photo on screen (issue #192). Hoisted so the pager
         // can lock horizontal paging while zoomed (handing drags to panning instead); reset
         // whenever the visible page changes so each photo opens fit-to-screen.
-        var scale by remember { mutableStateOf(1f) }
+        var scale by remember { mutableFloatStateOf(1f) }
         var offset by remember { mutableStateOf(Offset.Zero) }
         LaunchedEffect(pagerState.currentPage) {
             scale = 1f

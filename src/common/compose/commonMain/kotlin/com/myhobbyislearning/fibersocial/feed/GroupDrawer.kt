@@ -52,7 +52,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.DrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -92,6 +94,19 @@ internal fun <T> moveItem(list: List<T>, from: Int, to: Int): List<T> =
     else list.toMutableList().apply { add(to, removeAt(from)) }
 
 /**
+ * Thumb size and position of the drawer scrollbar as (visible fraction, scroll fraction),
+ * or null when there is nothing to scroll.
+ */
+internal fun scrollbarThumb(total: Int, visible: Int, firstVisibleIndex: Int): Pair<Float, Float>? {
+    if (total == 0 || visible == 0 || visible >= total) return null
+    // The last scroll position puts the final item on screen, so the furthest the first
+    // visible index can reach is total - visible, not total.
+    val maxFirstIndex = (total - visible).coerceAtLeast(1)
+    val scrollFraction = (firstVisibleIndex.toFloat() / maxFirstIndex).coerceIn(0f, 1f)
+    return visible.toFloat() / total to scrollFraction
+}
+
+/**
  * A thin scroll indicator for the drawer's group list (issue #347).
  *
  * Compose Multiplatform has no built-in scrollbar for `LazyColumn` on Android/iOS, so
@@ -106,16 +121,16 @@ internal fun <T> moveItem(list: List<T>, from: Int, to: Int): List<T> =
  */
 @Composable
 private fun GroupListScrollbar(state: LazyListState, modifier: Modifier = Modifier) {
-    val info = state.layoutInfo
-    val total = info.totalItemsCount
-    val visible = info.visibleItemsInfo.size
+    // Read the scroll state inside derivedStateOf so this composable recomposes only when
+    // the thumb's size or position changes, not on every scroll frame.
+    val thumb by remember(state) {
+        derivedStateOf {
+            val info = state.layoutInfo
+            scrollbarThumb(info.totalItemsCount, info.visibleItemsInfo.size, state.firstVisibleItemIndex)
+        }
+    }
     // Nothing to scroll (or nothing laid out yet) — draw nothing at all.
-    if (total == 0 || visible == 0 || visible >= total) return
-    val visibleFraction = visible.toFloat() / total
-    // The last scroll position puts the final item on screen, so the furthest the first
-    // visible index can reach is total - visible, not total.
-    val maxFirstIndex = (total - visible).coerceAtLeast(1)
-    val scrollFraction = (state.firstVisibleItemIndex.toFloat() / maxFirstIndex).coerceIn(0f, 1f)
+    val (visibleFraction, scrollFraction) = thumb ?: return
     BoxWithConstraints(modifier.fillMaxHeight().width(4.dp).padding(vertical = 4.dp)) {
         val thumbHeight = maxHeight * visibleFraction
         Box(
@@ -248,7 +263,7 @@ internal fun GroupDrawer(
     LaunchedEffect(groups) { localGroups = groups }
     val listState = rememberLazyListState()
     var draggingId by remember { mutableStateOf<Long?>(null) }
-    var dragOffset by remember { mutableStateOf(0f) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
     val haptics = LocalHapticFeedback.current
 
     fun startDrag(id: Long) {

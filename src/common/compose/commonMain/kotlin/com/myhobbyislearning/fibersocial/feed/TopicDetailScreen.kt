@@ -56,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -198,7 +199,7 @@ fun TopicDetailScreen(
     // marker follows how far they actually got, not how many posts the app fetched. A
     // high-water mark, so scrolling down then back up still counts the deepest post seen.
     // Reset per topic so a new thread starts from nothing.
-    var furthestSeen by remember(topic.id) { mutableStateOf(0) }
+    var furthestSeen by remember(topic.id) { mutableIntStateOf(0) }
     // Set when the user taps "mark all as read" (issue #227): advances the marker to the
     // last post without scrolling, and hides the jump-to-last-read button afterwards.
     var markedAllRead by remember(topic.id) { mutableStateOf(false) }
