@@ -40,6 +40,9 @@ internal object RavelryEndpoints {
     fun message(messageId: Long) = "/messages/$messageId.json"
     fun messageMarkRead(messageId: Long) = "/messages/$messageId/mark_read.json"
     fun messageReply(messageId: Long) = "/messages/$messageId/reply.json"
+    fun messageMarkUnread(messageId: Long) = "/messages/$messageId/mark_unread.json"
+    fun messageArchive(messageId: Long) = "/messages/$messageId/archive.json"
+    fun messageUnarchive(messageId: Long) = "/messages/$messageId/unarchive.json"
 
     fun projectList(username: String) = "/projects/$username/list.json"
     fun project(username: String, idOrPermalink: String) = "/projects/$username/$idOrPermalink.json"
@@ -56,6 +59,9 @@ internal object RavelryEndpoints {
 
     fun userGroupMemberships(username: String) = "$RAVELRY_WWW_URL/people/$username/groups/memberships"
     fun groupPage(permalink: String) = "$RAVELRY_WWW_URL/groups/$permalink"
+    /** [types] is the pre-joined `type=1&type=1...` query fragment, see `ActivityType.allQueryKeys`. */
+    fun groupActivity(permalink: String, page: Int, types: String) =
+        "$RAVELRY_WWW_URL/groups/browse/activity/$permalink?page=$page&$types"
     fun groupMembership(permalink: String, action: String) = "$RAVELRY_WWW_URL/groups/$permalink/$action"
 
     const val EVENTS = "$RAVELRY_WWW_URL/events"

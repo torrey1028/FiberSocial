@@ -63,6 +63,12 @@ internal class MessagesApi(
         }
     }
 
+    suspend fun markMessageUnread(messageId: Long) {
+        withMessageReadScopeMessage {
+            json.post(RavelryEndpoints.messageMarkUnread(messageId))
+        }
+    }
+
     suspend fun sendMessage(recipientUsername: String, subject: String, content: String): Message {
         val raw = withMessagingForbiddenMessage {
             json.post(RavelryEndpoints.MESSAGES_CREATE, form = messageBody(subject, content, recipientUsername))
@@ -76,6 +82,18 @@ internal class MessagesApi(
             json.post(RavelryEndpoints.messageReply(messageId), form = messageBody(subject, content, recipientUsername = null))
         }
         return lenientJson.decodeFromString<MessageResponse>(raw).message
+    }
+
+    suspend fun archiveMessage(messageId: Long) {
+        json.post(RavelryEndpoints.messageArchive(messageId))
+    }
+
+    suspend fun unarchiveMessage(messageId: Long) {
+        json.post(RavelryEndpoints.messageUnarchive(messageId))
+    }
+
+    suspend fun deleteMessage(messageId: Long) {
+        json.delete(RavelryEndpoints.message(messageId))
     }
 
     /**
@@ -157,7 +175,7 @@ internal class MessagesApi(
      * being confidently wrong half the time.
      *
      * A HEURISTIC FOR #374 IF IT EVER NEEDS TO DISAMBIGUATE: cause (b) is per-TOKEN, so it
-     * fails EVERY `message-write` call — archive and delete included (endpoints since removed as unused).
+     * fails EVERY `message-write` call — [archiveMessage] and [deleteMessage] included.
      * Cause (a) is per-CONVERSATION, so it fails only create/reply while archive still
      * succeeds. A silent archive of any message the user already has distinguishes them
      * without asking the user anything.

@@ -4,6 +4,9 @@ import com.fleeksoft.ksoup.Ksoup
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
 import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.feed.ActivityPage
+import com.myhobbyislearning.fibersocial.feed.GroupActivityParser
+import com.myhobbyislearning.fibersocial.feed.models.ActivityType
 import com.myhobbyislearning.fibersocial.feed.unescapeRjsPayload
 import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
@@ -28,6 +31,21 @@ internal class EventsApi(
     private val json: RavelryJsonTransport,
     private val web: RavelryWebTransport,
 ) {
+
+    suspend fun getGroupActivityPage(groupPermalink: String, page: Int): ActivityPage {
+        val types = ActivityType.allQueryKeys.joinToString("&") { "$it=1" }
+        val html = web.scrapeHtml(
+            RavelryEndpoints.groupActivity(groupPermalink, page, types),
+            RavelryEndpoints.GROUPS_GUARD,
+            "Activity page $page for $groupPermalink",
+        )
+        val activityPage = GroupActivityParser.parse(html)
+        AppLog.d(
+            "getGroupActivityPage(page=$page) -> " +
+                "${activityPage.items.size} items, hasMore=${activityPage.hasMore}",
+        )
+        return activityPage
+    }
 
     suspend fun getGroupPage(groupPermalink: String): GroupPageInfo {
         val html = web.scrapeHtml(RavelryEndpoints.groupPage(groupPermalink), RavelryEndpoints.GROUPS_GUARD,

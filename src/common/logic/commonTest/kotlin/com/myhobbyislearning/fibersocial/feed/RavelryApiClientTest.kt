@@ -3481,6 +3481,26 @@ class RavelryApiClientTest {
     }
 
     @Test
+    fun `markMessageUnread posts to the mark_unread endpoint`() = runTest {
+        var path: String? = null
+        var method: String? = null
+        val engine = MockEngine { request ->
+            path = request.url.encodedPath
+            method = request.method.value
+            respond("", HttpStatusCode.OK,
+                headersOf("Content-Type", ContentType.Application.Json.toString()))
+        }
+        val httpClient = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+
+        RavelryApiClient(httpClient, FakeFeedTokenStorage()).markMessageUnread(1001L)
+
+        assertEquals("/messages/1001/mark_unread.json", path)
+        assertEquals("POST", method)
+    }
+
+    @Test
     fun `message calls send the bearer token`() = runTest {
         // Reading messages needs the message-read OAuth scope, and the request still needs
         // the header — forgetting it 401s only this endpoint.
@@ -3702,11 +3722,12 @@ class RavelryApiClientTest {
     }
 
     @Test
-    fun `show and mark read get the same sign-in copy`() = runTest {
+    fun `show and mark read and mark unread get the same sign-in copy`() = runTest {
         val client = scope403Client(messageReadScopeBody)
 
         assertFailsWith<MessageReadScopeRequiredException> { client.getMessage(1001L) }
         assertFailsWith<MessageReadScopeRequiredException> { client.markMessageRead(1001L) }
+        assertFailsWith<MessageReadScopeRequiredException> { client.markMessageUnread(1001L) }
     }
 
     @Test
@@ -3736,6 +3757,53 @@ class RavelryApiClientTest {
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
 
         assertFailsWith<SessionExpiredException> { client.getMessages(MessageFolder.INBOX) }
+    }
+
+    @Test
+    fun `archiveMessage and unarchiveMessage post to their own paths`() = runTest {
+        // Distinct endpoints rather than one toggle: posting archive twice is not an
+        // unarchive, so mixing them up leaves a message stuck out of the inbox.
+        val paths = requestRecorder<String>()
+        val methods = requestRecorder<String>()
+        val engine = MockEngine { request ->
+            paths += request.url.encodedPath
+            methods += request.method.value
+            respond("", HttpStatusCode.OK,
+                headersOf("Content-Type", ContentType.Application.Json.toString()))
+        }
+        val httpClient = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
+
+        client.archiveMessage(1001L)
+        client.unarchiveMessage(1001L)
+
+        assertEquals(listOf("/messages/1001/archive.json", "/messages/1001/unarchive.json"), paths)
+        assertEquals(listOf("POST", "POST"), methods)
+    }
+
+    @Test
+    fun `deleteMessage uses the DELETE verb on the bare message path`() = runTest {
+        // The only message endpoint that is not a POST and the only one with no verb
+        // segment in its path. POST /messages/{id}.json is a different route entirely, so
+        // the HTTP method here is load-bearing rather than stylistic.
+        var path: String? = null
+        var method: String? = null
+        val engine = MockEngine { request ->
+            path = request.url.encodedPath
+            method = request.method.value
+            respond("", HttpStatusCode.OK,
+                headersOf("Content-Type", ContentType.Application.Json.toString()))
+        }
+        val httpClient = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+
+        RavelryApiClient(httpClient, FakeFeedTokenStorage()).deleteMessage(1001L)
+
+        assertEquals("/messages/1001.json", path)
+        assertEquals("DELETE", method)
     }
 
     @Test

@@ -25,6 +25,7 @@ import com.myhobbyislearning.fibersocial.events.NewEventFormParser
 import com.myhobbyislearning.fibersocial.events.NewEventInput
 import com.myhobbyislearning.fibersocial.events.SavedEvent
 import com.myhobbyislearning.fibersocial.events.SavedEventsParser
+import com.myhobbyislearning.fibersocial.feed.models.ActivityType
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
@@ -46,6 +47,8 @@ import com.myhobbyislearning.fibersocial.projects.ProjectSummary
 import com.myhobbyislearning.fibersocial.projects.ProjectsApi
 import com.myhobbyislearning.fibersocial.upload.UploadApi
 import io.ktor.client.HttpClient
+import io.ktor.client.statement.request
+import io.ktor.http.parameters
 
 /**
  * Topics requested per [RavelryApiClient.getGroupTopics] page. Tunable knob for feed
@@ -194,6 +197,41 @@ class RavelryApiClient(
      */
     suspend fun getGroupEvents(groupPermalink: String): List<EventSummary> =
         getGroupPage(groupPermalink).events
+
+    /**
+     * Fetches one page of a group's member activity — project photos, stash, favorites and
+     * the rest (epic #483).
+     *
+     * Ravelry has no group-activity JSON API (its whole `groups` namespace is
+     * `groups/search.json`, and `/people/{username}/friends/activity.json` is scoped to
+     * friends rather than group members), so this scrapes the website with the session
+     * cookie and parses it with [GroupActivityParser].
+     *
+     * **Deliberately requests `/groups/browse/activity/{permalink}` rather than the prettier
+     * `/groups/{permalink}/activity`.** The pretty URL renders whatever type filter the user
+     * last chose on the Ravelry *website* — that selection is sticky server-side and appears
+     * nowhere in the URL, so requesting it would silently inherit a browser-side preference
+     * and could drop up to seven of the eight activity types, with nothing in the response
+     * indicating anything was missing. The `browse` route takes the types as explicit query
+     * parameters; it is also the route Ravelry's own paginator links to.
+     *
+     * All eight types are always requested ([ActivityType.allQueryKeys]) — per-type
+     * filtering is not a product requirement, and an omitted type is content silently gone.
+     *
+     * **Naming:** not `getGroupActivity`. [FeedRepository] already has a private helper by
+     * that name meaning "newest reply timestamp per group", which feeds the drawer's dots
+     * and is unrelated to this feature.
+     *
+     * @param groupPermalink The group's permalink, e.g. `example-fiber-circle`.
+     * @param page 1-based page number. Ravelry serves [GroupActivityParser.PAGE_SIZE] items
+     *   per page over a rolling ~30-day window.
+     * @throws ForbiddenException on 403 — valid session, but no permission for this group.
+     * @throws SessionExpiredException if the session cookie is rejected (401, or a redirect
+     *   off the groups path — Ravelry sends expired sessions to the login page).
+     * @throws IllegalStateException on any other non-2xx response.
+     */
+    suspend fun getGroupActivityPage(groupPermalink: String, page: Int): ActivityPage =
+        events.getGroupActivityPage(groupPermalink, page)
 
     /**
      * Scrapes a group's page once for both its upcoming events and whether the current
@@ -685,6 +723,15 @@ class RavelryApiClient(
         messages.markMessageRead(messageId)
 
     /**
+     * Marks a message unread (`/messages/{id}/mark_unread.json`) — the manual
+     * "keep this in my face" affordance, and the undo for [markMessageRead].
+     *
+     * @param messageId Ravelry message ID.
+     */
+    suspend fun markMessageUnread(messageId: Long) =
+        messages.markMessageUnread(messageId)
+
+    /**
      * Sends a NEW private message, starting a new conversation (`/messages/create.json`,
      * issue #367).
      *
@@ -736,6 +783,54 @@ class RavelryApiClient(
      */
     suspend fun replyToMessage(messageId: Long, subject: String, content: String): Message =
         messages.replyToMessage(messageId, subject, content)
+
+    /**
+     * Archives a message (`/messages/{id}/archive.json`, issue #367) — moves it out of the
+     * inbox into the box Ravelry's `folder` parameter calls `archived` and its own prose
+     * calls "saved". See [MessageFolder] for that naming trap.
+     *
+     * This is Ravelry's ONLY per-message filing affordance. In particular it is NOT a mute:
+     * archiving does not stop future messages, and a new reply on an archived conversation
+     * lands back in the inbox. Per-thread muting (#377) has to be local state, because the
+     * server has no concept of it.
+     *
+     * Ravelry returns the updated message; discarded like [markMessageRead], since callers
+     * hold the message already and want only the side effect.
+     *
+     * @param messageId Ravelry message ID.
+     * @throws ForbiddenException when the token lacks `message-write` (stale-token case
+     *   (b) in [messagingForbiddenMessage]; the messaging-disabled case does not apply to
+     *   filing your own mail).
+     */
+    suspend fun archiveMessage(messageId: Long) =
+        messages.archiveMessage(messageId)
+
+    /**
+     * Moves an archived message back to the inbox (`/messages/{id}/unarchive.json`) — the
+     * undo for [archiveMessage].
+     *
+     * @param messageId Ravelry message ID.
+     * @throws ForbiddenException when the token lacks `message-write`.
+     */
+    suspend fun unarchiveMessage(messageId: Long) =
+        messages.unarchiveMessage(messageId)
+
+    /**
+     * Deletes a message (`DELETE /messages/{id}.json`, issue #367).
+     *
+     * DELETE, not POST — the only message endpoint that is not a POST, and the only one
+     * whose path has no verb segment. `POST /messages/{id}.json` is a different (or
+     * nonexistent) route, so the HTTP method here is load-bearing.
+     *
+     * Deletes only the signed-in user's copy; it does not unsend anything. There is no
+     * undelete endpoint, so a confirmation belongs in the UI (#374) rather than here.
+     *
+     * @param messageId Ravelry message ID.
+     * @throws ForbiddenException when the token lacks `message-write`, or the message
+     *   isn't the user's to delete.
+     */
+    suspend fun deleteMessage(messageId: Long) =
+        messages.deleteMessage(messageId)
 
     /**
      * Searches Ravelry users by name, for picking a message recipient (issue #367).
