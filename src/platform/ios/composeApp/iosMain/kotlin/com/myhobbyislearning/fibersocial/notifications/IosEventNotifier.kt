@@ -65,7 +65,7 @@ const val NOTIFICATION_MESSAGE_ID_KEY = "message_id"
 const val NOTIFICATION_GROUP_ID_KEY = "group_id"
 
 /**
- * Posts the two kinds of event notifications via `UNUserNotificationCenter` — the iOS
+ * Posts the event notifications (reminders and new events) via `UNUserNotificationCenter` — the iOS
  * counterpart of Android's `EventNotifier` + `ReminderScheduler` in one: on iOS a
  * scheduled local notification IS the reminder, fired by the OS with no receiver or
  * boot-rescheduling machinery.

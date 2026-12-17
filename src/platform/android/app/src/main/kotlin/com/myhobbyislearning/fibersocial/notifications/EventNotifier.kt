@@ -59,6 +59,44 @@ private const val CHANNEL_MY_POSTS = "my_posts_replies"
 private const val CHANNEL_NEW_MESSAGES = "new_messages"
 private const val CHANNEL_GROUP_POSTS = "group_posts"
 
+/** One notification channel. The id is what the user's system settings key on — never change it. */
+private class ChannelSpec(
+    val id: String,
+    val name: String,
+    val importance: Int,
+    val description: String,
+)
+
+/**
+ * Every channel the app owns. Group posts has its own channel, not the replies one: a
+ * public group's forum is a different (and potentially much noisier) firehose than
+ * threads the user posted in, so the system settings have to let them be silenced
+ * independently. DEFAULT rather than HIGH for the same reason — this is opt-in ambient
+ * activity, not mail.
+ */
+private val CHANNELS = listOf(
+    ChannelSpec(
+        CHANNEL_REMINDERS, "Event reminders", NotificationManager.IMPORTANCE_HIGH,
+        "Reminders for events you've RSVP'd to",
+    ),
+    ChannelSpec(
+        CHANNEL_NEW_EVENTS, "New group events", NotificationManager.IMPORTANCE_DEFAULT,
+        "New events added to your groups",
+    ),
+    ChannelSpec(
+        CHANNEL_MY_POSTS, "Replies to your topics", NotificationManager.IMPORTANCE_DEFAULT,
+        "New replies in topics you've posted in",
+    ),
+    ChannelSpec(
+        CHANNEL_NEW_MESSAGES, "New messages", NotificationManager.IMPORTANCE_HIGH,
+        "New private messages sent to you",
+    ),
+    ChannelSpec(
+        CHANNEL_GROUP_POSTS, "New posts in subscribed groups", NotificationManager.IMPORTANCE_DEFAULT,
+        "New forum posts in groups you subscribed to",
+    ),
+)
+
 /** Notification group collecting the per-topic reply children under one summary. */
 private const val GROUP_MY_POSTS_REPLIES = "my_posts_replies_group"
 
@@ -85,7 +123,8 @@ internal const val EXTRA_MESSAGE_COUNT = "message_count"
 private const val SUMMARY_REQUEST_CODE = -1
 
 /**
- * Posts the two kinds of event notifications and owns their channels.
+ * Posts every notification the app raises (event reminders, new events, topic replies,
+ * private messages and group posts) and owns their channels.
  *
  * Notification IDs are derived from the event permalink so a reminder replaces its
  * earlier sibling for the same event (the T-15m notification supersedes the T-24h one)
@@ -96,45 +135,12 @@ class EventNotifier(private val context: Context) {
     /** Creates the notification channels; safe to call repeatedly. */
     fun ensureChannels() {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_REMINDERS,
-                "Event reminders",
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply { description = "Reminders for events you've RSVP'd to" },
-        )
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_NEW_EVENTS,
-                "New group events",
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ).apply { description = "New events added to your groups" },
-        )
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_MY_POSTS,
-                "Replies to your topics",
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ).apply { description = "New replies in topics you've posted in" },
-        )
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_NEW_MESSAGES,
-                "New messages",
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply { description = "New private messages sent to you" },
-        )
-        // Its own channel, not the replies one: a public group's forum is a different
-        // (and potentially much noisier) firehose than threads the user posted in, so the
-        // system settings have to let them be silenced independently. DEFAULT rather than
-        // HIGH for the same reason — this is opt-in ambient activity, not mail.
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_GROUP_POSTS,
-                "New posts in subscribed groups",
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ).apply { description = "New forum posts in groups you subscribed to" },
-        )
+        CHANNELS.forEach { spec ->
+            manager.createNotificationChannel(
+                NotificationChannel(spec.id, spec.name, spec.importance)
+                    .apply { description = spec.description },
+            )
+        }
     }
 
     /** Posts a reminder for an RSVP'd event. */
@@ -173,11 +179,7 @@ class EventNotifier(private val context: Context) {
      * summary spans topics and has no single right one to open (issue #351).
      */
     fun showNewReplies(batch: List<NewReplyNotification>) {
-        if (batch.isEmpty()) return
-        if (!canNotify()) {
-            AppLog.d("EventNotifier skipping ${batch.size} reply notifications — not permitted")
-            return
-        }
+        if (!canPostBatch(batch.size, "reply")) return
         batch.forEach { showNewReply(it) }
         postReplySummary(batch)
     }
@@ -199,31 +201,54 @@ class EventNotifier(private val context: Context) {
     }
 
     /**
-     * (Re)posts the group summary. Totals are computed over the union of the currently
-     * visible children and this batch — an earlier sync's still-showing topics keep
-     * counting, and a batch that re-notifies a visible topic overrides its stale count.
+     * (Re)posts a group summary. Totals are computed over the union of the currently
+     * visible children of [group] and this batch ([batchCounts], tag to count) — an earlier
+     * sync's still-showing children keep counting, and a batch that re-notifies a visible
+     * child overrides its stale count.
      */
-    private fun postReplySummary(batch: List<NewReplyNotification>) {
+    private fun postSummary(
+        channel: String,
+        group: String,
+        countExtra: String,
+        icon: Int,
+        title: String,
+        batchCounts: Map<String, Int>,
+        summaryText: (total: Int, groups: Int) -> String,
+        summaryTag: String,
+        tapIntent: PendingIntent,
+    ) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val countsByTag = manager.activeNotifications
             .filter { active ->
-                active.notification.group == GROUP_MY_POSTS_REPLIES &&
+                active.notification.group == group &&
                     active.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY == 0
             }
-            .associate { active -> active.tag.orEmpty() to active.notification.extras.getInt(EXTRA_REPLY_COUNT, 0) }
+            .associate { active -> active.tag.orEmpty() to active.notification.extras.getInt(countExtra, 0) }
             .toMutableMap()
-        batch.forEach { countsByTag["topic-${it.topicId}"] = it.newReplyCount }
-        val summary = NotificationCompat.Builder(context, CHANNEL_MY_POSTS)
-            .setSmallIcon(R.drawable.ic_notification_reply)
-            .setContentTitle("New replies")
-            .setContentText(MyPostsNotificationContent.summaryText(countsByTag.values.sum(), countsByTag.size))
-            .setContentIntent(myPostsTapIntent(SUMMARY_REQUEST_CODE))
+        countsByTag.putAll(batchCounts)
+        val summary = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(icon)
+            .setContentTitle(title)
+            .setContentText(summaryText(countsByTag.values.sum(), countsByTag.size))
+            .setContentIntent(tapIntent)
             .setAutoCancel(true)
-            .setGroup(GROUP_MY_POSTS_REPLIES)
+            .setGroup(group)
             .setGroupSummary(true)
             .build()
-        NotificationManagerCompat.from(context).notify(MY_POSTS_SUMMARY_TAG, 0, summary)
+        NotificationManagerCompat.from(context).notify(summaryTag, 0, summary)
     }
+
+    private fun postReplySummary(batch: List<NewReplyNotification>) = postSummary(
+        channel = CHANNEL_MY_POSTS,
+        group = GROUP_MY_POSTS_REPLIES,
+        countExtra = EXTRA_REPLY_COUNT,
+        icon = R.drawable.ic_notification_reply,
+        title = "New replies",
+        batchCounts = batch.associate { "topic-${it.topicId}" to it.newReplyCount },
+        summaryText = MyPostsNotificationContent::summaryText,
+        summaryTag = MY_POSTS_SUMMARY_TAG,
+        tapIntent = myPostsTapIntent(SUMMARY_REQUEST_CODE),
+    )
 
     /**
      * Announces new private messages, as a notification group shaped exactly like the
@@ -239,11 +264,7 @@ class EventNotifier(private val context: Context) {
      * one to open.
      */
     fun showNewMessages(batch: List<NewMessageNotification>) {
-        if (batch.isEmpty()) return
-        if (!canNotify()) {
-            AppLog.d("EventNotifier skipping ${batch.size} message notifications — not permitted")
-            return
-        }
+        if (!canPostBatch(batch.size, "message")) return
         // Newest message wins as the child's face; the count covers the rest. Ordering is
         // by message id, which is monotonic on Ravelry, so "last" really is newest.
         val byConversation = batch.groupBy { it.threadRootId }
@@ -270,31 +291,17 @@ class EventNotifier(private val context: Context) {
             .notify(messageTag(notification.threadRootId), id, built)
     }
 
-    /**
-     * (Re)posts the messages group summary, totalling over the union of the currently
-     * visible children and this batch — same rule as [postReplySummary].
-     */
-    private fun postMessagesSummary(byConversation: Map<Long, List<NewMessageNotification>>) {
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val countsByTag = manager.activeNotifications
-            .filter { active ->
-                active.notification.group == GROUP_NEW_MESSAGES &&
-                    active.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY == 0
-            }
-            .associate { active -> active.tag.orEmpty() to active.notification.extras.getInt(EXTRA_MESSAGE_COUNT, 0) }
-            .toMutableMap()
-        byConversation.forEach { (rootId, messages) -> countsByTag[messageTag(rootId)] = messages.size }
-        val summary = NotificationCompat.Builder(context, CHANNEL_NEW_MESSAGES)
-            .setSmallIcon(R.drawable.ic_notification_message)
-            .setContentTitle("New messages")
-            .setContentText(MessageNotificationContent.summaryText(countsByTag.values.sum(), countsByTag.size))
-            .setContentIntent(messagesTapIntent(SUMMARY_REQUEST_CODE))
-            .setAutoCancel(true)
-            .setGroup(GROUP_NEW_MESSAGES)
-            .setGroupSummary(true)
-            .build()
-        NotificationManagerCompat.from(context).notify(MESSAGES_SUMMARY_TAG, 0, summary)
-    }
+    private fun postMessagesSummary(byConversation: Map<Long, List<NewMessageNotification>>) = postSummary(
+        channel = CHANNEL_NEW_MESSAGES,
+        group = GROUP_NEW_MESSAGES,
+        countExtra = EXTRA_MESSAGE_COUNT,
+        icon = R.drawable.ic_notification_message,
+        title = "New messages",
+        batchCounts = byConversation.entries.associate { (rootId, messages) -> messageTag(rootId) to messages.size },
+        summaryText = MessageNotificationContent::summaryText,
+        summaryTag = MESSAGES_SUMMARY_TAG,
+        tapIntent = messagesTapIntent(SUMMARY_REQUEST_CODE),
+    )
 
     /**
      * Announces new forum posts in the groups the user subscribed to (issue #510), one
@@ -308,11 +315,7 @@ class EventNotifier(private val context: Context) {
      * selects that group's feed.
      */
     fun showGroupPosts(batch: List<NewGroupPostsNotification>) {
-        if (batch.isEmpty()) return
-        if (!canNotify()) {
-            AppLog.d("EventNotifier skipping ${batch.size} group-posts notifications — not permitted")
-            return
-        }
+        if (!canPostBatch(batch.size, "group-posts")) return
         batch.forEach { notification ->
             val id = GroupPostsNotificationContent.groupPostsNotificationId(notification.groupId)
             val built = NotificationCompat.Builder(context, CHANNEL_GROUP_POSTS)
@@ -328,93 +331,54 @@ class EventNotifier(private val context: Context) {
 
     private fun groupTag(groupId: Long): String = "group-$groupId"
 
-    private fun groupTapIntent(requestCode: Int, groupId: Long): PendingIntent {
-        val tapIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            // Distinct per group for the same reason as the topic and conversation paths:
-            // PendingIntents are matched by Intent.filterEquals, which ignores extras.
-            data = Uri.parse("fibersocial://group/$groupId")
-            putExtra(EXTRA_GROUP_ID, groupId)
-        }
-        return PendingIntent.getActivity(
-            context,
-            requestCode,
-            tapIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
-
     private fun messageTag(threadRootId: Long): String = "message-$threadRootId"
 
-    private fun messagesTapIntent(requestCode: Int): PendingIntent {
-        val tapIntent = Intent(context, MainActivity::class.java).apply {
+    /**
+     * Explicit-component tap intent into [MainActivity]. The data [uri] must be distinct per
+     * destination: PendingIntents are matched by Intent.filterEquals, which ignores extras,
+     * so a shared URI would let two destinations collide onto one PendingIntent and
+     * FLAG_UPDATE_CURRENT would silently rewrite the first one's extras.
+     */
+    private fun tapIntent(requestCode: Int, uri: String, extras: Intent.() -> Unit): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            // One shared URI is fine: the only caller is the group summary, of which
-            // there is exactly one. Distinct from my-posts so the two summaries'
-            // PendingIntents don't collapse under Intent.filterEquals.
-            data = Uri.parse("fibersocial://messages")
-            putExtra(EXTRA_OPEN_MESSAGES, true)
+            data = Uri.parse(uri)
+            extras()
         }
         return PendingIntent.getActivity(
             context,
             requestCode,
-            tapIntent,
+            intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
 
-    private fun messageTapIntent(requestCode: Int, notification: NewMessageNotification): PendingIntent {
-        val tapIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            // Distinct per conversation, for the same reason as the topic path above:
-            // PendingIntents are matched by Intent.filterEquals, which ignores extras, so
-            // a shared URI would let two conversations collide onto one PendingIntent and
-            // FLAG_UPDATE_CURRENT would silently rewrite the first one's ids.
-            data = Uri.parse("fibersocial://message/${notification.threadRootId}")
+    private fun groupTapIntent(requestCode: Int, groupId: Long) =
+        tapIntent(requestCode, "fibersocial://group/$groupId") { putExtra(EXTRA_GROUP_ID, groupId) }
+
+    // Shared URIs below are fine: the only caller of each is its group summary, and there
+    // is exactly one of those. Distinct from each other so the summaries' PendingIntents
+    // don't collapse under Intent.filterEquals.
+    private fun messagesTapIntent(requestCode: Int) =
+        tapIntent(requestCode, "fibersocial://messages") { putExtra(EXTRA_OPEN_MESSAGES, true) }
+
+    private fun messageTapIntent(requestCode: Int, notification: NewMessageNotification) =
+        tapIntent(requestCode, "fibersocial://message/${notification.threadRootId}") {
             putExtra(EXTRA_MESSAGE_THREAD_ID, notification.threadRootId)
             putExtra(EXTRA_MESSAGE_ID, notification.messageId)
         }
-        return PendingIntent.getActivity(
-            context,
-            requestCode,
-            tapIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
 
-    private fun myPostsTapIntent(requestCode: Int): PendingIntent {
-        val tapIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            // One shared data URI is fine here (unlike the per-topic URIs below): the
-            // only caller is the group summary, and there is exactly one of those.
-            data = Uri.parse("fibersocial://my-posts")
-            putExtra(EXTRA_OPEN_MY_POSTS, true)
-        }
-        return PendingIntent.getActivity(
-            context,
-            requestCode,
-            tapIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
+    private fun myPostsTapIntent(requestCode: Int) =
+        tapIntent(requestCode, "fibersocial://my-posts") { putExtra(EXTRA_OPEN_MY_POSTS, true) }
 
-    private fun topicTapIntent(requestCode: Int, topicId: Long): PendingIntent {
-        val tapIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            // Distinct per topic for the same reason the event path documents below:
-            // PendingIntents are matched by Intent.filterEquals, which ignores extras,
-            // so a shared URI would let two topics collide onto one PendingIntent and
-            // FLAG_UPDATE_CURRENT would silently rewrite the first one's topic id.
-            data = Uri.parse("fibersocial://topic/$topicId")
-            putExtra(EXTRA_TOPIC_ID, topicId)
+    private fun topicTapIntent(requestCode: Int, topicId: Long) =
+        tapIntent(requestCode, "fibersocial://topic/$topicId") { putExtra(EXTRA_TOPIC_ID, topicId) }
+
+    private fun eventTapIntent(requestCode: Int, eventPermalink: String, eventGroupId: Long?) =
+        tapIntent(requestCode, "fibersocial://event/$eventPermalink") {
+            putExtra(EXTRA_EVENT_PERMALINK, eventPermalink)
+            eventGroupId?.let { putExtra(EXTRA_EVENT_GROUP_ID, it) }
         }
-        return PendingIntent.getActivity(
-            context,
-            requestCode,
-            tapIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
 
     private fun post(
         channel: String,
@@ -428,33 +392,27 @@ class EventNotifier(private val context: Context) {
             AppLog.d("EventNotifier skipping \"$title\" — notifications not permitted")
             return
         }
-        val tapIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            // Distinct data URIs keep different events' PendingIntents distinct
-            // (Intent.filterEquals) even if their requestCode hashes collide —
-            // otherwise a collision would silently rewrite the shared intent's
-            // extras and a tap could deep-link to the wrong event.
-            data = Uri.parse("fibersocial://event/$eventPermalink")
-            putExtra(EXTRA_EVENT_PERMALINK, eventPermalink)
-            eventGroupId?.let { putExtra(EXTRA_EVENT_GROUP_ID, it) }
-        }
-        val pending = PendingIntent.getActivity(
-            context,
-            id,
-            tapIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
         val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification_event)
             .setContentTitle(title)
             .setContentText(text)
-            .setContentIntent(pending)
+            .setContentIntent(eventTapIntent(id, eventPermalink, eventGroupId))
             .setAutoCancel(true)
             .build()
         // The permalink tag scopes replacement to the same event: the SOON reminder
         // still replaces DAY_BEFORE (same tag + id), but an id hash collision between
         // two different events can no longer replace the wrong notification.
         NotificationManagerCompat.from(context).notify(eventPermalink, id, notification)
+    }
+
+    /** The one gate for a batch: false when it is empty or notifications are not permitted. */
+    private fun canPostBatch(size: Int, kind: String): Boolean {
+        if (size == 0) return false
+        if (!canNotify()) {
+            AppLog.d("EventNotifier skipping $size $kind notifications — not permitted")
+            return false
+        }
+        return true
     }
 
     private fun canNotify(): Boolean =
