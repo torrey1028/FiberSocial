@@ -11,4 +11,7 @@ object StoreNames {
     const val LAST_DESTINATION = "last_destination"
     const val GROUP_ORDER = "group_order"
     const val GROUP_LAST_VIEWED = "group_last_viewed"
+    const val NOTIFICATION_SETTINGS = "notification_settings"
+    const val THEME_SETTINGS = "theme_settings"
+    const val TERMS_ACCEPTANCE = "terms_acceptance"
 }

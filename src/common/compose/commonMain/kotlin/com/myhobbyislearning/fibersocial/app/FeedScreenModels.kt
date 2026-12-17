@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
  * session reset ([sessionPlatform]) and what to do when an RSVP changes ([onAttendanceChanged]).
  *
  * Every view model is listed once in [sessionViewModels], with its expiry flow. The session
- * expiry merge, [resetSession] and `sessionScopedViewModels()` all read that list, so a view
+ * expiry merge and [resetSession] both read that list, so a view
  * model cannot be in one and missing from another. A test checks that no view model of
  * [FeedScreenModel] is missing from the list.
  */

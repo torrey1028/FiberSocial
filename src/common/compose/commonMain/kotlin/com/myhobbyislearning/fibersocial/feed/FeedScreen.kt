@@ -78,7 +78,7 @@ fun FeedScreen(
     onDeepLinkConsumed: () -> Unit = {},
     themeMode: ThemeMode? = null,
     onThemeModeSelected: (ThemeMode) -> Unit = {},
-    // Platform seams, injected by the host (MainActivity today, an iOS host in #117):
+    // Platform seams, injected by the host (`AppHost` through `App`):
     // the settings store lives wherever the platform keeps preferences, and cadence
     // changes / debug sync-now must reach the platform's background scheduler.
     notificationSettingsStore: NotificationSettingsStore? = null,

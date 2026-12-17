@@ -1,0 +1,64 @@
+package com.myhobbyislearning.fibersocial.app
+
+import com.myhobbyislearning.fibersocial.auth.AuthViewModel
+import com.myhobbyislearning.fibersocial.notifications.DeepLink
+import com.myhobbyislearning.fibersocial.notifications.PollCadence
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * What the shared [App] root needs from the platform. Each member exists because Android and
+ * iOS cannot do it the same way. Everything that is the same on both platforms lives in [App].
+ */
+interface AppHost {
+
+    /**
+     * The auth view model. The two platforms build it with their own client graph and token
+     * storage (Android: a `ViewModel` that survives rotation; iOS: a model that lives as long
+     * as the process), so [App] only reads its state and starts its logout.
+     */
+    val auth: AuthViewModel
+
+    /** True in a debug build. It turns on the debug panel. Android reads `BuildConfig`, iOS reads the binary. */
+    val isDebugBuild: Boolean
+
+    /** App version and device line that the feedback composer pre-fills. Each OS has its own source. */
+    val deviceInfo: String
+
+    /**
+     * Destination of a tapped notification. Who owns it differs: on Android the Activity sets it
+     * from the launch intent, on iOS the notification delegate sets it. [App] shows it once and
+     * then calls [consumeDeepLink].
+     */
+    val deepLink: StateFlow<DeepLink?>
+
+    /** Clears [deepLink] after [App] has shown it, so a recomposition cannot show it again. */
+    fun consumeDeepLink()
+
+    /**
+     * Makes a fresh authorize URL. [App] calls it again when the login web view must restart.
+     * The client id comes from `BuildConfig` on Android and from the xcconfig on iOS.
+     */
+    fun buildAuthUrl(): String
+
+    /**
+     * Finishes the OAuth login with the code that the web view caught. The platform's login
+     * helper checks `state` and holds the PKCE verifier, so this stays on the platform side.
+     */
+    fun handleAuthCode(code: String, state: String?, sessionCookie: String)
+
+    /**
+     * Runs once each time the feed opens for a logged-in user, after the feed starts to load.
+     * Android schedules its periodic `WorkManager` sync at [pollCadence] here. iOS asks for the
+     * notification permission here, because it has no periodic job to start.
+     */
+    suspend fun onAuthenticated(pollCadence: PollCadence)
+
+    /**
+     * The user changed the poll cadence in Settings. Android registers the periodic sync again.
+     * iOS only moves the next background refresh request, because iOS treats the cadence as a floor.
+     */
+    fun onPollCadenceChanged(pollCadence: PollCadence)
+
+    /** The "sync now" button of the debug panel. Each platform has its own sync entry point. */
+    fun runEventSync()
+}
