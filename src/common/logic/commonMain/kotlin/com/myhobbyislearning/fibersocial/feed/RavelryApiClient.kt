@@ -5,7 +5,6 @@ import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
-import com.myhobbyislearning.fibersocial.net.RAVELRY_WWW_URL
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
 import com.myhobbyislearning.fibersocial.net.resolveFormAction
@@ -50,8 +49,6 @@ import com.myhobbyislearning.fibersocial.upload.UploadApi
 import io.ktor.client.HttpClient
 import io.ktor.client.statement.request
 import io.ktor.http.parameters
-
-private const val WWW_URL = RAVELRY_WWW_URL
 
 /**
  * Topics requested per [RavelryApiClient.getGroupTopics] page. Tunable knob for feed
