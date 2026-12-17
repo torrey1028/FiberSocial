@@ -28,6 +28,8 @@ import com.myhobbyislearning.fibersocial.auth.ravelryAccountDeletionUrl
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugPanel
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
+import com.myhobbyislearning.fibersocial.events.EventDetailState
+import com.myhobbyislearning.fibersocial.events.NewEventState
 import com.myhobbyislearning.fibersocial.feed.routes.AboutRoute
 import com.myhobbyislearning.fibersocial.feed.routes.BlockedUsersRoute
 import com.myhobbyislearning.fibersocial.feed.routes.DeleteAccountRoute
@@ -189,7 +191,7 @@ fun FeedScreen(
     // with the no-groups null case exactly as the comment above that key warns.
     //
     // Why it renders INSIDE the Scaffold rather than as a top-level early return like
-    // eventsGroup/showSettings: those are pushed sub-screens with their own back arrow.
+    // the stack screens: those are pushed sub-screens with their own back arrow.
     // Messages is a peer drawer destination, so it has to keep the drawer and the top bar —
     // otherwise the user would land somewhere with no way back to Posts or Groups. Selecting
     // Posts or a group clears it (see the drawer call site below), which is the "back" here.
@@ -220,11 +222,35 @@ fun FeedScreen(
             showingMessages = true
         }
     }
-    var selectedTopic by remember { mutableStateOf<FeedItem?>(null) }
-    var selectedEventPermalink by remember { mutableStateOf<String?>(null) }
-    var eventsGroup by remember { mutableStateOf<Group?>(null) }
-    var composingEventGroup by remember { mutableStateOf<Group?>(null) }
-    var showSettings by rememberSaveable { mutableStateOf(false) }
+    // THE pushed-screen back stack (#535): every destination that used to be its own
+    // flag (topic, settings, about, composers, events, ...) is one entry here, saved across
+    // recreation. Empty means the home shows. The profile, project page, group preview and
+    // open message thread stay owned by their view models (they outlive a recreation on
+    // their own) and are layered against this stack by Screen.layer. The Messages tab flag
+    // above is a drawer destination of the home, not a pushed screen, so it stays a flag.
+    val stack = rememberScreenStack()
+    // Process death restores the stack but not the view models: a restored Topic,
+    // EventDetail or NewEvent meets a fresh model in Loading with no load behind it, and
+    // a restored ReplyMessage meets a closed thread. The stack is read once, at first
+    // composition: a normal open starts empty, so it never loads here (the click handler
+    // loads), and a rotation finds its models already loaded, so the guards skip it.
+    val restoredScreens = remember { stack.entries }
+    LaunchedEffect(Unit) {
+        restoredScreens.filterIsInstance<Screen.Topic>().lastOrNull()?.let {
+            if (viewModel.topicDetail.state.value is TopicDetailState.Loading) viewModel.topicDetail.load(it.item.id)
+        }
+        restoredScreens.filterIsInstance<Screen.EventDetail>().lastOrNull()?.let {
+            if (viewModel.eventDetail.state.value is EventDetailState.Loading) viewModel.eventDetail.load(it.permalink)
+        }
+        restoredScreens.filterIsInstance<Screen.NewEvent>().lastOrNull()?.let {
+            if (viewModel.newEvent.state.value is NewEventState.Loading) viewModel.newEvent.loadForm(it.group.id)
+        }
+        // The thread the reply belongs to is gone and cannot be shown again from the root
+        // id alone, so the reply screen is dropped and the user lands on the Messages list.
+        if (viewModel.messages.openThread.value == null) {
+            stack.removeAll { it is Screen.ReplyMessage }
+        }
+    }
     // Declared here (not at the feed chrome below) so the Settings block above can open it (#207).
     var showDebugPanel by remember { mutableStateOf(false) }
     // Declared here (not inside the Settings block above) so it outlives that subtree (#343).
@@ -251,7 +277,7 @@ fun FeedScreen(
     // read for the whole session — the null guard is what makes it once-only, so this
     // re-runs on each Settings open and immediately no-ops rather than clobbering an
     // in-flight optimistic edit. A cancelled read leaves it null and the next open retries.
-    LaunchedEffect(showSettings) {
+    LaunchedEffect(Screen.Settings in stack) {
         if (notificationSettings == null) {
             notificationSettingsStore?.let { notificationSettings = it.load() }
         }
@@ -268,52 +294,14 @@ fun FeedScreen(
     // dismisses immediately, before the suspend call above necessarily lands) can't cancel
     // it mid-flight.
     val blockScope = rememberCoroutineScope()
-    // Opened from the Settings block below without clearing showSettings, so backing out
-    // of About returns to the still-open Settings screen (issue #289).
-    var showAbout by remember { mutableStateOf(false) }
-    // Opened from Settings, same nav shape as showAbout (issue #410).
-    var showBlockedUsers by remember { mutableStateOf(false) }
-    // The in-app group browser (issue #232), opened from the drawer's "Find groups" row
-    // and from the no-groups onboarding. rememberSaveable so a rotation mid-search keeps
-    // the screen open.
-    var showGroupSearch by rememberSaveable { mutableStateOf(false) }
-    // Non-null while the in-app Ravelry web page is open — currently only the
-    // account-deletion page (issues #478, #481). rememberSaveable so it survives the
-    // configuration change a rotation causes mid-flow.
-    var webPageUrl by rememberSaveable { mutableStateOf<String?>(null) }
-    // Captured at the same instant as webPageUrl, and saved beside it, so the allowlist
-    // is evaluated against the identity the page was OPENED for (issue #406's lesson).
-    // Reading `user?.username` live at navigation time instead would be wrong for
-    // exactly the reason #406 documents: the feed's copy of the signed-in user is
-    // momentarily null while the feed reloads, which a rotation triggers — and this page
-    // survives rotation (rememberSaveable). During that window the allowlist would
-    // resolve to the handle-less /people/edit while the page sits on
-    // /people/<handle>/edit, so the next navigation — Ravelry's own redirect, the login
-    // POST, the delete link itself — would be cancelled as off-flow.
-    var webPageUsername by rememberSaveable { mutableStateOf<String?>(null) }
-    var composingTopic by rememberSaveable { mutableStateOf(false) }
-    // The message composer (issue #374), following composingTopic's shape exactly: a
-    // rememberSaveable flag plus an early return, not a new navigation mechanism.
-    //
-    // TWO flags rather than one, because the composer serves two entries with different
-    // ways back: composingMessage is a new conversation reached from the Messages list's
-    // FAB, and replyingToRootId is a reply reached from an open thread. Collapsing them into
-    // one nullable would make "new message" and "reply to thread 0" the same value, and the
-    // reply's Back has to land on the still-open thread while the new message's lands on the
-    // list — which is exactly the distinction the early return below reads.
-    var composingMessage by rememberSaveable { mutableStateOf(false) }
-    // Set when the composer was opened from someone's PROFILE (issue #373) rather than from
-    // the Messages FAB: the recipient is already decided, so the picker is skipped and this
-    // person is addressed. Rides alongside composingMessage rather than replacing it — the
-    // FAB entry still opens the same composer with this null and the picker showing.
-    //
-    // Plain remember, not rememberSaveable: UserSearchResult is not Saveable, the same trade
-    // NewMessageScreen documents for its own picked recipient. A process death mid-compose
-    // therefore degrades a locked composer to a searching one with the typing intact, which
-    // is a recoverable inconvenience rather than a wrong recipient.
-    var lockedMessageRecipient by remember { mutableStateOf<UserSearchResult?>(null) }
-    var replyingToRootId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var sendingFeedback by rememberSaveable { mutableStateOf(false) }
+    // The message composer (issue #374) has two entries with different ways back: Screen.NewMessage
+    // (the Messages FAB, or a profile with a locked recipient, issue #373) lands on the list
+    // and Screen.ReplyMessage (from an open thread) lands on the still-open thread. Two
+    // screens, not one with a nullable, so "new message" and "reply to thread 0" never mix.
+    // The delete-account page (issues #478, #481) carries the username it was OPENED for
+    // in Screen.DeleteAccount: the feed's copy of the signed-in user is null for a moment
+    // while the feed reloads after a rotation (issue #406), and the allowlist must not
+    // follow that.
 
     // Deep-link ids parked until the feed data needed to act on them arrives; see the
     // two resolver effects below for why each resolution has to be deferred.
@@ -331,25 +319,9 @@ fun FeedScreen(
      * back to true after this has cleared everything else (issue #375).
      */
     fun clearNavigationForDeepLink() {
-        selectedTopic = null
-        selectedEventPermalink = null
-        showSettings = false
-        showAbout = false
-        showBlockedUsers = false
+        stack.clear()
         showDebugPanel = false
-        eventsGroup = null
         showingMessages = false
-        composingTopic = false
-        composingMessage = false
-        lockedMessageRecipient = null
-        replyingToRootId = null
-        composingEventGroup = null
-        sendingFeedback = false
-        // These destinations also sit above the event/topic early returns, so a tap would
-        // be swallowed while any of them is open (UI-F2).
-        showGroupSearch = false
-        webPageUrl = null
-        webPageUsername = null
         closeOverlaysForDeepLink(viewModel.groupPreview, viewModel.messages, viewModel.projectPage)
         // The parks count as navigation state too: without this, a Topic link parked
         // while My Posts was still loading would resolve *after* a second tap sent the
@@ -374,7 +346,7 @@ fun FeedScreen(
         viewModel.topicDetail.topicDeleted.collect {
             viewModel.replyImage.reset()
             viewModel.projectPicker.dismiss()
-            selectedTopic = null
+            stack.removeAll { it is Screen.Topic }
             viewModel.feed.refresh()
         }
     }
@@ -449,9 +421,11 @@ fun FeedScreen(
         plan.parkTopicId?.let { pendingDeepLinkTopicId = it }
         plan.openEventPermalink?.let { permalink ->
             viewModel.eventDetail.load(permalink)
-            selectedEventPermalink = permalink
             // The events list underneath is what makes back land there (issue #351).
-            plan.eventsGroupId?.let { id -> eventsGroup = groups.firstOrNull { it.id == id } }
+            plan.eventsGroupId?.let { id ->
+                groups.firstOrNull { it.id == id }?.let { stack.push(Screen.Events(it)) }
+            }
+            stack.push(Screen.EventDetail(permalink))
             pendingDeepLinkEventGroup = plan.parkEventGroup
         }
         if (plan.showMessages) {
@@ -469,7 +443,7 @@ fun FeedScreen(
         onDeepLinkConsumed()
     }
 
-    // Phase 2 of a Topic deep link. `selectedTopic` is a whole FeedItem (author, post
+    // Phase 2 of a Topic deep link. `Screen.Topic` is a whole FeedItem (author, post
     // count, unread counts, first-unread anchor…) and the notification carries only an
     // id, so the item is looked up in the My Posts page the branch above switched to
     // rather than synthesized — a synthetic item would show bogus unread state and no
@@ -509,18 +483,20 @@ fun FeedScreen(
         viewModel.replyImage.reset()
         viewModel.projectPicker.dismiss()
         viewModel.topicDetail.load(topic.id)
-        selectedTopic = topic
+        // Under any screen the user opened while the link waited, as before: Settings stays
+        // on top and the topic shows after Back.
+        stack.pushBelowHigher(Screen.Topic(topic))
     }
 
     // Phase 2 of an Event deep link whose group wasn't loaded when the tap arrived.
-    // eventsGroup sits below the event-detail early return, so filling it in late is
+    // The events list goes in under the event detail, so filling it in late is
     // invisible — it only decides where back lands.
     LaunchedEffect(pendingDeepLinkEventGroup, groups) {
         val (permalink, groupId) = pendingDeepLinkEventGroup ?: return@LaunchedEffect
         val step = resolveParkedEventGroup(
             permalink = permalink,
             groupsLoaded = groups.isNotEmpty(),
-            openEventPermalink = selectedEventPermalink,
+            openEventPermalink = stack.entries.filterIsInstance<Screen.EventDetail>().lastOrNull()?.permalink,
         )
         if (step == ParkedEventGroupStep.Wait) return@LaunchedEffect
         // Same non-suspending caveat as the topic resolver above.
@@ -529,7 +505,8 @@ fun FeedScreen(
         // them now would yank them into a screen they never asked for. A group that isn't
         // found (they left it) stays null, so back goes to the feed.
         if (step == ParkedEventGroupStep.Drop) return@LaunchedEffect
-        eventsGroup = groups.firstOrNull { it.id == groupId }
+        val group = groups.firstOrNull { it.id == groupId } ?: return@LaunchedEffect
+        stack.insertBelow(Screen.EventDetail(permalink), Screen.Events(group))
     }
 
     // Scrape events in the background as soon as the groups are known so the drawer's
@@ -550,7 +527,7 @@ fun FeedScreen(
         viewModel.replyImage.reset()
         viewModel.projectPicker.dismiss()
         viewModel.topicDetail.load(topic.id)
-        selectedTopic = topic
+        stack.push(Screen.Topic(topic))
     }
 
     // Optimistically update local state, then persist. Null (still loading) is a no-op.
@@ -591,107 +568,97 @@ fun FeedScreen(
             blockedUsersStore = blockedUsersStore,
             blockScope = blockScope,
             onSendMessage = { recipient ->
-                lockedMessageRecipient = recipient
-                composingMessage = true
+                stack.push(Screen.NewMessage(recipient))
             },
         )
         return
     }
 
-    // Rendered before settings so "Send feedback" (opened from Settings) shows over it;
-    // backing out returns to the still-open settings screen.
-    if (sendingFeedback) {
-        FeedbackRoute(viewModel, deviceInfo, onClose = { sendingFeedback = false })
-        return
-    }
-
-    // Rendered before settings, same layering trick as About below: the deletion page
-    // (issue #478) shows over Settings, which is still open behind it.
-    val deletionPageUrl = webPageUrl
-    if (deletionPageUrl != null) {
-        DeleteAccountRoute(
-            viewModel = viewModel,
-            url = deletionPageUrl,
-            username = webPageUsername,
-            // Signing out here rather than at the tap: returning from the deletion page
-            // should land on the login screen, not in the settings of an account that may
-            // no longer exist (the confirmation dialog says so). The app cannot observe
-            // whether the deletion went through, and of the two guesses this is the safe
-            // one — a session held open against a deleted account 403s on every call,
-            // while a user who changed their mind just signs back in.
-            onClose = {
-                webPageUrl = null
-                webPageUsername = null
-                onLogout()
-            },
-        )
-        return
-    }
-
-    // Rendered before settings so "About FiberSocial" (opened from Settings, issue #289)
-    // shows over it; backing out returns to the still-open settings screen.
-    if (showAbout) {
-        AboutRoute(onBack = { showAbout = false })
-        return
-    }
-
-    // Rendered before settings, same shape as showAbout above (issue #410).
-    if (showBlockedUsers) {
-        BlockedUsersRoute(blockedUsersStore, blockScope, onBack = { showBlockedUsers = false })
-        return
-    }
-
-    if (showSettings) {
-        SettingsRoute(
-            user = user,
-            notificationSettings = notificationSettings,
-            onUpdateSettings = { transform -> updateSettings(transform) },
-            themeMode = themeMode,
-            onThemeModeSelected = onThemeModeSelected,
-            onPollCadenceChanged = onPollCadenceChanged,
-            onRunEventSync = onRunEventSync,
-            onLogout = onLogout,
-            onBack = { showSettings = false },
-            onOpenDebugPanel = if (debugPanelEnabled) {
-                { showSettings = false; showDebugPanel = true }
-            } else {
-                null
-            },
-            onOpenAbout = { showAbout = true },
-            onOpenBlockedUsers = { showBlockedUsers = true },
-            // Guideline 5.1.1(v). Ravelry's deletion control is a logged-in
-            // profile-edit link with no API behind it, so the last step is necessarily a
-            // web page — but it opens IN the app, not by punting to the default browser,
-            // which is what guideline 4 rejected 0.3.2 for (issue #481). Sign-out happens
-            // when that page is closed, not here: this screen is inside FeedScreen, so
-            // logging out now would tear the page down before the user ever saw it.
-            onDeleteAccount = {
-                // Both captured from the same read of `user`, so the page and the
-                // allowlist guarding it can never be resolved against different
-                // identities. See webPageUsername's declaration.
-                val handle = user?.username
-                webPageUsername = handle
-                webPageUrl = ravelryAccountDeletionUrl(handle)
-            },
-        )
-        return
-    }
-
-    // The message composer (issue #374). ABOVE the open-thread return on purpose: a reply is
-    // composed from inside a thread, so it has to win over the screen it was launched from,
-    // exactly as the topic composer sits above the feed it posts to.
-    if (composingMessage || replyingToRootId != null) {
-        MessageComposerRoute(
-            viewModel = viewModel,
-            openMessageThread = openMessageThread,
-            replyingToRootId = replyingToRootId,
-            lockedRecipient = lockedMessageRecipient,
-            onLeave = {
-                composingMessage = false
-                lockedMessageRecipient = null
-                replyingToRootId = null
-            },
-        )
+    // What shows over the home: the highest layer among the stack's top screen and the two
+    // view-model overlays that sit between its screens (see Screen.layer). Backing out of
+    // the one on top returns to whichever is still open underneath.
+    val threadState = openMessageThread
+    val groupPreviewState by viewModel.groupPreview.state.collectAsState()
+    val previewOpen = groupPreviewState !is GroupPreviewState.Hidden
+    val topScreen = stack.top
+    val stackLayer = topScreen?.layer ?: -1
+    val threadLayer = if (threadState != null) Screen.LAYER_THREAD else -1
+    val previewLayer = if (previewOpen) Screen.LAYER_PREVIEW else -1
+    if (topScreen != null && stackLayer > Screen.LAYER_THREAD) {
+        when (topScreen) {
+            // Layered over Settings: "Send feedback", the deletion page, About and blocked users.
+            Screen.Feedback ->
+                FeedbackRoute(viewModel, deviceInfo, onClose = { stack.remove(Screen.Feedback) })
+            is Screen.DeleteAccount -> DeleteAccountRoute(
+                viewModel = viewModel,
+                url = topScreen.url,
+                username = topScreen.username,
+                // Signing out here rather than at the tap: returning from the deletion page
+                // should land on the login screen, not in the settings of an account that may
+                // no longer exist (the confirmation dialog says so). The app cannot observe
+                // whether the deletion went through, and of the two guesses this is the safe
+                // one — a session held open against a deleted account 403s on every call,
+                // while a user who changed their mind just signs back in.
+                onClose = {
+                    stack.remove(topScreen)
+                    onLogout()
+                },
+            )
+            Screen.About -> AboutRoute(onBack = { stack.remove(Screen.About) })
+            Screen.BlockedUsers ->
+                BlockedUsersRoute(blockedUsersStore, blockScope, onBack = { stack.remove(Screen.BlockedUsers) })
+            Screen.Settings -> SettingsRoute(
+                user = user,
+                notificationSettings = notificationSettings,
+                onUpdateSettings = { transform -> updateSettings(transform) },
+                themeMode = themeMode,
+                onThemeModeSelected = onThemeModeSelected,
+                onPollCadenceChanged = onPollCadenceChanged,
+                onRunEventSync = onRunEventSync,
+                onLogout = onLogout,
+                onBack = { stack.remove(Screen.Settings) },
+                onOpenDebugPanel = if (debugPanelEnabled) {
+                    { stack.remove(Screen.Settings); showDebugPanel = true }
+                } else {
+                    null
+                },
+                onOpenAbout = { stack.push(Screen.About) },
+                onOpenBlockedUsers = { stack.push(Screen.BlockedUsers) },
+                // Guideline 5.1.1(v). Ravelry's deletion control is a logged-in
+                // profile-edit link with no API behind it, so the last step is necessarily a
+                // web page — but it opens IN the app, not by punting to the default browser,
+                // which is what guideline 4 rejected 0.3.2 for (issue #481). Sign-out happens
+                // when that page is closed, not here: this screen is inside FeedScreen, so
+                // logging out now would tear the page down before the user ever saw it.
+                onDeleteAccount = {
+                    // Captured at tap time into the screen, so the page and the allowlist
+                    // guarding it can never be resolved against different identities.
+                    val handle = user?.username
+                    stack.push(Screen.DeleteAccount(ravelryAccountDeletionUrl(handle), handle))
+                },
+            )
+            // ABOVE the open thread on purpose: a reply is composed from inside a thread,
+            // exactly as the topic composer sits above the feed it posts to.
+            is Screen.NewMessage -> MessageComposerRoute(
+                viewModel = viewModel,
+                openMessageThread = openMessageThread,
+                replyingToRootId = null,
+                lockedRecipient = topScreen.lockedRecipient,
+                onLeave = { stack.remove(topScreen) },
+            )
+            is Screen.ReplyMessage -> MessageComposerRoute(
+                viewModel = viewModel,
+                openMessageThread = openMessageThread,
+                replyingToRootId = topScreen.rootId,
+                lockedRecipient = null,
+                onLeave = { stack.remove(topScreen) },
+            )
+            // Low-layer screens are drawn further down. Listing them keeps the `when`
+            // exhaustive: a new high-layer Screen without a branch is a compile error.
+            is Screen.Topic, Screen.GroupSearch, Screen.NewTopic, is Screen.EventDetail,
+            is Screen.NewEvent, is Screen.Events,
+            -> Unit
+        }
         return
     }
 
@@ -699,86 +666,77 @@ fun FeedScreen(
     // it early-returns like the topic detail rather than rendering inside the Scaffold the
     // way the messages LIST does — the list is a drawer destination and has to keep the
     // drawer; a thread is one level down from it and back is the way out.
-    val threadState = openMessageThread
-    if (threadState != null) {
-        MessageThreadRoute(viewModel, threadState, onReply = { rootId -> replyingToRootId = rootId })
+    if (threadState != null && threadLayer > previewLayer && threadLayer > stackLayer) {
+        MessageThreadRoute(viewModel, threadState, onReply = { rootId -> stack.push(Screen.ReplyMessage(rootId)) })
         return
     }
 
-    // Captured once: lambdas run later, when another handler may already have nulled the
-    // flag in the same frame.
-    val openTopicItem = selectedTopic
-    if (openTopicItem != null) {
-        TopicRoute(
-            viewModel = viewModel,
-            topic = openTopicItem,
-            groups = groups,
-            currentUsername = user?.username,
-            mutedTopicsStore = mutedTopicsStore,
-            blockedUsersStore = blockedUsersStore,
-            muteScope = muteScope,
-            blockScope = blockScope,
-            onClose = { selectedTopic = null },
-        )
-        return
-    }
-
-    // The group browser and the preview of a not-yet-joined group (issue #232). Rendered
-    // AFTER the topic-detail block on purpose: a topic opened from a previewed group has
-    // to layer over it, exactly as one opened from the feed does. The preview sits ahead
-    // of the browser because it is opened from a search result.
-    val groupPreviewState by viewModel.groupPreview.state.collectAsState()
-    if (groupPreviewState !is GroupPreviewState.Hidden) {
+    // The preview of a not-yet-joined group (issue #232). A topic opened from it layers
+    // over it, exactly as one opened from the feed does; it is opened from a search result,
+    // so it sits over the group browser.
+    if (previewOpen && previewLayer > stackLayer) {
         GroupPreviewRoute(viewModel, groupPreviewState, onOpenTopic = { openTopic(it) })
         return
     }
 
-    if (showGroupSearch) {
-        GroupSearchRoute(viewModel, onBack = { showGroupSearch = false })
-        return
-    }
-
-    if (composingTopic) {
-        NewTopicRoute(
-            viewModel = viewModel,
-            groups = groups,
-            initialGroup = loaded?.selectedGroup,
-            user = loaded?.user,
-            onClose = { composingTopic = false },
-            onCreated = { item -> selectedTopic = item },
-        )
-        return
-    }
-
-    val eventPermalink = selectedEventPermalink
-    if (eventPermalink != null) {
-        EventRoute(viewModel, eventPermalink, onBack = { selectedEventPermalink = null })
-        return
-    }
-
-    val newEventGroup = composingEventGroup
-    if (newEventGroup != null) {
-        NewEventRoute(
-            viewModel = viewModel,
-            group = newEventGroup,
-            groups = groups,
-            onClose = { composingEventGroup = null },
-            onCreated = { permalink -> selectedEventPermalink = permalink },
-        )
-        return
-    }
-
-    val eventsListGroup = eventsGroup
-    if (eventsListGroup != null) {
-        EventsRoute(
-            viewModel = viewModel,
-            group = eventsListGroup,
-            groups = groups,
-            onBack = { eventsGroup = null },
-            onEventClick = { permalink -> selectedEventPermalink = permalink },
-            onAddEvent = { group -> composingEventGroup = group },
-        )
-        return
+    when (topScreen) {
+        is Screen.Topic -> {
+            TopicRoute(
+                viewModel = viewModel,
+                topic = topScreen.item,
+                groups = groups,
+                currentUsername = user?.username,
+                mutedTopicsStore = mutedTopicsStore,
+                blockedUsersStore = blockedUsersStore,
+                muteScope = muteScope,
+                blockScope = blockScope,
+                onClose = { stack.remove(topScreen) },
+            )
+            return
+        }
+        Screen.GroupSearch -> {
+            GroupSearchRoute(viewModel, onBack = { stack.remove(Screen.GroupSearch) })
+            return
+        }
+        Screen.NewTopic -> {
+            NewTopicRoute(
+                viewModel = viewModel,
+                groups = groups,
+                initialGroup = loaded?.selectedGroup,
+                user = loaded?.user,
+                onClose = { stack.remove(Screen.NewTopic) },
+                // onClose has already removed the form, so this pushes the new topic and Back
+                // from it lands on the feed, as on main.
+                onCreated = { item -> stack.push(Screen.Topic(item)) },
+            )
+            return
+        }
+        is Screen.EventDetail -> {
+            EventRoute(viewModel, topScreen.permalink, onBack = { stack.remove(topScreen) })
+            return
+        }
+        is Screen.NewEvent -> {
+            NewEventRoute(
+                viewModel = viewModel,
+                group = topScreen.group,
+                groups = groups,
+                onClose = { stack.remove(topScreen) },
+                onCreated = { permalink -> stack.push(Screen.EventDetail(permalink)) },
+            )
+            return
+        }
+        is Screen.Events -> {
+            EventsRoute(
+                viewModel = viewModel,
+                group = topScreen.group,
+                groups = groups,
+                onBack = { stack.remove(topScreen) },
+                onEventClick = { permalink -> stack.push(Screen.EventDetail(permalink)) },
+                onAddEvent = { group -> stack.push(Screen.NewEvent(group)) },
+            )
+            return
+        }
+        else -> Unit
     }
 
     // Initial load: show a full-page loading screen instead of the drawer + empty group
@@ -816,9 +774,9 @@ fun FeedScreen(
         lastDestinationStore = lastDestinationStore,
         subscribeScope = subscribeScope,
         onOpenTopic = { openTopic(it) },
-        onOpenGroupSearch = { showGroupSearch = true },
-        onOpenGroupEvents = { group -> eventsGroup = group },
-        onOpenSettings = { showSettings = true },
+        onOpenGroupSearch = { stack.push(Screen.GroupSearch) },
+        onOpenGroupEvents = { group -> stack.push(Screen.Events(group)) },
+        onOpenSettings = { stack.push(Screen.Settings) },
         onSendFeedback = {
             // Reset on open as well as on close (the ImageAttachmentViewModel
             // contract, same as onNewTopicClick): the composer can unmount
@@ -826,11 +784,11 @@ fun FeedScreen(
             // FeedScreen for login mid-upload — and the platform models outlive
             // logout, so a stale Error/Ready would greet the next feedback draft.
             viewModel.feedbackImage.reset()
-            sendingFeedback = true
+            stack.push(Screen.Feedback)
         },
         onNewMessage = {
             viewModel.messages.resetCompose()
-            composingMessage = true
+            stack.push(Screen.NewMessage(null))
         },
         onNewTopic = {
             viewModel.newTopic.reset()
@@ -839,7 +797,7 @@ fun FeedScreen(
             // changes in the ViewModel, so a picker left open in a prior
             // composer would otherwise reappear over this fresh one.
             viewModel.projectPicker.dismiss()
-            composingTopic = true
+            stack.push(Screen.NewTopic)
         },
     )
 

@@ -566,6 +566,28 @@ class FeedScreenDestinationNavTest {
         assertOnMyPostsFeed()
     }
 
+    // On main a parked topic link showed only under a screen the user opened meanwhile:
+    // Settings stayed on top and the topic showed after Back.
+    @Test
+    fun `a parked topic link keeps Settings on top and shows the topic after Back`() {
+        val gate = CompletableDeferred<Unit>()
+        start(myPostsGate = gate)
+        linkTo(DeepLink.Topic(100))
+        // The link is consumed and parked: My Posts has no content to look the id up in.
+        compose.waitUntil(timeoutMillis = 10_000) { compose.runOnIdle { deepLink == null } }
+        openSettings()
+        gate.complete(Unit)
+        compose.awaitState { model.topicDetail.state.value !is TopicDetailState.Loading }
+        // Settings is still what shows.
+        assertOnSettings()
+        back()
+        // The parked topic is under Settings.
+        assertPushed()
+        compose.awaitText("Topic 100")
+        back()
+        assertOnMyPostsFeed()
+    }
+
     @Test
     fun `a topic deep link over a profile opens the topic and closes the profile`() {
         start()
@@ -689,23 +711,25 @@ class FeedScreenDestinationNavTest {
         assertOnSettings()
     }
 
-    // showAbout is a plain remember, so a recreation falls back to the Settings screen that
-    // sits underneath it. Pinned as it is today.
-    // Pins a bug: see #633 (rotation loses navigation state).
+    // About is a saved stack entry over Settings, so a recreation keeps it open (#633).
     @Test
-    fun `recreation over About falls back to Settings`() {
+    fun `recreation keeps About open`() {
         start()
         about.open()
         recreate()
+        compose.awaitText("Privacy Policy")
+        assertOverSettings()
+        back()
         assertOnSettings()
     }
 
-    // Pins a bug: see #633 (rotation loses navigation state).
     @Test
-    fun `recreation over blocked users falls back to Settings`() {
+    fun `recreation keeps blocked users open`() {
         start()
         blockedUsers.open()
         recreate()
+        assertOverSettings()
+        back()
         assertOnSettings()
     }
 
@@ -727,42 +751,48 @@ class FeedScreenDestinationNavTest {
         compose.awaitText("Find groups")
     }
 
-    // selectedTopic is a plain remember (see the r1 review of #603): a recreation closes the
-    // topic and shows the feed.
-    // Pins a bug: see #633 (rotation loses navigation state).
+    // The topic, the events list, the new event form and the event detail are saved stack
+    // entries, so a recreation keeps each open and Back still lands on its parent (#633).
     @Test
-    fun `recreation closes an open topic`() {
+    fun `recreation keeps an open topic`() {
         start()
         openTopic()
         recreate()
+        assertPushed()
+        back()
         assertOnFeed()
     }
 
-    // Pins a bug: see #633 (rotation loses navigation state).
     @Test
-    fun `recreation closes the events list`() {
+    fun `recreation keeps the events list`() {
         start()
         eventsList.open()
         recreate()
+        assertOnEventsList()
+        back()
         assertOnFeed()
     }
 
-    // Pins a bug: see #633 (rotation loses navigation state).
     @Test
-    fun `recreation closes the new event form`() {
+    fun `recreation keeps the new event form`() {
         start()
         newEvent.open()
         recreate()
-        assertOnFeed()
+        assertPushed()
+        compose.awaitText("New event")
+        back()
+        assertOnEventsList()
     }
 
-    // Pins a bug: see #633 (rotation loses navigation state).
     @Test
-    fun `recreation closes an event detail`() {
+    fun `recreation keeps an event detail`() {
         start()
         eventDetail.open()
         recreate()
-        assertOnFeed()
+        assertPushed()
+        compose.awaitText("Event")
+        back()
+        assertOnEventsList()
     }
 
     // The profile, the project page, the group preview and the open thread live in view
@@ -823,18 +853,36 @@ class FeedScreenDestinationNavTest {
         compose.awaitNoText("Debug Panel")
     }
 
-    // Pins a bug: see #633 (rotation loses navigation state).
     @Test
-    fun `recreation loses the topic over a group preview`() {
-        // The preview is a view model destination and the topic a plain remember, so after a
-        // recreation the topic is gone and the preview is what shows.
+    fun `recreation keeps the topic under a profile`() {
+        // The profile is a view model overlay and survives; the topic under it is a saved
+        // stack entry now, so Back from the profile lands on the topic and not on the feed.
+        start()
+        openTopic()
+        compose.runOnIdle { model.userProfile.open("sam") }
+        compose.awaitText("@sam")
+        recreate()
+        compose.awaitText("@sam")
+        back()
+        assertPushed()
+        compose.awaitNoText("@sam")
+        back()
+        assertOnFeed()
+    }
+
+    @Test
+    fun `recreation keeps the topic over a group preview`() {
+        // The topic is a saved stack entry over the preview, which is a view model overlay:
+        // after a recreation the topic still shows over it and Back lands on the preview.
         start()
         openGroupPreview()
         compose.awaitText("Topic 100")
         compose.onNodeWithText("Topic 100").performClick()
         compose.awaitDescription("Back")
         recreate()
-        compose.awaitText("Topic 100")
+        assertPushed()
+        back()
         compose.runOnIdle { assertTrue(model.groupPreview.state.value !is GroupPreviewState.Hidden) }
+        compose.awaitText("Topic 100")
     }
 }

@@ -12,6 +12,16 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import com.myhobbyislearning.fibersocial.events.EventDetailState
+import com.myhobbyislearning.fibersocial.events.NewEventState
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assume.assumeTrue
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +48,7 @@ class FeedScreenNavTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var deepLink by mutableStateOf<DeepLink?>(null)
 
     @After
     fun tearDown() {
@@ -65,7 +76,6 @@ class FeedScreenNavTest {
     fun `a deep link over an open topic shows the deep link target`() {
         val model = FakeFeedScreenModel(navTestApiClient(), scope)
         model.feed.load()
-        var deepLink by mutableStateOf<DeepLink?>(null)
         compose.setContent {
             FeedScreen(viewModel = model, onLogout = {}, deepLink = deepLink, onDeepLinkConsumed = { deepLink = null })
         }
@@ -102,5 +112,122 @@ class FeedScreenNavTest {
         compose.onNodeWithText("New topic").assertIsDisplayed()
         compose.onAllNodesWithContentDescription("Select group").assertCountEquals(0)
     }
-}
 
+    @Test
+    fun `posting a new topic opens it and Back lands on the feed`() {
+        val model = FakeFeedScreenModel(navTestApiClient(), scope)
+        model.feed.load()
+        compose.setContent { FeedScreen(viewModel = model, onLogout = {}) }
+
+        compose.awaitDescription("New topic")
+        compose.onNodeWithContentDescription("New topic").performClick()
+        compose.awaitText("Your post")
+        compose.onNodeWithText("Title").performTextInput("Freshly posted")
+        compose.onNodeWithText("Your post").performTextInput("Hello")
+        compose.onNodeWithText("Post").performClick()
+
+        // The new topic opens: its own screen with a Back arrow, not the feed.
+        compose.awaitText("Freshly posted")
+        compose.awaitDescription("Back")
+        compose.onAllNodesWithContentDescription("Select group").assertCountEquals(0)
+
+        // As on main, the composer is already gone, so Back lands on the feed.
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.awaitDescription("Select group")
+        compose.onAllNodesWithContentDescription("Back").assertCountEquals(0)
+    }
+
+    /**
+     * Process death: the stack comes back, the view models do not. Opens a screen in a
+     * first model, then restores into a second, fresh model that has loaded nothing.
+     */
+    private fun restoreIntoFreshModel(
+        log: MutableList<String>,
+        open: (FakeFeedScreenModel) -> Unit,
+    ): FakeFeedScreenModel {
+        val first = FakeFeedScreenModel(navTestApiClient(), scope)
+        first.feed.load()
+        val fresh = FakeFeedScreenModel(navTestApiClient(requestLog = log), scope)
+        fresh.feed.load()
+        var current by mutableStateOf(first)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            FeedScreen(
+                viewModel = current,
+                onLogout = {},
+                deepLink = deepLink,
+                onDeepLinkConsumed = { deepLink = null },
+            )
+        }
+        compose.awaitText("Topic 100")
+        open(first)
+        current = fresh
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        return fresh
+    }
+
+    @Test
+    fun `a restored topic loads into a fresh model`() {
+        val log = mutableListOf<String>()
+        val fresh = restoreIntoFreshModel(log) {
+            compose.onNodeWithText("Topic 100").performClick()
+            compose.awaitDescription("Back")
+        }
+        compose.awaitState { fresh.topicDetail.state.value !is TopicDetailState.Loading }
+        assertEquals(1, log.count { it == "GET /topics/100/posts.json" })
+    }
+
+    @Test
+    fun `a restored event detail loads into a fresh model`() {
+        val log = mutableListOf<String>()
+        val fresh = restoreIntoFreshModel(log) {
+            deepLink = DeepLink.Event(permalink = "spring-meetup", groupId = null)
+            compose.awaitText("Event")
+        }
+        compose.awaitState { fresh.eventDetail.state.value !is EventDetailState.Loading }
+    }
+
+    @Test
+    fun `a restored new event form loads into a fresh model`() {
+        val log = mutableListOf<String>()
+        val fresh = restoreIntoFreshModel(log) {
+            compose.onNodeWithContentDescription("Group events").performClick()
+            compose.awaitDescription("Add event")
+            compose.onNodeWithContentDescription("Add event").performClick()
+            compose.awaitText("New event")
+        }
+        compose.awaitState { fresh.newEvent.state.value !is NewEventState.Loading }
+    }
+
+    @Test
+    fun `a restored reply composer over a lost thread is dropped`() {
+        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        val fresh = restoreIntoFreshModel(mutableListOf()) {
+            compose.onNodeWithContentDescription("Select group").performClick()
+            compose.awaitText("Messages")
+            compose.onAllNodesWithText("Messages").onFirst().performClick()
+            compose.awaitText("Hello there")
+            compose.onNodeWithText("Hello there").performClick()
+            compose.awaitTag("ReplyFab")
+            compose.onNodeWithTag("ReplyFab").performClick()
+            compose.awaitText("Send")
+        }
+        // The thread is gone with the old model, so the composer goes too.
+        compose.awaitNoText("Send")
+        compose.runOnIdle { assertNull(fresh.messages.openThread.value) }
+    }
+
+    @Test
+    fun `a normal open of a topic loads once`() {
+        val log = mutableListOf<String>()
+        val model = FakeFeedScreenModel(navTestApiClient(requestLog = log), scope)
+        model.feed.load()
+        compose.setContent { FeedScreen(viewModel = model, onLogout = {}) }
+        compose.awaitText("Topic 100")
+        compose.onNodeWithText("Topic 100").performClick()
+        compose.awaitState { model.topicDetail.state.value !is TopicDetailState.Loading }
+        compose.waitForIdle()
+        assertEquals(1, log.count { it == "GET /topics/100/posts.json" })
+    }
+}
