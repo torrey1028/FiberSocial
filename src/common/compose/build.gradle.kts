@@ -128,3 +128,11 @@ tasks.withType<Test>().configureEach {
         )
     }
 }
+
+// A passing Kotlin/Native test prints nothing by default, so the "SKIPPED (no keychain)"
+// lines the keychain tests write (IosKeyValueStoresTest) would never reach the CI log.
+// All :composeApp K/N test stdout now reaches the public CI log, so iosTest must never
+// print real-looking user data.
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach {
+    testLogging { showStandardStreams = true }
+}

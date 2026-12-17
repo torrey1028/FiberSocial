@@ -39,19 +39,10 @@ class IosAuthModel(scope: CoroutineScope) {
     init {
         // Builds without injected credentials fail token exchange with an opaque
         // invalid_client; say why up front (same warning as Android).
-        val missing = listOfNotNull(
-            "RAVELRY_CLIENT_ID".takeIf { ravelryClientId().isBlank() },
-            "RAVELRY_CLIENT_SECRET".takeIf { ravelryClientSecret().isBlank() },
-        )
-        if (missing.isNotEmpty()) {
+        missingCredentialsWarning(ravelryClientId(), ravelryClientSecret())?.let {
             // Through DebugLog, not bare println: in a debug build this warning names the
             // actual cause of the token-exchange failure the tester will export.
-            DebugLog.log(
-                "WARNING — ${missing.joinToString(" and ")} " +
-                    "${if (missing.size == 1) "is" else "are"} blank. OAuth login will " +
-                    "fail with invalid_client. Set them in Config.local.xcconfig " +
-                    "(see src/platform/ios/README.md) and rebuild."
-            )
+            DebugLog.log(it)
         }
         auth.checkStoredAuth()
     }
