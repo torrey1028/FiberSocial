@@ -382,13 +382,16 @@ fun FeedScreen(
     // The root id is the fallback. Only page 1 is searched.
     // A thread that is not found, or a failed load, leaves the list showing. A later Retry
     // does not open the thread, because the park is already gone.
+    // The thread opens only if Messages is still showing when the fetch lands. If the user
+    // left Messages while it ran, the park is dropped, so a late thread cannot open over the
+    // screen they went to.
     LaunchedEffect(pendingDeepLinkMessage, user?.username) {
         val (rootId, messageId) = pendingDeepLinkMessage ?: return@LaunchedEffect
         val username = user?.username ?: return@LaunchedEffect
         viewModel.messages.load(username)
         val state = viewModel.messages.state.first { it !is MessagesState.Loading }
         pendingDeepLinkMessage = null
-        if (state is MessagesState.Loaded) {
+        if (state is MessagesState.Loaded && showingMessages) {
             val thread = state.threads.firstOrNull { t -> t.messages.any { it.id == messageId } }
                 ?: state.threads.firstOrNull { it.rootId == rootId }
             if (thread != null) {

@@ -51,8 +51,9 @@ sealed interface DeepLink {
      * message that arrived. `FeedScreen` resolves the thread that holds it.
      * A regrouping can make a best-effort root stop being a root. The message id survives that.
      *
-     * `FeedScreen` loads the Messages list afresh, then opens that thread. It searches only
+     * `FeedScreen` loads the Messages list again, then opens that thread. It searches only
      * page 1. If the thread is not there, or the load fails, the list stays showing.
+     * If the user leaves Messages before the load ends, no thread opens.
      */
     data class Message(val threadRootId: Long, val messageId: Long) : DeepLink
 

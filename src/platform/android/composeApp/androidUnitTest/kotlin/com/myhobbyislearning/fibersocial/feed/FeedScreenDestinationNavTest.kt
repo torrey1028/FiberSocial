@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.messages.MessagesState
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.profile.UserProfileState
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
@@ -75,9 +76,11 @@ class FeedScreenDestinationNavTest {
         myPostsGate: CompletableDeferred<Unit>? = null,
         messagesBody: () -> String = { NAV_MESSAGES_JSON },
         messagesFailing: () -> Boolean = { false },
+        messagesGate: CompletableDeferred<Unit>? = null,
     ) {
         model = FakeFeedScreenModel(
-            navTestApiClient(myPostsGate, messagesBody = messagesBody, messagesFailing = messagesFailing),
+            navTestApiClient(myPostsGate, messagesBody = messagesBody, messagesFailing = messagesFailing,
+                messagesGate = messagesGate),
             scope,
         )
         model.feed.load()
@@ -700,6 +703,26 @@ class FeedScreenDestinationNavTest {
         compose.awaitText("Hello there")
         assertOnMessagesList()
         compose.onAllNodesWithTag("ReplyFab").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a message deep link does not open its thread after the user left messages`() {
+        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        val gate = CompletableDeferred<Unit>()
+        start(messagesGate = gate)
+        linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
+        compose.waitUntil(timeoutMillis = 10_000) { compose.runOnIdle { deepLink == null } }
+        // The fetch is held open. Leave Messages and open a topic.
+        systemBack()
+        assertOnFeed()
+        openTopic()
+        gate.complete(Unit)
+        compose.awaitState { model.messages.state.value !is MessagesState.Loading }
+        compose.waitForIdle()
+        // The topic is still the screen on top and no thread is open.
+        assertPushed()
+        compose.onAllNodesWithTag("ReplyFab").assertCountEquals(0)
+        compose.awaitText("Topic 100")
     }
 
     @Test

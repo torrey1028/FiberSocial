@@ -49,7 +49,7 @@ sealed interface DeepLinkFeedAction {
  * @property parkEventGroup A (permalink, group id) pair to park until groups load.
  * @property showMessages Open the Messages destination.
  * @property openMessage A (thread root id, message id) pair: the conversation to open.
- *   The screen loads the list afresh and then opens the thread that holds the message id.
+ *   The screen loads the list again and then opens the thread that holds the message id.
  *   The root id is the fallback. Only page 1 of the list is searched, so a message on a
  *   later page leaves the list showing. A parked pair is lost on rotation or process death,
  *   like the other parked links. A failed load drops it, and a later Retry does not reopen it.
