@@ -434,9 +434,8 @@ class RavelryApiClient(
      * @throws IllegalStateException wrapping Ravelry's own validation messages (e.g.
      *   "City is required") when [input] is rejected.
      * @throws EventVenueException when the event was created but the venue step failed for
-     *   any reason other than a session expiry (rejected, 403, network error, timeout,
-     *   HTTP 5xx, unreadable response) — the event exists, so callers must not blindly
-     *   retry the whole call.
+     *   any reason other than a session expiry (rejected, 403, network error or timeout) —
+     *   the event exists, so callers must not blindly retry the whole call.
      * @throws EventVenueSessionExpiredException when the event was created but the session
      *   expired at the venue step — same rule: do not retry the whole call.
      */
@@ -498,14 +497,15 @@ class RavelryApiClient(
                     e,
                 )
             } catch (e: Exception) {
-                // Any other failure (403, network, timeout, HTTP 5xx, parse error). The
-                // event exists, so a resubmit would duplicate it. A 403 is never a
-                // session expiry, so it lands here and not in the branch above.
+                // Any other failure (403, network error, timeout). The event exists, so a
+                // resubmit would duplicate it. A 403 is never a session expiry, so it
+                // lands here and not in the branch above. The app may not know if Ravelry
+                // saved the venue, so the text says "could not confirm".
                 AppLog.error("createEvent venue step failed", e)
                 throw EventVenueException(
                     success.permalink,
-                    "The event was created, but the app could not save its venue. " +
-                        "Edit the event on ravelry.com to add a venue.",
+                    "The event was created, but the app could not confirm that its venue was saved. " +
+                        "Check the event on ravelry.com and add a venue if it has none.",
                     e,
                 )
             }

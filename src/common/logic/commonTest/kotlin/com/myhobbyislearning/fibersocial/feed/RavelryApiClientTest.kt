@@ -22,6 +22,9 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestData
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.request.HttpResponseData
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
@@ -30,6 +33,7 @@ import io.ktor.http.formUrlEncode
 import io.ktor.http.headersOf
 import io.ktor.http.parseUrlEncodedParameters
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.utils.io.errors.IOException
 import com.myhobbyislearning.fibersocial.debug.DebugLog
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import kotlin.test.Test
@@ -38,15 +42,15 @@ import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlinx.coroutines.CancellationException
-import io.ktor.utils.io.errors.IOException
-import io.ktor.client.engine.mock.MockRequestHandleScope
-import io.ktor.client.request.HttpResponseData
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
@@ -3043,7 +3047,7 @@ class RavelryApiClientTest {
     }
 
     /** Client whose creation POST succeeds and whose venue POST runs [venue]. Routes by path. */
-    private fun venueStepEngine(venue: MockRequestHandleScope.() -> HttpResponseData) =
+    private fun venueStepEngine(venue: suspend MockRequestHandleScope.() -> HttpResponseData) =
         MockEngine { request ->
             when (request.url.encodedPath) {
                 "/events" -> respond(
@@ -3073,21 +3077,47 @@ class RavelryApiClientTest {
         }
         assertEquals("another-test-event", e.permalink)
         assertIs<IOException>(e.cause)
+        assertTrue(e.message!!.contains("could not confirm that its venue was saved"))
     }
 
     @Test
-    fun `createEvent maps a venue step 500 to EventVenueException`() = runTest {
+    fun `createEvent keeps the existing rejected message for a venue step 500`() = runTest {
         val engine = venueStepEngine { respond("", HttpStatusCode.InternalServerError) }
         val e = assertFailsWith<EventVenueException> {
             htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
         }
         assertEquals("another-test-event", e.permalink)
+        assertTrue(e.message!!.contains("didn't accept its venue details (HTTP 500)"))
+        assertNull(e.cause)
+    }
+
+    @Test
+    fun `createEvent maps a venue step request timeout to a could not confirm message`() = runTest {
+        val engine = venueStepEngine { throw HttpRequestTimeoutException("https://www.ravelry.com/events/x", 1000L) }
+        val e = assertFailsWith<EventVenueException> {
+            htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
+        }
+        assertEquals("another-test-event", e.permalink)
+        assertIs<HttpRequestTimeoutException>(e.cause)
+        assertEquals(
+            "The event was created, but the app could not confirm that its venue was saved. " +
+                "Check the event on ravelry.com and add a venue if it has none.",
+            e.message,
+        )
     }
 
     @Test
     fun `createEvent lets cancellation at the venue step propagate`() = runTest {
         val engine = venueStepEngine { throw CancellationException("cancelled") }
         assertFailsWith<CancellationException> {
+            htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
+        }
+    }
+
+    @Test
+    fun `createEvent lets a kotlinx timeout at the venue step propagate`() = runTest {
+        val engine = venueStepEngine { withTimeout(1) { awaitCancellation() } }
+        assertFailsWith<TimeoutCancellationException> {
             htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
         }
     }
