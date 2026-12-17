@@ -367,22 +367,6 @@ fun FeedScreen(
         viewModel.userProfile.dismiss()
     }
 
-    /**
-     * Brings the cross-group My Posts feed up, the shared first step of the Topic and
-     * MyPosts deep links.
-     *
-     * `selectMyPosts()` no-ops when My Posts is already the active view (it's a "switch
-     * to" call, not a "load" call) — which would otherwise strand a second notification
-     * tap on stale content, since that is exactly the state a reply notification arrives
-     * in. Refresh instead, so the tap that reported new replies actually pulls them in.
-     */
-    fun showMyPostsFeed(alreadyShowing: Boolean) {
-        if (alreadyShowing) viewModel.feed.refresh() else viewModel.feed.selectMyPosts()
-        // A reply notification means content moved under the drawer's unread dots too,
-        // so re-evaluate them rather than leaving the tap to fix only the feed.
-        viewModel.feed.refreshDrawerUnread()
-    }
-
     // Deleting the opening post deletes the whole topic on Ravelry (issue #247): close
     // the now-gone thread view immediately instead of leaving it open, and refresh the
     // feed so the stale card disappears without waiting for a manual pull-to-refresh.
@@ -432,110 +416,57 @@ fun FeedScreen(
     // before FeedState.Loaded, and a cold start from a notification arrives mid-load — so
     // the effect keys on the loaded flag too and consumes the link only once it has acted.
     LaunchedEffect(deepLink, feedIsLoaded) {
-        when (val link = deepLink) {
-            null -> Unit
-
-            // Acts immediately rather than waiting for feedIsLoaded: the event detail
-            // fetches its own data, and gating it here would strand the tap entirely if
-            // the feed happened to fail to load.
-            is DeepLink.Event -> {
-                clearNavigationForDeepLink()
-                viewModel.eventDetail.load(link.permalink)
-                selectedEventPermalink = link.permalink
-                // Putting the group's events list underneath is what makes back land
-                // there, and a second back reach the feed (issue #351) — the
-                // selectedEventPermalink early return sits above the eventsGroup one.
-                // Null for reminder notifications, which carry no group at all — back
-                // from the event then goes straight to the feed. See DeepLink.Event.
-                val groupId = link.groupId
-                if (groupId != null) {
-                    val group = groups.firstOrNull { it.id == groupId }
-                    // Groups not loaded yet (the usual cold-start-from-a-tap case) —
-                    // park it for the resolver below.
-                    if (group != null) eventsGroup = group
-                    else pendingDeepLinkEventGroup = link.permalink to groupId
-                }
-                onDeepLinkConsumed()
-            }
-
-            // Switches to My Posts and parks the topic id; the resolver below opens the
-            // thread once that feed has content to look the id up in.
-            is DeepLink.Topic -> {
-                if (!feedIsLoaded) return@LaunchedEffect // re-runs when it loads
-                clearNavigationForDeepLink()
-                showMyPostsFeed(alreadyShowing = loaded?.myPosts == true)
-                pendingDeepLinkTopicId = link.topicId
-                onDeepLinkConsumed()
-            }
-
-            DeepLink.MyPosts -> {
-                if (!feedIsLoaded) return@LaunchedEffect
-                clearNavigationForDeepLink()
-                showMyPostsFeed(alreadyShowing = loaded?.myPosts == true)
-                onDeepLinkConsumed()
-            }
-
-            // Feed-backed like the two above, so it waits for the load: the notification
-            // carries only a group id, and the Group it resolves to is the one the drawer
-            // lists (selectGroup takes the whole object, and a synthesized one would carry
-            // a forum id nothing verified).
-            is DeepLink.Group -> {
-                if (!feedIsLoaded) return@LaunchedEffect // re-runs when it loads
-                clearNavigationForDeepLink()
-                val group = groups.firstOrNull { it.id == link.groupId }
-                if (group != null) {
-                    // selectGroup no-ops when that group is already the active filter — the
-                    // state a second tap on the same group's notification arrives in — so
-                    // refresh instead, exactly as showMyPostsFeed does for replies.
-                    if (loaded?.selectedGroup?.id == group.id) viewModel.feed.refresh()
-                    else viewModel.feed.selectGroup(group)
-                    viewModel.feed.refreshDrawerUnread()
-                } else {
-                    // Left the group since the notification was posted; there is no row to
-                    // land on, so the tap just opens the app where it already was.
-                    AppLog.d("group deep link -> ${link.groupId} is no longer joined")
-                }
-                onDeepLinkConsumed()
-            }
-
-            // Acts immediately rather than waiting for feedIsLoaded (like Event, unlike the
-            // two feed-backed destinations): the Messages destination replaces the feed body
-            // entirely and reads none of its state, so gating on the feed would strand the
-            // tap whenever the feed happened to fail to load.
-            is DeepLink.Message -> {
-                // Messages is compile-time gated out of release builds — see FeatureFlags.
-                // A stale notification or shared link tapped on a release build must not
-                // route here at all, since there's no drawer entry or FAB to land the user
-                // on afterward.
-                if (!FeatureFlags.messagesEnabled) {
-                    onDeepLinkConsumed()
-                    return@LaunchedEffect
-                }
-                clearNavigationForDeepLink()
-                showingMessages = true
-                // PARKED FOR #371. Selecting Messages is as far as this can route today —
-                // the conversation detail screen doesn't exist yet, so there is nothing to
-                // open the thread *in*. When #371 lands, this is where its id gets parked
-                // for a resolver effect, following the pattern pendingDeepLinkTopicId uses
-                // above; resolve on link.messageId ("the thread containing this message")
-                // rather than link.threadRootId, which is best-effort — see DeepLink.Message.
+        val link = deepLink ?: return@LaunchedEffect
+        val plan = routeDeepLink(
+            link = link,
+            feed = DeepLinkFeedSnapshot(
+                isLoaded = feedIsLoaded,
+                myPostsShowing = loaded?.myPosts == true,
+                selectedGroupId = loaded?.selectedGroup?.id,
+                groupIds = groups.mapTo(mutableSetOf()) { it.id },
+            ),
+            messagesEnabled = FeatureFlags.messagesEnabled,
+        )
+        // Not consumed means wait: the effect re-runs when the feed loads.
+        if (!plan.consume) return@LaunchedEffect
+        if (plan.clearNavigation) clearNavigationForDeepLink()
+        when (val action = plan.feedAction) {
+            DeepLinkFeedAction.None -> Unit
+            DeepLinkFeedAction.SelectMyPosts -> viewModel.feed.selectMyPosts()
+            // selectMyPosts() and selectGroup() no-op when already active, so a second
+            // tap on the same notification refreshes instead.
+            DeepLinkFeedAction.RefreshMyPosts, DeepLinkFeedAction.RefreshGroup -> viewModel.feed.refresh()
+            is DeepLinkFeedAction.SelectGroup ->
+                groups.firstOrNull { it.id == action.groupId }?.let { viewModel.feed.selectGroup(it) }
+        }
+        // A reply notification means content moved under the drawer's unread dots too.
+        if (plan.refreshDrawerUnread) viewModel.feed.refreshDrawerUnread()
+        if (plan.groupNotJoined) {
+            // Left the group since the notification was posted; there is no row to land
+            // on, so the tap just opens the app where it already was.
+            AppLog.d("group deep link -> ${(link as DeepLink.Group).groupId} is no longer joined")
+        }
+        plan.parkTopicId?.let { pendingDeepLinkTopicId = it }
+        plan.openEventPermalink?.let { permalink ->
+            viewModel.eventDetail.load(permalink)
+            selectedEventPermalink = permalink
+            // The events list underneath is what makes back land there (issue #351).
+            plan.eventsGroupId?.let { id -> eventsGroup = groups.firstOrNull { it.id == id } }
+            pendingDeepLinkEventGroup = plan.parkEventGroup
+        }
+        if (plan.showMessages) {
+            showingMessages = true
+            // PARKED FOR #371: selecting Messages is as far as a Message link routes
+            // today. When the conversation detail screen lands, park link.messageId here
+            // (not the best-effort threadRootId — see DeepLink.Message).
+            if (link is DeepLink.Message) {
                 AppLog.d(
                     "message deep link -> thread ${link.threadRootId} " +
                         "message ${link.messageId}; showing Messages (conversation detail is #371)",
                 )
-                onDeepLinkConsumed()
-            }
-
-            DeepLink.Messages -> {
-                if (!FeatureFlags.messagesEnabled) {
-                    onDeepLinkConsumed()
-                    return@LaunchedEffect
-                }
-                clearNavigationForDeepLink()
-                showingMessages = true
-                onDeepLinkConsumed()
             }
         }
+        onDeepLinkConsumed()
     }
 
     // Phase 2 of a Topic deep link. `selectedTopic` is a whole FeedItem (author, post
@@ -548,26 +479,26 @@ fun FeedScreen(
     // release the parked id instead of waiting on a page that will never arrive.
     LaunchedEffect(pendingDeepLinkTopicId, loaded) {
         val topicId = pendingDeepLinkTopicId ?: return@LaunchedEffect
-        // The branch that parked this id switched to My Posts synchronously
-        // (selectMyPosts flips the chrome on the same frame), so a feed that is no
-        // longer on My Posts means the user navigated away while the page was still
-        // loading. Drop the link rather than leaving it parked to fire minutes later
-        // and yank them into a topic out of nowhere — the same hazard the event
-        // resolver below guards against.
-        if (loaded?.myPosts != true) {
-            if (loaded != null) pendingDeepLinkTopicId = null
-            return@LaunchedEffect
-        }
-        // Wait until My Posts actually has content. A Refreshing snapshot is fine, and
-        // in fact preferable: its unread state is the pre-notification one, which is
-        // exactly where "jump to first unread" should land the user.
-        if (myPostsItems.isEmpty() && !feedIsLoaded) return@LaunchedEffect
         // Releasing the park invalidates this effect's own key, so everything below must
         // stay non-suspending — a suspension point here would be cancelled mid-flight and
         // the navigation would silently not happen.
+        //
+        // Wait: no content yet. A Refreshing snapshot is fine, and preferable: its unread
+        // state is the pre-notification one, where "jump to first unread" should land.
+        // Drop: the user left My Posts while it loaded; a link left parked would fire
+        // minutes later and yank them into a topic out of nowhere.
+        val step = resolveParkedTopic(
+            topicId = topicId,
+            hasSnapshot = loaded != null,
+            myPostsShowing = loaded?.myPosts == true,
+            feedIsLoaded = feedIsLoaded,
+            topicIds = myPostsItems.map { it.id },
+        )
+        if (step == ParkedTopicStep.Wait) return@LaunchedEffect
         pendingDeepLinkTopicId = null
+        if (step == ParkedTopicStep.Drop) return@LaunchedEffect
         val topic = myPostsItems.firstOrNull { it.id == topicId }
-        if (topic == null) {
+        if (step == ParkedTopicStep.NotFound || topic == null) {
             // The topic fell off page 1 of filtered_topics between the sync that
             // notified and the tap. Degrade to the My Posts feed that's already on
             // screen — better than a dead tap or a fabricated item.
@@ -586,14 +517,18 @@ fun FeedScreen(
     // invisible — it only decides where back lands.
     LaunchedEffect(pendingDeepLinkEventGroup, groups) {
         val (permalink, groupId) = pendingDeepLinkEventGroup ?: return@LaunchedEffect
-        if (groups.isEmpty()) return@LaunchedEffect
+        val step = resolveParkedEventGroup(
+            permalink = permalink,
+            groupsLoaded = groups.isNotEmpty(),
+            openEventPermalink = selectedEventPermalink,
+        )
+        if (step == ParkedEventGroupStep.Wait) return@LaunchedEffect
         // Same non-suspending caveat as the topic resolver above.
         pendingDeepLinkEventGroup = null
-        // If the user already backed out of the deep-linked event, leave them where they
-        // are — pushing an events list under them now would yank them into a screen they
-        // never asked for. A group that isn't found (they left it) also stays null,
-        // which just means back goes to the feed.
-        if (selectedEventPermalink != permalink) return@LaunchedEffect
+        // Drop: the user already backed out of the event, so an events list pushed under
+        // them now would yank them into a screen they never asked for. A group that isn't
+        // found (they left it) stays null, so back goes to the feed.
+        if (step == ParkedEventGroupStep.Drop) return@LaunchedEffect
         eventsGroup = groups.firstOrNull { it.id == groupId }
     }
 
