@@ -2,6 +2,7 @@
 
 package com.myhobbyislearning.fibersocial.login
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
@@ -44,6 +45,8 @@ import com.myhobbyislearning.fibersocial.debug.describeSessionCookie
 import com.myhobbyislearning.fibersocial.debug.describeUrlForLog
 import com.myhobbyislearning.fibersocial.ui.applyHardenedSettings
 
+// Ravelry's OAuth sign-in and authorize pages are script-driven, so this WebView needs JavaScript.
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 actual fun WebViewLoginScreen(
     buildAuthUrl: () -> String,

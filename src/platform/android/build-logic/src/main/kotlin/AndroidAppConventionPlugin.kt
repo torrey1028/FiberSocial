@@ -46,8 +46,9 @@ class AndroidAppConventionPlugin : Plugin<Project> {
                     disable += "ExpiringTargetSdkVersion"
                     // Lint cannot read Kotlin 2.4 metadata ("metadata is 2.4.0, expected version is
                     // 2.2.0"). It cannot resolve top-level functions from the stdlib or :common, so it
-                    // flags correct `remember` blocks as returning Unit. Enable this check again after
-                    // the AGP and lint bump (#613).
+                    // flags correct `remember` blocks as returning Unit. Enable this check again when the
+                    // lint of the AGP in use reads the Kotlin metadata of the project's Kotlin
+                    // version. Check this in WP12(g) step 1b or 2, not in the AGP 9 bump (#613).
                     disable += "RememberReturnType"
                 }
         }

@@ -106,6 +106,19 @@ compose.resources {
 // nothing in CI runs release unit tests. This is the full createAndroidComposeRule
 // set — only the pure-logic tests, e.g. PostBodyTest, run on the release variant.)
 tasks.withType<Test>().configureEach {
+    // robolectric.properties pins the Robolectric SDK to 26. The tests ran on SDK 26 (the minSdk)
+    // under AGP 8, which set the unit-test targetSdk to the minSdk. AGP 9 sets it to the compileSdk
+    // (37), which Robolectric cannot run on Java 17, and tests that pass on 26 fail on 33 and above.
+    // The KMP androidUnitTest source set does not put a resources directory on the test classpath,
+    // so add it here.
+    // AGP sets the classpath after this block runs, so add the directory when the task starts.
+    val robolectricConfig = files("../../platform/android/composeApp/androidUnitTest/resources")
+    doFirst { classpath += robolectricConfig }
+    // The doFirst above runs after Gradle fingerprints the inputs, so declare the file as an input
+    // too. Then editing sdk= re-runs the tests and invalidates the build cache.
+    inputs.files(robolectricConfig)
+        .withPropertyName("robolectricConfig")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     if (name == "testReleaseUnitTest") {
         exclude(
             "**/CloseDrawerOnBackTest*",

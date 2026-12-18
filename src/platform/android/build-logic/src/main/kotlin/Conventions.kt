@@ -9,7 +9,7 @@ internal fun Project.catalogVersion(name: String): String =
     extensions.getByType<VersionCatalogsExtension>().named("libs").findVersion(name).get().requiredVersion
 
 /** The Android settings every module shares. Read the SDK levels from the version catalog. */
-internal fun Project.configureAndroidCommon(android: CommonExtension<*, *, *, *, *, *>) {
+internal fun Project.configureAndroidCommon(android: CommonExtension) {
     android.apply {
         compileSdk = catalogVersion("compileSdk").toInt()
         defaultConfig.minSdk = catalogVersion("minSdk").toInt()
