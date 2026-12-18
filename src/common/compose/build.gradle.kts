@@ -114,6 +114,11 @@ tasks.withType<Test>().configureEach {
     // AGP sets the classpath after this block runs, so add the directory when the task starts.
     val robolectricConfig = files("../../platform/android/composeApp/androidUnitTest/resources")
     doFirst { classpath += robolectricConfig }
+    // The doFirst above runs after Gradle fingerprints the inputs, so declare the file as an input
+    // too. Then editing sdk= re-runs the tests and invalidates the build cache.
+    inputs.files(robolectricConfig)
+        .withPropertyName("robolectricConfig")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     if (name == "testReleaseUnitTest") {
         exclude(
             "**/CloseDrawerOnBackTest*",
