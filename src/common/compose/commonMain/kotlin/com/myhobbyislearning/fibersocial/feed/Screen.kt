@@ -10,6 +10,7 @@ import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
+import kotlin.time.Instant
 
 /**
  * One pushed destination of [FeedScreen], with the arguments it needs to draw itself.
@@ -205,10 +206,10 @@ private fun decodeRecipient(s: List<Any?>) = UserSearchResult(
 )
 
 private fun encodeItem(i: FeedItem): List<Any?> = listOf(
-    i.id, i.groupId, i.groupName, i.lastPostAt,
+    i.id, i.groupId, i.groupName, i.lastPostAt?.toEpochMilliseconds(),
     listOf(i.author.username, i.author.avatarUrl, i.author.id),
     i.title, i.bodySummary, i.bodySummaryHtml, i.postCount, i.unreadCount,
-    i.firstUnreadPostNumber, i.sticky, i.createdAt,
+    i.firstUnreadPostNumber, i.sticky, i.createdAt?.toEpochMilliseconds(),
 )
 
 @Suppress("UNCHECKED_CAST")
@@ -218,7 +219,7 @@ private fun decodeItem(s: List<Any?>): FeedItem {
         id = (s[0] as Number).toLong(),
         groupId = (s[1] as Number).toLong(),
         groupName = s[2] as String,
-        lastPostAt = s[3] as String?,
+        lastPostAt = (s[3] as Number?)?.let { Instant.fromEpochMilliseconds(it.toLong()) },
         author = RavelryUser(
             username = author[0] as String,
             avatarUrl = author[1] as String?,
@@ -231,6 +232,6 @@ private fun decodeItem(s: List<Any?>): FeedItem {
         unreadCount = (s[9] as Number).toInt(),
         firstUnreadPostNumber = (s[10] as Number?)?.toInt(),
         sticky = s[11] as Boolean,
-        createdAt = s[12] as String?,
+        createdAt = (s[12] as Number?)?.let { Instant.fromEpochMilliseconds(it.toLong()) },
     )
 }

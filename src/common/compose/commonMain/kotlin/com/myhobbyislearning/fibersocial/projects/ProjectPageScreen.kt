@@ -73,7 +73,7 @@ import com.myhobbyislearning.fibersocial.feed.PostBody
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
 import com.myhobbyislearning.fibersocial.feed.html.MarkdownPostParser
 import com.myhobbyislearning.fibersocial.feed.html.safeImageUrl
-import com.myhobbyislearning.fibersocial.feed.relativeTime
+import com.myhobbyislearning.fibersocial.feed.relativeTimeOf
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
 import com.myhobbyislearning.fibersocial.ui.Avatar
 import com.myhobbyislearning.fibersocial.ui.DeleteConfirmDialog
@@ -403,7 +403,7 @@ private fun CommentRow(comment: ProjectComment, onDelete: (() -> Unit)?) {
                 comment.createdAt?.let {
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = relativeTime(it),
+                        text = relativeTimeOf(it),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

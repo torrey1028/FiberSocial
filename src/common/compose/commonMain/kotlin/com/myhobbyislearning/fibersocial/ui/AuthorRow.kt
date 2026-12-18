@@ -20,7 +20,7 @@ import com.myhobbyislearning.fibersocial.profile.UsernameLink
  * An avatar next to a tappable username, with an optional timestamp below the name.
  * A null [username] shows "@unknown" as plain text.
  *
- * @param timestamp ISO timestamp, shown as a relative time; omitted when null.
+ * @param timestamp the decoded instant (wire format `yyyy/MM/dd HH:mm:ss Z`, read by `RavelryTimestampSerializer`); null when missing or unparseable; shown as a relative time and omitted when null.
  */
 @Composable
 fun AuthorRow(

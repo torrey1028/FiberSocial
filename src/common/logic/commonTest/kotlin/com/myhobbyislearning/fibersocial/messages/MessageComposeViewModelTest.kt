@@ -818,6 +818,7 @@ class MessageComposeViewModelTest {
             val vm = MessagesViewModel(
                 apiClient = composeApiClient(recorded) { path ->
                     if (path == "/messages/create.json") {
+                        // Deliberately unparseable: ISO-8601 is not the Ravelry wire format, so sentAt decodes to null.
                         """{"message":{"id":50,"subject":"Hello","sent_at":"2026-05-28T20:26:40Z"}}"""
                     } else {
                         EMPTY_LIST_JSON

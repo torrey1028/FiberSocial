@@ -7,7 +7,6 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
-import com.myhobbyislearning.fibersocial.messages.ravelryTimestamp
 import com.myhobbyislearning.fibersocial.net.FAN_OUT_CONCURRENCY
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -344,7 +343,7 @@ class FeedRepository(
             // No sticky-first here: sticky means "pinned in its own forum", which is
             // meaningless in a cross-group list — pure recency is the order that makes
             // sense for "what did I post in lately".
-            .sortedByDescending { parseRavelryTimestamp(it.lastPostAt)?.toEpochMilliseconds() ?: Long.MIN_VALUE }
+            .sortedByDescending { it.lastPostAt?.toEpochMilliseconds() ?: Long.MIN_VALUE }
         FeedItemsPage(items = items, hasMore = topicsPage.hasMore)
     }
 
@@ -365,7 +364,7 @@ class FeedRepository(
             .awaitAll()
             .sortedWith(
                 compareByDescending<FeedItem> { it.sticky }
-                    .thenByDescending { parseRavelryTimestamp(it.lastPostAt)?.toEpochMilliseconds() ?: Long.MIN_VALUE },
+                    .thenByDescending { it.lastPostAt?.toEpochMilliseconds() ?: Long.MIN_VALUE },
             )
         return FeedItemsPage(items = items, hasMore = topicsPage.hasMore)
     }
@@ -385,7 +384,7 @@ class FeedRepository(
             id = id,
             groupId = groupId,
             groupName = groupName,
-            lastPostAt = repliedAt?.let { ravelryTimestamp(it.toEpochMilliseconds()) },
+            lastPostAt = repliedAt,
             author = author,
             title = title,
             // Total posts, including the opening post, so it matches unreadCount which
@@ -396,7 +395,7 @@ class FeedRepository(
             unreadCount = unread,
             firstUnreadPostNumber = firstUnread,
             sticky = sticky,
-            createdAt = createdAt?.let { ravelryTimestamp(it.toEpochMilliseconds()) },
+            createdAt = createdAt,
         )
     }
 
