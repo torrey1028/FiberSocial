@@ -42,4 +42,12 @@ class AuthorRowTest {
         }
         compose.onNodeWithText("ago", substring = true).assertDoesNotExist()
     }
+
+    @Test
+    fun `a timestamp shows its relative time`() {
+        compose.setContent {
+            AuthorRow(null, "knitter", MaterialTheme.typography.labelMedium, 32.dp, timestamp = "2020/01/01 00:00:00 +0000")
+        }
+        compose.onNodeWithText("w ago", substring = true).assertIsDisplayed()
+    }
 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -26,8 +25,6 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,9 +127,9 @@ fun MessagesScreen(
 }
 
 /**
- * The scrolling list of conversations, with the feed's scroll-proximity paging (the same
- * `derivedStateOf` + `LaunchedEffect` shape `FeedList` uses, so both lists pre-fetch at the
- * same point rather than one waiting until the user hits the true end).
+ * The scrolling list of conversations, with the feed's scroll-proximity paging (it pre-fetches
+ * through the shared `LoadMoreEffect`, as `FeedList` does, so both lists load the next page
+ * before the user hits the true end).
  */
 @Composable
 private fun MessageThreadList(
