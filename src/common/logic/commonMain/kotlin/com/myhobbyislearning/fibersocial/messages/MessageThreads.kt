@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.feed.models.sameUsername
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp
 
@@ -219,7 +220,7 @@ private fun sentAtMillis(message: Message): Long? =
 
 /** True when [user] is the signed-in user. Null users are nobody, so never a match. */
 private fun isCurrentUser(user: RavelryUser?, currentUsername: String): Boolean =
-    user != null && user.username.equals(currentUsername, ignoreCase = true)
+    user != null && sameUsername(user.username, currentUsername)
 
 /**
  * Whichever of sender/recipient is not the signed-in user, or `null` when neither names
