@@ -216,6 +216,13 @@ class FeedViewModel(
      * feed the user sees when it starts, and the target when it succeeds. If the user
      * opened Messages in between, the store no longer holds [expected], so the success
      * must not overwrite Messages (issue #381).
+     *
+     * The load and the save are two steps, so a Messages write by `FeedHome` (a different
+     * store instance over the same key) could land between them. That window is accepted:
+     * every [scope] that FeedScreenModels receives is main-confined (Android:
+     * `Dispatchers.Main.immediate` in FeedAndroidViewModel; iOS: `MainScope()` in
+     * MainViewController), so the two writes cannot run in parallel. On the same scope the
+     * start write and this check also keep their launch order.
      */
     private fun persistLastDestinationIfUnchanged(
         expected: LastDestination,
@@ -224,7 +231,10 @@ class FeedViewModel(
         val store = lastDestinationStore ?: return
         val generation = sessionGeneration
         scope.launch {
-            if (generation == sessionGeneration && store.load() == expected) store.save(destination)
+            if (generation != sessionGeneration) return@launch
+            val current = store.load()
+            // load() can suspend: a reset during the read means the next account owns the store.
+            if (generation == sessionGeneration && current == expected) store.save(destination)
         }
     }
 
@@ -232,7 +242,9 @@ class FeedViewModel(
      * Persists the destination for a switch to [target] that starts from [fallback] (issue
      * #381). The store names the feed the user sees now, never the target, until the
      * target loads. Returns the destination written. A feed with no destination of its
-     * own writes [target] at once, as before.
+     * own writes [target] at once, as before. This is the case for a Loaded feed with no
+     * group and not My Posts (a user with no groups): the switch can still fail, and the
+     * store then keeps [target]. Accepted: there is no feed to restore on the next launch.
      */
     private fun persistSwitchStart(fallback: FeedState.Loaded, target: LastDestination): LastDestination {
         val visible = destinationOf(fallback) ?: target

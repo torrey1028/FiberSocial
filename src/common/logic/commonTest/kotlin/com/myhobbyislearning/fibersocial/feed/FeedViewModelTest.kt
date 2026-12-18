@@ -16,11 +16,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.yield
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 
 /** An `unread_only` inbox probe that finds nothing — the "Messages" dot stays dark. */
 private const val NO_UNREAD_MESSAGES_JSON = """{"messages":[]}"""
@@ -2570,8 +2570,8 @@ class FeedViewModelTest {
 
             vm.selectGroup(sockSociety)
             assertIs<FeedState.Refreshing>(vm.state.value)
-            // Still in flight: the user sees KAL Hub underneath, not Messages.
             yield()
+            // Still in flight: the user sees KAL Hub underneath, not Messages.
             assertEquals(LastDestination.Group(10L), destinationStore.stored)
             park.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
@@ -2639,6 +2639,97 @@ class FeedViewModelTest {
             park.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
             assertEquals(LastDestination.MyPosts, destinationStore.stored)
+        }
+
+    /** A store whose read waits on [readGate] once [gateReads] is set, so a test can act mid-read. */
+    private class GatedReadDestinationStore : LastDestinationStore {
+        var stored: LastDestination? = null
+            private set
+        var gateReads = false
+        val readGate = CompletableDeferred<Unit>()
+
+        override suspend fun load(): LastDestination? {
+            val value = stored
+            if (gateReads) readGate.await()
+            return value
+        }
+
+        override suspend fun save(destination: LastDestination) { stored = destination }
+    }
+
+    @Test
+    fun `a session reset while the success check reads the store saves nothing`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val park = CompletableDeferred<Unit>()
+            val destinationStore = GatedReadDestinationStore()
+            val vm = FeedViewModel(
+                switchRepo(parkGate = park) { SwitchTarget.Parks }, this, FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(), destinationStore,
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            vm.selectGroup(sockSociety)
+            yield()
+            destinationStore.gateReads = true
+
+            // The switch lands and its success check starts reading the store.
+            park.complete(Unit)
+            yield()
+            vm.resetSession()
+            destinationStore.readGate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            // The read returned the old value, but the old account must not save the target.
+            assertEquals(LastDestination.Group(10L), destinationStore.stored)
+        }
+
+    @Test
+    fun `a failed third tap after a parked second tap leaves the store on the first feed`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val park = CompletableDeferred<Unit>()
+            var behaviour = SwitchTarget.Parks
+            val destinationStore = FakeLastDestinationStore()
+            val vm = FeedViewModel(
+                switchRepo(parkGate = park) { behaviour }, this, FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(), destinationStore,
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            val kalHub = assertIs<FeedState.Loaded>(vm.state.value).groups.first { it.id == 10L }
+
+            vm.selectGroup(sockSociety)
+            behaviour = SwitchTarget.Fails
+            vm.selectMyPosts()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(10L, assertIs<FeedState.Loaded>(vm.state.value).selectedGroup?.id)
+            assertEquals(LastDestination.Group(kalHub.id), destinationStore.stored)
+        }
+
+    @Test
+    fun `a second tap on a parked group after Messages restores the visible feed then lands on the group`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val park = CompletableDeferred<Unit>()
+            val destinationStore = FakeLastDestinationStore()
+            val vm = FeedViewModel(
+                switchRepo(parkGate = park) { SwitchTarget.Parks }, this, FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(), destinationStore,
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            vm.selectGroup(sockSociety)
+            yield()
+            destinationStore.save(LastDestination.Messages)
+
+            // The tap keeps the fetch but still dismisses Messages: the store names the feed
+            // the user sees (KAL Hub), not Messages and not yet the target.
+            vm.selectGroup(sockSociety)
+            yield()
+            assertEquals(LastDestination.Group(10L), destinationStore.stored)
+
+            park.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(LastDestination.Group(11L), destinationStore.stored)
         }
 
     @Test
