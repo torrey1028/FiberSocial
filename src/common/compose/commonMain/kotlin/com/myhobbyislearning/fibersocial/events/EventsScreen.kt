@@ -1,9 +1,5 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.events
 
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,17 +20,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.myhobbyislearning.fibersocial.ui.BackScaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,7 +59,6 @@ fun EventsScreen(
 ) {
     // System back must mirror the top-bar back arrow instead of exiting the app
     // (same contract as TopicDetailScreen; see issue #38 / PR #56).
-    BackHandler(onBack = onBack)
 
     // Pull-to-refresh calls onRefresh(), which re-triggers a full load(); that briefly
     // reports EventsState.Loading again. Falling back to the last Loaded snapshot while
@@ -82,17 +74,9 @@ fun EventsScreen(
     val canAddEvent = onAddEvent != null &&
         (displayState as? EventsState.Loaded)?.moderatedGroupIds?.contains(group.id) == true
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("${group.name} events") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
+    BackScaffold(
+        title = "${group.name} events",
+        onBack = onBack,
         floatingActionButton = {
             if (canAddEvent) {
                 FloatingActionButton(onClick = { onAddEvent?.invoke() }) {
