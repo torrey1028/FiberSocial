@@ -98,7 +98,7 @@ runs:
       if: inputs.install-android-sdk == 'true'
       uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       with:
-        packages: "platforms;android-37"
+        packages: "platforms;android-37.0"
 
     # Secrets go through env + printf %s, never ${{ }} inside the script: the
     # expression is substituted textually before the shell runs, so a secret
