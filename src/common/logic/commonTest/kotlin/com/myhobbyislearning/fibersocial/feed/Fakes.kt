@@ -156,14 +156,14 @@ fun topicsJson(vararg ids: Long) = """{"topics":[${
 }]}"""
 fun postsJson(vararg ids: Long) = """{"posts":[${
     ids.joinToString(",") { id ->
-        """{"id":$id,"body_html":"<p>Reply $id</p>","body":"Reply $id","editable":true,"created_at":"2024-01-15T10:00:00Z","user":{"username":"user$id"}}"""
+        """{"id":$id,"body_html":"<p>Reply $id</p>","body":"Reply $id","editable":true,"created_at":"2024/01/15 10:00:00 +0000","user":{"username":"user$id"}}"""
     }
 }]}"""
 
 /** Like [postsJson] but carrying a paginator, so load-more pagination can be exercised. */
 fun postsPageJson(page: Int, pageCount: Int, vararg ids: Long) = """{"posts":[${
     ids.joinToString(",") { id ->
-        """{"id":$id,"body_html":"<p>Reply $id</p>","body":"Reply $id","editable":true,"created_at":"2024-01-15T10:00:00Z","user":{"username":"user$id"}}"""
+        """{"id":$id,"body_html":"<p>Reply $id</p>","body":"Reply $id","editable":true,"created_at":"2024/01/15 10:00:00 +0000","user":{"username":"user$id"}}"""
     }
 }],"paginator":{"page":$page,"page_count":$pageCount}}"""
 
@@ -203,15 +203,15 @@ fun topicCreateResponseJson(
     title: String = "My new topic",
     username: String = "yarnie",
 ) = """{"topic":{"id":$id,"title":"$title","forum_id":123,"forum_posts_count":1,
-    "created_at":"2026-07-03T10:00:00Z","created_by_user":{"username":"$username"},
+    "created_at":"2026/07/03 10:00:00 +0000","created_by_user":{"username":"$username"},
     "summary":"Opening post"},
-    "forum_post":{"id":9001,"body_html":"<p>Opening post</p>","created_at":"2026-07-03T10:00:00Z","user":{"username":"$username"}}}"""
+    "forum_post":{"id":9001,"body_html":"<p>Opening post</p>","created_at":"2026/07/03 10:00:00 +0000","user":{"username":"$username"}}}"""
 
 fun replyResponseJson(
     id: Long = 99L,
     username: String = "yarnie",
     bodyHtml: String = "<p>My new reply</p>",
-) = """{"forum_post":{"id":$id,"body_html":"$bodyHtml","created_at":"2024-01-17T10:00:00Z","user":{"username":"$username"}}}"""
+) = """{"forum_post":{"id":$id,"body_html":"$bodyHtml","created_at":"2024/01/17 10:00:00 +0000","user":{"username":"$username"}}}"""
 
 const val TOKEN_PAGE_HTML = """<html><head>
 <meta id="authenticity-token" name="csrf-token" content="tok-abc123"/>

@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed.models
 
+import com.myhobbyislearning.fibersocial.feed.RavelryTimestampSerializer
+import kotlin.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -45,8 +47,10 @@ data class Topic(
     @SerialName("forum_id") val forumId: Long = 0,
     @SerialName("forum_posts_count") val postsCount: Int = 0,
     @SerialName("forum_images_count") val imagesCount: Int = 0,
-    @SerialName("replied_at") val repliedAt: String? = null,
-    @SerialName("created_at") val createdAt: String? = null,
+    @Serializable(with = RavelryTimestampSerializer::class)
+    @SerialName("replied_at") val repliedAt: Instant? = null,
+    @Serializable(with = RavelryTimestampSerializer::class)
+    @SerialName("created_at") val createdAt: Instant? = null,
     val sticky: Boolean = false,
     val archived: Boolean = false,
     @SerialName("created_by_user") val createdByUser: RavelryUser? = null,

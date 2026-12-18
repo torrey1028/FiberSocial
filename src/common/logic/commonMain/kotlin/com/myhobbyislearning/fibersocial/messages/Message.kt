@@ -1,6 +1,8 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.feed.RavelryTimestampSerializer
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import kotlin.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -70,10 +72,12 @@ data class Message(
     val subject: String = "",
     val sender: RavelryUser? = null,
     val recipient: RavelryUser? = null,
-    @SerialName("sent_at") val sentAt: String? = null,
+    @Serializable(with = RavelryTimestampSerializer::class)
+    @SerialName("sent_at") val sentAt: Instant? = null,
     @SerialName("read_message") val readMessage: Boolean = false,
     val replied: Boolean = false,
-    @SerialName("replied_at") val repliedAt: String? = null,
+    @Serializable(with = RavelryTimestampSerializer::class)
+    @SerialName("replied_at") val repliedAt: Instant? = null,
     @SerialName("parent_message_id") val parentMessageId: Long? = null,
     @SerialName("message_type_name") val messageTypeName: String? = null,
     @SerialName("folder_name") val folderName: String? = null,

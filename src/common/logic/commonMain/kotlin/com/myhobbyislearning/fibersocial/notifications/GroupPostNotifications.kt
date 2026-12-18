@@ -2,7 +2,6 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.Topic
-import com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
 import kotlinx.serialization.Serializable
 
@@ -114,7 +113,7 @@ object GroupPostsNotificationPlanner {
     ): List<Topic> = snapshots.flatMap { (group, topics) ->
         val prior = knownGroups?.get(group.id) ?: return@flatMap emptyList()
         topics.filter { topic ->
-            val repliedAtMs = parseRavelryTimestamp(topic.repliedAt)?.toEpochMilliseconds()
+            val repliedAtMs = topic.repliedAt?.toEpochMilliseconds()
             repliedAtMs != null &&
                 isCandidate(topic, repliedAtMs, prior, mutedTopics, alreadyNotifiedTopics)
         }
@@ -171,7 +170,7 @@ object GroupPostsNotificationPlanner {
 
         snapshots.forEach { (group, topics) ->
             val activity = topics.mapNotNull { topic ->
-                val repliedAtMs = parseRavelryTimestamp(topic.repliedAt)?.toEpochMilliseconds()
+                val repliedAtMs = topic.repliedAt?.toEpochMilliseconds()
                 repliedAtMs?.let { topic to it }
             }
             // A page where nothing carried a parseable timestamp says nothing about the

@@ -50,6 +50,10 @@ fun relativeTime(dateString: String?, now: Instant = Clock.System.now()): String
     return relativeTimeSince(then.toEpochMilliseconds(), now)
 }
 
+/** [relativeTime] for an already-parsed timestamp. Empty string when it is `null`. */
+fun relativeTimeOf(instant: Instant?, now: Instant = Clock.System.now()): String =
+    if (instant == null) "" else relativeTimeSince(instant.toEpochMilliseconds(), now)
+
 /**
  * Same wording as [relativeTime], for callers that already hold epoch millis rather than a
  * Ravelry timestamp string.

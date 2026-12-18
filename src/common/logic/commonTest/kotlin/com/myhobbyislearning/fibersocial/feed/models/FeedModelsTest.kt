@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed.models
 
 import kotlin.test.Test
+import kotlin.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -75,8 +76,8 @@ class TopicTest {
     fun `value semantics hold across copy and equals and toString`() {
         val t = Topic(
             id = 100L, title = "My New Sweater", forumId = 42L, postsCount = 5,
-            imagesCount = 3, repliedAt = "2024-01-15T10:00:00Z",
-            createdAt = "2024-01-10T08:00:00Z", sticky = true, archived = false,
+            imagesCount = 3, repliedAt = Instant.parse("2024-01-15T10:00:00Z"),
+            createdAt = Instant.parse("2024-01-10T08:00:00Z"), sticky = true, archived = false,
             createdByUser = RavelryUser(username = "yarnie"),
             summary = "Working on a new colorwork sweater!",
         )
@@ -94,7 +95,7 @@ class TopicTest {
             """{
                "id":100,"title":"My New Sweater",
                "forum_id":42,"forum_posts_count":5,"forum_images_count":3,
-               "replied_at":"2024-01-15T10:00:00Z","created_at":"2024-01-10T08:00:00Z",
+               "replied_at":"2024/01/15 10:00:00 +0000","created_at":"2024/01/10 08:00:00 +0000",
                "sticky":false,"archived":false,
                "created_by_user":{"username":"yarnie"},
                "summary":"Working on a new colorwork sweater!",
@@ -106,7 +107,7 @@ class TopicTest {
         assertEquals(42L, t.forumId)
         assertEquals(5, t.postsCount)
         assertEquals(3, t.imagesCount)
-        assertEquals("2024-01-15T10:00:00Z", t.repliedAt)
+        assertEquals(Instant.parse("2024-01-15T10:00:00Z"), t.repliedAt)
         assertEquals(false, t.sticky)
         assertEquals(false, t.archived)
         assertEquals("yarnie", t.createdByUser?.username)
@@ -233,11 +234,11 @@ class PostTest {
     @Test
     fun `deserializes all fields`() {
         val p = json.decodeFromString<Post>(
-            """{"id":1,"body_html":"<p>Hello</p>","created_at":"2024-01-15T10:00:00Z","user":{"username":"yarnie","small_photo_url":"https://example.com/a.jpg"}}"""
+            """{"id":1,"body_html":"<p>Hello</p>","created_at":"2024/01/15 10:00:00 +0000","user":{"username":"yarnie","small_photo_url":"https://example.com/a.jpg"}}"""
         )
         assertEquals(1L, p.id)
         assertEquals("<p>Hello</p>", p.bodyHtml)
-        assertEquals("2024-01-15T10:00:00Z", p.createdAt)
+        assertEquals(Instant.parse("2024-01-15T10:00:00Z"), p.createdAt)
         assertEquals("yarnie", p.user?.username)
         assertEquals("https://example.com/a.jpg", p.user?.avatarUrl)
     }
@@ -260,8 +261,8 @@ class PostTest {
 
     @Test
     fun `equality copy and hashCode`() {
-        val p1 = Post(id = 1L, bodyHtml = "<p>hi</p>", createdAt = "2024-01-15T10:00:00Z")
-        val p2 = Post(id = 1L, bodyHtml = "<p>hi</p>", createdAt = "2024-01-15T10:00:00Z")
+        val p1 = Post(id = 1L, bodyHtml = "<p>hi</p>", createdAt = Instant.parse("2024-01-15T10:00:00Z"))
+        val p2 = Post(id = 1L, bodyHtml = "<p>hi</p>", createdAt = Instant.parse("2024-01-15T10:00:00Z"))
         assertEquals(p1, p2)
         assertEquals(p1.hashCode(), p2.hashCode())
         assertEquals(p1, p1.copy())

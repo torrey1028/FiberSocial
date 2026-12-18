@@ -9,8 +9,8 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
-import com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -854,7 +854,7 @@ class MessagesViewModel(
     ): Message = sent.copy(
         sender = sent.sender ?: currentUsername.takeIf { it.isNotBlank() }?.let { RavelryUser(it) },
         recipient = sent.recipient ?: fallbackCounterpart,
-        sentAt = sent.sentAt?.takeIf { parseRavelryTimestamp(it) != null } ?: ravelryTimestamp(now()),
+        sentAt = sent.sentAt ?: Instant.fromEpochSeconds(now() / 1000),
         parentMessageId = sent.parentMessageId ?: parentId,
     )
 

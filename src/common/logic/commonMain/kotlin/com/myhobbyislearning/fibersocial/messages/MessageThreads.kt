@@ -216,7 +216,7 @@ private fun buildThread(
 
 /** Epoch millis of [message]'s `sent_at`, or `null` when absent or unparseable. */
 private fun sentAtMillis(message: Message): Long? =
-    parseRavelryTimestamp(message.sentAt)?.toEpochMilliseconds()
+    message.sentAt?.toEpochMilliseconds()
 
 /** True when [user] is the signed-in user. Null users are nobody, so never a match. */
 private fun isCurrentUser(user: RavelryUser?, currentUsername: String): Boolean =

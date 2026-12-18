@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import kotlin.time.Instant
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,14 +22,14 @@ class MessageThreadsTest {
     private val myself = RavelryUser(username = me)
 
     /** Ravelry's `sent_at` wire format. */
-    private fun at(day: Int, hour: Int = 12) =
-        "2026/07/${day.toString().padStart(2, '0')} ${hour.toString().padStart(2, '0')}:00:00 +0000"
+    private fun at(day: Int, hour: Int = 12): Instant =
+        Instant.parse("2026-07-${day.toString().padStart(2, '0')}T${hour.toString().padStart(2, '0')}:00:00Z")
 
     private fun inbound(
         id: Long,
         parent: Long? = null,
         subject: String = "Yarn swap",
-        sentAt: String? = at(1),
+        sentAt: Instant? = at(1),
         read: Boolean = true,
     ) = Message(
         id = id,
@@ -44,7 +45,7 @@ class MessageThreadsTest {
         id: Long,
         parent: Long? = null,
         subject: String = "Yarn swap",
-        sentAt: String? = at(1),
+        sentAt: Instant? = at(1),
         read: Boolean = true,
     ) = Message(
         id = id,
@@ -254,7 +255,7 @@ class MessageThreadsTest {
     @Test
     fun `an unparseable timestamp does not crash and does not become the last activity`() {
         val root = inbound(id = 1, sentAt = at(1))
-        val garbled = outbound(id = 2, parent = 1, sentAt = "not a date")
+        val garbled = outbound(id = 2, parent = 1, sentAt = null)
 
         val threads = groupIntoThreads(listOf(root, garbled), me)
 
@@ -263,7 +264,7 @@ class MessageThreadsTest {
         // than to the epoch.
         assertEquals(listOf(1L, 2L), threads[0].messages.map { it.id })
         assertEquals(
-            parsedMillis(at(1)),
+            at(1).toEpochMilliseconds(),
             threads[0].lastActivityAt,
         )
     }
@@ -363,6 +364,4 @@ class MessageThreadsTest {
         assertEquals("purlpete", threads[1].counterpart?.username)
     }
 
-    private fun parsedMillis(wire: String): Long =
-        com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp(wire)!!.toEpochMilliseconds()
 }
