@@ -49,8 +49,8 @@ internal fun ProjectRoute(
 
 /**
  * A user profile, shown over whichever screen opened it. [onSendMessage] receives the
- * recipient to address and opens the composer; the profile is already dismissed and the
- * compose state reset by then.
+ * recipient to address and opens the composer. The profile stays open under the composer
+ * (issue #393), so Back and a send return to it; only the compose state is reset by then.
  */
 @Composable
 internal fun ProfileRoute(

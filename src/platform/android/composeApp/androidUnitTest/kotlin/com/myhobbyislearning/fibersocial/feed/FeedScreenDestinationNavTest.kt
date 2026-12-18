@@ -5,18 +5,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.messages.MessagesState
@@ -980,6 +980,7 @@ class FeedScreenDestinationNavTest {
     // ---- Message composer opened from a profile (issue #393) ---------------------------
 
     private fun openComposerFromProfile() {
+        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
         openTopic()
         compose.runOnIdle { model.userProfile.open("sam") }
         compose.awaitText("Send message")
@@ -1025,5 +1026,17 @@ class FeedScreenDestinationNavTest {
         compose.awaitText("New message")
         back()
         compose.awaitText("Send message")
+    }
+
+    @Test
+    fun `sending from the composer opened from a profile returns to the profile`() {
+        start()
+        openComposerFromProfile()
+        compose.onNodeWithTag("MessageSubjectField").performTextInput("Hi")
+        compose.onNodeWithText("Message").performTextInput("hello there")
+        compose.onNodeWithText("Send").performClick()
+        compose.awaitNoText("New message")
+        compose.awaitText("Send message")
+        compose.runOnIdle { assertTrue(model.userProfile.state.value is UserProfileState.Loaded) }
     }
 }
