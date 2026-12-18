@@ -28,6 +28,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.myhobbyislearning.fibersocial.ui.LoadingBox
+import com.myhobbyislearning.fibersocial.ui.ErrorState
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,15 +100,9 @@ fun GroupSearchScreen(
                 }
             }
             when (val s = state) {
-                is GroupSearchState.Loading -> CenteredBox { CircularProgressIndicator() }
+                is GroupSearchState.Loading -> LoadingBox()
 
-                is GroupSearchState.Error -> CenteredBox {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(s.message, style = MaterialTheme.typography.bodyLarge)
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = onRetry) { Text("Try again") }
-                    }
-                }
+                is GroupSearchState.Error -> ErrorState(message = s.message, onRetry = onRetry)
 
                 is GroupSearchState.Loaded -> if (s.groups.isEmpty()) {
                     CenteredBox {

@@ -623,15 +623,15 @@ class EventDetailViewModelToggleAttendanceTest {
     }
 
     @Test
-    fun `exception without a message falls back to a default error`() = runTest(UnconfinedTestDispatcher()) {
-        val engine = MockEngine { throw RuntimeException() }
+    fun `a failed load shows the friendly text and not the raw message`() = runTest(UnconfinedTestDispatcher()) {
+        val engine = MockEngine { throw RuntimeException("raw failure detail") }
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = EventDetailViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals("Couldn't load event", assertIs<EventDetailState.Error>(vm.state.value).message)
+        assertEquals("Couldn't load this event. Check your connection and try again.", assertIs<EventDetailState.Error>(vm.state.value).message)
     }
 }
 
