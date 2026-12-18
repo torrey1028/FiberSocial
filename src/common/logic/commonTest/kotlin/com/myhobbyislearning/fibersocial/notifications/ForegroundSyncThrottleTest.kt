@@ -3,7 +3,6 @@ package com.myhobbyislearning.fibersocial.notifications
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Clock
@@ -40,13 +39,33 @@ class ForegroundSyncThrottleTest {
         assertTrue(t.isDue())
     }
 
+    private val emptyPlan = NotificationSyncPlan(
+        newEventNotifications = emptyList(),
+        remindersToSchedule = emptyList(),
+        remindersToCancel = emptyList(),
+        newState = NotificationState(),
+    )
+
     @Test
-    fun `a failed run does not start the window`() = runTest {
+    fun `a plan with failed legs does not start the window`() = runTest {
         val t = throttle()
-        // A failed or cancelled sync never calls recordSuccess.
+        t.recordIfComplete(emptyPlan.copy(failedLegs = setOf(SyncLeg.SAVED_EVENTS)))
         assertTrue(t.isDue())
-        clock.nowMs += 1.minutes.inWholeMilliseconds
-        assertTrue(t.isDue())
+    }
+
+    @Test
+    fun `a complete plan starts the window`() = runTest {
+        val t = throttle()
+        t.recordIfComplete(emptyPlan)
+        assertFalse(t.isDue())
+    }
+
+    @Test
+    fun `clearing the account data ends the window`() = runTest {
+        val t = throttle()
+        t.recordSuccess()
+        t.clearAccountData()
+        assertTrue(throttle().isDue())
     }
 
     @Test
@@ -65,7 +84,7 @@ class ForegroundSyncThrottleTest {
 
     @Test
     fun `corrupt stored value is due`() = runTest {
-        store.putString("last_successful_sync_ms", "abc")
-        assertEquals(true, throttle().isDue())
+        store.putString(LAST_SUCCESS_KEY, "abc")
+        assertTrue(throttle().isDue())
     }
 }

@@ -117,8 +117,8 @@ object NotificationSync {
             )
             val plan = runner.sync(Clock.System.now(), TimeZone.currentSystemDefault())
             apply(plan)
-            // Only a finished sync starts the throttle window; failures and cancels do not.
-            throttle().recordSuccess()
+            // Only a complete sync starts the throttle window; failed legs and cancels do not.
+            throttle().recordIfComplete(plan)
             true
         } catch (e: CancellationException) {
             throw e
