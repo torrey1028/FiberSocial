@@ -2,6 +2,13 @@ package com.myhobbyislearning.fibersocial.feed
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,5 +62,76 @@ class NewTopicScreenBackTest {
             assertEquals(1, backs)
             assertFalse(compose.activity.isFinishing)
         }
+    }
+
+    private fun typeDraft() {
+        compose.onNodeWithText("Title").performTextInput("Half a thought")
+    }
+
+    @Test
+    fun `back with a draft asks before leaving`() {
+        setScreen(sending = false)
+        typeDraft()
+        pressBack()
+        compose.onNodeWithTag("TopicDiscardConfirm").assertIsDisplayed()
+        assertEquals(0, backs)
+    }
+
+    @Test
+    fun `the arrow with a draft asks before leaving`() {
+        setScreen(sending = false)
+        typeDraft()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("TopicDiscardConfirm").assertIsDisplayed()
+        assertEquals(0, backs)
+    }
+
+    @Test
+    fun `keep editing keeps the text`() {
+        setScreen(sending = false)
+        typeDraft()
+        pressBack()
+        compose.onNodeWithText("Keep editing").performClick()
+        compose.onNodeWithTag("TopicDiscardConfirm").assertDoesNotExist()
+        compose.onNodeWithText("Half a thought").assertIsDisplayed()
+        assertEquals(0, backs)
+    }
+
+    @Test
+    fun `discard leaves the screen`() {
+        setScreen(sending = false)
+        typeDraft()
+        pressBack()
+        compose.onNodeWithText("Discard").performClick()
+        assertEquals(1, backs)
+    }
+
+    @Test
+    fun `the arrow without a draft leaves at once`() {
+        setScreen(sending = false)
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("TopicDiscardConfirm").assertDoesNotExist()
+        assertEquals(1, backs)
+    }
+
+    @Test
+    fun `the dialog survives a rotation`() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            NewTopicScreen(
+                groups = emptyList(),
+                initialGroup = null,
+                state = NewTopicState.Idle,
+                onBack = { backs++ },
+                onPost = { _, _, _, _ -> },
+                onCreated = { _, _ -> },
+            )
+        }
+        typeDraft()
+        pressBack()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithTag("TopicDiscardConfirm").assertIsDisplayed()
+        compose.onNodeWithText("Keep editing").performClick()
+        compose.onNodeWithText("Half a thought").assertIsDisplayed()
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -26,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.Topic
@@ -68,6 +70,11 @@ fun NewTopicScreen(
     var summary by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
     val sending = state is NewTopicState.Sending
+    var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
+    // Only typed text is a draft. The group is not: it often comes from the feed's drawer
+    // filter, not from the user's effort, so leaving with it alone should not ask.
+    val hasDraft = title.isNotBlank() || summary.isNotBlank() || body.isNotBlank()
+    val attemptBack = { if (hasDraft) showDiscardConfirm = true else onBack() }
 
     // BackScaffold ignores Back while sending (and swallows it, so Back does not fall through
     // to the Activity and background the app): leaving now would unmount this screen's collector on
@@ -94,7 +101,7 @@ fun NewTopicScreen(
 
     BackScaffold(
         title = "New topic",
-        onBack = onBack,
+        onBack = attemptBack,
         backEnabled = !sending,
         actions = {
             if (sending) {
@@ -220,5 +227,20 @@ fun NewTopicScreen(
                 }
             }
         }
+    }
+
+    if (showDiscardConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirm = false },
+            title = { Text("Discard this topic?") },
+            text = { Text("What you've written will be lost.") },
+            confirmButton = {
+                TextButton(onClick = { showDiscardConfirm = false; onBack() }) { Text("Discard") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardConfirm = false }) { Text("Keep editing") }
+            },
+            modifier = Modifier.testTag("TopicDiscardConfirm"),
+        )
     }
 }
