@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.AttachImageButton
@@ -75,6 +77,11 @@ fun FeedbackScreen(
     var description by rememberSaveable { mutableStateOf("") }
     var details by rememberSaveable { mutableStateOf(deviceInfo) }
     val sending = state is FeedbackState.Sending
+    var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
+    // Title and description are the draft. The device-info block is pre-filled, so editing it
+    // is not effort worth guarding. After a send the text is posted, so there is nothing to lose.
+    val hasDraft = state !is FeedbackState.Sent && (title.isNotBlank() || description.isNotBlank())
+    val attemptBack = { if (hasDraft) showDiscardConfirm = true else onBack() }
 
     // BackScaffold ignores Back while sending (and swallows it, so Back does not fall through
     // to the Activity and background the app): leaving now would unmount this screen's collector on
@@ -90,7 +97,7 @@ fun FeedbackScreen(
 
     BackScaffold(
         title = "Send feedback",
-        onBack = onBack,
+        onBack = attemptBack,
         backEnabled = !sending,
     ) { padding ->
         if (state is FeedbackState.Sent) {
@@ -221,7 +228,23 @@ fun FeedbackScreen(
             }
         }
     }
+
+    if (showDiscardConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirm = false },
+            title = { Text("Discard this feedback?") },
+            text = { Text("What you've written will be lost.") },
+            confirmButton = {
+                TextButton(onClick = { showDiscardConfirm = false; onBack() }) { Text("Discard") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardConfirm = false }) { Text("Keep editing") }
+            },
+            modifier = Modifier.testTag("FeedbackDiscardConfirm"),
+        )
+    }
 }
+
 
 @Composable
 private fun SentConfirmation(modifier: Modifier = Modifier, onDone: () -> Unit) {
