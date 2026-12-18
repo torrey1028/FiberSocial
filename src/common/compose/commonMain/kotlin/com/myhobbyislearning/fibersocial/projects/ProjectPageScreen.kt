@@ -1,9 +1,7 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.projects
 
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,33 +32,26 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +76,7 @@ import com.myhobbyislearning.fibersocial.moderation.containsUsername
 import com.myhobbyislearning.fibersocial.ui.Avatar
 import com.myhobbyislearning.fibersocial.ui.DeleteConfirmDialog
 import com.myhobbyislearning.fibersocial.ui.MessageComposer
+import com.myhobbyislearning.fibersocial.ui.BackScaffold
 
 /**
  * In-app page for a Ravelry project (issue #103): opened when a
@@ -93,7 +85,6 @@ import com.myhobbyislearning.fibersocial.ui.MessageComposer
  * notes, and the comment thread with a composer; an open-on-Ravelry escape hatch
  * covers everything the page doesn't show.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProjectPageScreen(
     state: ProjectPageState,
@@ -119,20 +110,9 @@ fun ProjectPageScreen(
     }
     val uriHandler = LocalUriHandler.current
 
-    BackHandler(onBack = onBack)
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text((state as? ProjectPageState.Loaded)?.project?.name ?: "Project")
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
+    BackScaffold(
+        title = (state as? ProjectPageState.Loaded)?.project?.name ?: "Project",
+        onBack = onBack,
     ) { padding ->
         when (state) {
             is ProjectPageState.Loading -> Box(
