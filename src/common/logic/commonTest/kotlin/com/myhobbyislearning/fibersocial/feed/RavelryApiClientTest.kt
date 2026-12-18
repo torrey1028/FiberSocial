@@ -33,7 +33,7 @@ import io.ktor.http.formUrlEncode
 import io.ktor.http.headersOf
 import io.ktor.http.parseUrlEncodedParameters
 import io.ktor.serialization.kotlinx.json.json
-import io.ktor.utils.io.errors.IOException
+import kotlinx.io.IOException
 import com.myhobbyislearning.fibersocial.debug.DebugLog
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import kotlin.test.Test

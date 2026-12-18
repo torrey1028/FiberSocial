@@ -53,7 +53,7 @@ updates:
       # The pins below are on purpose. Each comment in gradle/libs.versions.toml says why.
       # `datetime`: a different version splits the iOS framework link ("Instant" klib collision).
       - dependency-name: "org.jetbrains.kotlinx:kotlinx-datetime"
-      # `ktor`: coil-network-ktor2 needs Ktor 2.
+      # `ktor`: stay on 3.x minors. Ktor 4 is a separate migration.
       - dependency-name: "io.ktor:*"
         update-types: ["version-update:semver-major"]
       # `composeAndroidx`: must match the version that Compose Multiplatform pins.

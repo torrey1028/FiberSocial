@@ -45,9 +45,9 @@ kotlin {
         }
         iosMain {
             dependencies {
-                // Coil has no built-in network fetcher; on iOS it rides the Ktor 2 Darwin
+                // Coil has no built-in network fetcher; on iOS it rides the Ktor 3 Darwin
                 // engine :common already uses (Android keeps its OkHttp fetcher in :app).
-                implementation(libs.coil.network.ktor2)
+                implementation(libs.coil.network.ktor3)
             }
         }
         commonTest {

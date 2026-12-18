@@ -3,7 +3,7 @@ package com.myhobbyislearning.fibersocial.app
 import androidx.compose.ui.window.ComposeUIViewController
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
-import coil3.network.ktor2.KtorNetworkFetcherFactory
+import coil3.network.ktor3.KtorNetworkFetcherFactory
 import com.myhobbyislearning.fibersocial.app.deepLink as notificationDeepLink
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
