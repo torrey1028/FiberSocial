@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.edit
+import androidx.lifecycle.Lifecycle
 
 /**
  * Decides when the app asks for the notification permission on Android 13 and later.
@@ -11,12 +12,17 @@ import androidx.core.content.edit
  * The host calls [requestIfNeeded] once the user has accepted the terms and is logged in.
  * It asks at most once per install: after a denial, the system's own "don't ask again"
  * rule applies and the app does not ask on later launches. It never asks when the
- * permission is already granted. [launch] shows the system dialog.
+ * permission is already granted.
+ *
+ * [launch] shows the system dialog and returns whether it did. The "asked" flag is stored only
+ * when it did, so a call made while the app is in the background does not use up the one ask.
+ * The flag is stored at the launch and not in the result callback: until the result arrives, a
+ * rotation runs [requestIfNeeded] again, and a flag that is still unset would show a second dialog.
  */
 class NotificationPermissionPrompt(
     context: Context,
     private val sdkInt: Int = Build.VERSION.SDK_INT,
-    private val launch: () -> Unit,
+    private val launch: () -> Boolean,
 ) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -29,8 +35,7 @@ class NotificationPermissionPrompt(
             return
         }
         if (prefs.getBoolean(KEY_ASKED, false)) return
-        prefs.edit { putBoolean(KEY_ASKED, true) }
-        launch()
+        if (launch()) prefs.edit(commit = true) { putBoolean(KEY_ASKED, true) }
     }
 
     companion object {
@@ -39,4 +44,14 @@ class NotificationPermissionPrompt(
         private const val PREFS_NAME = "notification_permission"
         private const val KEY_ASKED = "asked"
     }
+}
+
+/**
+ * Runs [launcher] only while [lifecycle] is at least STARTED, because a stopped activity cannot
+ * show the system dialog. Returns whether it launched.
+ */
+fun launchIfStarted(lifecycle: Lifecycle, launcher: () -> Unit): Boolean {
+    if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return false
+    launcher()
+    return true
 }

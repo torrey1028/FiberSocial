@@ -14,6 +14,7 @@ import com.myhobbyislearning.fibersocial.feed.FeedAndroidViewModel
 import com.myhobbyislearning.fibersocial.login.AuthAndroidViewModel
 import com.myhobbyislearning.fibersocial.notifications.NotificationPermissionPrompt
 import com.myhobbyislearning.fibersocial.notifications.SyncNotifier
+import com.myhobbyislearning.fibersocial.notifications.launchIfStarted
 import com.myhobbyislearning.fibersocial.notifications.toDeepLink
 
 class MainActivity : ComponentActivity() {
@@ -26,7 +27,9 @@ class MainActivity : ComponentActivity() {
             applicationContext,
             authVm,
             NotificationPermissionPrompt(applicationContext) {
-                notificationPermissionRequest.launch(NotificationPermissionPrompt.PERMISSION)
+                launchIfStarted(lifecycle) {
+                    notificationPermissionRequest.launch(NotificationPermissionPrompt.PERMISSION)
+                }
             },
         )
     }

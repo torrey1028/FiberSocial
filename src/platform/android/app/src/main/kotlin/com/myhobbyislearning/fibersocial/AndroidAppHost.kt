@@ -19,7 +19,8 @@ import kotlinx.coroutines.flow.StateFlow
 class AndroidAppHost(
     private val context: Context,
     private val authModel: AuthAndroidViewModel,
-    private val permissionPrompt: NotificationPermissionPrompt? = null,
+    private val permissionPrompt: NotificationPermissionPrompt,
+    private val schedulePeriodic: (Context, PollCadence) -> Unit = EventSyncWorker.Companion::schedulePeriodic,
 ) : AppHost {
 
     override val auth: AuthViewModel get() = authModel.auth
@@ -47,15 +48,18 @@ class AndroidAppHost(
 
     // Runs only after the terms gate and the login, so the notification permission is asked
     // here and not at launch. The periodic sync is registered again on each login, because
-    // the session reset cancels it.
+    // the session reset cancels it. A failure to schedule must not skip the prompt.
     override suspend fun onAuthenticated(pollCadence: PollCadence) {
-        EventSyncWorker.schedulePeriodic(context, pollCadence)
-        permissionPrompt?.requestIfNeeded()
+        try {
+            schedulePeriodic(context, pollCadence)
+        } finally {
+            permissionPrompt.requestIfNeeded()
+        }
     }
 
     // The UPDATE policy of schedulePeriodic registers the periodic sync again at the new cadence.
     override fun onPollCadenceChanged(pollCadence: PollCadence) {
-        EventSyncWorker.schedulePeriodic(context, pollCadence)
+        schedulePeriodic(context, pollCadence)
     }
 
     override fun runEventSync() {

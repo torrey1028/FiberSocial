@@ -115,7 +115,7 @@ private class IosAppHost(private val authModel: IosAuthModel) : AppHost {
         authModel.handleAuthCode(code, state, sessionCookie)
 
     // iOS has no periodic job to start. It asks for the notification permission here, after the
-    // login, where Android asks at launch.
+    // login. Android asks at the same point.
     override suspend fun onAuthenticated(pollCadence: PollCadence) {
         IosSyncNotifier().requestAuthorization()
     }
