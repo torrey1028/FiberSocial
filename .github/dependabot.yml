@@ -61,6 +61,16 @@ updates:
       # `composeMultiplatform`: tied to the Kotlin version.
       - dependency-name: "org.jetbrains.compose*"
         update-types: ["version-update:semver-major"]
+      # Compose Multiplatform 1.13 and later need compileSdk 37. That needs AGP 9, which needs
+      # Gradle 9 (tech-debt WP12(g)). Remove these entries after WP12(g).
+      - dependency-name: "org.jetbrains.compose"
+        versions: [">= 1.13.0"]
+      - dependency-name: "org.jetbrains.compose.*"
+        versions: [">= 1.13.0"]
+      # `coil`: 3.7 requires Compose Multiplatform 1.13 (coil-compose-core pulls
+      # compose.foundation 1.13.0). Same WP12(g) condition. Remove after WP12(g).
+      - dependency-name: "io.coil-kt.coil3:*"
+        versions: [">= 3.7.0"]
     commit-message:
       prefix: "build(deps)"
     labels:
