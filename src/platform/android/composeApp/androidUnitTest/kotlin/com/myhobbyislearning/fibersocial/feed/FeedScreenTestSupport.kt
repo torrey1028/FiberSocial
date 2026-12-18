@@ -135,6 +135,7 @@ fun navTestApiClient(
                     """"created_by_user":{"username":"yarnie"}}}"""
             !get -> "{}"
             path.contains("/current_user") -> """{"user":{"id":42,"username":"yarnie"}}"""
+            path == "/people/sam.json" -> """{"user":{"id":9,"username":"sam","first_name":"Sam"}}"""
             path.contains("memberships") ->
                 """<html><body><a href="https://www.ravelry.com/groups/kal-hub">KAL Hub</a>""" +
                     """<a href="https://www.ravelry.com/groups/${SupportGroup.PERMALINK}">Support</a></body></html>"""

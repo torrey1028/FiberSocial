@@ -560,8 +560,13 @@ fun FeedScreen(
     // Rendered before everything else: a username can be tapped from a topic, a feed card,
     // or an event's attendee list, and the profile must show over whichever is open —
     // backing out returns there untouched.
+    //
+    // The message composer opened from the profile ("Send message") is the one screen that
+    // shows over it: the profile stays open underneath, so Back from the composer (or a
+    // sent message) returns to the profile (issue #393).
     val userProfileState by viewModel.userProfile.state.collectAsState()
-    if (userProfileState !is UserProfileState.Hidden) {
+    val composerOverProfile = stack.top.let { it is Screen.NewMessage || it is Screen.ReplyMessage }
+    if (userProfileState !is UserProfileState.Hidden && !composerOverProfile) {
         ProfileRoute(
             viewModel = viewModel,
             state = userProfileState,
