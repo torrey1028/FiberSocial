@@ -2,21 +2,16 @@ package com.myhobbyislearning.fibersocial.feedback
 
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
-import com.myhobbyislearning.fibersocial.auth.ForbiddenException
-import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
+import com.myhobbyislearning.fibersocial.feed.NewTopicViewModel
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.launchSubmit
 import com.myhobbyislearning.fibersocial.feed.models.Topic
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-
-/** Ravelry's topic-title length limit; the title is clamped to it as a backstop. */
-private const val MAX_TITLE_LENGTH = 250
 
 /** Prepended to every feedback topic's title so reports are recognizable in the group. */
 private const val TITLE_PREFIX = "[App Feedback] "
@@ -88,30 +83,27 @@ class FeedbackViewModel(
         val body = feedbackBody(desc, details)
         _state.value = FeedbackState.Sending
         val generation = sessionGeneration
-        val expiryToken = sessionExpirySignal.token()
-        scope.launch {
-            try {
-                val topic = apiClient.createTopic(SupportGroup.FORUM_ID, topicTitle, body)
-                if (generation != sessionGeneration) return@launch
+        scope.launchSubmit(
+            expirySignal = sessionExpirySignal,
+            isCurrent = { generation == sessionGeneration },
+            request = { apiClient.createTopic(SupportGroup.FORUM_ID, topicTitle, body) },
+            onSuccess = { topic ->
                 AppLog.d("FeedbackViewModel sent feedback topic ${topic.id}")
                 _state.value = FeedbackState.Sent(topic)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SessionExpiredException) {
-                if (generation != sessionGeneration) return@launch
+            },
+            onSessionExpired = {
                 AppLog.d("FeedbackViewModel.send session expired")
                 _state.value = FeedbackState.Idle
-                sessionExpirySignal.signal(expiryToken)
-            } catch (e: ForbiddenException) {
-                if (generation != sessionGeneration) return@launch
+            },
+            onForbidden = {
                 AppLog.d("FeedbackViewModel.send forbidden — needs group membership")
                 _state.value = FeedbackState.NeedsMembership
-            } catch (e: Exception) {
-                if (generation != sessionGeneration) return@launch
+            },
+            onError = { e ->
                 AppLog.error("FeedbackViewModel.send error", e)
                 _state.value = FeedbackState.Error(e.message?.takeIf { it.isNotBlank() } ?: "Couldn't send feedback")
-            }
-        }
+            },
+        )
     }
 
     /** Clears [FeedbackState.Sent] back to [FeedbackState.Idle] once the UI has acknowledged it. */
@@ -140,7 +132,7 @@ class FeedbackViewModel(
 
 /** The topic title for a feedback report: the user's [subject], `[App Feedback]`-prefixed and clamped. */
 fun feedbackTitle(subject: String): String =
-    (TITLE_PREFIX + subject.trim()).take(MAX_TITLE_LENGTH)
+    (TITLE_PREFIX + subject.trim()).take(NewTopicViewModel.MAX_TITLE_LENGTH)
 
 /** The topic body: the report, with any app/device [details] appended under a divider. */
 fun feedbackBody(description: String, details: String): String {

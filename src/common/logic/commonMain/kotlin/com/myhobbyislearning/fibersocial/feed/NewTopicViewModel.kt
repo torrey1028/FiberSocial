@@ -2,16 +2,13 @@ package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
-import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.models.Topic
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 /**
  * State of an in-flight topic creation. Mirrors [ReplyState]'s shape so the
@@ -74,26 +71,23 @@ class NewTopicViewModel(
         if (trimmedTitle.isEmpty() || trimmedBody.isEmpty() || _state.value is NewTopicState.Sending) return
         _state.value = NewTopicState.Sending
         val generation = sessionGeneration
-        val expiryToken = sessionExpirySignal.token()
-        scope.launch {
-            try {
-                val topic = apiClient.createTopic(forumId, trimmedTitle, trimmedBody, trimmedSummary)
-                if (generation != sessionGeneration) return@launch
+        scope.launchSubmit(
+            expirySignal = sessionExpirySignal,
+            isCurrent = { generation == sessionGeneration },
+            request = { apiClient.createTopic(forumId, trimmedTitle, trimmedBody, trimmedSummary) },
+            onSuccess = { topic ->
                 AppLog.d("NewTopicViewModel created topic ${topic.id}")
                 _state.value = NewTopicState.Created(topic)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SessionExpiredException) {
-                if (generation != sessionGeneration) return@launch
+            },
+            onSessionExpired = {
                 AppLog.d("NewTopicViewModel.create session expired")
                 _state.value = NewTopicState.Idle
-                sessionExpirySignal.signal(expiryToken)
-            } catch (e: Exception) {
-                if (generation != sessionGeneration) return@launch
+            },
+            onError = { e ->
                 AppLog.error("NewTopicViewModel.create error", e)
                 _state.value = NewTopicState.Error(e.message ?: "Failed to create topic")
-            }
-        }
+            },
+        )
     }
 
     /** Resets [state] from [NewTopicState.Created] back to [NewTopicState.Idle] after the UI has navigated. */

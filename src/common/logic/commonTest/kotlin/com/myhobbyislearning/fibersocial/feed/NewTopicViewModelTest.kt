@@ -153,6 +153,42 @@ class NewTopicViewModelTest {
     }
 
     @Test
+    fun `a 403 is a plain Error here with no membership state`() = runTest(UnconfinedTestDispatcher()) {
+        val engine = MockEngine { respond("", HttpStatusCode.Forbidden, headersOf()) }
+        val client = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val vm = NewTopicViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
+        vm.create(42L, "title", "body")
+        awaitChildren(coroutineContext[Job]!!)
+        assertIs<NewTopicState.Error>(vm.state.value)
+    }
+
+    @Test
+    fun `a send that was in flight during resetSession is dropped`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val engine = MockEngine { _ ->
+            gate.await()
+            respond(
+                content = topicCreateResponseJson(),
+                status = HttpStatusCode.OK,
+                headers = headersOf("Content-Type", ContentType.Application.Json.toString()),
+            )
+        }
+        val client = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val vm = NewTopicViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
+        vm.create(42L, "title", "body")
+        assertIs<NewTopicState.Sending>(vm.state.value)
+
+        vm.resetSession()
+        gate.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        assertIs<NewTopicState.Idle>(vm.state.value)
+    }
+
+    @Test
     fun `acknowledgeCreated resets Created back to Idle`() = runTest(UnconfinedTestDispatcher()) {
         val vm = NewTopicViewModel(routingApiClient { topicCreateResponseJson() }, this)
         vm.create(42L, "title", "body")

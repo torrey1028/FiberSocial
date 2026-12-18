@@ -2505,6 +2505,188 @@ class FeedViewModelTest {
         }
 
     @Test
+    fun `selectMyPosts signals sessionExpired and shows the feed the user still sees`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var target = SwitchTarget.Succeeds
+            val vm = FeedViewModel(
+                switchRepo { target }, this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            target = SwitchTarget.Expires
+
+            vm.selectMyPosts()
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(10L, assertIs<FeedState.Loaded>(vm.state.value).selectedGroup?.id)
+            vm.sessionExpired.awaitSignal()
+        }
+
+    @Test
+    fun `a second tap on the group that is loading keeps the fetch in flight`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val park = CompletableDeferred<Unit>()
+            val fetches = RequestCounter()
+            val vm = FeedViewModel(
+                switchRepo(parkGate = park) {
+                    fetches.increment()
+                    SwitchTarget.Parks
+                },
+                this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.selectGroup(sockSociety)
+            vm.selectGroup(sockSociety)
+            assertIs<FeedState.Refreshing>(vm.state.value)
+            park.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(1, fetches.count)
+            assertEquals(11L, assertIs<FeedState.Loaded>(vm.state.value).selectedGroup?.id)
+        }
+
+    @Test
+    fun `a second My Posts tap while My Posts is loading keeps the fetch in flight`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val park = CompletableDeferred<Unit>()
+            val fetches = RequestCounter()
+            val vm = FeedViewModel(
+                switchRepo(parkGate = park) {
+                    fetches.increment()
+                    SwitchTarget.Parks
+                },
+                this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.selectMyPosts()
+            vm.selectMyPosts()
+            park.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(1, fetches.count)
+            assertTrue(assertIs<FeedState.Loaded>(vm.state.value).myPosts)
+        }
+
+    /** A drawer-dot repository whose probes throw [failure] once it is set. */
+    private fun failingDotRepo(
+        payload: MutableStateFlow<String>,
+        messagesPayload: MutableStateFlow<String>,
+        failure: MutableStateFlow<Exception?>,
+    ): FeedRepository = FeedRepository(routingApiClient { path ->
+        when {
+            path.contains("/messages/list") -> failure.value?.let { throw it } ?: messagesPayload.value
+            path.contains("/current_user") -> CURRENT_USER_JSON
+            path.contains("memberships") -> MEMBERSHIPS_HTML
+            path.contains("/groups/search") -> GROUPS_JSON
+            path.contains("filtered_topics") -> failure.value?.let { throw it } ?: payload.value
+            path.contains("/forums/") -> topicsJson(100L)
+            path.contains("/topics/") -> topicDetailJson(100L)
+            else -> error("Unexpected: $path")
+        }
+    }, messagesEnabled = true)
+
+    @Test
+    fun `refreshDrawerUnreadAfterReading keeps the dot and signals when the session expired`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val failure = MutableStateFlow<Exception?>(null)
+            val vm = FeedViewModel(
+                failingDotRepo(
+                    MutableStateFlow(unreadTopicJson(forumId = 999L)),
+                    MutableStateFlow(NO_UNREAD_MESSAGES_JSON),
+                    failure,
+                ),
+                this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            vm.selectMyPosts()
+            vm.refreshDrawerUnread()
+            awaitChildren(coroutineContext[Job]!!)
+            assertTrue(vm.drawerUnread.value.yourPostsHasUnread)
+            val item = assertIs<FeedState.Loaded>(vm.state.value).items.single()
+
+            failure.value = SessionExpiredException("expired")
+            vm.refreshDrawerUnreadAfterReading(item.id)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertTrue(vm.drawerUnread.value.yourPostsHasUnread)
+            vm.sessionExpired.awaitSignal()
+        }
+
+    @Test
+    fun `refreshDrawerUnreadAfterReading keeps the dot when the probe fails`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val failure = MutableStateFlow<Exception?>(null)
+            val vm = FeedViewModel(
+                failingDotRepo(
+                    MutableStateFlow(unreadTopicJson(forumId = 999L)),
+                    MutableStateFlow(NO_UNREAD_MESSAGES_JSON),
+                    failure,
+                ),
+                this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            vm.selectMyPosts()
+            vm.refreshDrawerUnread()
+            awaitChildren(coroutineContext[Job]!!)
+            val item = assertIs<FeedState.Loaded>(vm.state.value).items.single()
+
+            failure.value = RuntimeException("boom")
+            vm.refreshDrawerUnreadAfterReading(item.id)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertTrue(vm.drawerUnread.value.yourPostsHasUnread)
+        }
+
+    @Test
+    fun `refreshMessagesUnreadAfterReading keeps the dot and signals when the session expired`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val failure = MutableStateFlow<Exception?>(null)
+            val vm = FeedViewModel(
+                failingDotRepo(
+                    MutableStateFlow(readTopicJson),
+                    MutableStateFlow(unreadMessagesJson),
+                    failure,
+                ),
+                this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+            )
+            vm.refreshDrawerUnread()
+            awaitChildren(coroutineContext[Job]!!)
+            assertTrue(vm.drawerUnread.value.messagesHaveUnread)
+
+            failure.value = SessionExpiredException("expired")
+            vm.refreshMessagesUnreadAfterReading()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertTrue(vm.drawerUnread.value.messagesHaveUnread)
+            vm.sessionExpired.awaitSignal()
+        }
+
+    @Test
+    fun `refreshMessagesUnreadAfterReading keeps the dot when the probe fails`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val failure = MutableStateFlow<Exception?>(null)
+            val vm = FeedViewModel(
+                failingDotRepo(
+                    MutableStateFlow(readTopicJson),
+                    MutableStateFlow(unreadMessagesJson),
+                    failure,
+                ),
+                this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+            )
+            vm.refreshDrawerUnread()
+            awaitChildren(coroutineContext[Job]!!)
+
+            failure.value = RuntimeException("boom")
+            vm.refreshMessagesUnreadAfterReading()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertTrue(vm.drawerUnread.value.messagesHaveUnread)
+        }
+
+    @Test
     fun `a failed switch from My Posts leaves the store at My Posts`() =
         runTest(UnconfinedTestDispatcher()) {
             var target = SwitchTarget.Succeeds
