@@ -22,7 +22,7 @@ class DeepLinkOverlaysTest {
     fun `closes an open group preview so a notification tap is not swallowed`() = runTest(UnconfinedTestDispatcher()) {
         // UI-F2: the preview's early return sits above the topic and event ones.
         val client = routingApiClient { """{"topics":[],"paginator":{"page":1,"page_count":1}}""" }
-        val preview = GroupPreviewViewModel(FeedRepository(client), this)
+        val preview = GroupPreviewViewModel(FeedRepository(client, messagesEnabled = true), this)
         val messages = MessagesViewModel(client, this)
         preview.open(lace)
         coroutineContext[Job]!!.children.toList().forEach { it.join() }
@@ -41,7 +41,7 @@ class DeepLinkOverlaysTest {
             if (url.encodedPath.endsWith("/comments.json")) """{"comments":[]}"""
             else """{"project":{"id":1,"name":"$name","permalink":"$name"}}"""
         }
-        val preview = GroupPreviewViewModel(FeedRepository(client), this)
+        val preview = GroupPreviewViewModel(FeedRepository(client, messagesEnabled = true), this)
         val messages = MessagesViewModel(client, this)
         val projectPage = ProjectPageViewModel(client, this)
         projectPage.open(ProjectLink("yarnie", "a"))

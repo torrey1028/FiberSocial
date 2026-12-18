@@ -39,7 +39,7 @@ class NotificationSyncRunner(
     private val blockedUsersStore: BlockedUsersStore? = null,
     // Platform feature flag: false (release builds) means the messages leg never runs, so no
     // `/messages/list.json` call is made even though the setting defaults to on.
-    private val messagesEnabled: Boolean = true,
+    private val messagesEnabled: Boolean,
 ) {
 
     // Background sync fans out one request per group plus one per saved event; a user

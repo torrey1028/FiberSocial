@@ -143,7 +143,7 @@ class AppTest {
         val api = navTestApiClient(sessionExpired = sessionExpired)
         val models = FeedScreenModels(
             apiClient = api,
-            repository = FeedRepository(api),
+            repository = FeedRepository(api, messagesEnabled = true),
             authRepository = authRepository,
             tokenStorage = tokens,
             scope = scope,

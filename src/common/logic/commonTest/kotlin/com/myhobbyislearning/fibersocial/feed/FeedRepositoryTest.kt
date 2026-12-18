@@ -28,7 +28,7 @@ class FeedRepositoryTest {
     )
 
     private fun repoWithRoute(route: (String) -> String) =
-        FeedRepository(routingApiClient(route = route))
+        FeedRepository(routingApiClient(route = route), messagesEnabled = true)
 
     private fun singleTopicRepo(
         topicId: Long = 100L,
@@ -97,7 +97,7 @@ class FeedRepositoryTest {
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val repo = FeedRepository(RavelryApiClient(httpClient, FakeFeedTokenStorage()))
+        val repo = FeedRepository(RavelryApiClient(httpClient, FakeFeedTokenStorage()), messagesEnabled = true)
 
         repo.getFeedItemsPage(group, page = 1)
 
@@ -348,7 +348,7 @@ class FeedRepositoryTest {
 
     @Test
     fun `getCurrentUser delegates to api client`() = runTest {
-        val repo = FeedRepository(routingApiClient { CURRENT_USER_JSON })
+        val repo = FeedRepository(routingApiClient { CURRENT_USER_JSON }, messagesEnabled = true)
         assertEquals("yarnie", repo.getCurrentUser().username)
     }
 
@@ -360,7 +360,7 @@ class FeedRepositoryTest {
                 path.contains("groups/search") -> GROUPS_JSON
                 else -> """{"groups":[]}"""
             }
-        })
+        }, messagesEnabled = true)
         val groups = repo.getUserGroups("yarnie")
         assertEquals(1, groups.size)
         assertEquals("KAL Hub", groups[0].name)
@@ -511,7 +511,7 @@ class FeedRepositoryTest {
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()))
+        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
 
         val page = repo.getMyPostsPage(twoGroups, page = 1)
 
@@ -573,7 +573,7 @@ class FeedRepositoryTest {
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        return FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()))
+        return FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
     }
 
     /** A repo that records every `(METHOD path)` and answers each with an unread message. */
@@ -668,7 +668,7 @@ class FeedRepositoryTest {
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()))
+        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
 
         assertFailsWith<SessionExpiredException> {
             repo.getDrawerUnread(
@@ -743,7 +743,7 @@ class FeedRepositoryTest {
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()))
+        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
 
         repo.getDrawerUnread(listOf(dotGroups.first()), emptyMap(), now = 0L)
 
@@ -875,7 +875,7 @@ class FeedRepositoryTest {
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()))
+        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
 
         val result = repo.getDrawerUnread(
             groups = listOf(dotGroups.first()),
@@ -906,7 +906,7 @@ class FeedRepositoryTest {
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()))
+        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
 
         assertFailsWith<SessionExpiredException> {
             repo.getDrawerUnread(dotGroups, emptyMap(), now = 0L)
@@ -941,7 +941,7 @@ class FeedRepositoryTest {
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()))
+        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
 
         repo.getDrawerUnread(listOf(dotGroups.first()), emptyMap(), now = 0L)
 

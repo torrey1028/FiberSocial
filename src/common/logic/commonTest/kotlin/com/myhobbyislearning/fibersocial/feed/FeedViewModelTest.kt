@@ -39,7 +39,7 @@ class FeedViewModelTest {
                 path.contains("/topics/") -> topicDetailJson(100L)
                 else -> error("Unexpected: $path")
             }
-        })
+        }, messagesEnabled = true)
     }
 
     /** Two groups: KAL Hub (id 10, forum 42) and Sock Society (id 11, forum 43). */
@@ -67,7 +67,7 @@ class FeedViewModelTest {
                 )
                 else -> error("Unexpected: $path")
             }
-        })
+        }, messagesEnabled = true)
 
     @Test
     fun `initial state is Loading`() = runTest(UnconfinedTestDispatcher()) {
@@ -125,7 +125,7 @@ class FeedViewModelTest {
                     path.contains("/messages/list") -> """{"messages":[]}"""
                     else -> error("Unexpected: $path")
                 }
-            })
+            }, messagesEnabled = true)
             val vm = FeedViewModel(repo, this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
 
             vm.refreshDrawerUnread()
@@ -138,7 +138,7 @@ class FeedViewModelTest {
     @Test
     fun `refreshDrawerUnread keeps the previous value when the fetch fails`() =
         runTest(UnconfinedTestDispatcher()) {
-            val repo = FeedRepository(routingApiClient { error("boom") })
+            val repo = FeedRepository(routingApiClient { error("boom") }, messagesEnabled = true)
             val vm = FeedViewModel(repo, this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
 
             vm.refreshDrawerUnread()
@@ -156,7 +156,7 @@ class FeedViewModelTest {
             // otherwise idle on an already-loaded feed) — nothing else is guaranteed to
             // notice the expired session if this swallows it too.
             val vm = FeedViewModel(
-                FeedRepository(sessionExpiredApiClient()),
+                FeedRepository(sessionExpiredApiClient(), messagesEnabled = true),
                 this,
                 FakeGroupOrderStore(),
                 FakeGroupLastViewedStore(),
@@ -205,6 +205,7 @@ class FeedViewModelTest {
                         """{"topics":[{"id":2,"title":"T2","forum_id":42,"forum_posts_count":5,"last_read":3}]}"""
                     }
                 },
+                messagesEnabled = true,
             )
             val vm = FeedViewModel(repo, this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
 
@@ -280,7 +281,7 @@ class FeedViewModelTest {
                     path.contains("memberships") -> "<html><body></body></html>"
                     else -> error("Unexpected: $path")
                 }
-            })
+            }, messagesEnabled = true)
             val vm = FeedViewModel(repo, this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
             vm.load()
             awaitChildren(coroutineContext[Job]!!)
@@ -538,7 +539,7 @@ class FeedViewModelTest {
                         path.contains("memberships") -> "<html><body>no groups</body></html>"
                         else -> error("Unexpected: $path")
                     }
-                }),
+                }, messagesEnabled = true),
                 this,
                 FakeGroupOrderStore(),
                 FakeGroupLastViewedStore(),
@@ -588,7 +589,7 @@ class FeedViewModelTest {
                         path.contains("/topics/") -> topicDetailJson(100L)
                         else -> error("Unexpected: $path")
                     }
-                }),
+                }, messagesEnabled = true),
                 this,
                 FakeGroupOrderStore(),
                 FakeGroupLastViewedStore(),
@@ -625,7 +626,7 @@ class FeedViewModelTest {
     @Test
     fun `load transitions to Error when api fails`() = runTest(UnconfinedTestDispatcher()) {
         val vm = FeedViewModel(
-            FeedRepository(errorApiClient()),
+            FeedRepository(errorApiClient(), messagesEnabled = true),
             this,
             FakeGroupOrderStore(),
             FakeGroupLastViewedStore(),
@@ -706,6 +707,7 @@ class FeedViewModelTest {
                         else -> error("Unexpected: $path")
                     }
                 },
+                messagesEnabled = true,
             )
             val group2 = Group(id = 11L, name = "Sock Society", permalink = "sock", forumId = 43L)
             val vm = FeedViewModel(repo, this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
@@ -814,6 +816,7 @@ class FeedViewModelTest {
                     else -> error("Unexpected: $path")
                 }
             },
+            messagesEnabled = true,
         )
 
     @Test
@@ -903,6 +906,7 @@ class FeedViewModelTest {
                     else -> error("Unexpected: $path")
                 }
             },
+            messagesEnabled = true,
         )
 
     @Test
@@ -1023,7 +1027,7 @@ class FeedViewModelTest {
     fun `load signals sessionExpired and stays Loading when session expires`() =
         runTest(UnconfinedTestDispatcher()) {
             val vm = FeedViewModel(
-                FeedRepository(sessionExpiredApiClient()),
+                FeedRepository(sessionExpiredApiClient(), messagesEnabled = true),
                 this,
                 FakeGroupOrderStore(),
                 FakeGroupLastViewedStore(),
@@ -1053,7 +1057,7 @@ class FeedViewModelTest {
                     path.contains("/topics/") -> topicDetailJson(100L)
                     else -> error("Unexpected: $path")
                 }
-            })
+            }, messagesEnabled = true)
             val vm = FeedViewModel(repo, this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
             vm.load()
             awaitChildren(coroutineContext[Job]!!)
@@ -1069,7 +1073,7 @@ class FeedViewModelTest {
     fun `load error falls back to default message when exception has no message`() =
         runTest(UnconfinedTestDispatcher()) {
             val vm = FeedViewModel(
-                FeedRepository(nullMessageApiClient()),
+                FeedRepository(nullMessageApiClient(), messagesEnabled = true),
                 this,
                 FakeGroupOrderStore(),
                 FakeGroupLastViewedStore(),
@@ -1112,7 +1116,7 @@ class FeedViewModelTest {
                 path.contains("/topics/") -> topicDetailJson(100L)
                 else -> error("Unexpected: $path")
             }
-        })
+        }, messagesEnabled = true)
 
     @Test
     fun `joinSupportGroup joins then reloads ending Idle and Loaded`() =
@@ -1132,7 +1136,7 @@ class FeedViewModelTest {
     fun `joinSupportGroup surfaces a failure as JoinState Error`() =
         runTest(UnconfinedTestDispatcher()) {
             val vm = FeedViewModel(
-                FeedRepository(errorApiClient()),
+                FeedRepository(errorApiClient(), messagesEnabled = true),
                 this,
                 FakeGroupOrderStore(),
                 FakeGroupLastViewedStore(),
@@ -1149,7 +1153,7 @@ class FeedViewModelTest {
     fun `joinSupportGroup routes a session expiry to login`() =
         runTest(UnconfinedTestDispatcher()) {
             val vm = FeedViewModel(
-                FeedRepository(sessionExpiredApiClient()),
+                FeedRepository(sessionExpiredApiClient(), messagesEnabled = true),
                 this,
                 FakeGroupOrderStore(),
                 FakeGroupLastViewedStore(),
@@ -1186,6 +1190,7 @@ class FeedViewModelTest {
                         else -> error("Unexpected: $path")
                     }
                 },
+                messagesEnabled = true,
             )
             val vm = FeedViewModel(repo, this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
             vm.load()
@@ -1228,6 +1233,7 @@ class FeedViewModelTest {
                         else -> error("Unexpected: $path")
                     }
                 },
+                messagesEnabled = true,
             )
             val vm = FeedViewModel(repo, this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
             vm.load()
@@ -1271,7 +1277,7 @@ class FeedViewModelTest {
                 path.contains("/topics/") -> topicDetailJson(100L)
                 else -> error("Unexpected: $path")
             }
-        })
+        }, messagesEnabled = true)
     }
 
     @Test
@@ -1343,7 +1349,7 @@ class FeedViewModelTest {
                 path.contains("/topics/") -> topicDetailJson(100L)
                 else -> error("Unexpected: $path")
             }
-        })
+        }, messagesEnabled = true)
         val vm = FeedViewModel(repo, this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
         vm.load()
         awaitChildren(coroutineContext[Job]!!)
@@ -1372,7 +1378,7 @@ class FeedViewModelTest {
                 path.contains("/topics/") -> topicDetailJson(100L)
                 else -> error("Unexpected: $path")
             }
-        })
+        }, messagesEnabled = true)
         val vm = FeedViewModel(repo, this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
         vm.load()
         awaitChildren(coroutineContext[Job]!!)
@@ -1408,7 +1414,7 @@ class FeedViewModelTest {
                     topicDetailJson(path.split("/topics/")[1].replace(".json", "").toLong())
                 else -> error("Unexpected: $path")
             }
-        })
+        }, messagesEnabled = true)
     }
 
     @Test
@@ -1509,6 +1515,7 @@ class FeedViewModelTest {
                     else -> error("Unexpected: $path")
                 }
             },
+            messagesEnabled = true,
         )
 
     @Test
@@ -1584,6 +1591,7 @@ class FeedViewModelTest {
                         else -> error("Unexpected: $path")
                     }
                 },
+                messagesEnabled = true,
             )
             val vm = FeedViewModel(repo, this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
             val parentJob = coroutineContext[Job]!!
@@ -1629,7 +1637,7 @@ class FeedViewModelTest {
                     topicDetailJson(100L, postsCount = postsCount, lastRead = lastRead)
                 else -> error("Unexpected: $path")
             }
-        })
+        }, messagesEnabled = true)
 
     @Test
     fun `markTopicReadUpTo lowers the unread badge and moves the first-unread marker`() =
@@ -1728,7 +1736,7 @@ class FeedViewModelTest {
             )
             else -> error("Unexpected: $path")
         }
-    })
+    }, messagesEnabled = true)
 
     @Test
     fun `a group with activity since it was last viewed gets a dot`() =
@@ -1908,6 +1916,7 @@ class FeedViewModelTest {
                         else -> error("Unexpected: $path")
                     }
                 },
+                messagesEnabled = true,
             )
             val lastViewed = FakeGroupLastViewedStore(mapOf(10L to ms(july5), 11L to ms(july5)))
             val vm = FeedViewModel(repo, this, FakeGroupOrderStore(), lastViewed, now = { clock })
@@ -1985,7 +1994,7 @@ class FeedViewModelTest {
             path.contains("/topics/") -> topicDetailJson(100L, postsCount = postsCount)
             else -> error("Unexpected: $path")
         }
-    })
+    }, messagesEnabled = true)
 
     /** One topic with unread replies in [forumId] — lights the "Your Posts" dot. */
     private fun unreadTopicJson(forumId: Long) =
@@ -2289,7 +2298,7 @@ class FeedViewModelTest {
                 )
                 else -> error("Unexpected: $path")
             }
-        })
+        }, messagesEnabled = true)
     }
 
     @Test
@@ -2382,7 +2391,7 @@ class FeedViewModelTest {
                     )
                     else -> error("Unexpected: $path")
                 }
-            }),
+            }, messagesEnabled = true),
             this,
             FakeGroupOrderStore(),
             FakeGroupLastViewedStore(),
@@ -2453,6 +2462,7 @@ class FeedViewModelTest {
                     else -> error("Unexpected: $path")
                 }
             },
+            messagesEnabled = true,
         )
     }
 

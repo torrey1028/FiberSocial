@@ -79,11 +79,14 @@ class FeedScreenDestinationNavTest {
         messagesBody: () -> String = { NAV_MESSAGES_JSON },
         messagesFailing: () -> Boolean = { false },
         messagesGate: CompletableDeferred<Unit>? = null,
+        messagesEnabled: Boolean = FeatureFlags.messagesEnabled,
+        requestLog: MutableList<String>? = null,
     ) {
         model = FakeFeedScreenModel(
-            navTestApiClient(myPostsGate, messagesBody = messagesBody, messagesFailing = messagesFailing,
-                messagesGate = messagesGate),
+            navTestApiClient(myPostsGate, requestLog = requestLog, messagesBody = messagesBody,
+                messagesFailing = messagesFailing, messagesGate = messagesGate),
             scope,
+            messagesEnabled,
         )
         model.feed.load()
         restoration = StateRestorationTester(compose)
@@ -94,6 +97,7 @@ class FeedScreenDestinationNavTest {
                 deepLink = deepLink,
                 onDeepLinkConsumed = { deepLink = null },
                 debugPanelEnabled = debugPanelEnabled,
+                messagesEnabled = messagesEnabled,
             )
         }
         compose.awaitText("Topic 100")
@@ -659,6 +663,16 @@ class FeedScreenDestinationNavTest {
         openTopic()
         linkTo(DeepLink.Message(threadRootId = 99, messageId = 99))
         assertOnMessagesList()
+    }
+
+    @Test
+    fun `a message deep link with messages off makes no messages request`() {
+        val requests = mutableListOf<String>()
+        start(messagesEnabled = false, requestLog = requests)
+        linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
+        assertOnFeed()
+        compose.waitForIdle()
+        assertTrue(requests.none { it.contains("/messages/") })
     }
 
     @Test

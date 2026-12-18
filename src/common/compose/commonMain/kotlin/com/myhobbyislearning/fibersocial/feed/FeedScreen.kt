@@ -105,6 +105,9 @@ fun FeedScreen(
     debugPanelEnabled: Boolean = false,
     onRunEventSync: () -> Unit = {},
     deviceInfo: String = "",
+    // Platform flag for Messages (false in release builds). A parameter so a test can run the
+    // screen with Messages off; production always uses the platform value.
+    messagesEnabled: Boolean = FeatureFlags.messagesEnabled,
 ) {
     val state by viewModel.feed.state.collectAsState()
     // THE conversation-detail nav flag (issue #371). Non-null means a thread is open, and
@@ -218,7 +221,7 @@ fun FeedScreen(
         lastDestinationRestored = true
         if (deepLinkNow != null) return@LaunchedEffect // the tap wins; skip the read too
         val destination = lastDestinationStore?.load()
-        if (shouldRestoreMessages(destination, deepLinkNow, FeatureFlags.messagesEnabled)) {
+        if (shouldRestoreMessages(destination, deepLinkNow, messagesEnabled)) {
             showingMessages = true
         }
     }
@@ -370,7 +373,7 @@ fun FeedScreen(
     // just navigated back to is exactly where stale contents are most noticeable.
     LaunchedEffect(showingMessages, user?.username) {
         val username = user?.username ?: return@LaunchedEffect
-        if (showingMessages) viewModel.messages.load(username)
+        if (messagesEnabled && showingMessages) viewModel.messages.load(username)
     }
     // Phase 2 of a Message deep link: open the conversation after a fresh load.
     // The link starts its own load here. A cached list from an earlier visit may lack the
@@ -387,6 +390,12 @@ fun FeedScreen(
     // screen they went to.
     LaunchedEffect(pendingDeepLinkMessage, user?.username) {
         val (rootId, messageId) = pendingDeepLinkMessage ?: return@LaunchedEffect
+        // The router already drops a Message link when Messages is off. This is the second
+        // gate, so a parked link can never reach the network in a release build.
+        if (!messagesEnabled) {
+            pendingDeepLinkMessage = null
+            return@LaunchedEffect
+        }
         val username = user?.username ?: return@LaunchedEffect
         viewModel.messages.load(username)
         val state = viewModel.messages.state.first { it !is MessagesState.Loading }
@@ -417,7 +426,7 @@ fun FeedScreen(
                 selectedGroupId = loaded?.selectedGroup?.id,
                 groupIds = groups.mapTo(mutableSetOf()) { it.id },
             ),
-            messagesEnabled = FeatureFlags.messagesEnabled,
+            messagesEnabled = messagesEnabled,
         )
         // Not consumed means wait: the effect re-runs when the feed loads.
         if (!plan.consume) return@LaunchedEffect

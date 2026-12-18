@@ -87,12 +87,15 @@ private const val MESSAGES_UNREAD_PROBE_PAGE_SIZE = 1
  * then maps each [Topic] to a [FeedItem] (one card shape; `sticky` is a flag, not a type).
  *
  * @param apiClient Low-level Ravelry HTTP client.
+ * @param messagesEnabled Platform flag for Messages. When false, no inbox request is made and
+ *   the Messages dot never lights. Required, so a new caller cannot probe in a release build
+ *   by leaving it out.
  */
 class FeedRepository(
     private val apiClient: RavelryApiClient,
     // Platform feature flag (FeatureFlags.messagesEnabled): false in release builds, where
     // Messages is hidden. Then no inbox request is made and the Messages dot never lights.
-    private val messagesEnabled: Boolean = true,
+    private val messagesEnabled: Boolean,
 ) {
 
     // A group page fans out one getTopicDetail request per topic (up to ~25) with no cap,

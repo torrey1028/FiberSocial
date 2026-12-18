@@ -229,6 +229,7 @@ class SessionResetInFlightTest {
                         else -> "{}"
                     }
                 },
+                messagesEnabled = true,
             ),
             scope,
             order,
@@ -480,6 +481,7 @@ class SessionResetInFlightTest {
                 suspendableRoutingApiClient {
                     """{"groups":[{"id":1,"name":"Lace","permalink":"lace","forum_id":2}],"paginator":{"page":1,"page_count":1}}"""
                 },
+                messagesEnabled = true,
             ),
             this,
         )

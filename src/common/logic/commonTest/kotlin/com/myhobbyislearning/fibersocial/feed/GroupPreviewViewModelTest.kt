@@ -36,7 +36,7 @@ class GroupPreviewViewModelTest {
 
     @Test
     fun `open loads the group's topics`() = runTest(UnconfinedTestDispatcher()) {
-        val vm = GroupPreviewViewModel(FeedRepository(previewClient(listOf(100L, 101L))), this)
+        val vm = GroupPreviewViewModel(FeedRepository(previewClient(listOf(100L, 101L)), messagesEnabled = true), this)
         vm.open(lace)
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<GroupPreviewState.Loaded>(vm.state.value)
@@ -46,7 +46,7 @@ class GroupPreviewViewModelTest {
 
     @Test
     fun `state starts hidden and returns to hidden on close`() = runTest(UnconfinedTestDispatcher()) {
-        val vm = GroupPreviewViewModel(FeedRepository(previewClient(listOf(100L))), this)
+        val vm = GroupPreviewViewModel(FeedRepository(previewClient(listOf(100L)), messagesEnabled = true), this)
         assertIs<GroupPreviewState.Hidden>(vm.state.value)
         vm.open(lace)
         awaitChildren(coroutineContext[Job]!!)
@@ -57,7 +57,7 @@ class GroupPreviewViewModelTest {
     @Test
     fun `a load that lands after the preview closed is dropped`() = runTest(UnconfinedTestDispatcher()) {
         // Otherwise the screen reopens itself under a user who already backed out of it.
-        val vm = GroupPreviewViewModel(FeedRepository(previewClient(listOf(100L))), this)
+        val vm = GroupPreviewViewModel(FeedRepository(previewClient(listOf(100L)), messagesEnabled = true), this)
         vm.open(lace)
         vm.close()
         awaitChildren(coroutineContext[Job]!!)
@@ -75,6 +75,7 @@ class GroupPreviewViewModelTest {
                     release.await()
                     error("boom")
                 },
+                messagesEnabled = true,
             ),
             this,
         )
@@ -104,6 +105,7 @@ class GroupPreviewViewModelTest {
                         }
                         """{"topics":[],"paginator":{"page":1,"page_count":1}}"""
                     },
+                    messagesEnabled = true,
                 ),
                 this,
             )
@@ -146,6 +148,7 @@ class GroupPreviewViewModelTest {
                                 "created_by":{"username":"knitwit"}}}"""
                         }
                     },
+                    messagesEnabled = true,
                 ),
                 this,
             )
@@ -178,6 +181,7 @@ class GroupPreviewViewModelTest {
                     }
                     """{"topics":[],"paginator":{"page":1,"page_count":1}}"""
                 },
+                messagesEnabled = true,
             ),
             this,
         )
@@ -191,7 +195,7 @@ class GroupPreviewViewModelTest {
 
     @Test
     fun `session expiry leaves an error to retry instead of loading forever`() = runTest(UnconfinedTestDispatcher()) {
-        val vm = GroupPreviewViewModel(FeedRepository(sessionExpiredApiClient()), this)
+        val vm = GroupPreviewViewModel(FeedRepository(sessionExpiredApiClient(), messagesEnabled = true), this)
         vm.open(lace)
         awaitChildren(coroutineContext[Job]!!)
         assertEquals(lace, assertIs<GroupPreviewState.Error>(vm.state.value).group)
@@ -199,7 +203,7 @@ class GroupPreviewViewModelTest {
 
     @Test
     fun `loadMore appends the next page`() = runTest(UnconfinedTestDispatcher()) {
-        val vm = GroupPreviewViewModel(FeedRepository(previewClient(listOf(100L), pageCount = 2)), this)
+        val vm = GroupPreviewViewModel(FeedRepository(previewClient(listOf(100L), pageCount = 2), messagesEnabled = true), this)
         vm.open(lace)
         awaitChildren(coroutineContext[Job]!!)
         assertTrue(assertIs<GroupPreviewState.Loaded>(vm.state.value).hasMore)
@@ -214,7 +218,7 @@ class GroupPreviewViewModelTest {
 
     @Test
     fun `loadMore is ignored on the last page`() = runTest(UnconfinedTestDispatcher()) {
-        val vm = GroupPreviewViewModel(FeedRepository(previewClient(listOf(100L))), this)
+        val vm = GroupPreviewViewModel(FeedRepository(previewClient(listOf(100L)), messagesEnabled = true), this)
         vm.open(lace)
         awaitChildren(coroutineContext[Job]!!)
         vm.loadMore()
@@ -236,6 +240,7 @@ class GroupPreviewViewModelTest {
                             "created_by":{"username":"knitwit"}}}"""
                     }
                 },
+                messagesEnabled = true,
             ),
             this,
         )
@@ -254,7 +259,7 @@ class GroupPreviewViewModelTest {
     @Test
     fun `a group with no topics is Loaded and empty rather than an error`() =
         runTest(UnconfinedTestDispatcher()) {
-            val vm = GroupPreviewViewModel(FeedRepository(previewClient(emptyList())), this)
+            val vm = GroupPreviewViewModel(FeedRepository(previewClient(emptyList()), messagesEnabled = true), this)
             vm.open(lace)
             awaitChildren(coroutineContext[Job]!!)
             val state = assertIs<GroupPreviewState.Loaded>(vm.state.value)
@@ -265,7 +270,7 @@ class GroupPreviewViewModelTest {
     fun `retry from hidden does nothing`() = runTest(UnconfinedTestDispatcher()) {
         val calls = RequestCounter()
         val vm = GroupPreviewViewModel(
-            FeedRepository(routingApiClient { calls.increment(); """{"topics":[]}""" }),
+            FeedRepository(routingApiClient { calls.increment(); """{"topics":[]}""" }, messagesEnabled = true),
             this,
         )
         vm.retry()
@@ -276,7 +281,7 @@ class GroupPreviewViewModelTest {
 
     @Test
     fun `retry from a loaded preview reloads the same group`() = runTest(UnconfinedTestDispatcher()) {
-        val vm = GroupPreviewViewModel(FeedRepository(previewClient(listOf(100L))), this)
+        val vm = GroupPreviewViewModel(FeedRepository(previewClient(listOf(100L)), messagesEnabled = true), this)
         vm.open(lace)
         awaitChildren(coroutineContext[Job]!!)
         vm.retry()
@@ -305,6 +310,7 @@ class GroupPreviewViewModelTest {
                                 "created_by":{"username":"knitwit"}}}"""
                         }
                     },
+                    messagesEnabled = true,
                 ),
                 this,
             )
@@ -333,6 +339,7 @@ class GroupPreviewViewModelTest {
                                 "created_by":{"username":"knitwit"}}}"""
                         }
                     },
+                    messagesEnabled = true,
                 ),
                 this,
             )
@@ -365,6 +372,7 @@ class GroupPreviewViewModelTest {
                                 "created_by":{"username":"knitwit"}}}"""
                         }
                     },
+                    messagesEnabled = true,
                 ),
                 this,
             )
@@ -393,7 +401,7 @@ class GroupPreviewViewModelTest {
     fun `a session expiry while loading signals the host`() =
         runTest(UnconfinedTestDispatcher()) {
             val vm = GroupPreviewViewModel(
-                FeedRepository(sessionExpiredApiClient(FakeFeedTokenStorage())),
+                FeedRepository(sessionExpiredApiClient(FakeFeedTokenStorage()), messagesEnabled = true),
                 this,
             )
             vm.open(lace)
@@ -420,7 +428,7 @@ class GroupPreviewViewModelTest {
     fun `loadMore does nothing while the preview is hidden`() = runTest(UnconfinedTestDispatcher()) {
         val calls = RequestCounter()
         val vm = GroupPreviewViewModel(
-            FeedRepository(routingApiClient { calls.increment(); "{}" }),
+            FeedRepository(routingApiClient { calls.increment(); "{}" }, messagesEnabled = true),
             this,
         )
         vm.loadMore()
@@ -433,7 +441,7 @@ class GroupPreviewViewModelTest {
     fun `a second loadMore while a page is loading adds that page only once`() =
         runTest(UnconfinedTestDispatcher()) {
             val gate = CompletableDeferred<Unit>()
-            val vm = GroupPreviewViewModel(FeedRepository(gatedPageTwoClient(gate)), this)
+            val vm = GroupPreviewViewModel(FeedRepository(gatedPageTwoClient(gate), messagesEnabled = true), this)
             vm.open(lace)
             awaitChildren(coroutineContext[Job]!!)
             vm.loadMore()
@@ -459,6 +467,7 @@ class GroupPreviewViewModelTest {
                         """{"topic":{"id":100,"title":"T","posts_count":1,"created_by":{"username":"knitwit"}}}"""
                     }
                 },
+                messagesEnabled = true,
             ),
             this,
         )
@@ -475,7 +484,7 @@ class GroupPreviewViewModelTest {
     fun `a loadMore failure that lands after the preview closed is dropped`() =
         runTest(UnconfinedTestDispatcher()) {
             val gate = CompletableDeferred<Unit>()
-            val vm = GroupPreviewViewModel(FeedRepository(gatedPageTwoClient(gate)), this)
+            val vm = GroupPreviewViewModel(FeedRepository(gatedPageTwoClient(gate), messagesEnabled = true), this)
             vm.open(lace)
             awaitChildren(coroutineContext[Job]!!)
             vm.loadMore()
@@ -488,7 +497,7 @@ class GroupPreviewViewModelTest {
     @Test
     fun `a session expiry while loading more signals the host`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
-        val vm = GroupPreviewViewModel(FeedRepository(gatedPageTwoClient(gate)), this)
+        val vm = GroupPreviewViewModel(FeedRepository(gatedPageTwoClient(gate), messagesEnabled = true), this)
         vm.open(lace)
         awaitChildren(coroutineContext[Job]!!)
         vm.loadMore()
