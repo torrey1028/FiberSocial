@@ -1,10 +1,7 @@
-// BackHandler is still experimental in Compose Multiplatform; opted in file-wide exactly as
-// NewTopicScreen and MessageThreadScreen do — this screen has the same "system back must
-// mirror the top-bar arrow" requirement (issue #38), with a discard confirmation behind both.
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.messages
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,31 +19,23 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +45,7 @@ import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
 import com.myhobbyislearning.fibersocial.ui.ErrorText
 import com.myhobbyislearning.fibersocial.ui.SendingSpinner
 import com.myhobbyislearning.fibersocial.ui.UserAvatar
+import com.myhobbyislearning.fibersocial.ui.BackScaffold
 
 /** Tallest the recipient result list grows before it scrolls inside itself. */
 private val RESULTS_MAX_HEIGHT = 260.dp
@@ -145,7 +135,6 @@ data class ReplyContext(val counterpartName: String, val subject: String)
  * @param lockedRecipient Non-null addresses the message to this person and hides the picker
  *   (issue #373). Ignored in reply mode, where [replyTo] already fixes the recipient.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewMessageScreen(
     sendState: SendMessageState,
@@ -185,49 +174,26 @@ fun NewMessageScreen(
         (replyTo == null && (subjectDraft.isNotBlank() || query.isNotBlank() || pickedRecipient != null))
     val attemptBack = { if (hasDraft) showDiscardConfirm = true else onBack() }
 
-    // Ignored while sending, exactly as NewTopicScreen (always enabled, so Back stays inside the app): leaving now unmounts this screen's
-    // observer, so a Sent/Error landing afterwards would never navigate or surface.
-    BackHandler { if (!sending) attemptBack() }
-
+    // BackScaffold ignores Back while sending (and swallows it, so Back stays inside the app):
+    // leaving now unmounts this screen's observer, so a Sent/Error landing afterwards would
+    // never navigate or surface.
     LaunchedEffect(sendState) { if (sendState is SendMessageState.Sent) onSent() }
 
-    if (showDiscardConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDiscardConfirm = false },
-            title = { Text(if (replyTo != null) "Discard this reply?" else "Discard this message?") },
-            text = { Text("What you've written will be lost.") },
-            confirmButton = {
-                TextButton(onClick = { showDiscardConfirm = false; onBack() }) { Text("Discard") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDiscardConfirm = false }) { Text("Keep editing") }
-            },
-            modifier = Modifier.testTag("MessageDiscardConfirm"),
-        )
-    }
-
-    Scaffold(
+    BackScaffold(
         modifier = modifier.testTag("NewMessageScreen"),
-        topBar = {
-            TopAppBar(
-                title = { Text(if (replyTo != null) "Reply" else "New message") },
-                navigationIcon = {
-                    IconButton(onClick = attemptBack, enabled = !sending) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    if (sending) {
-                        SendingSpinner()
-                    } else {
-                        TextButton(
-                            onClick = { onSend(recipient, subject, body) },
-                            enabled = canSend,
-                            modifier = Modifier.testTag("SendMessageButton"),
-                        ) { Text("Send") }
-                    }
-                },
-            )
+        title = if (replyTo != null) "Reply" else "New message",
+        onBack = attemptBack,
+        backEnabled = !sending,
+        actions = {
+            if (sending) {
+                SendingSpinner()
+            } else {
+                TextButton(
+                    onClick = { onSend(recipient, subject, body) },
+                    enabled = canSend,
+                    modifier = Modifier.testTag("SendMessageButton"),
+                ) { Text("Send") }
+            }
         },
     ) { padding ->
         // Scrollable for the same reason as NewTopicScreen (issue #432): with the keyboard
@@ -326,6 +292,21 @@ fun NewMessageScreen(
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
+    }
+
+    if (showDiscardConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirm = false },
+            title = { Text(if (replyTo != null) "Discard this reply?" else "Discard this message?") },
+            text = { Text("What you've written will be lost.") },
+            confirmButton = {
+                TextButton(onClick = { showDiscardConfirm = false; onBack() }) { Text("Discard") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardConfirm = false }) { Text("Keep editing") }
+            },
+            modifier = Modifier.testTag("MessageDiscardConfirm"),
+        )
     }
 }
 
