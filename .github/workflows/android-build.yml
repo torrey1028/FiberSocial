@@ -79,6 +79,9 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # the coverage gates run `gh run list` and `gh run download` for the baseline
     # The `secrets` context isn't available in step `if:` conditionals — only in
     # `env:`/`with:` — so the release-signing steps below gate on this instead.
     env:
@@ -161,15 +164,16 @@ jobs:
         working-directory: src/platform/android
         run: ./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest
 
-      # Ungated Jacoco reports for :composeApp and :app (TST-F4; the coverage gate in
-      # tests.yml covers :common only). The test steps above already wrote the
+      # Jacoco reports for :composeApp and :app, gated like :common (TST-F4): a floor on
+      # every run and, on pull requests, a ratchet against the baseline of the latest
+      # successful main run of this workflow. The test steps above already wrote the
       # execution data (.exec files). The -x options stop Gradle from running the tests
       # again, also after a test failure: this step only reads the existing data. --continue
-      # lets the second module try when the first one fails. A report failure must not
-      # fail the job: continue-on-error, and the summary step marks a missing report.
-      - name: Generate ungated coverage reports
+      # lets the second module try when the first one fails. The step has no
+      # continue-on-error: a failed report fails the job, and the gate below then reports
+      # the missing report as an error (never as a regression).
+      - name: Generate coverage reports
         if: ${{ !cancelled() }}
-        continue-on-error: true
         working-directory: src/platform/android
         run: >
           ./gradlew --continue
@@ -180,30 +184,34 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           {
-            echo "### Unit-test coverage (ungated)"
+            echo "### Unit-test coverage"
             echo
             python3 scripts/coverage_summary.py \
               "composeApp=src/common/compose/build/reports/jacoco/debugUnitTestCoverageReport/report.xml" \
               "app=src/platform/android/app/build/reports/jacoco/debugUnitTestCoverageReport/report.xml"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload :composeApp coverage report
+      - name: composeApp coverage gate
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/coverage-gate
         with:
-          name: composeapp-coverage-report
-          path: src/common/compose/build/reports/jacoco/debugUnitTestCoverageReport/
-          if-no-files-found: warn
-          retention-days: 7
+          label: composeApp
+          report-xml: src/common/compose/build/reports/jacoco/debugUnitTestCoverageReport/report.xml
+          report-html: src/common/compose/build/reports/jacoco/debugUnitTestCoverageReport/
+          baseline-artifact: composeapp-coverage-baseline
+          report-artifact: composeapp-coverage-report
+          baseline-workflow: android-build.yml
 
-      - name: Upload :app coverage report
+      - name: app coverage gate
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/coverage-gate
         with:
-          name: app-coverage-report
-          path: src/platform/android/app/build/reports/jacoco/debugUnitTestCoverageReport/
-          if-no-files-found: warn
-          retention-days: 7
+          label: app
+          report-xml: src/platform/android/app/build/reports/jacoco/debugUnitTestCoverageReport/report.xml
+          report-html: src/platform/android/app/build/reports/jacoco/debugUnitTestCoverageReport/
+          baseline-artifact: app-coverage-baseline
+          report-artifact: app-coverage-report
+          baseline-workflow: android-build.yml
 
       # A new error-severity issue fails the build; known ones live in app/lint-baseline.xml.
       # Warnings fail it too, unless baselined (#613).

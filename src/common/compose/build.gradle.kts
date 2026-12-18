@@ -3,7 +3,7 @@ plugins {
     id("fibersocial.kmp-library")
     id("fibersocial.android-unit-test-resources")
     id("fibersocial.compose-multiplatform")
-    // Ungated Jacoco report of the debug unit tests (CI uploads it): debugUnitTestCoverageReport.
+    // Jacoco report of the debug unit tests (android-build.yml gates it): debugUnitTestCoverageReport.
     id("fibersocial.android-coverage-report")
 }
 
