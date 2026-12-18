@@ -73,7 +73,7 @@ class AuthViewModelTest {
     fun `onAuthCodeReceived transitions to Error on network failure`() =
         runTest(UnconfinedTestDispatcher()) {
             val failClient = HttpClient(MockEngine {
-                throw io.ktor.utils.io.errors.IOException("Simulated network failure")
+                throw kotlinx.io.IOException("Simulated network failure")
             }) {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
