@@ -3,13 +3,8 @@ package com.myhobbyislearning.fibersocial.notifications
 import com.myhobbyislearning.fibersocial.app.ravelryClientId
 import com.myhobbyislearning.fibersocial.app.ravelryClientSecret
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
-import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
-import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
-import com.myhobbyislearning.fibersocial.net.ravelryApiClient
-import com.myhobbyislearning.fibersocial.net.ravelryAuthRepository
-import com.myhobbyislearning.fibersocial.net.ravelryHttpClient
 import com.myhobbyislearning.fibersocial.storage.AUTH_STORE_NAME
 import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_STORE_NAME
 import com.myhobbyislearning.fibersocial.storage.KeychainKeyValueStore
@@ -23,7 +18,6 @@ import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -92,45 +86,40 @@ object NotificationSync {
     /** One sync cycle; returns false on failure. Skips (successfully) when logged out. */
     private suspend fun syncNow(): Boolean {
         AppLog.d("NotificationSync starting")
-        val httpClient = ravelryHttpClient()
-        return try {
-            val tokenStorage = KeyValueTokenStorage(KeychainKeyValueStore(AUTH_STORE_NAME))
-            if (tokenStorage.load() == null) {
-                AppLog.d("NotificationSync skipping — not logged in")
-                return true
-            }
-            val authRepository = ravelryAuthRepository(
-                httpClient = httpClient,
-                tokenStorage = tokenStorage,
-                clientId = ravelryClientId(),
-                clientSecret = ravelryClientSecret(),
-            )
-            val apiClient = ravelryApiClient(httpClient, tokenStorage, authRepository)
-            val runner = NotificationSyncRunner(
-                apiClient,
-                KeyValueNotificationStateStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
-                KeyValueNotificationSettingsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_SETTINGS_STORE_NAME)),
-                KeyValueMutedTopicsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
-                KeyValueSubscribedGroupsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
-                KeyValueBlockedUsersStore(NsUserDefaultsKeyValueStore(BLOCKED_USERS_STORE_NAME)),
-                messagesEnabled = FeatureFlags.messagesEnabled,
-            )
-            val plan = runner.sync(Clock.System.now(), TimeZone.currentSystemDefault())
+        val outcome = runNotificationSync(
+            tokenStorage = KeyValueTokenStorage(KeychainKeyValueStore(AUTH_STORE_NAME)),
+            clientId = ravelryClientId(),
+            clientSecret = ravelryClientSecret(),
+            storage = {
+                NotificationSyncStorage(
+                state = NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME),
+                settings = NsUserDefaultsKeyValueStore(NOTIFICATION_SETTINGS_STORE_NAME),
+                blockedUsers = NsUserDefaultsKeyValueStore(BLOCKED_USERS_STORE_NAME),
+                )
+            },
+            messagesEnabled = FeatureFlags.messagesEnabled,
+            now = Clock.System.now(),
+            timeZone = TimeZone.currentSystemDefault(),
+        ) { plan ->
             apply(plan)
             // Only a complete sync starts the throttle window; failed legs and cancels do not.
             throttle().recordIfComplete(plan)
-            true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: SessionExpiredException) {
+        }
+        return when (outcome) {
+            NotificationSyncOutcome.NotLoggedIn -> {
+                AppLog.d("NotificationSync skipping — not logged in")
+                true
+            }
             // Re-login needs the WebView; syncs resume after the user next signs in.
-            AppLog.d("NotificationSync skipping — session expired")
-            true
-        } catch (e: Exception) {
-            AppLog.error("NotificationSync failed", e)
-            false
-        } finally {
-            httpClient.close()
+            NotificationSyncOutcome.SessionExpired -> {
+                AppLog.d("NotificationSync skipping — session expired")
+                true
+            }
+            is NotificationSyncOutcome.Synced -> true
+            is NotificationSyncOutcome.Failed -> {
+                AppLog.error("NotificationSync failed", outcome.cause)
+                false
+            }
         }
     }
 
@@ -146,13 +135,9 @@ object NotificationSync {
         if (FeatureFlags.messagesEnabled) notifier.showNewMessages(plan.newMessageNotifications)
         plan.newGroupPostsNotifications.forEach { notifier.showGroupPosts(it) }
         plan.remindersToCancel.forEach { notifier.cancelReminder(it) }
-        // Re-arm everything still in the future, not just the plan's diff — same
-        // crash-safety reasoning as Android's EventSyncWorker: state persists before
-        // these effects, and re-adding an identical pending request is idempotent.
-        val now = Clock.System.now().toEpochMilliseconds()
-        plan.newState.scheduledReminders
-            .filter { it.fireAtEpochMs > now }
-            .forEach { notifier.scheduleReminder(it) }
+        // Re-arm every future reminder (see remindersToArm); re-adding an identical pending
+        // request is idempotent.
+        plan.remindersToArm(Clock.System.now().toEpochMilliseconds()).forEach { notifier.scheduleReminder(it) }
     }
 
     /**
