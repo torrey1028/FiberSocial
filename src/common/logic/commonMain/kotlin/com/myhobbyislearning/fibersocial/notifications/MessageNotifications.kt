@@ -1,6 +1,8 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.messages.Message
+import com.myhobbyislearning.fibersocial.messages.MessageDirection
+import com.myhobbyislearning.fibersocial.messages.messageDirection
 import com.myhobbyislearning.fibersocial.messages.groupIntoThreads
 import com.myhobbyislearning.fibersocial.messages.messagePreviewText
 import kotlinx.serialization.Serializable
@@ -105,7 +107,7 @@ object MessageNotificationPlanner {
      * Plans the messages leg of one sync cycle.
      *
      * A message notifies only when ALL of these hold: its id is above the previous mark,
-     * it is still unread, it travelled INBOUND (the poll asks for the inbox, but a
+     * it is still unread, it did not travel OUTBOUND (a message with no sender still notifies; the poll asks for the inbox, but a
      * self-addressed message would otherwise announce itself), and its thread is not
      * muted.
      *
@@ -136,7 +138,7 @@ object MessageNotificationPlanner {
         } else {
             val rootIds = threadRootIdsByMessageId(inboxMessages, currentUsername)
             inboxMessages
-                .filter { it.id > mark && !it.readMessage && it.isInbound(currentUsername) }
+                .filter { it.id > mark && !it.readMessage && messageDirection(it, currentUsername) != MessageDirection.OUTBOUND }
                 .sortedBy { it.id }
                 .mapNotNull { message ->
                     val rootId = rootIds[message.id] ?: message.id
@@ -183,16 +185,6 @@ object MessageNotificationPlanner {
         for (thread in groupIntoThreads(messages, currentUsername)) {
             for (message in thread.messages) put(message.id, thread.rootId)
         }
-    }
-
-    /**
-     * A message is ours to announce when we did not send it. A null sender is treated as
-     * inbound: it arrived in our inbox, and staying quiet about it would be the worse
-     * failure of the two.
-     */
-    private fun Message.isInbound(currentUsername: String): Boolean {
-        val senderName = sender?.username ?: return true
-        return !senderName.equals(currentUsername, ignoreCase = true)
     }
 }
 

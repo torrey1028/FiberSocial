@@ -24,3 +24,11 @@ data class RavelryUser(
      */
     val accountKey: String get() = id?.toString() ?: username.lowercase()
 }
+
+/**
+ * True when [a] and [b] name the same Ravelry user. Ravelry usernames keep their case but
+ * are not case-distinct, so the comparison ignores case. A `null` on either side (an author
+ * or sender Ravelry omitted) is nobody, so it never matches.
+ */
+fun sameUsername(a: String?, b: String?): Boolean =
+    a != null && b != null && a.equals(b, ignoreCase = true)
