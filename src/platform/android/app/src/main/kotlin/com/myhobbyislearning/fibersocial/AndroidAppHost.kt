@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.feedback.deviceContext
 import com.myhobbyislearning.fibersocial.login.AuthAndroidViewModel
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.notifications.EventSyncWorker
+import com.myhobbyislearning.fibersocial.notifications.NotificationPermissionPrompt
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 class AndroidAppHost(
     private val context: Context,
     private val authModel: AuthAndroidViewModel,
+    private val permissionPrompt: NotificationPermissionPrompt? = null,
 ) : AppHost {
 
     override val auth: AuthViewModel get() = authModel.auth
@@ -43,9 +45,12 @@ class AndroidAppHost(
     override fun handleAuthCode(code: String, state: String?, sessionCookie: String) =
         authModel.handleAuthCode(code, state, sessionCookie)
 
-    // The notification permission is not asked here: Android asks it at launch, in the Activity.
+    // Runs only after the terms gate and the login, so the notification permission is asked
+    // here and not at launch. The periodic sync is registered again on each login, because
+    // the session reset cancels it.
     override suspend fun onAuthenticated(pollCadence: PollCadence) {
         EventSyncWorker.schedulePeriodic(context, pollCadence)
+        permissionPrompt?.requestIfNeeded()
     }
 
     // The UPDATE policy of schedulePeriodic registers the periodic sync again at the new cadence.
