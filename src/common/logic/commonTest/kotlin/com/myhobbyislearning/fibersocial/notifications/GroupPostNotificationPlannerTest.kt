@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import kotlin.time.Instant
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
@@ -12,10 +13,10 @@ private const val NOW_MS = 1_783_080_000_000L
 private val GROUP = Group(id = 1L, name = "Kirkland Fiber Arts Circle", permalink = "kirkland", forumId = 9L)
 
 /** Ravelry's timestamp shape: `"yyyy/MM/dd HH:mm:ss Z"`. */
-private fun repliedAt(day: Int, hour: Int): String {
+private fun repliedAt(day: Int, hour: Int): Instant {
     val dd = day.toString().padStart(2, '0')
     val hh = hour.toString().padStart(2, '0')
-    return "2026/07/$dd $hh:00:00 +0000"
+    return Instant.parse("2026-07-${dd}T$hh:00:00Z")
 }
 
 private fun topic(

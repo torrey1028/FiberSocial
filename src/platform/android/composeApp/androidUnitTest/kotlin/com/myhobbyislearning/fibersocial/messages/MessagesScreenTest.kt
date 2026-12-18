@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import kotlin.time.Instant
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
@@ -38,7 +39,7 @@ private fun message(
     subject: String = "Yarn talk",
     sender: RavelryUser? = user("friend"),
     recipient: RavelryUser? = user("yarnie"),
-    sentAt: String? = "2026/07/03 10:00:00 +0000",
+    sentAt: Instant? = Instant.parse("2026-07-03T10:00:00Z"),
     contentHtml: String? = "<p>Do you have any merino left?</p>",
 ) = Message(
     id = id,

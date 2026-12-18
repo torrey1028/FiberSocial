@@ -46,7 +46,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.PostBody
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
-import com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp
 import com.myhobbyislearning.fibersocial.feed.relativeTimeSince
 import com.myhobbyislearning.fibersocial.profile.UsernameLink
 import com.myhobbyislearning.fibersocial.ui.UserAvatar
@@ -274,7 +273,7 @@ private fun MessageBubble(
         !counterpartName.isNullOrBlank() -> counterpartName
         else -> null
     }
-    val timestamp = parseRavelryTimestamp(message.sentAt)
+    val timestamp = message.sentAt
         ?.let { relativeTimeSince(it.toEpochMilliseconds()) }
         ?: UNKNOWN_TIME
 

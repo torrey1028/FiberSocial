@@ -12,7 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.myhobbyislearning.fibersocial.feed.relativeTime
+import com.myhobbyislearning.fibersocial.feed.relativeTimeOf
+import kotlin.time.Instant
 import com.myhobbyislearning.fibersocial.profile.UsernameLink
 
 /**
@@ -29,7 +30,7 @@ fun AuthorRow(
     avatarSize: Dp,
     modifier: Modifier = Modifier,
     avatarGap: Dp = 8.dp,
-    timestamp: String? = null,
+    timestamp: Instant? = null,
 ) {
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         Avatar(url = avatarUrl, size = avatarSize)
@@ -42,7 +43,7 @@ fun AuthorRow(
             }
             if (timestamp != null) {
                 Text(
-                    text = relativeTime(timestamp),
+                    text = relativeTimeOf(timestamp),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

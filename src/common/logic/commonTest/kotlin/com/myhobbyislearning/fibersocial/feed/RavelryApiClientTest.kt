@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import kotlin.time.Instant
 import com.myhobbyislearning.fibersocial.net.redactedPath
 import com.myhobbyislearning.fibersocial.testing.requestMap
 import com.myhobbyislearning.fibersocial.testing.RequestMap
@@ -462,7 +463,7 @@ class RavelryApiClientTest {
         assertEquals(1L, posts[0].id)
         assertEquals("<p>Reply 1</p>", posts[0].bodyHtml)
         assertEquals("user1", posts[0].user?.username)
-        assertEquals("2024-01-15T10:00:00Z", posts[0].createdAt)
+        assertEquals(Instant.parse("2024-01-15T10:00:00Z"), posts[0].createdAt)
     }
 
     @Test
@@ -3331,7 +3332,7 @@ class RavelryApiClientTest {
         assertEquals("Hello there", first.subject)
         assertEquals("yarnie", first.sender?.username)
         assertEquals("me", first.recipient?.username)
-        assertEquals("2026/07/18 09:00:00 -0700", first.sentAt)
+        assertEquals(Instant.parse("2026-07-18T16:00:00Z"), first.sentAt)
         assertFalse(first.readMessage)
         assertNull(first.contentHtml)
         // parent_message_id is the ONLY thread link Ravelry provides (#368 groups on it).
@@ -3444,7 +3445,7 @@ class RavelryApiClientTest {
         assertEquals("inbox", message.folderName)
         assertTrue(message.readMessage)
         assertTrue(message.replied)
-        assertEquals("2026/07/18 10:00:00 -0700", message.repliedAt)
+        assertEquals(Instant.parse("2026-07-18T17:00:00Z"), message.repliedAt)
     }
 
     @Test

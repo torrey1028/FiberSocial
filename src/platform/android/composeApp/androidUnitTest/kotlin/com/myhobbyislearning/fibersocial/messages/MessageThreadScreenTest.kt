@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import kotlin.time.Instant
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
@@ -36,7 +37,7 @@ private fun message(
     from: String,
     to: String,
     body: String?,
-    sentAt: String? = "2026/07/03 10:00:00 +0000",
+    sentAt: Instant? = Instant.parse("2026-07-03T10:00:00Z"),
 ) = Message(
     id = id,
     subject = "Yarn talk",
@@ -138,7 +139,7 @@ class MessageThreadScreenTest {
         val opened = mutableListOf<String>()
         val noSender = Message(
             id = 9, subject = "Notice", sender = null, recipient = user(ME),
-            sentAt = "2026/07/03 10:00:00 +0000", readMessage = true,
+            sentAt = Instant.parse("2026-07-03T10:00:00Z"), readMessage = true,
             contentHtml = "<p>Hello</p>",
         )
         setScreen(
@@ -166,7 +167,7 @@ class MessageThreadScreenTest {
         val opened = mutableListOf<String>()
         val noSender = Message(
             id = 9, subject = "Notice", sender = null, recipient = user(ME),
-            sentAt = "2026/07/03 10:00:00 +0000", readMessage = true,
+            sentAt = Instant.parse("2026-07-03T10:00:00Z"), readMessage = true,
             contentHtml = "<p>System notice</p>",
         )
         setScreen(

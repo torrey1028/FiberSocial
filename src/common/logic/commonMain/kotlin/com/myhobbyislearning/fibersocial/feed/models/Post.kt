@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed.models
 
+import com.myhobbyislearning.fibersocial.feed.RavelryTimestampSerializer
+import kotlin.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -51,7 +53,8 @@ data class Post(
      * tri-state is load-bearing for the edit-gating decision above.
      */
     val editable: Boolean? = null,
-    @SerialName("created_at") val createdAt: String? = null,
+    @Serializable(with = RavelryTimestampSerializer::class)
+    @SerialName("created_at") val createdAt: Instant? = null,
     val user: RavelryUser? = null,
     @SerialName("vote_totals") val voteTotals: Map<String, Int> = emptyMap(),
     @SerialName("user_votes") val userVotes: List<String> = emptyList(),

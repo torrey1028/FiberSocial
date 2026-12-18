@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
+import com.myhobbyislearning.fibersocial.messages.ravelryTimestamp
 import com.myhobbyislearning.fibersocial.net.FAN_OUT_CONCURRENCY
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -267,7 +268,7 @@ class FeedRepository(
                                 )
                                 .topics
                                 .mapNotNull {
-                                    parseRavelryTimestamp(it.repliedAt)?.toEpochMilliseconds()
+                                    it.repliedAt?.toEpochMilliseconds()
                                 }
                                 .maxOrNull()
                                 ?.let { group.id to it }
@@ -384,7 +385,7 @@ class FeedRepository(
             id = id,
             groupId = groupId,
             groupName = groupName,
-            lastPostAt = repliedAt,
+            lastPostAt = repliedAt?.let { ravelryTimestamp(it.toEpochMilliseconds()) },
             author = author,
             title = title,
             // Total posts, including the opening post, so it matches unreadCount which
@@ -395,7 +396,7 @@ class FeedRepository(
             unreadCount = unread,
             firstUnreadPostNumber = firstUnread,
             sticky = sticky,
-            createdAt = createdAt,
+            createdAt = createdAt?.let { ravelryTimestamp(it.toEpochMilliseconds()) },
         )
     }
 
