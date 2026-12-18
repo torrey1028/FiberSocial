@@ -576,6 +576,54 @@ class FeedRepositoryTest {
         return FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()))
     }
 
+    /** A repo that records every `(METHOD path)` and answers each with an unread message. */
+    private fun recordingRepo(messagesEnabled: Boolean, requests: MutableList<String>): FeedRepository {
+        val engine = MockEngine { request ->
+            val path = request.url.encodedPath
+            requests += "${request.method.value} $path"
+            val body = when {
+                path.contains("/messages/list") -> unreadMessageJson()
+                path.contains("filtered_topics") -> """{"topics":[]}"""
+                else -> """{"topics":[]}"""
+            }
+            respond(body, HttpStatusCode.OK, headersOf("Content-Type", ContentType.Application.Json.toString()))
+        }
+        val client = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        return FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled)
+    }
+
+    @Test
+    fun `getDrawerUnread with messages off makes no inbox request and shows no message dot`() = runTest {
+        val requests = mutableListOf<String>()
+        val result = recordingRepo(messagesEnabled = false, requests).getDrawerUnread(
+            listOf(dotGroups.first()), emptyMap(), now = 0L,
+        )
+
+        assertFalse(result.unread.messagesHaveUnread)
+        assertTrue(requests.none { it.contains("/messages") })
+        assertTrue(requests.any { it.contains("filtered_topics") })
+    }
+
+    @Test
+    fun `getMessagesUnread with messages off makes no request`() = runTest {
+        val requests = mutableListOf<String>()
+        assertFalse(recordingRepo(messagesEnabled = false, requests).getMessagesUnread())
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun `getDrawerUnread with messages on still probes the inbox`() = runTest {
+        val requests = mutableListOf<String>()
+        val result = recordingRepo(messagesEnabled = true, requests).getDrawerUnread(
+            emptyList(), emptyMap(), now = 0L,
+        )
+
+        assertTrue(result.unread.messagesHaveUnread)
+        assertEquals(1, requests.count { it.startsWith("GET") && it.contains("/messages/list") })
+    }
+
     @Test
     fun `getDrawerUnread dots a group whose latest activity is newer than the last view`() = runTest {
         val repo = drawerRepo(
