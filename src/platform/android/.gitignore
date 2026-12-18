@@ -5,4 +5,6 @@ local.properties
 .idea/
 *.keystore
 *.jks
+# The one committed, non-secret CI debug key (see app/build.gradle.kts). Narrow on purpose.
+!/app/debug.keystore
 .kotlin/

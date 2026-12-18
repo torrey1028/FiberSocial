@@ -81,7 +81,15 @@ echo "Found $DEVICES device(s). Installing..."
 # more: the app self-heals a corrupted EncryptedSharedPreferences keyset on
 # launch (see AndroidKeyValueStore.encryptedKeyValueStore), so a restored stale
 # keyset is wiped and recreated rather than crashing.
-adb install -r -d "$APK_PATH"
+if ! install_out=$(adb install -r -d "$APK_PATH" 2>&1); then
+    echo "$install_out" >&2
+    case "$install_out" in
+        *INSTALL_FAILED_UPDATE_INCOMPATIBLE*)
+            echo "Hint: the installed app has a different signer. Run 'adb uninstall ${PACKAGE}' once, then retry." >&2 ;;
+    esac
+    exit 1
+fi
+echo "$install_out"
 
 echo ""
 echo "Done! ${PACKAGE} installed on device."

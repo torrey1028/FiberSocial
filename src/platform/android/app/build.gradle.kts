@@ -65,8 +65,24 @@ android {
         }
     } else null
 
+    // CI debug builds all share one committed, non-secret debug key, so a newer
+    // app-debug artifact updates the installed one (a fresh runner would
+    // otherwise generate a new ~/.android/debug.keystore every run). A debug key
+    // protects nothing: anyone can sign a debug build. Local builds keep the
+    // developer's own ~/.android/debug.keystore, so their installs are unaffected.
+    // GitHub Actions sets CI=true. Never reuse this for release signing.
+    val ciDebugSigningConfig = if (System.getenv("CI") == "true") {
+        signingConfigs.getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    } else null
+
     buildTypes {
         debug {
+            ciDebugSigningConfig?.let { signingConfig = it }
             // A distinct applicationId, so a debug build installs alongside the
             // Play Store build instead of replacing it. Android scopes every
             // per-app store to the applicationId, so this alone isolates all of
