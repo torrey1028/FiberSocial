@@ -1,13 +1,13 @@
 [versions]
 # Android SDK levels. Every module reads these, so all modules compile against the same SDK.
-# 36 is required by Coil 3.5; 35+ by the Compose 1.11 artifacts that Compose Multiplatform 1.11 pins.
-compileSdk = "36"
+# 37 needs AGP 9.5+ (Compose Multiplatform 1.13 and Coil 3.7 need it); 35+ is needed by the Compose 1.11 artifacts.
+compileSdk = "37"
 minSdk = "26"
 targetSdk = "36"
 
-agp = "8.13.2"
+agp = "9.5.3"
 kotlin = "2.5.0"
-composeMultiplatform = "1.11.1" # held back: 1.13 needs AGP 9.1 (Gradle 9)
+composeMultiplatform = "1.11.1" # held back: 1.13 is the next step, after the AGP 9 move
 # androidx Compose version that Compose Multiplatform 1.11.1 pins.
 composeAndroidx = "1.11.2"
 
@@ -21,7 +21,7 @@ ksoup = "0.2.6"
 markdown = "0.7.18"
 # Final release of the KMP icons artifact (discontinued upstream).
 materialIcons = "1.7.3"
-coil = "3.5.0" # held back: 3.7 needs compileSdk 37 (AGP 9.1)
+coil = "3.5.0" # held back: 3.7 is the next step, after the AGP 9 move
 activityCompose = "1.9.0"
 lifecycle = "2.8.1"
 securityCrypto = "1.1.0"
