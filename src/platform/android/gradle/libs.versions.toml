@@ -7,7 +7,7 @@ targetSdk = "36"
 
 agp = "8.13.2"
 kotlin = "2.5.0"
-composeMultiplatform = "1.11.1" # held back: 1.13 needs AGP 9.1 (Gradle 9)
+composeMultiplatform = "1.13.0" # held back: 1.13 needs AGP 9.1 (Gradle 9)
 # androidx Compose version that Compose Multiplatform 1.11.1 pins.
 composeAndroidx = "1.11.2"
 
@@ -21,7 +21,7 @@ ksoup = "0.2.6"
 markdown = "0.7.18"
 # Final release of the KMP icons artifact (discontinued upstream).
 materialIcons = "1.7.3"
-coil = "3.5.0" # held back: 3.7 needs compileSdk 37 (AGP 9.1)
+coil = "3.7.0" # held back: 3.7 needs compileSdk 37 (AGP 9.1)
 activityCompose = "1.9.0"
 lifecycle = "2.8.1"
 securityCrypto = "1.1.0"
