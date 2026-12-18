@@ -63,7 +63,7 @@ python3 scripts/compare_coverage.py <LABEL> <report.xml> [baseline.xml]
 ```
 
 - Metrics: `INSTRUCTION` + `BRANCH`, summed per-method. Methods named `write$Self*` are excluded (kotlinx.serialization K2 encoder codegen — dead for deserialize-only DTOs).
-- Threshold `HIGH_COVERAGE_THRESHOLD = 0.85`: **below** it only a `0.001` rounding tolerance is allowed; **at/above** it a PR may regress by up to (not including) `0.01` (1 point).
+- Threshold `HIGH_COVERAGE_THRESHOLD = 0.85`: **below** it only a `0.001` rounding tolerance is allowed; **at/above** it a PR may regress by up to (not including) `0.01` (1 point). Labels `composeApp` and `app` instead get a fixed 0.5-point tolerance at every level (`RATCHET_TOLERANCE_BY_LABEL`): run-to-run noise on identical code is about 0.3 points, so a smaller drop there is noise, not a regression.
 - **Baseline = the Jacoco artifact from the latest *successful* `main` run of `tests.yml`** (downloaded via `gh` into `src/common/logic/build/coverage-baseline/`), NOT current `main`'s source. If `gh` is offline/unauthenticated it runs with no baseline: it checks the absolute floor only, and exits 1 if the report is below the floor.
 - On regression the script prints exactly what to fix: `-> cover at least N more instructions/branches to pass`, plus a worst-first method-level diff. Read that diff — it names the `Class.method (line …)` to test.
 
