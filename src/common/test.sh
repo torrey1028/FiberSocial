@@ -37,7 +37,7 @@ fi
 BASELINE_DIR="$COMMON_DIR/logic/build/coverage-baseline"
 JVM_BASELINE=""
 if command -v gh >/dev/null 2>&1; then
-    LATEST=$(gh run list --repo "$REPO" --branch main --workflow tests.yml --status success \
+    LATEST=$(gh run list --repo "$REPO" --branch main --event push --workflow tests.yml --status success \
         --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null || true)
     if [ -n "$LATEST" ]; then
         if [ "$(cat "$BASELINE_DIR/run-id" 2>/dev/null)" != "$LATEST" ]; then

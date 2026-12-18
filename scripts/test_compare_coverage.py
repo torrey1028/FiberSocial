@@ -90,10 +90,10 @@ class CompareCoverageTest(unittest.TestCase):
         self.assertIn("BELOW FLOOR", out)
 
     def test_app_floor(self):
-        # 70.1 % / 50.8 % (measured): passes. 49 % branch: below its 50 % floor.
+        # 70.1 % / 50.8 % (measured): passes. 44 % branch: below its 45 % floor.
         ok = report((701, 299), (508, 492))
         self.assertEqual(self.run_script(ok, label="app")[0], 0)
-        rc, out = self.run_script(report((701, 299), (490, 510)), label="app")
+        rc, out = self.run_script(report((701, 299), (440, 560)), label="app")
         self.assertEqual(rc, 1)
         self.assertIn("BELOW FLOOR", out)
 
@@ -104,6 +104,27 @@ class CompareCoverageTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("REGRESSION", out)
         self.assertEqual(self.run_script(report((720, 280), (520, 480)), base, label="app")[0], 0)
+
+    def test_app_branch_is_floor_only(self):
+        # One covered branch lost: ratcheted it would fail, but BRANCH is floor-only for app.
+        base = report((701, 299), (508, 492))
+        rc, out = self.run_script(report((701, 299), (500, 500)), base, label="app")
+        self.assertEqual(rc, 0)
+        self.assertIn("floor only", out)
+        # The floor still applies to a floor-only metric.
+        rc, out = self.run_script(report((701, 299), (440, 560)), base, label="app")
+        self.assertEqual(rc, 1)
+        self.assertIn("BELOW FLOOR", out)
+        # INSTRUCTION is still ratcheted for app.
+        rc, out = self.run_script(report((698, 302), (508, 492)), base, label="app")
+        self.assertEqual(rc, 1)
+        self.assertIn("REGRESSION", out)
+
+    def test_compose_app_branch_is_ratcheted(self):
+        base = report((872, 128), (709, 291))
+        rc, out = self.run_script(report((872, 128), (700, 300)), base, label="composeApp")
+        self.assertEqual(rc, 1)
+        self.assertIn("REGRESSION", out)
 
 
 if __name__ == "__main__":

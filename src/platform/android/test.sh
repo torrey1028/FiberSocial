@@ -24,7 +24,7 @@ fi
 BASELINE_DIR="$ANDROID_DIR/build/coverage-baseline"
 LATEST=""
 if command -v gh >/dev/null 2>&1; then
-    LATEST=$(gh run list --repo "$REPO" --branch main --workflow android-build.yml --status success \
+    LATEST=$(gh run list --repo "$REPO" --branch main --event push --workflow android-build.yml --status success \
         --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null || true)
     if [ -n "$LATEST" ] && [ "$(cat "$BASELINE_DIR/run-id" 2>/dev/null)" != "$LATEST" ]; then
         rm -rf "$BASELINE_DIR"

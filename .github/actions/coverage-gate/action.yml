@@ -44,7 +44,7 @@ runs:
       run: |
         latest=""
         for attempt in 1 2 3; do
-          if latest=$(timeout 120 gh run list --repo "$REPO" --branch main --workflow "$WORKFLOW" \
+          if latest=$(timeout 120 gh run list --repo "$REPO" --branch main --event push --workflow "$WORKFLOW" \
               --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty'); then
             break
           fi
