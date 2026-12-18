@@ -91,6 +91,13 @@ enum class PollCadence {
     }
 }
 
+/** Hours between background polls for this cadence. Both platforms schedule from it. */
+fun PollCadence.pollIntervalHours(): Int = when (this) {
+    PollCadence.HOURLY -> 1
+    PollCadence.A_FEW_TIMES_A_DAY -> 6
+    PollCadence.ONCE_A_DAY -> 24
+}
+
 /** Human label for a poll cadence choice. */
 fun pollCadenceLabel(cadence: PollCadence): String = when (cadence) {
     PollCadence.HOURLY -> "Hourly"

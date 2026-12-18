@@ -117,7 +117,7 @@ class EventSyncWorker(
          * UPDATE keeps the existing schedule's timing when nothing changed.
          */
         fun schedulePeriodic(context: Context, cadence: PollCadence) {
-            val hours = cadence.workManagerPollIntervalHours()
+            val hours = cadence.pollIntervalHours()
             val request = PeriodicWorkRequestBuilder<EventSyncWorker>(
                 hours.toLong(), TimeUnit.HOURS,
             )
@@ -160,11 +160,4 @@ class EventSyncWorker(
             )
         }
     }
-}
-
-/** Maps a qualitative cadence to the concrete `WorkManager` periodic interval it runs at. */
-private fun PollCadence.workManagerPollIntervalHours(): Int = when (this) {
-    PollCadence.HOURLY -> 1
-    PollCadence.A_FEW_TIMES_A_DAY -> 6
-    PollCadence.ONCE_A_DAY -> 24
 }
