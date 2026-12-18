@@ -4,14 +4,7 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.notifications.NotificationSync
-import com.myhobbyislearning.fibersocial.notifications.resolveNotificationDeepLink
-import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_EVENT_GROUP_ID_KEY
-import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_EVENT_PERMALINK_KEY
-import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_GROUP_ID_KEY
-import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_MESSAGE_ID_KEY
-import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_MESSAGE_THREAD_ID_KEY
-import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_OPEN_MY_POSTS_KEY
-import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_TOPIC_ID_KEY
+import com.myhobbyislearning.fibersocial.notifications.NotificationPayload
 import kotlin.experimental.ExperimentalNativeApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import platform.Foundation.NSNotificationCenter
@@ -83,32 +76,11 @@ private class NotificationDelegate : NSObject(), UNUserNotificationCenterDelegat
         withCompletionHandler: () -> Unit,
     ) {
         val userInfo = didReceiveNotificationResponse.notification.request.content.userInfo
-        val link = userInfo.toDeepLink()
+        val link = NotificationPayload.toDeepLink(userInfo)
         AppLog.d("notification tapped, deep link = $link")
         if (link != null) deepLink.value = link
         withCompletionHandler()
     }
-
-    /**
-     * Reads a tapped notification's destination out of its userInfo, most-specific first.
-     *
-     * The bare My Posts key is still honoured last so a reply notification delivered by a
-     * pre-#351 build — one that may still be sitting in Notification Center across the
-     * upgrade — keeps working instead of tapping to nothing.
-     */
-    private fun Map<Any?, *>.toDeepLink(): DeepLink? = resolveNotificationDeepLink(
-        eventPermalink = this[NOTIFICATION_EVENT_PERMALINK_KEY] as? String,
-        // Ids travel as decimal STRINGS through userInfo (see NOTIFICATION_EVENT_GROUP_ID_KEY),
-        // so they are parsed, not cast. iOS posts no group summary, so there is no bare
-        // "open Messages" key.
-        eventGroupId = (this[NOTIFICATION_EVENT_GROUP_ID_KEY] as? String)?.toLongOrNull(),
-        topicId = (this[NOTIFICATION_TOPIC_ID_KEY] as? String)?.toLongOrNull(),
-        messageThreadId = (this[NOTIFICATION_MESSAGE_THREAD_ID_KEY] as? String)?.toLongOrNull(),
-        messageId = (this[NOTIFICATION_MESSAGE_ID_KEY] as? String)?.toLongOrNull(),
-        groupId = (this[NOTIFICATION_GROUP_ID_KEY] as? String)?.toLongOrNull(),
-        openMessages = false,
-        openMyPosts = this[NOTIFICATION_OPEN_MY_POSTS_KEY] != null,
-    )
 
     /** Notifications arriving while the app is foregrounded still show as banners
      *  (Android posts them regardless of foreground state too). */

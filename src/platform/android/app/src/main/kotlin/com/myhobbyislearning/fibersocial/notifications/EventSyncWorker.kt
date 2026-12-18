@@ -12,13 +12,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.myhobbyislearning.fibersocial.BuildConfig
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
-import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
-import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
-import com.myhobbyislearning.fibersocial.net.ravelryApiClient
-import com.myhobbyislearning.fibersocial.net.ravelryAuthRepository
-import com.myhobbyislearning.fibersocial.net.ravelryHttpClient
 import com.myhobbyislearning.fibersocial.storage.AUTH_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_SETTINGS_PREFS_NAME
@@ -43,47 +38,44 @@ class EventSyncWorker(
 
     override suspend fun doWork(): Result {
         AppLog.d("EventSyncWorker starting (attempt $runAttemptCount)")
-        val httpClient = ravelryHttpClient()
-        return try {
-            val tokenStorage = KeyValueTokenStorage(encryptedKeyValueStore(applicationContext, AUTH_PREFS_NAME))
-            if (tokenStorage.load() == null) {
-                AppLog.d("EventSyncWorker skipping — not logged in")
-                return Result.success()
-            }
-            val authRepository = ravelryAuthRepository(
-                httpClient = httpClient,
-                tokenStorage = tokenStorage,
+        // A CancellationException propagates: WorkManager stopped us (constraint lost,
+        // timeout), and that must not be turned into a retry result.
+        val outcome = try {
+            runNotificationSync(
+                tokenStorage = KeyValueTokenStorage(encryptedKeyValueStore(applicationContext, AUTH_PREFS_NAME)),
                 clientId = BuildConfig.RAVELRY_CLIENT_ID,
                 clientSecret = BuildConfig.RAVELRY_CLIENT_SECRET,
-            )
-            val apiClient = ravelryApiClient(httpClient, tokenStorage, authRepository)
-            val runner = NotificationSyncRunner(
-                apiClient,
-                KeyValueNotificationStateStore(plainKeyValueStore(applicationContext, NOTIFICATION_STATE_PREFS_NAME)),
-                KeyValueNotificationSettingsStore(plainKeyValueStore(applicationContext, NOTIFICATION_SETTINGS_PREFS_NAME)),
-                KeyValueMutedTopicsStore(plainKeyValueStore(applicationContext, NOTIFICATION_STATE_PREFS_NAME)),
-                KeyValueSubscribedGroupsStore(
-                    plainKeyValueStore(applicationContext, NOTIFICATION_STATE_PREFS_NAME),
+                storage = NotificationSyncStorage(
+                    state = plainKeyValueStore(applicationContext, NOTIFICATION_STATE_PREFS_NAME),
+                    settings = plainKeyValueStore(applicationContext, NOTIFICATION_SETTINGS_PREFS_NAME),
+                    blockedUsers = plainKeyValueStore(applicationContext, BLOCKED_USERS_PREFS_NAME),
                 ),
-                KeyValueBlockedUsersStore(plainKeyValueStore(applicationContext, BLOCKED_USERS_PREFS_NAME)),
                 messagesEnabled = FeatureFlags.messagesEnabled,
+                now = Clock.System.now(),
+                timeZone = TimeZone.currentSystemDefault(),
+                apply = ::apply,
             )
-            val plan = runner.sync(Clock.System.now(), TimeZone.currentSystemDefault())
-            apply(plan)
-            Result.success()
         } catch (e: CancellationException) {
-            // WorkManager stopped us (constraint lost, timeout); cancellation must
-            // propagate, not be converted into a retry result.
             throw e
-        } catch (e: SessionExpiredException) {
-            // Re-login needs the WebView; polls resume after the user next signs in.
-            AppLog.d("EventSyncWorker skipping — session expired")
-            Result.success()
         } catch (e: Exception) {
-            AppLog.error("EventSyncWorker failed", e)
-            if (runAttemptCount < 2) Result.retry() else Result.failure()
-        } finally {
-            httpClient.close()
+            // Opening a store can fail too (a corrupted keyset), same as a failed sync.
+            NotificationSyncOutcome.Failed(e)
+        }
+        return when (outcome) {
+            NotificationSyncOutcome.NotLoggedIn -> {
+                AppLog.d("EventSyncWorker skipping — not logged in")
+                Result.success()
+            }
+            // Re-login needs the WebView; polls resume after the user next signs in.
+            NotificationSyncOutcome.SessionExpired -> {
+                AppLog.d("EventSyncWorker skipping — session expired")
+                Result.success()
+            }
+            is NotificationSyncOutcome.Synced -> Result.success()
+            is NotificationSyncOutcome.Failed -> {
+                AppLog.error("EventSyncWorker failed", outcome.cause)
+                if (runAttemptCount < 2) Result.retry() else Result.failure()
+            }
         }
     }
 
@@ -97,15 +89,9 @@ class EventSyncWorker(
         notifier.showGroupPosts(plan.newGroupPostsNotifications)
         val scheduler = ReminderScheduler(applicationContext)
         plan.remindersToCancel.forEach { scheduler.cancel(it) }
-        // Re-arm everything still in the future, not just the plan's diff: state is
-        // persisted before these effects run (so a crash can't duplicate a "new event"
-        // announcement), which means a crash right here would otherwise lose the
-        // diffed alarms forever — the next sync's diff already considers them
-        // scheduled. Scheduling is idempotent (same identity -> same PendingIntent).
-        val now = System.currentTimeMillis()
-        plan.newState.scheduledReminders
-            .filter { it.fireAtEpochMs > now }
-            .forEach { scheduler.schedule(it) }
+        // Re-arm every future reminder (see remindersToArm); scheduling is idempotent
+        // (same identity -> same PendingIntent).
+        plan.remindersToArm(System.currentTimeMillis()).forEach { scheduler.schedule(it) }
     }
 
     companion object {

@@ -14,44 +14,44 @@ import com.myhobbyislearning.fibersocial.R
 import com.myhobbyislearning.fibersocial.debug.AppLog
 
 /** Intent extra carrying an event permalink; MainActivity deep-links to its detail. */
-const val EXTRA_EVENT_PERMALINK = "event_permalink"
+const val EXTRA_EVENT_PERMALINK = NotificationPayloadKeys.EVENT_PERMALINK
 
 /**
  * Intent extra: the group that listed the deep-linked event, so its events list can sit
  * under the opened detail and back-back reaches the feed (issue #351). Absent on reminder
  * notifications, which don't know a group — see `DeepLink.Event`.
  */
-const val EXTRA_EVENT_GROUP_ID = "event_group_id"
+const val EXTRA_EVENT_GROUP_ID = NotificationPayloadKeys.EVENT_GROUP_ID
 
 /** Intent extra: a tapped reply notification opens the cross-group My Posts feed. */
-const val EXTRA_OPEN_MY_POSTS = "open_my_posts"
+const val EXTRA_OPEN_MY_POSTS = NotificationPayloadKeys.OPEN_MY_POSTS
 
 /**
  * Intent extra carrying the topic a reply-notification child is about; MainActivity
  * deep-links straight into that thread. The group summary spans topics and so carries
  * [EXTRA_OPEN_MY_POSTS] instead.
  */
-const val EXTRA_TOPIC_ID = "topic_id"
+const val EXTRA_TOPIC_ID = NotificationPayloadKeys.TOPIC_ID
 
 /**
  * Intent extra carrying the conversation a new-message notification is about (issue #375).
  * Paired with [EXTRA_MESSAGE_ID], which names the exact message that arrived — see
  * `DeepLink.Message` for why both travel.
  */
-const val EXTRA_MESSAGE_THREAD_ID = "message_thread_id"
+const val EXTRA_MESSAGE_THREAD_ID = NotificationPayloadKeys.MESSAGE_THREAD_ID
 
 /** Intent extra: the specific message a new-message notification announced. */
-const val EXTRA_MESSAGE_ID = "message_id"
+const val EXTRA_MESSAGE_ID = NotificationPayloadKeys.MESSAGE_ID
 
 /** Intent extra: a tapped new-message summary opens the Messages destination. */
-const val EXTRA_OPEN_MESSAGES = "open_messages"
+const val EXTRA_OPEN_MESSAGES = NotificationPayloadKeys.OPEN_MESSAGES
 
 /**
  * Intent extra carrying the group a group-posts notification is about (issue #510); a
  * tap selects that group's feed. Distinct from [EXTRA_EVENT_GROUP_ID], which qualifies an
  * event deep link rather than being the destination itself.
  */
-const val EXTRA_GROUP_ID = "group_id"
+const val EXTRA_GROUP_ID = NotificationPayloadKeys.GROUP_ID
 
 private const val CHANNEL_REMINDERS = "event_reminders"
 private const val CHANNEL_NEW_EVENTS = "new_events"
@@ -265,13 +265,9 @@ class SyncNotifier(private val context: Context) {
      */
     fun showNewMessages(batch: List<NewMessageNotification>) {
         if (!canPostBatch(batch.size, "message")) return
-        // Newest message wins as the child's face; the count covers the rest. Ordering is
-        // by message id, which is monotonic on Ravelry, so "last" really is newest.
-        val byConversation = batch.groupBy { it.threadRootId }
-        byConversation.forEach { (_, messages) ->
-            showNewMessage(messages.maxBy { it.messageId }, messages.size)
-        }
-        postMessagesSummary(byConversation)
+        val conversations = collapseMessageBatch(batch)
+        conversations.forEach { showNewMessage(it.newest, it.count) }
+        postMessagesSummary(conversations)
     }
 
     private fun showNewMessage(notification: NewMessageNotification, count: Int) {
@@ -291,13 +287,13 @@ class SyncNotifier(private val context: Context) {
             .notify(messageTag(notification.threadRootId), id, built)
     }
 
-    private fun postMessagesSummary(byConversation: Map<Long, List<NewMessageNotification>>) = postSummary(
+    private fun postMessagesSummary(conversations: List<MessageConversation>) = postSummary(
         channel = CHANNEL_NEW_MESSAGES,
         group = GROUP_NEW_MESSAGES,
         countExtra = EXTRA_MESSAGE_COUNT,
         icon = R.drawable.ic_notification_message,
         title = "New messages",
-        batchCounts = byConversation.entries.associate { (rootId, messages) -> messageTag(rootId) to messages.size },
+        batchCounts = conversations.associate { messageTag(it.rootId) to it.count },
         summaryText = MessageNotificationContent::summaryText,
         summaryTag = MESSAGES_SUMMARY_TAG,
         tapIntent = messagesTapIntent(SUMMARY_REQUEST_CODE),

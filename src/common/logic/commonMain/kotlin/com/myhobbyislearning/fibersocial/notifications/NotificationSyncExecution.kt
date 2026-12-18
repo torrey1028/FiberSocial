@@ -1,0 +1,90 @@
+package com.myhobbyislearning.fibersocial.notifications
+
+import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
+import com.myhobbyislearning.fibersocial.net.ravelryApiClient
+import com.myhobbyislearning.fibersocial.net.ravelryAuthRepository
+import com.myhobbyislearning.fibersocial.net.ravelryHttpClient
+import com.myhobbyislearning.fibersocial.storage.KeyValueStore
+import io.ktor.client.HttpClient
+import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.datetime.TimeZone
+
+/** The three key-value stores one sync cycle reads and writes; each platform supplies its own. */
+class NotificationSyncStorage(
+    /** Holds the notification state, the muted topics and the subscribed groups. */
+    val state: KeyValueStore,
+    val settings: KeyValueStore,
+    val blockedUsers: KeyValueStore,
+)
+
+/** How one sync cycle ended; each platform maps it to its own result type. */
+sealed interface NotificationSyncOutcome {
+    /** No signed-in user, so nothing ran. */
+    data object NotLoggedIn : NotificationSyncOutcome
+
+    /** The session expired; syncs resume after the user next signs in (re-login needs the WebView). */
+    data object SessionExpired : NotificationSyncOutcome
+
+    /** The cycle ran and [apply] finished. */
+    data class Synced(val plan: NotificationSyncPlan) : NotificationSyncOutcome
+
+    data class Failed(val cause: Exception) : NotificationSyncOutcome
+}
+
+/**
+ * One whole sync cycle for both platforms: check the login, build the API client, run the
+ * [NotificationSyncRunner], then hand the plan to [apply] (post notifications, arm
+ * reminders). Closes the HTTP client at the end.
+ *
+ * Cancellation propagates as a [CancellationException] and is never turned into an outcome.
+ * [apply] runs after the runner has saved its state, so a crash inside it can drop a
+ * notification but never duplicate one.
+ */
+suspend fun runNotificationSync(
+    tokenStorage: TokenStorage,
+    clientId: String,
+    clientSecret: String,
+    storage: NotificationSyncStorage,
+    messagesEnabled: Boolean,
+    now: Instant,
+    timeZone: TimeZone,
+    httpClient: HttpClient = ravelryHttpClient(),
+    apply: suspend (NotificationSyncPlan) -> Unit,
+): NotificationSyncOutcome = try {
+    if (tokenStorage.load() == null) {
+        NotificationSyncOutcome.NotLoggedIn
+    } else {
+        val authRepository = ravelryAuthRepository(httpClient, tokenStorage, clientId, clientSecret)
+        val runner = NotificationSyncRunner(
+            ravelryApiClient(httpClient, tokenStorage, authRepository),
+            KeyValueNotificationStateStore(storage.state),
+            KeyValueNotificationSettingsStore(storage.settings),
+            KeyValueMutedTopicsStore(storage.state),
+            KeyValueSubscribedGroupsStore(storage.state),
+            KeyValueBlockedUsersStore(storage.blockedUsers),
+            messagesEnabled = messagesEnabled,
+        )
+        val plan = runner.sync(now, timeZone)
+        apply(plan)
+        NotificationSyncOutcome.Synced(plan)
+    }
+} catch (e: CancellationException) {
+    throw e
+} catch (e: SessionExpiredException) {
+    NotificationSyncOutcome.SessionExpired
+} catch (e: Exception) {
+    NotificationSyncOutcome.Failed(e)
+} finally {
+    httpClient.close()
+}
+
+/**
+ * Every reminder still in the future, not just the plan's diff. State is saved before the
+ * platform effects run, so a crash during them would otherwise lose the diffed alarms for
+ * good: the next sync's diff already counts them as scheduled. Arming is idempotent.
+ */
+fun NotificationSyncPlan.remindersToArm(nowEpochMs: Long): List<ScheduledReminder> =
+    newState.scheduledReminders.filter { it.fireAtEpochMs > nowEpochMs }

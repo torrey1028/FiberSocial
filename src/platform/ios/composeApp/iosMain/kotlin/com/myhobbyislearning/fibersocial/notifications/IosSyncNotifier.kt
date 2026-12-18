@@ -19,51 +19,6 @@ import platform.UserNotifications.UNNotificationRequest
 import platform.UserNotifications.UNNotificationSound
 import platform.UserNotifications.UNUserNotificationCenter
 
-/** userInfo key carrying an event permalink; the tap handler deep-links to its detail. */
-const val NOTIFICATION_EVENT_PERMALINK_KEY = "event_permalink"
-
-/**
- * userInfo key: the group that listed the deep-linked event, so its events list can sit
- * under the opened detail and back-back reaches the feed (issue #351). Absent on
- * reminders, which don't know a group — see `DeepLink.Event`.
- *
- * Stored as a decimal string, not a number: userInfo round-trips through `NSDictionary`,
- * where a Kotlin `Long` becomes an `NSNumber` whose Kotlin type on the way back depends
- * on its `objCType`. A string reads back as exactly what was written.
- */
-const val NOTIFICATION_EVENT_GROUP_ID_KEY = "event_group_id"
-
-/** userInfo key (presence = true): the tap handler opens the My Posts feed. */
-const val NOTIFICATION_OPEN_MY_POSTS_KEY = "open_my_posts"
-
-/**
- * userInfo key: the topic a reply notification is about; the tap handler opens that
- * thread over the My Posts feed. Stored as a decimal string for the same reason as
- * [NOTIFICATION_EVENT_GROUP_ID_KEY].
- */
-const val NOTIFICATION_TOPIC_ID_KEY = "topic_id"
-
-/**
- * userInfo key: the conversation a new-message notification is about (issue #375); the tap
- * handler opens the Messages destination. Stored as a decimal string for the same reason
- * as [NOTIFICATION_EVENT_GROUP_ID_KEY].
- */
-const val NOTIFICATION_MESSAGE_THREAD_ID_KEY = "message_thread_id"
-
-/**
- * userInfo key: the specific message that arrived, alongside its conversation — see
- * `DeepLink.Message` for why both travel. Decimal string, same convention.
- */
-const val NOTIFICATION_MESSAGE_ID_KEY = "message_id"
-
-/**
- * userInfo key: the group a group-posts notification is about (issue #510); the tap
- * handler selects that group's feed. Decimal string, same convention as
- * [NOTIFICATION_EVENT_GROUP_ID_KEY] — and a distinct key from it, since that one qualifies
- * an event deep link rather than being the destination itself.
- */
-const val NOTIFICATION_GROUP_ID_KEY = "group_id"
-
 /**
  * Posts the event notifications (reminders and new events) via `UNUserNotificationCenter` — the iOS
  * counterpart of Android's `SyncNotifier` + `ReminderScheduler` in one: on iOS a
@@ -98,7 +53,7 @@ class IosSyncNotifier(
             setTitle(EventNotificationContent.newEventTitle(notification.groupName))
             setBody(EventNotificationContent.newEventText(notification.eventTitle, notification.whenText))
             setSound(UNNotificationSound.defaultSound)
-            setUserInfo(newEventUserInfo(notification))
+            setUserInfo(NotificationPayload.newEvent(notification))
         }
         val identifier = IosNotificationIds.newEvent(notification.eventPermalink)
         val request = UNNotificationRequest.requestWithIdentifier(
@@ -126,7 +81,7 @@ class IosSyncNotifier(
             // Opens the topic itself, over the My Posts feed so back lands there (#351).
             // iOS has no group-summary notification, so unlike Android there is no
             // spans-several-topics case that has to fall back to the bare feed.
-            setUserInfo(replyUserInfo(notification))
+            setUserInfo(NotificationPayload.reply(notification))
             // Coalesces all reply notifications into one Notification Center stack —
             // iOS's own grouping, so no explicit summary notification is needed here
             // (unlike Android's group-summary pattern).
@@ -159,17 +114,17 @@ class IosSyncNotifier(
      * grouping, so no explicit summary notification is needed (unlike Android's).
      */
     fun showNewMessages(batch: List<NewMessageNotification>) {
-        planMessageBanners(batch).forEach { showNewMessage(it) }
+        collapseMessageBatch(batch).forEach { showNewMessage(it) }
     }
 
-    private fun showNewMessage(banner: MessageBanner) {
+    private fun showNewMessage(banner: MessageConversation) {
         val notification = banner.newest
         val rootId = banner.rootId
         val content = UNMutableNotificationContent().apply {
             setTitle(MessageNotificationContent.messageTitle(notification))
             setBody(MessageNotificationContent.messageText(notification, banner.count))
             setSound(UNNotificationSound.defaultSound)
-            setUserInfo(banner.userInfo)
+            setUserInfo(NotificationPayload.message(banner))
             setThreadIdentifier("new-messages")
         }
         val identifier = IosNotificationIds.messageThread(rootId)
@@ -195,7 +150,7 @@ class IosSyncNotifier(
             setTitle(GroupPostsNotificationContent.groupPostsTitle(notification))
             setBody(GroupPostsNotificationContent.groupPostsText(notification))
             setSound(UNNotificationSound.defaultSound)
-            setUserInfo(groupPostsUserInfo(notification))
+            setUserInfo(NotificationPayload.groupPosts(notification))
             setThreadIdentifier("group-posts")
         }
         val identifier = IosNotificationIds.groupPosts(notification.groupId)
@@ -235,7 +190,7 @@ class IosSyncNotifier(
             setTitle(EventNotificationContent.reminderTitle(reminder.kind))
             setBody(reminder.eventTitle)
             setSound(UNNotificationSound.defaultSound)
-            setUserInfo(reminderUserInfo(reminder))
+            setUserInfo(NotificationPayload.reminder(reminder))
         }
         val fireDate = NSDate.dateWithTimeIntervalSince1970(reminder.fireAtEpochMs / 1000.0)
         val components = NSCalendar.currentCalendar.components(
