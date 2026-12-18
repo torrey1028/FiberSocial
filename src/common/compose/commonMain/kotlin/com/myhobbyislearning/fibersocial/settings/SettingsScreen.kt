@@ -1,9 +1,5 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.settings
 
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,17 +12,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.myhobbyislearning.fibersocial.ui.BackScaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,7 +77,6 @@ import com.myhobbyislearning.fibersocial.ui.UserAvatar
  *   Required by App Store guideline 5.1.1(v); see `ravelryAccountDeletionUrl` for why
  *   it's a link out rather than an in-app flow. The dialog in front of it says both.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     user: RavelryUser?,
@@ -120,84 +111,14 @@ fun SettingsScreen(
     // off to an external browser, and guideline 5.1.1(v) explicitly permits (and this
     // being irreversible, invites) a confirmation step in front of that.
     var confirmingDeleteAccount by rememberSaveable { mutableStateOf(false) }
-    // Disabled while the dialog is up (matching NewTopicScreen/FeedbackScreen's
-    // enabled = !sending idiom): a back press otherwise still reaches this screen-level
-    // handler and navigates out of Settings with the dialog left dangling open, instead
-    // of the dialog's own dismiss-on-back consuming it.
-    BackHandler(enabled = !confirmingSignOut && !confirmingDeleteAccount, onBack = onBack)
-    if (confirmingDeleteAccount) {
-        AlertDialog(
-            onDismissRequest = { confirmingDeleteAccount = false },
-            title = { Text("Delete your Ravelry account?") },
-            text = {
-                // Spells out all three surprises before the hand-off: that this deletes
-                // the Ravelry account itself (FiberSocial has no separate account to
-                // delete), that the last step happens on Ravelry's site — including
-                // *where* on that page to look, since Ravelry has no deeper URL to link
-                // to — and that the app signs itself out on the way (see onDeleteAccount's
-                // call site), which would otherwise read as having been logged out at
-                // random by a tap that "only" opened a browser.
-                Text(
-                    "FiberSocial doesn't have its own accounts — you sign in with Ravelry, " +
-                        "so deleting your account means deleting your Ravelry account and " +
-                        "everything in it. This can't be undone.\n\n" +
-                        "We'll open your Ravelry profile settings. Sign in if you're asked " +
-                        "to, then use the \"delete Ravelry account\" link at the bottom of " +
-                        "that page to finish.\n\n" +
-                        "You'll be signed out of FiberSocial here. If you change your mind, " +
-                        "nothing is deleted until you finish on Ravelry — just sign back in.",
-                )
-            },
-            confirmButton = {
-                // Tagged for the same reason as ConfirmSignOut: the row that opened this
-                // dialog stays in the semantics tree behind it, so a text match on
-                // "Delete account" alone would be ambiguous.
-                TextButton(
-                    onClick = {
-                        confirmingDeleteAccount = false
-                        onDeleteAccount()
-                    },
-                    modifier = Modifier.testTag("ConfirmDeleteAccount"),
-                ) { Text("Continue to Ravelry") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmingDeleteAccount = false }) { Text("Cancel") }
-            },
-        )
-    }
-    if (confirmingSignOut) {
-        AlertDialog(
-            onDismissRequest = { confirmingSignOut = false },
-            title = { Text("Sign out of FiberSocial?") },
-            text = { Text("You'll need to log in again to use the app.") },
-            confirmButton = {
-                // Tagged (rather than matched by its "Sign out" text alone) since the row
-                // that opened this dialog shares the same label and stays in the semantics
-                // tree behind the dialog, which would otherwise make the two ambiguous.
-                TextButton(
-                    onClick = {
-                        confirmingSignOut = false
-                        onSignOut()
-                    },
-                    modifier = Modifier.testTag("ConfirmSignOut"),
-                ) { Text("Sign out") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmingSignOut = false }) { Text("Cancel") }
-            },
-        )
-    }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Settings") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
+    // BackScaffold's backEnabled is off while a dialog is up: a back press otherwise would
+    // navigate out of Settings with the dialog left dangling open, instead of the dialog's
+    // own dismiss-on-back consuming it. The dialogs are composed after the scaffold so their
+    // back handling registers later and wins.
+    BackScaffold(
+        title = "Settings",
+        onBack = onBack,
+        backEnabled = !confirmingSignOut && !confirmingDeleteAccount,
     ) { padding ->
         Column(
             modifier = Modifier
@@ -391,6 +312,70 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+
+    if (confirmingDeleteAccount) {
+        AlertDialog(
+            onDismissRequest = { confirmingDeleteAccount = false },
+            title = { Text("Delete your Ravelry account?") },
+            text = {
+                // Spells out all three surprises before the hand-off: that this deletes
+                // the Ravelry account itself (FiberSocial has no separate account to
+                // delete), that the last step happens on Ravelry's site — including
+                // *where* on that page to look, since Ravelry has no deeper URL to link
+                // to — and that the app signs itself out on the way (see onDeleteAccount's
+                // call site), which would otherwise read as having been logged out at
+                // random by a tap that "only" opened a browser.
+                Text(
+                    "FiberSocial doesn't have its own accounts — you sign in with Ravelry, " +
+                        "so deleting your account means deleting your Ravelry account and " +
+                        "everything in it. This can't be undone.\n\n" +
+                        "We'll open your Ravelry profile settings. Sign in if you're asked " +
+                        "to, then use the \"delete Ravelry account\" link at the bottom of " +
+                        "that page to finish.\n\n" +
+                        "You'll be signed out of FiberSocial here. If you change your mind, " +
+                        "nothing is deleted until you finish on Ravelry — just sign back in.",
+                )
+            },
+            confirmButton = {
+                // Tagged for the same reason as ConfirmSignOut: the row that opened this
+                // dialog stays in the semantics tree behind it, so a text match on
+                // "Delete account" alone would be ambiguous.
+                TextButton(
+                    onClick = {
+                        confirmingDeleteAccount = false
+                        onDeleteAccount()
+                    },
+                    modifier = Modifier.testTag("ConfirmDeleteAccount"),
+                ) { Text("Continue to Ravelry") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingDeleteAccount = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (confirmingSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmingSignOut = false },
+            title = { Text("Sign out of FiberSocial?") },
+            text = { Text("You'll need to log in again to use the app.") },
+            confirmButton = {
+                // Tagged (rather than matched by its "Sign out" text alone) since the row
+                // that opened this dialog shares the same label and stays in the semantics
+                // tree behind the dialog, which would otherwise make the two ambiguous.
+                TextButton(
+                    onClick = {
+                        confirmingSignOut = false
+                        onSignOut()
+                    },
+                    modifier = Modifier.testTag("ConfirmSignOut"),
+                ) { Text("Sign out") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingSignOut = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 

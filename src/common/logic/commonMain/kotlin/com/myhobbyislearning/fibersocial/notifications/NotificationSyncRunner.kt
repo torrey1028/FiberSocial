@@ -11,6 +11,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.messages.Message
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
+import com.myhobbyislearning.fibersocial.net.FAN_OUT_CONCURRENCY
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -44,7 +45,7 @@ class NotificationSyncRunner(
     // Background sync fans out one request per group plus one per saved event; a user
     // in many groups would otherwise fire dozens of simultaneous scrapes (rate-limit
     // bait, and N concurrent 401s can race the token refresh).
-    private val scrapeConcurrency = Semaphore(4)
+    private val scrapeConcurrency = Semaphore(FAN_OUT_CONCURRENCY)
 
     /**
      * Runs one sync cycle.

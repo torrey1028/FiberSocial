@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
+import com.myhobbyislearning.fibersocial.net.FAN_OUT_CONCURRENCY
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -92,8 +93,8 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
     // A group page fans out one getTopicDetail request per topic (up to ~25) with no cap,
     // so a single refresh on an image-heavy group could fire two dozen simultaneous
     // requests — rate-limit bait, and a burst of concurrent 401s races the token refresh.
-    // NotificationSyncRunner already caps its own fan-out at 4 for the same reason; mirrored here.
-    private val topicFetchConcurrency = Semaphore(4)
+    // NotificationSyncRunner caps its own fan-out with the same constant.
+    private val topicFetchConcurrency = Semaphore(FAN_OUT_CONCURRENCY)
 
     /** @see RavelryApiClient.getCurrentUser */
     suspend fun getCurrentUser(): RavelryUser = apiClient.getCurrentUser()
@@ -278,9 +279,6 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
             .toMap()
     }
 
-    /** A topic has unread posts when its post count is beyond the user's read marker. */
-    private val Topic.hasUnread: Boolean get() = postsCount > lastRead
-
     /**
      * Fetches one page of [group]'s topics (issue #106 — infinite scroll). The feed only
      * ever pages through whichever single group is currently selected.
@@ -372,7 +370,7 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
         // latest post number (Ravelry's latest_reply field comes back 0 in practice, so
         // the total-count is the reliable upper bound). Guarded so a marker transiently
         // ahead of the count never yields a negative.
-        val unread = (postsCount - lastRead).coerceAtLeast(0)
+        val unread = unreadCount
         val firstUnread = if (unread > 0) lastRead + 1 else null
         return FeedItem(
             id = id,

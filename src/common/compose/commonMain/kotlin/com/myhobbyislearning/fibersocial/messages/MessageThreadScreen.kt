@@ -1,10 +1,7 @@
-// BackHandler is still experimental in Compose Multiplatform; opted in file-wide exactly
-// as TopicDetailScreen does, since this screen has the same "system back must mirror the
-// top-bar arrow" requirement (issue #38).
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.messages
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,13 +19,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,19 +31,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +50,7 @@ import com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp
 import com.myhobbyislearning.fibersocial.feed.relativeTimeSince
 import com.myhobbyislearning.fibersocial.profile.UsernameLink
 import com.myhobbyislearning.fibersocial.ui.UserAvatar
+import com.myhobbyislearning.fibersocial.ui.BackScaffold
 
 /** Label an outbound message is attributed to, in place of the signed-in user's own name. */
 private const val SELF_LABEL = "You"
@@ -136,7 +127,6 @@ private val FAB_MARGIN = 16.dp
  * @param isMuted Whether this thread is muted; drives the menu item's wording once #377
  *   supplies it.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MessageThreadScreen(
     state: OpenThreadState,
@@ -147,8 +137,6 @@ fun MessageThreadScreen(
     onToggleMute: (() -> Unit)? = null,
     isMuted: Boolean = false,
 ) {
-    BackHandler(onBack = onBack)
-
     val thread = state.thread
     // Height of the Reply button in pixels, measured once it is laid out. The Scaffold floats
     // the button over the list and reserves no room for it, so the list pads itself by this
@@ -156,25 +144,12 @@ fun MessageThreadScreen(
     // gets no extra gap.
     var fabHeightPx by remember { mutableIntStateOf(0) }
     val fabClearance = with(LocalDensity.current) { fabHeightPx.toDp() }
-    Scaffold(
+    BackScaffold(
         modifier = modifier.testTag("MessageThreadScreen"),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = thread.subject.takeIf { it.isNotBlank() } ?: "(no subject)",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = { ThreadOverflowMenu(isMuted = isMuted, onToggleMute = onToggleMute) },
-            )
-        },
+        title = thread.subject.takeIf { it.isNotBlank() } ?: "(no subject)",
+        onBack = onBack,
+        singleLineTitle = true,
+        actions = { ThreadOverflowMenu(isMuted = isMuted, onToggleMute = onToggleMute) },
         floatingActionButton = {
             onReply?.let {
                 ExtendedFloatingActionButton(
