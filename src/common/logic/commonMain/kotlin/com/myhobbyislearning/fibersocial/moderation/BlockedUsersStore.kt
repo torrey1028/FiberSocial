@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.moderation
 
+import com.myhobbyislearning.fibersocial.feed.models.sameUsername
 import com.myhobbyislearning.fibersocial.auth.AccountScopedStore
 import com.myhobbyislearning.fibersocial.storage.JsonKeyValueEntry
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
@@ -79,7 +80,7 @@ interface BlockedUsersStore {
  * replies, project comments, messages) goes through this, not its own `any { equals }`.
  */
 fun Set<String>.containsUsername(username: String?): Boolean =
-    username != null && any { it.equals(username, ignoreCase = true) }
+    username != null && any { sameUsername(it, username) }
 
 /**
  * True if [username] is currently blocked, per this store's latest known state. See
@@ -153,7 +154,7 @@ class KeyValueBlockedUsersStore(private val store: KeyValueStore) : BlockedUsers
     }
 
     override suspend fun unblock(username: String) = mutate { current ->
-        current.filterNot { it.equals(username, ignoreCase = true) }.toSet()
+        current.filterNot { sameUsername(it, username) }.toSet()
     }
 
     // Process-wide (not per-instance), mirroring KeyValueMutedTopicsStore.mutate's

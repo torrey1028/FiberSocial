@@ -2,6 +2,8 @@
 
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.LoadMoreEffect
+import com.myhobbyislearning.fibersocial.ui.AuthorRow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.background
@@ -52,7 +54,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,13 +76,10 @@ import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.moderation.BlockUserConfirmDialog
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
-import com.myhobbyislearning.fibersocial.ui.Avatar
-import com.myhobbyislearning.fibersocial.profile.UsernameLink
 import com.myhobbyislearning.fibersocial.ui.DeleteConfirmDialog
 import com.myhobbyislearning.fibersocial.ui.ErrorText
 import com.myhobbyislearning.fibersocial.ui.MessageComposer
 import com.myhobbyislearning.fibersocial.ui.SendingSpinner
-import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.VoteType
 import com.myhobbyislearning.fibersocial.feed.models.hasVoted
 import com.myhobbyislearning.fibersocial.feed.models.voteCount
@@ -330,16 +328,14 @@ fun TopicDetailScreen(
         // Load the next page as the user nears the end of the thread (issue #202). The
         // ViewModel no-ops unless there's actually more to load and none is already in
         // flight, so firing a little early (within a few items) just keeps scrolling smooth.
-        val shouldLoadMore by remember(loaded?.hasMore, loaded?.isLoadingMore) {
-            derivedStateOf {
-                if (loaded == null || !loaded.hasMore || loaded.isLoadingMore) return@derivedStateOf false
-                val total = listState.layoutInfo.totalItemsCount
-                total > 0 && jump.lastVisibleIndex >= total - 3
-            }
-        }
-        LaunchedEffect(shouldLoadMore) {
-            if (shouldLoadMore) onLoadMore()
-        }
+        LoadMoreEffect(
+            listState = listState,
+            hasMore = loaded?.hasMore == true,
+            loading = loaded?.isLoadingMore != false,
+            threshold = 2,
+            onLoadMore = onLoadMore,
+            requireItems = true,
+        )
         // Whether the FAB below is showing its two-way chooser (issue #309 follow-up:
         // "last read" and "newest" are distinct destinations, both potentially useful
         // regardless of read state — a single entry point that expands into a choice keeps
@@ -376,7 +372,13 @@ fun TopicDetailScreen(
                         PostBody(document = remember(topic) { topic.parseSummaryDocument() })
                     }
                     Spacer(Modifier.height(12.dp))
-                    AuthorRow(user = topic.author, timestamp = topic.lastPostAt)
+                    AuthorRow(
+                        avatarUrl = topic.author?.avatarUrl,
+                        username = topic.author?.username,
+                        nameStyle = MaterialTheme.typography.labelMedium,
+                        avatarSize = 32.dp,
+                        timestamp = topic.lastPostAt,
+                    )
                     Spacer(Modifier.height(16.dp))
                     HorizontalDivider()
                     Spacer(Modifier.height(16.dp))
@@ -586,7 +588,13 @@ internal fun ReplyItem(
     Column(modifier = Modifier.padding(vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.weight(1f)) {
-                AuthorRow(user = post.user, timestamp = post.createdAt)
+                AuthorRow(
+                    avatarUrl = post.user?.avatarUrl,
+                    username = post.user?.username,
+                    nameStyle = MaterialTheme.typography.labelMedium,
+                    avatarSize = 32.dp,
+                    timestamp = post.createdAt,
+                )
             }
             if (deleting || saving) {
                 CircularProgressIndicator(modifier = Modifier.size(24.dp))
@@ -804,29 +812,6 @@ private fun VoteButton(emoji: String, count: Int, voted: Boolean, onClick: () ->
         if (count > 0) {
             Spacer(Modifier.width(4.dp))
             Text(text = count.toString(), style = MaterialTheme.typography.labelSmall, color = contentColor)
-        }
-    }
-}
-
-@Composable
-private fun AuthorRow(user: RavelryUser?, timestamp: String?) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Avatar(url = user?.avatarUrl, size = 32.dp)
-        Spacer(Modifier.width(8.dp))
-        Column {
-            val username = user?.username
-            if (username != null) {
-                UsernameLink(username = username, style = MaterialTheme.typography.labelMedium)
-            } else {
-                Text(text = "@unknown", style = MaterialTheme.typography.labelMedium)
-            }
-            if (timestamp != null) {
-                Text(
-                    text = relativeTime(timestamp),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 }

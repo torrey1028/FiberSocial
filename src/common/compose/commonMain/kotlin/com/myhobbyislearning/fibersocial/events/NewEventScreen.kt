@@ -2,6 +2,7 @@
 
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.ui.DiscardDraftDialog
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Box
@@ -374,16 +375,11 @@ fun NewEventScreen(
     }
 
     if (showDiscardConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDiscardConfirm = false },
-            title = { Text("Discard this event?") },
-            text = { Text("You'll lose everything you've entered.") },
-            confirmButton = {
-                TextButton(onClick = { showDiscardConfirm = false; onBack() }) { Text("Discard") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDiscardConfirm = false }) { Text("Keep editing") }
-            },
+        DiscardDraftDialog(
+            title = "Discard this event?",
+            message = "You'll lose everything you've entered.",
+            onDiscard = { showDiscardConfirm = false; onBack() },
+            onKeepEditing = { showDiscardConfirm = false },
         )
     }
 }

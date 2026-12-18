@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feedback
 
+import com.myhobbyislearning.fibersocial.ui.DiscardDraftDialog
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -19,7 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -230,16 +230,11 @@ fun FeedbackScreen(
     }
 
     if (showDiscardConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDiscardConfirm = false },
-            title = { Text("Discard this feedback?") },
-            text = { Text("What you've written will be lost.") },
-            confirmButton = {
-                TextButton(onClick = { showDiscardConfirm = false; onBack() }) { Text("Discard") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDiscardConfirm = false }) { Text("Keep editing") }
-            },
+        DiscardDraftDialog(
+            title = "Discard this feedback?",
+            message = "What you've written will be lost.",
+            onDiscard = { showDiscardConfirm = false; onBack() },
+            onKeepEditing = { showDiscardConfirm = false },
             modifier = Modifier.testTag("FeedbackDiscardConfirm"),
         )
     }

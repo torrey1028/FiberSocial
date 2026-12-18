@@ -146,6 +146,27 @@ class FeedbackViewModelTest {
         }
 
     @Test
+    fun `a send that was in flight during resetSession is dropped`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val engine = MockEngine { _ ->
+                gate.await()
+                respond("", HttpStatusCode.Forbidden, headersOf())
+            }
+            val client = HttpClient(engine) {
+                install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+            }
+            val vm = FeedbackViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
+            vm.send("Hi", "hello", "")
+            assertIs<FeedbackState.Sending>(vm.state.value)
+
+            vm.resetSession()
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertIs<FeedbackState.Idle>(vm.state.value)
+        }
+
+    @Test
     fun `acknowledgeSent resets Sent back to Idle`() = runTest(UnconfinedTestDispatcher()) {
         val vm = FeedbackViewModel(routingApiClient { topicCreateResponseJson() }, this)
         vm.send("Nice", "great app", "")

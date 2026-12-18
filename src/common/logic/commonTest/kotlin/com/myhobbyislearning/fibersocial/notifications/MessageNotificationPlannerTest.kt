@@ -160,6 +160,31 @@ class MessageNotificationPlannerTest {
     }
 
     @Test
+    fun `a senderless message notifies whoever the recipient is`() {
+        // The sender is absent, so direction is UNKNOWN or INBOUND by recipient. Both notify.
+        val toMe = message(11L, from = null)
+        val toSomeoneElse = toMe.copy(id = 12L, recipient = RavelryUser(username = "knitter_gamma"))
+        val plan = MessageNotificationPlanner.plan(
+            knownMessages = seeded(10L),
+            inboxMessages = listOf(toSomeoneElse, toMe),
+            currentUsername = ME,
+            nowMs = NOW_MS,
+        )
+        assertEquals(listOf(11L, 12L), plan.notifications.map { it.messageId })
+    }
+
+    @Test
+    fun `a self-sent message does not notify when the case differs`() {
+        val plan = MessageNotificationPlanner.plan(
+            knownMessages = seeded(10L),
+            inboxMessages = listOf(message(11L, from = ME.uppercase())),
+            currentUsername = ME,
+            nowMs = NOW_MS,
+        )
+        assertTrue(plan.notifications.isEmpty())
+    }
+
+    @Test
     fun `several new messages each notify oldest first`() {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),

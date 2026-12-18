@@ -13,14 +13,18 @@ import androidx.compose.ui.unit.dp
 
 /**
  * A small filled dot marking unread activity — the drawer's unread indicator, shown via
- * `IconWithUnreadDot` on a "Posts" / group row whose posts have unread replies.
+ * `IconWithUnreadDot` on a "Posts" / group row whose posts have unread replies, and the
+ * unread marker on a conversation row in the messages list.
+ *
+ * @param description What the dot announces to a screen reader: "Unread posts" by default,
+ * "Unread messages" on a conversation row.
  */
 @Composable
-internal fun UnreadDot(modifier: Modifier = Modifier) {
+internal fun UnreadDot(modifier: Modifier = Modifier, description: String = "Unread posts") {
     Box(
         modifier = modifier
             .size(9.dp)
             .background(MaterialTheme.colorScheme.primary, CircleShape)
-            .semantics { contentDescription = "Unread posts" },
+            .semantics { contentDescription = description },
     )
 }

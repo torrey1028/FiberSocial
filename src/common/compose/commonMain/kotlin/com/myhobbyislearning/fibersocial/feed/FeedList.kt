@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.ListFooter
+import com.myhobbyislearning.fibersocial.ui.LoadMoreEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -24,15 +25,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +39,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
@@ -88,16 +84,7 @@ internal fun FeedList(
 ) {
     // Fires onLoadMore once the user has scrolled within LOAD_MORE_THRESHOLD items of the
     // bottom, so the next page arrives before they hit the end (issue #106).
-    val shouldLoadMore by remember {
-        derivedStateOf {
-            val layoutInfo = listState.layoutInfo
-            val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            lastVisibleIndex >= layoutInfo.totalItemsCount - 1 - LOAD_MORE_THRESHOLD
-        }
-    }
-    LaunchedEffect(shouldLoadMore, hasMore, loadingMore) {
-        if (shouldLoadMore && hasMore && !loadingMore) onLoadMore()
-    }
+    LoadMoreEffect(listState, hasMore, loadingMore, LOAD_MORE_THRESHOLD, onLoadMore)
 
     // Sticky topics are already sorted first within the flat list (FeedRepository), but
     // partition rather than split at the first non-sticky index so a sticky item is never
@@ -168,7 +155,7 @@ internal fun FeedList(
         }
         if (items.isNotEmpty()) {
             item(key = "feed-footer") {
-                FeedListFooter(loadingMore = loadingMore, hasMore = hasMore)
+                ListFooter(loadingMore = loadingMore, endMessage = if (hasMore) null else "You're all caught up")
             }
         }
     }
@@ -251,25 +238,3 @@ private fun PinnedSectionHeader(
  */
 internal fun disclosureChevronRotation(collapsed: Boolean, layoutDirection: LayoutDirection): Float =
     if (collapsed) 0f else if (layoutDirection == LayoutDirection.Rtl) -90f else 90f
-
-/**
- * Trailing row below the last topic card: a spinner while [loadingMore] fetches the next
- * page, or an "end of feed" message once [hasMore] goes `false` (issue #106).
- */
-@Composable
-private fun FeedListFooter(loadingMore: Boolean, hasMore: Boolean) {
-    Box(
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            loadingMore -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
-            !hasMore -> Text(
-                text = "You're all caught up",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
-}

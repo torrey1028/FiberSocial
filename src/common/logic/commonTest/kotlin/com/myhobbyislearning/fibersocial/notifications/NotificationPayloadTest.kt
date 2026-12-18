@@ -63,6 +63,42 @@ class NotificationPayloadTest {
     }
 
     @Test
+    fun anIdOfZeroStringStaysZero() {
+        val payload = mapOf<Any?, String>(NotificationPayloadKeys.TOPIC_ID to "0")
+        assertEquals(DeepLink.Topic(0), NotificationPayload.toDeepLink(payload))
+    }
+
+    @Test
+    fun aNonNumericIdHasNoDestination() {
+        assertNull(NotificationPayload.toDeepLink(mapOf<Any?, String>(NotificationPayloadKeys.TOPIC_ID to "abc")))
+        assertNull(NotificationPayload.toDeepLink(mapOf<Any?, String>(NotificationPayloadKeys.GROUP_ID to "1.5")))
+    }
+
+    @Test
+    fun aBlankPermalinkStillOpensAnEventLinkAsOnMain() {
+        // Main never filtered blank permalinks, so this stays an Event link with that text.
+        assertEquals(
+            DeepLink.Event("", null),
+            NotificationPayload.toDeepLink(mapOf<Any?, String>(NotificationPayloadKeys.EVENT_PERMALINK to "")),
+        )
+        assertEquals(
+            DeepLink.Event("  ", null),
+            NotificationPayload.toDeepLink(mapOf<Any?, String>(NotificationPayloadKeys.EVENT_PERMALINK to "  ")),
+        )
+    }
+
+    @Test
+    fun aLongValueWhereAStringIsExpectedHasNoDestination() {
+        assertNull(NotificationPayload.toDeepLink(mapOf<Any?, Any?>(NotificationPayloadKeys.GROUP_ID to 3L)))
+        assertNull(NotificationPayload.toDeepLink(mapOf<Any?, Any?>(NotificationPayloadKeys.EVENT_PERMALINK to 3L)))
+    }
+
+    @Test
+    fun theOpenMessagesFlagAloneHasNoDestination() {
+        assertNull(NotificationPayload.toDeepLink(mapOf<Any?, String>(NotificationPayloadKeys.OPEN_MESSAGES to "true")))
+    }
+
+    @Test
     fun keysKeepTheirWireStrings() {
         // Pending notifications posted by an older build still carry these exact strings.
         assertEquals("event_permalink", NotificationPayloadKeys.EVENT_PERMALINK)

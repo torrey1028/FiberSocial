@@ -39,6 +39,8 @@ sealed interface NotificationSyncOutcome {
  * [NotificationSyncRunner], then hand the plan to [apply] (post notifications, arm
  * reminders). Closes the HTTP client at the end.
  *
+ * [storage] is called only after the login check, inside the try.
+ *
  * Cancellation propagates as a [CancellationException] and is never turned into an outcome.
  * [apply] runs after the runner has saved its state, so a crash inside it can drop a
  * notification but never duplicate one.
@@ -47,7 +49,7 @@ suspend fun runNotificationSync(
     tokenStorage: TokenStorage,
     clientId: String,
     clientSecret: String,
-    storage: NotificationSyncStorage,
+    storage: () -> NotificationSyncStorage,
     messagesEnabled: Boolean,
     now: Instant,
     timeZone: TimeZone,
@@ -57,14 +59,17 @@ suspend fun runNotificationSync(
     if (tokenStorage.load() == null) {
         NotificationSyncOutcome.NotLoggedIn
     } else {
+        // Opened here, after the login check and inside the try: a logged out user never
+        // touches the stores, and a store that fails to open is a Failed outcome.
+        val stores = storage()
         val authRepository = ravelryAuthRepository(httpClient, tokenStorage, clientId, clientSecret)
         val runner = NotificationSyncRunner(
             ravelryApiClient(httpClient, tokenStorage, authRepository),
-            KeyValueNotificationStateStore(storage.state),
-            KeyValueNotificationSettingsStore(storage.settings),
-            KeyValueMutedTopicsStore(storage.state),
-            KeyValueSubscribedGroupsStore(storage.state),
-            KeyValueBlockedUsersStore(storage.blockedUsers),
+            KeyValueNotificationStateStore(stores.state),
+            KeyValueNotificationSettingsStore(stores.settings),
+            KeyValueMutedTopicsStore(stores.state),
+            KeyValueSubscribedGroupsStore(stores.state),
+            KeyValueBlockedUsersStore(stores.blockedUsers),
             messagesEnabled = messagesEnabled,
         )
         val plan = runner.sync(now, timeZone)
