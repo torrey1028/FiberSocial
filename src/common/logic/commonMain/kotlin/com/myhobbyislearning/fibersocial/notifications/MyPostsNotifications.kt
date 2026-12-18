@@ -1,11 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.Topic
-import kotlin.time.Duration.Companion.days
 import kotlinx.serialization.Serializable
-
-/** How long a known topic is remembered after it was last seen before being pruned. */
-private val KNOWN_TOPIC_RETENTION = 60.days
 
 /**
  * The last activity a sync observed on one of the user's topics.
@@ -101,9 +97,7 @@ object MyPostsNotificationPlanner {
             }
         }
 
-        val retained = known.filterValues { activity ->
-            nowMs - activity.lastSeenMs < KNOWN_TOPIC_RETENTION.inWholeMilliseconds
-        }
+        val retained = known.pruneByLastSeen(nowMs) { it.lastSeenMs }
         // Every currently-seen topic gets its count and last-seen stamp refreshed; one
         // that stays off the first page for the whole retention window is forgotten and
         // re-seeds silently on return.

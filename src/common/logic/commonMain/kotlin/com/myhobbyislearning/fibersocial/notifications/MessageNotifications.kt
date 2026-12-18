@@ -3,15 +3,7 @@ package com.myhobbyislearning.fibersocial.notifications
 import com.myhobbyislearning.fibersocial.messages.Message
 import com.myhobbyislearning.fibersocial.messages.groupIntoThreads
 import com.myhobbyislearning.fibersocial.messages.messagePreviewText
-import kotlin.time.Duration.Companion.days
 import kotlinx.serialization.Serializable
-
-/**
- * How long the message high-water mark survives without a sync refreshing it. Matches
- * `KNOWN_EVENT_RETENTION` / `KNOWN_TOPIC_RETENTION` (both 60 days) — see [KnownMessages]
- * for what "retention" means for a mark rather than a map.
- */
-private val KNOWN_MESSAGE_RETENTION = 60.days
 
 /**
  * What the previous messages sync had already accounted for.
@@ -41,7 +33,7 @@ private val KNOWN_MESSAGE_RETENTION = 60.days
  * ## What retention means for a mark
  *
  * There is nothing to prune from a single id, so the 60-day window applies to the mark
- * as a whole: a mark not refreshed within [KNOWN_MESSAGE_RETENTION] (the app went unused
+ * as a whole: a mark not refreshed within [KNOWN_RETENTION] (the app went unused
  * for two months) is discarded and the next sync **re-seeds silently**. That is the
  * safe direction — the alternative, trusting a two-month-old mark, would announce every
  * message that arrived in the meantime in one burst. Note this is deliberately the
@@ -176,7 +168,7 @@ object MessageNotificationPlanner {
     }
 
     private fun KnownMessages.isLiveAt(nowMs: Long): Boolean =
-        newestMessageId > 0L && nowMs - lastSeenMs < KNOWN_MESSAGE_RETENTION.inWholeMilliseconds
+        newestMessageId > 0L && nowMs - lastSeenMs < KNOWN_RETENTION.inWholeMilliseconds
 
     /**
      * Message id → the id of the thread it belongs to, over the supplied page only.
