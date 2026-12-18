@@ -88,11 +88,16 @@ fun EventsScreen(
         when (displayState) {
             is EventsState.Loading -> LoadingBox(Modifier.padding(padding))
 
-            is EventsState.Error -> ErrorState(
-                message = "Couldn't load events. Check your connection and try again.",
-                onRetry = onRefresh,
+            is EventsState.Error -> PullToRefreshBox(
+                refreshing = isRefreshing,
+                onRefresh = { isRefreshing = true; onRefresh() },
                 modifier = Modifier.padding(padding),
-            )
+            ) {
+                ErrorState(
+                    message = "Couldn't load events. Check your connection and try again.",
+                    onRetry = { isRefreshing = true; onRefresh() },
+                )
+            }
 
             is EventsState.Loaded -> PullToRefreshBox(
                 refreshing = isRefreshing,

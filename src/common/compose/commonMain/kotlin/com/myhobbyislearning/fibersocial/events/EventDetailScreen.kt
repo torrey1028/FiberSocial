@@ -93,11 +93,16 @@ fun EventDetailScreen(
         when (displayState) {
             is EventDetailState.Loading -> LoadingBox(Modifier.padding(padding))
 
-            is EventDetailState.Error -> ErrorState(
-                message = displayState.message,
-                onRetry = onRefresh,
+            is EventDetailState.Error -> PullToRefreshBox(
+                refreshing = isRefreshing,
+                onRefresh = { isRefreshing = true; onRefresh() },
                 modifier = Modifier.padding(padding),
-            )
+            ) {
+                ErrorState(
+                    message = displayState.message,
+                    onRetry = { isRefreshing = true; onRefresh() },
+                )
+            }
 
             is EventDetailState.Loaded -> PullToRefreshBox(
                 refreshing = isRefreshing,

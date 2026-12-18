@@ -32,6 +32,8 @@ fun LoadingBox(modifier: Modifier = Modifier) {
  * The error state of a screen: [message] in the error color, a "Try again" button that
  * calls [onRetry], and an optional [secondaryAction] below it (for example an
  * "Open on Ravelry" button).
+ *
+ * The column scrolls so a [PullToRefreshBox] around it can engage pull-to-refresh (#330).
  */
 @Composable
 fun ErrorState(
@@ -41,7 +43,7 @@ fun ErrorState(
     secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     Column(
-        modifier = modifier.fillMaxSize().padding(24.dp),
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

@@ -49,4 +49,24 @@ class EventDetailScreenPullToRefreshTest {
 
         assertEquals(1, refreshCount)
     }
+
+    @Test
+    fun `pulling down on the event error state invokes onRefresh`() {
+        var refreshCount = 0
+        compose.setContent {
+            EventDetailScreen(
+                eventPermalink = "stitch-n-bitch",
+                state = EventDetailState.Error("Couldn't load this event. Check your connection and try again."),
+                attendees = null,
+                onBack = {},
+                onToggleAttendance = {},
+                onRefresh = { refreshCount++ },
+            )
+        }
+
+        compose.onNode(hasScrollAction()).performTouchInput { swipeDown() }
+        compose.waitForIdle()
+
+        assertEquals(1, refreshCount)
+    }
 }
