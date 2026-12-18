@@ -48,8 +48,8 @@ interface AppHost {
 
     /**
      * Runs once each time the feed opens for a logged-in user, after the feed starts to load.
-     * Android schedules its periodic `WorkManager` sync at [pollCadence] here. iOS asks for the
-     * notification permission here, because it has no periodic job to start.
+     * Android schedules its periodic `WorkManager` sync at [pollCadence] here. Both platforms
+     * ask for the notification permission here. iOS has no periodic job to start.
      */
     suspend fun onAuthenticated(pollCadence: PollCadence)
 

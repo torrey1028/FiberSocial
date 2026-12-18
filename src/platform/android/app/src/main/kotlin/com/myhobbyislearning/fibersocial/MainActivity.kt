@@ -1,8 +1,6 @@
 package com.myhobbyislearning.fibersocial
 
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,7 +12,9 @@ import com.myhobbyislearning.fibersocial.app.ForegroundActivations
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.feed.FeedAndroidViewModel
 import com.myhobbyislearning.fibersocial.login.AuthAndroidViewModel
+import com.myhobbyislearning.fibersocial.notifications.NotificationPermissionPrompt
 import com.myhobbyislearning.fibersocial.notifications.SyncNotifier
+import com.myhobbyislearning.fibersocial.notifications.launchIfStarted
 import com.myhobbyislearning.fibersocial.notifications.toDeepLink
 
 class MainActivity : ComponentActivity() {
@@ -22,7 +22,17 @@ class MainActivity : ComponentActivity() {
     private val authVm: AuthAndroidViewModel by viewModels()
     private val feedVm: FeedAndroidViewModel by viewModels()
 
-    private val host by lazy { AndroidAppHost(applicationContext, authVm) }
+    private val host by lazy {
+        AndroidAppHost(
+            applicationContext,
+            authVm,
+            NotificationPermissionPrompt(applicationContext) {
+                launchIfStarted(lifecycle) {
+                    notificationPermissionRequest.launch(NotificationPermissionPrompt.PERMISSION)
+                }
+            },
+        )
+    }
 
     private val notificationPermissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -39,7 +49,6 @@ class MainActivity : ComponentActivity() {
         // since it depends on the in-app theme choice, not just device config.
         enableEdgeToEdge()
         SyncNotifier(this).ensureChannels()
-        requestNotificationPermissionIfNeeded()
         // Only a genuinely new launch carries a fresh notification tap: on recreation
         // (rotation, process restore) the retained launch intent would replay a deep
         // link the user already consumed and dismissed.
@@ -65,14 +74,5 @@ class MainActivity : ComponentActivity() {
         // whatever intent originally launched the activity.
         setIntent(intent)
         host.setDeepLink(intent.toDeepLink())
-    }
-
-    private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermissionRequest.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        }
     }
 }
