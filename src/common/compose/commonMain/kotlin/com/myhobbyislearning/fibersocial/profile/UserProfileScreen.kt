@@ -38,6 +38,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.myhobbyislearning.fibersocial.ui.LoadingBox
+import com.myhobbyislearning.fibersocial.ui.ErrorState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -115,27 +117,18 @@ fun UserProfileScreen(
 
     BackScaffold(title = "@$username", onBack = onBack) { padding ->
         when (state) {
-            is UserProfileState.Loading -> Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
-            ) { CircularProgressIndicator() }
+            is UserProfileState.Loading -> LoadingBox(Modifier.padding(padding))
 
-            is UserProfileState.Error -> Column(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = state.message.ifBlank { "Couldn't load the profile." },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                Spacer(Modifier.height(16.dp))
-                TextButton(onClick = onRetry) { Text("Try again") }
-                TextButton(onClick = { uriHandler.openUri("https://www.ravelry.com/people/$username") }) {
-                    Text("Open on Ravelry")
-                }
-            }
+            is UserProfileState.Error -> ErrorState(
+                message = state.message.ifBlank { "Couldn't load the profile." },
+                onRetry = onRetry,
+                modifier = Modifier.padding(padding),
+                secondaryAction = {
+                    TextButton(onClick = { uriHandler.openUri("https://www.ravelry.com/people/$username") }) {
+                        Text("Open on Ravelry")
+                    }
+                },
+            )
 
             is UserProfileState.Loaded -> ProfileContent(
                 state = state,

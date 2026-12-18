@@ -23,7 +23,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
@@ -46,6 +45,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.myhobbyislearning.fibersocial.ui.Avatar
+import com.myhobbyislearning.fibersocial.ui.ErrorState
+import com.myhobbyislearning.fibersocial.ui.LoadingBox
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
 import com.myhobbyislearning.fibersocial.feed.PostBody
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
@@ -90,15 +91,18 @@ fun EventDetailScreen(
 
     BackScaffold(title = "Event", onBack = onBack) { padding ->
         when (displayState) {
-            is EventDetailState.Loading -> Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
-            ) { CircularProgressIndicator() }
+            is EventDetailState.Loading -> LoadingBox(Modifier.padding(padding))
 
-            is EventDetailState.Error -> Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
-            ) { Text(displayState.message, color = MaterialTheme.colorScheme.error) }
+            is EventDetailState.Error -> PullToRefreshBox(
+                refreshing = isRefreshing,
+                onRefresh = { isRefreshing = true; onRefresh() },
+                modifier = Modifier.padding(padding),
+            ) {
+                ErrorState(
+                    message = displayState.message,
+                    onRetry = { isRefreshing = true; onRefresh() },
+                )
+            }
 
             is EventDetailState.Loaded -> PullToRefreshBox(
                 refreshing = isRefreshing,

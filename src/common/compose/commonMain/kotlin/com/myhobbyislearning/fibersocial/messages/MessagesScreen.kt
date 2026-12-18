@@ -32,6 +32,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.myhobbyislearning.fibersocial.ui.EmptyStateColumn
+import com.myhobbyislearning.fibersocial.ui.LoadingBox
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -93,10 +95,7 @@ fun MessagesScreen(
     listState: LazyListState = rememberLazyListState(),
 ) {
     when (state) {
-        MessagesState.Loading -> Box(
-            modifier = modifier.fillMaxSize().testTag("MessagesLoading"),
-            contentAlignment = Alignment.Center,
-        ) { CircularProgressIndicator() }
+        MessagesState.Loading -> LoadingBox(modifier.testTag("MessagesLoading"))
 
         is MessagesState.Error -> PullToRefreshBox(
             refreshing = false,
@@ -315,14 +314,7 @@ private fun UnreadDot(modifier: Modifier = Modifier) {
  */
 @Composable
 internal fun MessagesEmptyState(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .testTag("MessagesEmpty"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
+    EmptyStateColumn(modifier = modifier.testTag("MessagesEmpty")) {
         Text(
             text = "No messages yet",
             style = MaterialTheme.typography.bodyLarge,
@@ -356,14 +348,7 @@ internal fun MessagesErrorState(
     } else {
         "Couldn't load your messages. Check your connection and try again."
     }
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .testTag("MessagesError"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
+    EmptyStateColumn(modifier = modifier.testTag("MessagesError")) {
         Text(
             text = message,
             color = MaterialTheme.colorScheme.error,

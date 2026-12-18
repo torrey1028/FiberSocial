@@ -16,12 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -40,6 +37,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.ui.EmptyStateColumn
+import com.myhobbyislearning.fibersocial.ui.ErrorState
+import com.myhobbyislearning.fibersocial.ui.LoadingBox
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
 import kotlinx.datetime.LocalDateTime
 
@@ -86,18 +86,16 @@ fun EventsScreen(
         },
     ) { padding ->
         when (displayState) {
-            is EventsState.Loading -> Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
-            ) { CircularProgressIndicator() }
+            is EventsState.Loading -> LoadingBox(Modifier.padding(padding))
 
-            is EventsState.Error -> Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
+            is EventsState.Error -> PullToRefreshBox(
+                refreshing = isRefreshing,
+                onRefresh = { isRefreshing = true; onRefresh() },
+                modifier = Modifier.padding(padding),
             ) {
-                Text(
-                    "Couldn't load events. Check your connection and try again.",
-                    color = MaterialTheme.colorScheme.error,
+                ErrorState(
+                    message = "Couldn't load events. Check your connection and try again.",
+                    onRetry = { isRefreshing = true; onRefresh() },
                 )
             }
 
@@ -112,12 +110,7 @@ fun EventsScreen(
                     // the surrounding PullToRefreshBox still has a nested-scrolling child to
                     // engage pull-to-refresh on — a plain non-scrolling Box here left the pull
                     // gesture dead whenever the group has no events yet.
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                    EmptyStateColumn {
                         Text(
                             if (group.id in displayState.failedGroupIds) {
                                 "Couldn't load this group's events. Pull down to try again."

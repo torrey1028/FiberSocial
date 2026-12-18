@@ -26,6 +26,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.myhobbyislearning.fibersocial.ui.LoadingBox
+import com.myhobbyislearning.fibersocial.ui.ErrorState
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -99,15 +101,9 @@ fun GroupPreviewScreen(
             when (state) {
                 is GroupPreviewState.Hidden -> Unit
 
-                is GroupPreviewState.Loading -> Centered { CircularProgressIndicator() }
+                is GroupPreviewState.Loading -> LoadingBox()
 
-                is GroupPreviewState.Error -> Centered {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(state.message, style = MaterialTheme.typography.bodyLarge)
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = onRetry) { Text("Try again") }
-                    }
-                }
+                is GroupPreviewState.Error -> ErrorState(message = state.message, onRetry = onRetry)
 
                 is GroupPreviewState.Loaded -> if (state.items.isEmpty()) {
                     Centered {

@@ -55,6 +55,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.myhobbyislearning.fibersocial.ui.LoadingBox
+import com.myhobbyislearning.fibersocial.ui.ErrorState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -115,25 +117,16 @@ fun ProjectPageScreen(
         onBack = onBack,
     ) { padding ->
         when (state) {
-            is ProjectPageState.Loading -> Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
-            ) { CircularProgressIndicator() }
+            is ProjectPageState.Loading -> LoadingBox(Modifier.padding(padding))
 
-            is ProjectPageState.Error -> Column(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = state.message.ifBlank { "Couldn't load the project." },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                Spacer(Modifier.height(16.dp))
-                TextButton(onClick = onRetry) { Text("Try again") }
-                TextButton(onClick = { uriHandler.openUri(link.webUrl) }) { Text("Open on Ravelry") }
-            }
+            is ProjectPageState.Error -> ErrorState(
+                message = state.message.ifBlank { "Couldn't load the project." },
+                onRetry = onRetry,
+                modifier = Modifier.padding(padding),
+                secondaryAction = {
+                    TextButton(onClick = { uriHandler.openUri(link.webUrl) }) { Text("Open on Ravelry") }
+                },
+            )
 
             // Keyed by link: Back swaps one Loaded page for another with no Loading between,
             // so without it the previous page's scroll, photo and comment draft would carry over.

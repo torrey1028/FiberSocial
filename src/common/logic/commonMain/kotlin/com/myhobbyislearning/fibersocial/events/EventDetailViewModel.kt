@@ -31,7 +31,9 @@ sealed class EventDetailState {
      * Loading failed (including a permalink that no longer resolves to an event page).
      * @property message Human-readable error description.
      */
-    data class Error(val message: String) : EventDetailState()
+    // Not a data class: each failure must be a new value, or an equal Error after Loading
+    // is dropped and the screen never clears its pull spinner (the screens key on state).
+    class Error(val message: String) : EventDetailState()
 }
 
 /**
@@ -116,7 +118,7 @@ class EventDetailViewModel(
                 EventDetailState.Loading
             } catch (e: Exception) {
                 AppLog.error("EventDetailViewModel.load failed", e)
-                EventDetailState.Error(e.message ?: "Couldn't load event")
+                EventDetailState.Error("Couldn't load this event. Check your connection and try again.")
             }
             // A newer load() (another event, or a refresh) owns the state now; landing this
             // older result would show the wrong event while RSVP targets loadedPermalink.
