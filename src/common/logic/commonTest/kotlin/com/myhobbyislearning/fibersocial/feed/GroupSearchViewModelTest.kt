@@ -38,7 +38,7 @@ class GroupSearchViewModelTest {
         onGroupsChanged: suspend () -> Unit = {},
         route: (path: String) -> String,
     ) = GroupSearchViewModel(
-        FeedRepository(routingApiClient(route = route)),
+        FeedRepository(routingApiClient(route = route), messagesEnabled = true),
         scope,
         onGroupsChanged = onGroupsChanged,
     )
@@ -86,7 +86,7 @@ class GroupSearchViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         return GroupSearchViewModel(
-            FeedRepository(RavelryApiClient(httpClient, FakeFeedTokenStorage())),
+            FeedRepository(RavelryApiClient(httpClient, FakeFeedTokenStorage()), messagesEnabled = true),
             scope,
             onGroupsChanged = onGroupsChanged,
         )
@@ -160,6 +160,7 @@ class GroupSearchViewModelTest {
                         pageCount = 2,
                     )
                 },
+                messagesEnabled = true,
             ),
             this,
         )
@@ -305,6 +306,7 @@ class GroupSearchViewModelTest {
                         pageCount = 2,
                     )
                 },
+                messagesEnabled = true,
             ),
             this,
         )
@@ -328,6 +330,7 @@ class GroupSearchViewModelTest {
                     if (page == 2) gate.await()
                     searchJson(groupJson(page.toLong(), "Result", "result-$page"), page = page, pageCount = 2)
                 },
+                messagesEnabled = true,
             ),
             scope,
         )
@@ -533,6 +536,7 @@ class GroupSearchViewModelTest {
                         release.await()
                         searchJson(groupJson(1, "Socks", "socks"))
                     },
+                    messagesEnabled = true,
                 ),
                 this,
             )
@@ -567,7 +571,7 @@ class GroupSearchViewModelTest {
     fun `a session expiry while searching signals the host`() =
         runTest(UnconfinedTestDispatcher()) {
             val vm = GroupSearchViewModel(
-                FeedRepository(sessionExpiredApiClient(FakeFeedTokenStorage())),
+                FeedRepository(sessionExpiredApiClient(FakeFeedTokenStorage()), messagesEnabled = true),
                 this,
             )
             vm.start()

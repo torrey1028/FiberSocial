@@ -160,12 +160,12 @@ class SyncLegIsolationTest {
     /** A healthy first sync, which seeds the saved state. */
     private suspend fun seeded(): Pair<Store, NotificationState> {
         val store = Store()
-        NotificationSyncRunner(client(Site()), store, Settings()).sync(now, zone)
+        NotificationSyncRunner(client(Site()), store, Settings(), messagesEnabled = true).sync(now, zone)
         return store to store.state!!
     }
 
     private suspend fun secondSync(store: Store, site: Site): NotificationSyncPlan =
-        NotificationSyncRunner(client(site), store, Settings()).sync(now, zone)
+        NotificationSyncRunner(client(site), store, Settings(), messagesEnabled = true).sync(now, zone)
 
     @Test
     fun `control - a healthy second sync notifies the reply and fails no leg`() = runTest {
@@ -257,7 +257,7 @@ class SyncLegIsolationTest {
     @Test
     fun `a failed group page during the seeding sync does not announce its events later`() = runTest {
         val store = Store()
-        val first = NotificationSyncRunner(client(Site(groupEventsStatus = HttpStatusCode.ServiceUnavailable)), store, Settings())
+        val first = NotificationSyncRunner(client(Site(groupEventsStatus = HttpStatusCode.ServiceUnavailable)), store, Settings(), messagesEnabled = true)
             .sync(now, zone)
         assertEquals(setOf(SyncLeg.GROUP_EVENTS), first.failedLegs)
         assertTrue(store.state!!.knownEvents.isEmpty())
@@ -271,7 +271,7 @@ class SyncLegIsolationTest {
     fun `a group page that always fails with 403 does not block the seed`() = runTest {
         val store = Store()
         val site = { Site(secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden) }
-        val first = NotificationSyncRunner(client(site()), store, Settings()).sync(now, zone)
+        val first = NotificationSyncRunner(client(site()), store, Settings(), messagesEnabled = true).sync(now, zone)
         assertEquals(setOf("sunday-circle"), store.state!!.knownEvents.keys)
         assertEquals(setOf(2L), store.state!!.unseededEventGroups)
         assertTrue(first.newEventNotifications.isEmpty())
@@ -284,7 +284,7 @@ class SyncLegIsolationTest {
     @Test
     fun `a group that succeeds after the seed is seeded without notifying its old events`() = runTest {
         val store = Store()
-        NotificationSyncRunner(client(Site(secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden)), store, Settings())
+        NotificationSyncRunner(client(Site(secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden)), store, Settings(), messagesEnabled = true)
             .sync(now, zone)
         val healed = secondSync(store, Site(secondGroup = true, secondGroupEvents = listOf("spare-event")))
         assertTrue(healed.newEventNotifications.isEmpty())
@@ -299,7 +299,7 @@ class SyncLegIsolationTest {
     fun `a seed cycle where every group fails records all of them and notifies nothing`() = runTest {
         val store = Store()
         val site = { Site(groupEventsStatus = HttpStatusCode.Forbidden, secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden) }
-        val first = NotificationSyncRunner(client(site()), store, Settings()).sync(now, zone)
+        val first = NotificationSyncRunner(client(site()), store, Settings(), messagesEnabled = true).sync(now, zone)
         assertTrue(first.newEventNotifications.isEmpty())
         assertEquals(setOf(1L, 2L), store.state!!.unseededEventGroups)
         // Both pages work again: they are folded in silently.
@@ -312,7 +312,7 @@ class SyncLegIsolationTest {
     @Test
     fun `an unseeded group that loads during an incomplete memberships cycle notifies its next new event`() = runTest {
         val store = Store()
-        NotificationSyncRunner(client(Site(secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden)), store, Settings())
+        NotificationSyncRunner(client(Site(secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden)), store, Settings(), messagesEnabled = true)
             .sync(now, zone)
         assertEquals(setOf(2L), store.state!!.unseededEventGroups)
         // Group 1 cannot be looked up this cycle, so the list is partial. Group 2 loads.
@@ -327,7 +327,7 @@ class SyncLegIsolationTest {
     @Test
     fun `a group the user has left is dropped from the unseeded set on a complete cycle`() = runTest {
         val store = Store()
-        NotificationSyncRunner(client(Site(secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden)), store, Settings())
+        NotificationSyncRunner(client(Site(secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden)), store, Settings(), messagesEnabled = true)
             .sync(now, zone)
         assertEquals(setOf(2L), store.state!!.unseededEventGroups)
         val left = secondSync(store, Site())
@@ -337,7 +337,7 @@ class SyncLegIsolationTest {
     @Test
     fun `an incomplete memberships list saves no seed that cycle`() = runTest {
         val store = Store()
-        val first = NotificationSyncRunner(client(Site(secondGroup = true, secondGroupLookupFails = true)), store, Settings())
+        val first = NotificationSyncRunner(client(Site(secondGroup = true, secondGroupLookupFails = true)), store, Settings(), messagesEnabled = true)
             .sync(now, zone)
         assertTrue(first.newEventNotifications.isEmpty())
         assertTrue(store.state!!.knownEvents.isEmpty())

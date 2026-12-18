@@ -59,7 +59,7 @@ class FeedScreenModelsTest {
         val stores = mutableMapOf<String, KeyValueStore>()
         return FeedScreenModels(
             apiClient = api,
-            repository = FeedRepository(api),
+            repository = FeedRepository(api, messagesEnabled = true),
             authRepository = AuthRepository(
                 RavelryOAuthClient(HttpClient(MockEngine { respondOk() }), "id", "secret"),
                 tokens,

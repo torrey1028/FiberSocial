@@ -31,7 +31,7 @@ class SessionScopedViewModelsTest {
     @Test
     fun `resetSession hides an open group preview and a user profile`() = runTest(UnconfinedTestDispatcher()) {
         val api = routingApiClient { "{}" }
-        val preview = GroupPreviewViewModel(FeedRepository(api), this)
+        val preview = GroupPreviewViewModel(FeedRepository(api, messagesEnabled = true), this)
         val profile = UserProfileViewModel(api, this)
         preview.open(group)
         profile.open("friend")
@@ -54,7 +54,7 @@ class SessionScopedViewModelsTest {
                     else -> "{}"
                 }
             }
-            val feed = FeedViewModel(FeedRepository(api), this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
+            val feed = FeedViewModel(FeedRepository(api, messagesEnabled = true), this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
             feed.load()
             feed.state.first { it !is FeedState.Loading }
 

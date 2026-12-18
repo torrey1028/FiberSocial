@@ -48,8 +48,12 @@ class MemoryLastViewed : GroupLastViewedStore {
     override suspend fun save(lastViewed: Map<Long, Long>) { map = lastViewed }
 }
 
-class FakeFeedScreenModel(api: RavelryApiClient, scope: CoroutineScope) : FeedScreenModel {
-    private val repository = FeedRepository(api)
+class FakeFeedScreenModel(
+    api: RavelryApiClient,
+    scope: CoroutineScope,
+    messagesEnabled: Boolean = true,
+) : FeedScreenModel {
+    private val repository = FeedRepository(api, messagesEnabled = messagesEnabled)
     override val feed = FeedViewModel(repository, scope, MemoryOrder(), MemoryLastViewed())
     override val groupSearch = GroupSearchViewModel(repository, scope)
     override val groupPreview = GroupPreviewViewModel(repository, scope)
