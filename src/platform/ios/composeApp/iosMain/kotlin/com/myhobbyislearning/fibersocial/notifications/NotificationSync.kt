@@ -41,8 +41,9 @@ import platform.Foundation.dateWithTimeIntervalSinceNow
  *
  * One sync cycle scrapes, plans, persists, then applies the [NotificationSyncPlan] through
  * [IosSyncNotifier]. Triggers:
- * - every foreground activation (registered in AppSetup) — the primary path, since
- *   iOS background refresh is opportunistic;
+ * - foreground activation (registered in AppSetup), at most once per
+ *   [DEFAULT_FOREGROUND_SYNC_INTERVAL] — the primary path, since iOS background
+ *   refresh is opportunistic;
  * - `BGAppRefreshTask` when the OS grants a background slot;
  * - RSVP changes and the debug panel's "Run sync now" (immediate).
  */
@@ -67,6 +68,19 @@ object NotificationSync {
             onFinished(ok)
         }
     }
+
+    /**
+     * Foreground-activation entry: runs a sync only when none succeeded within
+     * [DEFAULT_FOREGROUND_SYNC_INTERVAL]. Skipping starts nothing and cancels nothing.
+     */
+    fun runOnceIfDue() {
+        scope.launch {
+            if (throttle().isDue()) runOnce() else AppLog.d("NotificationSync skipped — synced recently")
+        }
+    }
+
+    private fun throttle() =
+        ForegroundSyncThrottle(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME))
 
     /** Stops the sync in flight and withdraws the background-refresh request. */
     fun cancelAll() {
@@ -103,6 +117,8 @@ object NotificationSync {
             )
             val plan = runner.sync(Clock.System.now(), TimeZone.currentSystemDefault())
             apply(plan)
+            // Only a finished sync starts the throttle window; failures and cancels do not.
+            throttle().recordSuccess()
             true
         } catch (e: CancellationException) {
             throw e
