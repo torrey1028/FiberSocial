@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.app
 
+import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.auth.AuthViewModel
 import com.myhobbyislearning.fibersocial.notifications.IosSessionPlatform
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
@@ -86,7 +87,7 @@ class IosFeedModel private constructor(private val parts: Parts) : FeedScreenMod
         private val apiClient = ravelryApiClient(httpClient, tokenStorage, authRepository)
         val models = FeedScreenModels(
             apiClient = apiClient,
-            repository = FeedRepository(apiClient),
+            repository = FeedRepository(apiClient, messagesEnabled = FeatureFlags.messagesEnabled),
             authRepository = authRepository,
             tokenStorage = tokenStorage,
             scope = scope,

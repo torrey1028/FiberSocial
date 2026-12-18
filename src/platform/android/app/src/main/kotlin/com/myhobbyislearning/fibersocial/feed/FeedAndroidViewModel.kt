@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -44,7 +45,7 @@ class FeedAndroidViewModel private constructor(private val parts: Parts) :
         private val apiClient = ravelryApiClient(httpClient, tokenStorage, authRepository)
         val models = FeedScreenModels(
             apiClient = apiClient,
-            repository = FeedRepository(apiClient),
+            repository = FeedRepository(apiClient, messagesEnabled = FeatureFlags.messagesEnabled),
             authRepository = authRepository,
             tokenStorage = tokenStorage,
             scope = scope,

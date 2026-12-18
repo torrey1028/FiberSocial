@@ -88,7 +88,12 @@ private const val MESSAGES_UNREAD_PROBE_PAGE_SIZE = 1
  *
  * @param apiClient Low-level Ravelry HTTP client.
  */
-class FeedRepository(private val apiClient: RavelryApiClient) {
+class FeedRepository(
+    private val apiClient: RavelryApiClient,
+    // Platform feature flag (FeatureFlags.messagesEnabled): false in release builds, where
+    // Messages is hidden. Then no inbox request is made and the Messages dot never lights.
+    private val messagesEnabled: Boolean = true,
+) {
 
     // A group page fans out one getTopicDetail request per topic (up to ~25) with no cap,
     // so a single refresh on an image-heavy group could fire two dozen simultaneous
@@ -185,7 +190,7 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
      * [getMessagesUnreadOrNone]); the ViewModel's narrow re-probe catches it there.
      */
     suspend fun getMessagesUnread(): Boolean =
-        apiClient
+        messagesEnabled && apiClient
             .getMessages(
                 folder = MessageFolder.INBOX,
                 pageSize = MESSAGES_UNREAD_PROBE_PAGE_SIZE,
