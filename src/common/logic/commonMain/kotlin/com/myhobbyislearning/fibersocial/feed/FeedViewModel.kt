@@ -205,6 +205,41 @@ class FeedViewModel(
         }
     }
 
+    /** The destination a feed shows, or null for a feed with neither a group nor My Posts. */
+    private fun destinationOf(feed: FeedState.Loaded): LastDestination? = when {
+        feed.myPosts -> LastDestination.MyPosts
+        else -> feed.selectedGroup?.let { LastDestination.Group(it.id) }
+    }
+
+    /**
+     * Saves [destination] only while the store still holds [expected]. A switch writes the
+     * feed the user sees when it starts, and the target when it succeeds. If the user
+     * opened Messages in between, the store no longer holds [expected], so the success
+     * must not overwrite Messages (issue #381).
+     */
+    private fun persistLastDestinationIfUnchanged(
+        expected: LastDestination,
+        destination: LastDestination,
+    ) {
+        val store = lastDestinationStore ?: return
+        val generation = sessionGeneration
+        scope.launch {
+            if (generation == sessionGeneration && store.load() == expected) store.save(destination)
+        }
+    }
+
+    /**
+     * Persists the destination for a switch to [target] that starts from [fallback] (issue
+     * #381). The store names the feed the user sees now, never the target, until the
+     * target loads. Returns the destination written. A feed with no destination of its
+     * own writes [target] at once, as before.
+     */
+    private fun persistSwitchStart(fallback: FeedState.Loaded, target: LastDestination): LastDestination {
+        val visible = destinationOf(fallback) ?: target
+        persistLastDestination(visible)
+        return visible
+    }
+
     /**
      * The persisted destination to restore, exactly once per ViewModel (issue #381).
      *
@@ -681,7 +716,10 @@ class FeedViewModel(
 
     /** The feed to show again if the switch that starts now fails. */
     private fun fallbackForSwitch(current: FeedState.Loaded): FeedState.Loaded =
-        if (_state.value is FeedState.Loaded) current else switchFallback ?: current
+        (if (_state.value is FeedState.Loaded) current else switchFallback ?: current)
+            // A load-more the switch interrupts never lands (its snapshot is gone), so the
+            // feed shown again after a failed switch must not keep its spinner.
+            .let { if (it.loadingMore) it.copy(loadingMore = false) else it }
 
     /**
      * Shows [group]'s topics. While the feed is [FeedState.Refreshing] (a fetch is in
@@ -690,17 +728,25 @@ class FeedViewModel(
      * [FeedState.Loading] or [FeedState.Error].
      */
     fun selectGroup(group: Group) {
-        // Persisted BEFORE the not-Loaded no-op below (issue #381): the drawer tap has
-        // already dismissed the Messages overlay at the screen level, so even when the
-        // content switch no-ops (Refreshing/Error underneath), the store must not keep
-        // saying Messages — the user just navigated out of it, and this group is where
-        // the next launch should land.
-        persistLastDestination(LastDestination.Group(group.id))
-        val current = switchableFeed() ?: return
-        // A tap on the group that is already loading keeps the fetch in flight.
-        if (switchJob?.isActive == true && !current.myPosts && current.selectedGroup?.id == group.id) return
-        AppLog.d("FeedViewModel.selectGroup(${group.name})")
+        // The store is written BEFORE every no-op below (issue #381): the drawer tap has
+        // already dismissed the Messages overlay at the screen level, so the store must
+        // not keep saying Messages. With no feed to fall back to (Loading/Error), the
+        // group is where the next launch should land. Otherwise the store names the feed
+        // the user sees; a switch that succeeds then moves it to the group.
+        val target = LastDestination.Group(group.id)
+        val current = switchableFeed()
+        if (current == null) {
+            persistLastDestination(target)
+            return
+        }
         val fallback = fallbackForSwitch(current)
+        // A tap on the group that is already loading keeps the fetch in flight.
+        if (switchJob?.isActive == true && !current.myPosts && current.selectedGroup?.id == group.id) {
+            persistSwitchStart(fallback, target)
+            return
+        }
+        AppLog.d("FeedViewModel.selectGroup(${group.name})")
+        val written = persistSwitchStart(fallback, target)
         switchFallback = fallback
         switchJob?.cancel()
         // Opening a group is what clears its activity dot (issue #350 part 3).
@@ -746,6 +792,7 @@ class FeedViewModel(
             }
             if (generation != sessionGeneration) return@launch
             switchFallback = null
+            if (result !== fallback) persistLastDestinationIfUnchanged(written, target)
             _state.value = result
         }
     }
@@ -759,16 +806,25 @@ class FeedViewModel(
      * Posts is already showing or loading.
      */
     fun selectMyPosts() {
-        // Persisted BEFORE both no-ops below (issue #381): tapping "Posts" while the
-        // Messages overlay covers an already-my-posts feed takes the already-showing
-        // return, and a tap while the feed is Refreshing/Error takes the not-Loaded one —
-        // in both cases the drawer tap already dismissed Messages at the screen level,
-        // so the user still navigated somewhere the next launch should reopen.
-        persistLastDestination(LastDestination.MyPosts)
-        val current = switchableFeed() ?: return
-        if (current.myPosts) return
-        AppLog.d("FeedViewModel.selectMyPosts()")
+        // The store is written BEFORE both no-ops below (issue #381): tapping "Posts" while
+        // the Messages overlay covers an already-my-posts feed takes the already-showing
+        // return, and a tap while the feed is Loading/Error takes the no-feed one — in
+        // both cases the drawer tap already dismissed Messages at the screen level, so the
+        // user still navigated somewhere the next launch should reopen. A switch that
+        // starts names the feed the user sees until My Posts loads.
+        val target = LastDestination.MyPosts
+        val current = switchableFeed()
+        if (current == null) {
+            persistLastDestination(target)
+            return
+        }
         val fallback = fallbackForSwitch(current)
+        if (current.myPosts) {
+            persistSwitchStart(fallback, target)
+            return
+        }
+        AppLog.d("FeedViewModel.selectMyPosts()")
+        val written = persistSwitchStart(fallback, target)
         switchFallback = fallback
         switchJob?.cancel()
         _state.value = FeedState.Refreshing(
@@ -808,6 +864,7 @@ class FeedViewModel(
             }
             if (generation != sessionGeneration) return@launch
             switchFallback = null
+            if (result !== fallback) persistLastDestinationIfUnchanged(written, target)
             _state.value = result
         }
     }

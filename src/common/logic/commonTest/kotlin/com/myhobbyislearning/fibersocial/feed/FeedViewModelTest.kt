@@ -16,6 +16,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -2399,4 +2400,275 @@ class FeedViewModelTest {
         assertTrue(state.myPosts)
         assertNull(state.selectedGroup)
     }
+
+    /** How the Sock Society (forum 43) and My Posts fetches of [switchRepo] behave. */
+    private enum class SwitchTarget { Succeeds, Fails, Expires, Parks }
+
+    /**
+     * Two groups. KAL Hub (forum 42) has two pages; its page 2 waits for [pageTwoGate].
+     * The forum 43 and My Posts fetches follow [target], read at request time.
+     */
+    private fun switchRepo(
+        pageTwoGate: CompletableDeferred<Unit> = CompletableDeferred(Unit),
+        parkGate: CompletableDeferred<Unit> = CompletableDeferred(Unit),
+        target: () -> SwitchTarget,
+    ): FeedRepository {
+        suspend fun switchedPage(): String {
+            when (target()) {
+                SwitchTarget.Succeeds -> {}
+                SwitchTarget.Fails -> error("Simulated network error")
+                SwitchTarget.Expires -> throw SessionExpiredException("expired")
+                SwitchTarget.Parks -> parkGate.await()
+            }
+            return """{"topics":[{"id":300,"title":"Topic 300","forum_id":43}],
+                "paginator":{"page":1,"page_count":1,"results":1}}"""
+        }
+        return FeedRepository(
+            suspendableRoutingApiClient { url ->
+                val path = url.encodedPath
+                when {
+                    path.contains("/current_user") -> CURRENT_USER_JSON
+                    path.contains("memberships") -> """<html><body>
+                        <a href="https://www.ravelry.com/groups/kal-hub">KAL Hub</a>
+                        <a href="https://www.ravelry.com/groups/sock">Sock Society</a>
+                        </body></html>"""
+                    path.contains("/groups/search") -> """{"groups":[
+                        {"id":10,"name":"KAL Hub","permalink":"kal-hub","forum_id":42},
+                        {"id":11,"name":"Sock Society","permalink":"sock","forum_id":43}
+                    ]}"""
+                    path.contains("filtered_topics") -> switchedPage()
+                    path.contains("/forums/43/") -> switchedPage()
+                    path.contains("/forums/42/") ->
+                        if (url.parameters["page"] == "2") {
+                            pageTwoGate.await()
+                            """{"topics":[{"id":101,"title":"Topic 101"}],
+                                "paginator":{"page":2,"page_count":2,"results":2}}"""
+                        } else {
+                            """{"topics":[{"id":100,"title":"Topic 100"}],
+                                "paginator":{"page":1,"page_count":2,"results":2}}"""
+                        }
+                    path.contains("/topics/") -> topicDetailJson(
+                        path.split("/topics/")[1].replace(".json", "").toLong(),
+                    )
+                    else -> error("Unexpected: $path")
+                }
+            },
+        )
+    }
+
+    private val sockSociety = Group(id = 11L, name = "Sock Society", permalink = "sock", forumId = 43L)
+
+    @Test
+    fun `a failed selectGroup leaves the store at the feed the user still sees`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var target = SwitchTarget.Succeeds
+            val destinationStore = FakeLastDestinationStore()
+            val vm = FeedViewModel(
+                switchRepo { target }, this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+                destinationStore,
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            target = SwitchTarget.Fails
+
+            vm.selectGroup(sockSociety)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(10L, assertIs<FeedState.Loaded>(vm.state.value).selectedGroup?.id)
+            assertEquals(LastDestination.Group(10L), destinationStore.stored)
+        }
+
+    @Test
+    fun `a failed selectMyPosts leaves the store at the feed the user still sees`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val destinationStore = FakeLastDestinationStore()
+            val vm = FeedViewModel(
+                switchRepo { SwitchTarget.Fails }, this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+                destinationStore,
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.selectMyPosts()
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(10L, assertIs<FeedState.Loaded>(vm.state.value).selectedGroup?.id)
+            assertEquals(LastDestination.Group(10L), destinationStore.stored)
+        }
+
+    @Test
+    fun `a failed switch from My Posts leaves the store at My Posts`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var target = SwitchTarget.Succeeds
+            val destinationStore = FakeLastDestinationStore()
+            val vm = FeedViewModel(
+                switchRepo { target }, this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+                destinationStore,
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            vm.selectMyPosts()
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(LastDestination.MyPosts, destinationStore.stored)
+            target = SwitchTarget.Fails
+
+            vm.selectGroup(sockSociety)
+            awaitChildren(coroutineContext[Job]!!)
+            assertTrue(assertIs<FeedState.Loaded>(vm.state.value).myPosts)
+            assertEquals(LastDestination.MyPosts, destinationStore.stored)
+        }
+
+    @Test
+    fun `a drawer tap over Messages that then fails does not leave Messages in the store`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var target = SwitchTarget.Succeeds
+            val destinationStore = FakeLastDestinationStore()
+            val vm = FeedViewModel(
+                switchRepo { target }, this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+                destinationStore,
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            // The user opens Messages, then taps a drawer group whose fetch fails.
+            destinationStore.save(LastDestination.Messages)
+            target = SwitchTarget.Fails
+
+            vm.selectGroup(sockSociety)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(LastDestination.Group(10L), destinationStore.stored)
+        }
+
+    @Test
+    fun `a switch that succeeds stores the new destination`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val destinationStore = FakeLastDestinationStore()
+            val vm = FeedViewModel(
+                switchRepo { SwitchTarget.Succeeds }, this, FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(), destinationStore,
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.selectGroup(sockSociety)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(LastDestination.Group(11L), destinationStore.stored)
+            vm.selectMyPosts()
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(LastDestination.MyPosts, destinationStore.stored)
+        }
+
+    @Test
+    fun `a switch that parks keeps the store off the target and off Messages`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val park = CompletableDeferred<Unit>()
+            val destinationStore = FakeLastDestinationStore()
+            val vm = FeedViewModel(
+                switchRepo(parkGate = park) { SwitchTarget.Parks }, this, FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(), destinationStore,
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            destinationStore.save(LastDestination.Messages)
+
+            vm.selectGroup(sockSociety)
+            assertIs<FeedState.Refreshing>(vm.state.value)
+            // Still in flight: the user sees KAL Hub underneath, not Messages.
+            yield()
+            assertEquals(LastDestination.Group(10L), destinationStore.stored)
+            park.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(LastDestination.Group(11L), destinationStore.stored)
+        }
+
+    @Test
+    fun `a switch that succeeds after the user opened Messages leaves Messages in the store`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val park = CompletableDeferred<Unit>()
+            val destinationStore = FakeLastDestinationStore()
+            val vm = FeedViewModel(
+                switchRepo(parkGate = park) { SwitchTarget.Parks }, this, FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(), destinationStore,
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            vm.selectGroup(sockSociety)
+            yield()
+            // The user opens Messages from the drawer while the group still loads.
+            destinationStore.save(LastDestination.Messages)
+
+            park.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(11L, assertIs<FeedState.Loaded>(vm.state.value).selectedGroup?.id)
+            assertEquals(LastDestination.Messages, destinationStore.stored)
+        }
+
+    @Test
+    fun `a session expiry during a switch stores the feed the user sees`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var target = SwitchTarget.Succeeds
+            val destinationStore = FakeLastDestinationStore()
+            val vm = FeedViewModel(
+                switchRepo { target }, this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+                destinationStore,
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            target = SwitchTarget.Expires
+
+            vm.selectGroup(sockSociety)
+            awaitChildren(coroutineContext[Job]!!)
+            vm.sessionExpired.awaitSignal()
+            assertEquals(10L, assertIs<FeedState.Loaded>(vm.state.value).selectedGroup?.id)
+            assertEquals(LastDestination.Group(10L), destinationStore.stored)
+        }
+
+    @Test
+    fun `a switch that finishes after a session reset stores nothing`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val park = CompletableDeferred<Unit>()
+            val destinationStore = FakeLastDestinationStore()
+            val vm = FeedViewModel(
+                switchRepo(parkGate = park) { SwitchTarget.Parks }, this, FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(), destinationStore,
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            vm.selectGroup(sockSociety)
+            vm.resetSession()
+            // The next account's store entry must survive the old switch finishing.
+            destinationStore.save(LastDestination.MyPosts)
+
+            park.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(LastDestination.MyPosts, destinationStore.stored)
+        }
+
+    @Test
+    fun `a failed switch started during loadMore clears loadingMore and loadMore works again`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val pageTwo = CompletableDeferred<Unit>()
+            val vm = FeedViewModel(
+                switchRepo(pageTwoGate = pageTwo) { SwitchTarget.Fails }, this,
+                FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+            )
+            val parentJob = coroutineContext[Job]!!
+            vm.load()
+            awaitChildren(parentJob)
+            vm.loadMore()
+            assertTrue((vm.state.value as FeedState.Loaded).loadingMore)
+            val loadMoreJob = parentJob.children.single()
+
+            vm.selectGroup(sockSociety)
+            awaitChildrenExcept(parentJob, loadMoreJob)
+            val afterFailure = assertIs<FeedState.Loaded>(vm.state.value)
+            assertEquals(10L, afterFailure.selectedGroup?.id)
+            assertFalse(afterFailure.loadingMore)
+
+            // The interrupted page-2 fetch lands on a state that moved on, so it is dropped.
+            pageTwo.complete(Unit)
+            loadMoreJob.join()
+            vm.loadMore()
+            awaitChildren(parentJob)
+            val appended = assertIs<FeedState.Loaded>(vm.state.value)
+            assertEquals(listOf(100L, 101L), appended.items.map { it.id })
+            assertFalse(appended.loadingMore)
+        }
 }
