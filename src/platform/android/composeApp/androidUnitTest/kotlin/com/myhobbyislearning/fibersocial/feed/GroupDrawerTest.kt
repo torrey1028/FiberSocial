@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +20,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +42,13 @@ private fun SemanticsNodeInteraction.topInRoot(): Float = fetchSemanticsNode().p
 // taller; this qualifier makes the test viewport representative of one.
 @Config(qualifiers = "w360dp-h800dp")
 class GroupDrawerTest {
+    // The feature flags follow DebugFlags, which each app seeds at startup; a unit test is a debug build.
+    @Before
+    fun debugBuildOn() = DebugFlags.initDebugBuild(true)
+
+    @After
+    fun debugBuildOff() = DebugFlags.initDebugBuild(false)
+
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()

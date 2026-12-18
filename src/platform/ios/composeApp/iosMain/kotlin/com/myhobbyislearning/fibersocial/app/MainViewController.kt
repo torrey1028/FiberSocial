@@ -7,6 +7,9 @@ import coil3.network.ktor3.KtorNetworkFetcherFactory
 import com.myhobbyislearning.fibersocial.app.deepLink as notificationDeepLink
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
+import com.myhobbyislearning.fibersocial.net.SessionCookieCache
+import com.myhobbyislearning.fibersocial.net.isRavelryHost
+import com.myhobbyislearning.fibersocial.net.mergeCookieHeader
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.notifications.NotificationSync
 import com.myhobbyislearning.fibersocial.notifications.IosSyncNotifier
@@ -15,8 +18,6 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.darwin.Darwin
 import io.ktor.client.plugins.api.createClientPlugin
 import kotlin.experimental.ExperimentalNativeApi
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.StateFlow
 import platform.Foundation.NSBundle
@@ -55,23 +56,11 @@ fun MainViewController(): UIViewController {
  * redirect hop, so the host check applies to every hop like a network interceptor).
  */
 private fun configureImageLoader(tokenStorage: KeyValueTokenStorage) {
-    // Short-lived cache: an image-heavy thread fires dozens of concurrent requests, and
-    // a Keychain read per request is needless repeated IO. The TTL bounds how long a
-    // stale cookie lingers after a re-login (same trade-off as Android's interceptor).
-    var cached: String? = null
-    var cachedAt = TimeSource.Monotonic.markNow() - 1.seconds
+    val cookieCache = SessionCookieCache { tokenStorage.load()?.sessionCookie }
     val cookiePlugin = createClientPlugin("RavelrySessionCookie") {
         onRequest { request, _ ->
-            val host = request.url.host
-            if (host == "ravelry.com" || host.endsWith(".ravelry.com")) {
-                if (cachedAt.elapsedNow() > CACHE_TTL) {
-                    cached = tokenStorage.load()?.sessionCookie
-                    cachedAt = TimeSource.Monotonic.markNow()
-                }
-                cached?.takeIf { it.isNotEmpty() }?.let { cookie ->
-                    val existing = request.headers["Cookie"]
-                    request.headers["Cookie"] = if (existing == null) cookie else "$existing; $cookie"
-                }
+            if (isRavelryHost(request.url.host)) {
+                mergeCookieHeader(request.headers["Cookie"], cookieCache.get())?.let { request.headers["Cookie"] = it }
             }
         }
     }
@@ -87,8 +76,6 @@ private fun configureImageLoader(tokenStorage: KeyValueTokenStorage) {
             .build()
     }
 }
-
-private val CACHE_TTL = 30.seconds
 
 /**
  * The iOS side of the shared app root. The notification delegate owns the deep link (see

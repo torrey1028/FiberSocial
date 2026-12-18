@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,6 +59,13 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h800dp")
 class FeedScreenDestinationNavTest {
+    // The feature flags follow DebugFlags, which each app seeds at startup; a unit test is a debug build.
+    @Before
+    fun debugBuildOn() = DebugFlags.initDebugBuild(true)
+
+    @After
+    fun debugBuildOff() = DebugFlags.initDebugBuild(false)
+
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()

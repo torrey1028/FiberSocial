@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.profile
 
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -11,6 +12,8 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
 import com.myhobbyislearning.fibersocial.projects.ProjectPhoto
 import com.myhobbyislearning.fibersocial.projects.ProjectSummary
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +24,13 @@ import kotlin.test.assertEquals
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class UserProfileScreenTest {
+    // The feature flags follow DebugFlags, which each app seeds at startup; a unit test is a debug build.
+    @Before
+    fun debugBuildOn() = DebugFlags.initDebugBuild(true)
+
+    @After
+    fun debugBuildOff() = DebugFlags.initDebugBuild(false)
+
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
