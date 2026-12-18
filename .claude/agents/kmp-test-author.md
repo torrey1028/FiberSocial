@@ -35,7 +35,7 @@ What each script does:
 
 | Script | Runs (cd's into `src/platform/android/`) |
 |---|---|
-| `platform/android/test.sh` | `./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest` (Robolectric) |
+| `platform/android/test.sh` | `./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest` (Robolectric), then the Python coverage gate for `composeApp` and `app` |
 | `common/test.sh` | `./gradlew :common:jvmCoverageReport :common:testDebugUnitTest`, then the Python coverage gate |
 
 Targeted, from `src/platform/android/`:
@@ -49,12 +49,14 @@ The JVM report task depends on `jvmTest`, so the coverage script re-runs those t
 
 ## The coverage gate
 
-ONE gated Jacoco report (JVM):
+Three gated Jacoco reports (labels in `COVERAGE_FLOORS_BY_LABEL`):
 
-- JVM: `src/common/logic/build/reports/jacoco/jvmCoverageReport/report.xml`
-- The Android unit tests run the same commonTest suite and are not coverage-gated.
+- `JVM` (`:common`): `src/common/logic/build/reports/jacoco/jvmCoverageReport/report.xml`
+- `composeApp`: `src/common/compose/build/reports/jacoco/debugUnitTestCoverageReport/report.xml`
+- `app`: `src/platform/android/app/build/reports/jacoco/debugUnitTestCoverageReport/report.xml`. Its BRANCH metric is floor-only (`FLOOR_ONLY_METRICS`, 45 %).
+- The `:common` Android unit tests run the same commonTest suite and are not coverage-gated.
 
-`common/test.sh` invokes the same script CI uses (from the repo root):
+`common/test.sh` and `platform/android/test.sh` invoke the same script CI uses (from the repo root):
 
 ```bash
 python3 scripts/compare_coverage.py <LABEL> <report.xml> [baseline.xml]

@@ -8,9 +8,10 @@ import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
 import org.gradle.testing.jacoco.tasks.JacocoReport
 
 /**
- * An ungated Jacoco report of the debug unit tests of an Android module: `debugUnitTestCoverageReport`
- * writes HTML and XML to `build/reports/jacoco/debugUnitTestCoverageReport/`. Nothing reads it
- * as a gate (only :common has a gate); CI uploads it and prints the totals.
+ * A Jacoco report of the debug unit tests of an Android module: `debugUnitTestCoverageReport`
+ * writes HTML and XML to `build/reports/jacoco/debugUnitTestCoverageReport/`. The coverage
+ * gates read it: `:composeApp` and `:app` (`android-build.yml`) are checked by
+ * `scripts/compare_coverage.py`, like `:common`. CI also uploads it and prints the totals.
  *
  * Apply after the Android plugin. Source directories come from `gradle/source-roots.properties`:
  * every root of the module that is not a test root and not an iOS root.
@@ -47,7 +48,7 @@ class AndroidCoverageReportConventionPlugin : Plugin<Project> {
                 .values.toList()
             tasks.register<JacocoReport>("debugUnitTestCoverageReport") {
                 group = "verification"
-                description = "Jacoco report (HTML and XML, no gate) of the debug unit tests."
+                description = "Jacoco report (HTML and XML) of the debug unit tests."
                 dependsOn("testDebugUnitTest")
                 executionData.setFrom(layout.buildDirectory.file("jacoco/testDebugUnitTest.exec"))
                 sourceDirectories.setFrom(sourceDirs)

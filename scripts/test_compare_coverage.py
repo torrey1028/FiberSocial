@@ -20,7 +20,7 @@ def report(instr, branch):
 
 
 class CompareCoverageTest(unittest.TestCase):
-    def run_script(self, current, baseline=None):
+    def run_script(self, current, baseline=None, label="JVM"):
         with tempfile.TemporaryDirectory() as d:
             paths = []
             for name, xml in (("cur.xml", current), ("base.xml", baseline)):
@@ -30,7 +30,7 @@ class CompareCoverageTest(unittest.TestCase):
                         f.write(xml)
                     paths.append(path)
             r = subprocess.run(
-                [sys.executable, "-I", SCRIPT, "T", *paths], capture_output=True, text=True
+                [sys.executable, "-I", SCRIPT, label, *paths], capture_output=True, text=True
             )
             return r.returncode, r.stdout
 
@@ -76,6 +76,55 @@ class CompareCoverageTest(unittest.TestCase):
     def test_corrupt_report_is_exit_2(self):
         rc, _ = self.run_script("not xml")
         self.assertEqual(rc, 2)
+
+    def test_unknown_label_is_exit_2(self):
+        rc, _ = self.run_script(self.GOOD, label="nope")
+        self.assertEqual(rc, 2)
+
+    def test_compose_app_floor(self):
+        # 87.2 % / 70.9 % (measured): passes. 85.9 % instruction: below its 86 % floor.
+        ok = report((872, 128), (709, 291))
+        self.assertEqual(self.run_script(ok, label="composeApp")[0], 0)
+        rc, out = self.run_script(report((859, 141), (709, 291)), label="composeApp")
+        self.assertEqual(rc, 1)
+        self.assertIn("BELOW FLOOR", out)
+
+    def test_app_floor(self):
+        # 70.1 % / 50.8 % (measured): passes. 44 % branch: below its 45 % floor.
+        ok = report((701, 299), (508, 492))
+        self.assertEqual(self.run_script(ok, label="app")[0], 0)
+        rc, out = self.run_script(report((701, 299), (440, 560)), label="app")
+        self.assertEqual(rc, 1)
+        self.assertIn("BELOW FLOOR", out)
+
+    def test_app_ratchet_drop_fails_below_85_percent(self):
+        # Under 85 % only the 0.1 point rounding tolerance applies.
+        base = report((701, 299), (508, 492))
+        rc, out = self.run_script(report((698, 302), (508, 492)), base, label="app")
+        self.assertEqual(rc, 1)
+        self.assertIn("REGRESSION", out)
+        self.assertEqual(self.run_script(report((720, 280), (520, 480)), base, label="app")[0], 0)
+
+    def test_app_branch_is_floor_only(self):
+        # One covered branch lost: ratcheted it would fail, but BRANCH is floor-only for app.
+        base = report((701, 299), (508, 492))
+        rc, out = self.run_script(report((701, 299), (500, 500)), base, label="app")
+        self.assertEqual(rc, 0)
+        self.assertIn("floor only", out)
+        # The floor still applies to a floor-only metric.
+        rc, out = self.run_script(report((701, 299), (440, 560)), base, label="app")
+        self.assertEqual(rc, 1)
+        self.assertIn("BELOW FLOOR", out)
+        # INSTRUCTION is still ratcheted for app.
+        rc, out = self.run_script(report((698, 302), (508, 492)), base, label="app")
+        self.assertEqual(rc, 1)
+        self.assertIn("REGRESSION", out)
+
+    def test_compose_app_branch_is_ratcheted(self):
+        base = report((872, 128), (709, 291))
+        rc, out = self.run_script(report((872, 128), (700, 300)), base, label="composeApp")
+        self.assertEqual(rc, 1)
+        self.assertIn("REGRESSION", out)
 
 
 if __name__ == "__main__":

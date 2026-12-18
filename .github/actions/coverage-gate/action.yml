@@ -22,6 +22,10 @@ inputs:
   report-artifact:
     description: Name of the uploaded HTML report artifact.
     required: true
+  baseline-workflow:
+    description: Workflow file whose latest successful main run holds the baseline artifact.
+    required: false
+    default: tests.yml
 runs:
   using: composite
   steps:
@@ -35,11 +39,12 @@ runs:
         GH_TOKEN: ${{ github.token }}
         REPO: ${{ github.repository }}
         ARTIFACT: ${{ inputs.baseline-artifact }}
+        WORKFLOW: ${{ inputs.baseline-workflow }}
         DEST: ${{ runner.temp }}/coverage-baseline-${{ inputs.baseline-artifact }}
       run: |
         latest=""
         for attempt in 1 2 3; do
-          if latest=$(timeout 120 gh run list --repo "$REPO" --branch main --workflow tests.yml \
+          if latest=$(timeout 120 gh run list --repo "$REPO" --branch main --event push --workflow "$WORKFLOW" \
               --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty'); then
             break
           fi
@@ -47,7 +52,7 @@ runs:
           [ "$attempt" -lt 3 ] && sleep 5
         done
         if [ -z "$latest" ]; then
-          echo "::warning::No successful main run of tests.yml found (or the run list failed). Only the absolute coverage floor is checked."
+          echo "::warning::No successful main run of $WORKFLOW found (or the run list failed). Only the absolute coverage floor is checked."
           exit 0
         fi
         for attempt in 1 2 3; do

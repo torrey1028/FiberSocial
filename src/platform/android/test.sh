@@ -1,4 +1,77 @@
 #!/bin/bash
 set -e
-cd "$(dirname "$0")"
+ANDROID_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$ANDROID_DIR/../../.." && pwd)"
+REPO="torrey1028/FiberSocial"
+cd "$ANDROID_DIR"
+
+# Runs the unit tests, then the Jacoco reports, then the same coverage gate CI runs
+# (.github/workflows/android-build.yml): a floor and a ratchet against the baseline
+# of the latest successful main run, for :composeApp and :app.
 ./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest
+./gradlew --continue :composeApp:debugUnitTestCoverageReport :app:debugUnitTestCoverageReport \
+    -x :composeApp:testDebugUnitTest -x :app:testDebugUnitTest
+
+# The gate cannot run without python3. Fail here: exiting 0 would pass it unchecked.
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "ERROR: python3 not found — the coverage gate cannot run." >&2
+    exit 1
+fi
+
+# Baseline: the artifacts of the latest successful main run of android-build.yml,
+# cached per run ID. Skipped when gh is missing, offline or has no artifact yet;
+# the absolute floor is still checked then.
+BASELINE_DIR="$ANDROID_DIR/build/coverage-baseline"
+LATEST=""
+if command -v gh >/dev/null 2>&1; then
+    LATEST=$(gh run list --repo "$REPO" --branch main --event push --workflow android-build.yml --status success \
+        --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null || true)
+    if [ -n "$LATEST" ] && [ "$(cat "$BASELINE_DIR/run-id" 2>/dev/null)" != "$LATEST" ]; then
+        rm -rf "$BASELINE_DIR"
+        mkdir -p "$BASELINE_DIR"
+        gh run download "$LATEST" --repo "$REPO" --name composeapp-coverage-baseline \
+            --dir "$BASELINE_DIR/composeApp" 2>/dev/null || true
+        gh run download "$LATEST" --repo "$REPO" --name app-coverage-baseline \
+            --dir "$BASELINE_DIR/app" 2>/dev/null || true
+        echo "$LATEST" > "$BASELINE_DIR/run-id"
+    fi
+fi
+
+# Same comparison script CI runs, so the metrics, floors and tolerance cannot drift.
+COMPARE="$REPO_ROOT/scripts/compare_coverage.py"
+REGRESSED=0
+SCRIPT_ERROR=0
+run_compare() {
+    local label="$1" report="$2" baseline=""
+    [ -f "$BASELINE_DIR/$label/report.xml" ] && baseline="$BASELINE_DIR/$label/report.xml"
+    if [ -z "$baseline" ]; then
+        echo "WARNING: no $label coverage baseline available. Only the absolute floor is checked." >&2
+    fi
+    local rc=0
+    if [ ! -f "$report" ]; then
+        echo "ERROR: expected coverage report not found: $report" >&2
+        SCRIPT_ERROR=1
+        return
+    fi
+    python3 "$COMPARE" "$label" "$report" $baseline || rc=$?
+    if [ "$rc" -eq 1 ]; then
+        REGRESSED=1
+    elif [ "$rc" -ne 0 ]; then
+        SCRIPT_ERROR=1
+    fi
+}
+echo ""
+echo "Coverage (composeApp and app modules):"
+run_compare composeApp "$REPO_ROOT/src/common/compose/build/reports/jacoco/debugUnitTestCoverageReport/report.xml"
+run_compare app "$ANDROID_DIR/app/build/reports/jacoco/debugUnitTestCoverageReport/report.xml"
+
+if [ "$SCRIPT_ERROR" -ne 0 ]; then
+    echo ""
+    echo "Coverage comparison could not run (see ERROR above) — this is NOT a coverage regression." >&2
+    exit 1
+fi
+if [ "$REGRESSED" -ne 0 ]; then
+    echo ""
+    echo "Coverage regressed vs the main baseline, or fell below the absolute floor — CI will fail this too." >&2
+    exit 1
+fi

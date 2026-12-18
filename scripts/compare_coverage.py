@@ -8,9 +8,10 @@ so the metrics and tolerance cannot drift between them.
 Usage: compare_coverage.py LABEL REPORT_XML [BASELINE_XML]
 
 Prints INSTRUCTION/BRANCH percentages and always checks each metric against
-an absolute floor (COVERAGE_FLOORS), with or without a baseline. With a
-baseline, it also marks each metric OK/REGRESSION. Below HIGH_COVERAGE_THRESHOLD, only a 0.1% rounding
-tolerance is allowed. Once baseline coverage is above that threshold,
+an absolute floor (COVERAGE_FLOORS_BY_LABEL), with or without a baseline.
+With a baseline, it also marks each metric OK/REGRESSION, except a metric
+listed in FLOOR_ONLY_METRICS: that one is checked against its floor only.
+Below HIGH_COVERAGE_THRESHOLD, only a 0.1% rounding tolerance is allowed. Once baseline coverage is above that threshold,
 PRs may regress it by up to (but not including) 1 point — past that
 threshold we're into diminishing returns on squeezing out more coverage,
 so a small regression there isn't worth blocking a PR over. On regression
@@ -38,10 +39,29 @@ HIGH_COVERAGE_THRESHOLD = 0.85
 HIGH_COVERAGE_REGRESSION_ALLOWANCE = 0.01  # < 1 point regression allowed above the threshold
 MAX_DIFF_ROWS = 25
 
-# Absolute floors, checked on every run. Set about 1.8 points below the main
-# values measured on 2026-12-15 (INSTRUCTION 93.8 %, BRANCH 86.9 %) so normal
-# churn passes, but a slide of several merges does not.
-COVERAGE_FLOORS = {"INSTRUCTION": 0.92, "BRANCH": 0.85}
+# Absolute floors per report label, checked on every run. A new label needs an
+# entry here: an unknown label is an error (exit 2), never a silent pass.
+# JVM (:common): about 1.8 points below the main values measured on 2026-12-15
+# (INSTRUCTION 93.8 %, BRANCH 86.9 %) so normal churn passes, but a slide of
+# several merges does not.
+# composeApp and app (TST-F4, WP15): the main values measured on 2026-12-17,
+# minus 0.5 points, rounded down to a whole point.
+#   composeApp: INSTRUCTION 87.2 %, BRANCH 70.9 %
+#   app:        INSTRUCTION 70.1 %, BRANCH 50.8 % (126 branches: one branch is 0.8 points)
+# The app BRANCH floor is 45 %, lower than measured minus 0.5: the metric is
+# floor-only (see FLOOR_ONLY_METRICS), so the floor is its only guard.
+COVERAGE_FLOORS_BY_LABEL = {
+    "JVM": {"INSTRUCTION": 0.92, "BRANCH": 0.85},
+    "composeApp": {"INSTRUCTION": 0.86, "BRANCH": 0.70},
+    "app": {"INSTRUCTION": 0.69, "BRANCH": 0.45},
+}
+
+# Metrics that skip the baseline ratchet and are checked against the floor only.
+# :app has only 126 branches, so the 0.1 point ratchet would fail a PR that adds
+# one `if` or deletes one covered branch. Keep this list short.
+FLOOR_ONLY_METRICS = {
+    "app": {"BRANCH"},
+}
 
 # kotlinx.serialization's encoder-side codegen. Under Kotlin 2.0 this lived in the
 # generated $$serializer class, already excluded from the report at the jacoco-config
@@ -135,11 +155,14 @@ def print_regression_detail(report, baseline):
 
 def check_floors(label, current):
     """Print each metric against its absolute floor; return the metrics below it."""
+    floors = COVERAGE_FLOORS_BY_LABEL.get(label)
+    if floors is None:
+        raise ValueError(f"no coverage floors for label {label!r}; add it to COVERAGE_FLOORS_BY_LABEL")
     below = []
     for t in METRICS:
         cov, mis = current.get(t, (0, 0))
         pct = cov / (cov + mis) if cov + mis else 0
-        floor = COVERAGE_FLOORS[t]
+        floor = floors[t]
         ok = pct >= floor
         print(f"{label} {t}: {pct:.3%} ({cov}/{cov + mis})  floor {floor:.1%}  {'OK' if ok else 'BELOW FLOOR'}")
         if not ok:
@@ -163,6 +186,9 @@ def main():
     base = total_counts(baseline)
     failed = []
     for t in METRICS:
+        if t in FLOOR_ONLY_METRICS.get(label, ()):
+            print(f"{label} {t}: floor only, no ratchet")
+            continue
         b_cov, b_mis = base.get(t, (0, 0))
         c_cov, c_mis = current.get(t, (0, 0))
         b = b_cov / (b_cov + b_mis) if b_cov + b_mis else 0

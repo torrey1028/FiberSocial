@@ -26,7 +26,7 @@ notification, then tail the log once.
 
 | Script | Runs | Working dir it cd's into |
 |---|---|---|
-| `platform/android/test.sh` | `./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest` (Robolectric) | `src/platform/android/` |
+| `platform/android/test.sh` | `./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest` (Robolectric), then the Python coverage gate for `composeApp` and `app` | `src/platform/android/` |
 | `common/test.sh` | `./gradlew :common:jvmCoverageReport :common:testDebugUnitTest` then the Python coverage gate (JVM report only) | `src/platform/android/` |
 
 `src/test.sh` just chains both (via `./`, so it hits the permission trap — use the
@@ -44,12 +44,15 @@ scripts re-runs those tests and additionally emits Jacoco XML.
 
 ## The coverage gate
 
-ONE gated Jacoco report, the JVM one:
-`src/common/logic/build/reports/jacoco/jvmCoverageReport/report.xml`. The Android unit
-tests run the same `commonTest` suite (`:common` has no Robolectric dependency), so
-they run in CI and in `common/test.sh` but have no coverage gate or baseline.
+Three gated Jacoco reports, one label each in `COVERAGE_FLOORS_BY_LABEL`:
 
-`common/test.sh` invokes the same script CI uses:
+- `JVM` (`:common`): `src/common/logic/build/reports/jacoco/jvmCoverageReport/report.xml`. Run by `common/test.sh` and `tests.yml`.
+- `composeApp`: `src/common/compose/build/reports/jacoco/debugUnitTestCoverageReport/report.xml`. Run by `platform/android/test.sh` and `android-build.yml`.
+- `app`: `src/platform/android/app/build/reports/jacoco/debugUnitTestCoverageReport/report.xml`. Same runners. Its BRANCH metric is floor-only (`FLOOR_ONLY_METRICS`, floor 45 %): no ratchet, because the module has about 126 branches.
+
+The Android unit tests of `:common` run the same `commonTest` suite (`:common` has no Robolectric dependency), so they run in CI but have no coverage gate or baseline.
+
+`common/test.sh` and `platform/android/test.sh` invoke the same script CI uses:
 
 ```bash
 # from repo root
@@ -61,14 +64,16 @@ python3 scripts/compare_coverage.py <LABEL> <report.xml> [baseline.xml]
 - Threshold `HIGH_COVERAGE_THRESHOLD = 0.85`: **below** it only a `0.001` rounding
   tolerance is allowed; **at/above** it a PR may regress by up to (not including)
   `0.01` (1 point).
-- **Absolute floor** (`COVERAGE_FLOORS`: INSTRUCTION 92.0 %, BRANCH 85.0 %), checked on
+- **Absolute floor** (`COVERAGE_FLOORS_BY_LABEL`; `JVM`: INSTRUCTION 92.0 %, BRANCH 85.0 %), checked on
   every run, with or without a baseline, so the 1-point allowance cannot erode coverage
   one merge at a time. Raise it when coverage rises; never lower it to pass an ordinary change.
   One exception: a Kotlin, Jacoco or AGP bump that shifts the aggregate may lower a floor, with the reason stated in the PR.
 - **Baseline = the artifact from the latest *successful* `main` run of `tests.yml`**
   (downloaded via `gh`), NOT current main's source. `common/test.sh` fetches it into
   `src/common/logic/build/coverage-baseline/`; if `gh` is offline/unauthenticated it runs
-  with no baseline (floor check only, plus a warning).
+  with no baseline (floor check only, plus a warning). The lookup uses `--event push`, so a
+  fork PR from a branch named `main` cannot become the baseline. The `composeApp` and `app`
+  baselines come the same way from `android-build.yml`.
 - CI does the same and emits `::warning::` when a successful main run has no baseline artifact.
 - **Pass/fail is decided on the report-wide AGGREGATE** `INSTRUCTION`/`BRANCH` ratio
   (total covered ÷ total, per metric) vs the baseline, within `allowed_drop`. The
