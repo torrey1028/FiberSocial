@@ -51,16 +51,6 @@
             column="13"/>
     </issue>
     <issue
-        id="MissingPermission"
-        message="Call requires permission which may be rejected by user: code should explicitly check to see if permission is available (with `checkPermission`) or explicitly handle a potential `SecurityException`"
-        errorLine1="        NotificationManagerCompat.from(context).notify(eventPermalink, id, notification)"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
-            line="457"
-            column="9"/>
-    </issue>
-    <issue
         id="ModifierParameter"
         message="Modifier parameter should be the first optional parameter"
         errorLine1="    modifier: Modifier = Modifier,"
@@ -143,82 +133,12 @@
     <issue
         id="UseKtx"
         message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="            data = Uri.parse(&quot;fibersocial://message/${notification.threadRootId}&quot;)"
-        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
-            line="373"
-            column="20"/>
-    </issue>
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="            data = Uri.parse(&quot;fibersocial://my-posts&quot;)"
-        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
-            line="390"
-            column="20"/>
-    </issue>
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="            data = Uri.parse(&quot;fibersocial://topic/$topicId&quot;)"
-        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
-            line="408"
-            column="20"/>
-    </issue>
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="            data = Uri.parse(&quot;fibersocial://event/$eventPermalink&quot;)"
-        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
-            line="437"
-            column="20"/>
-    </issue>
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
         errorLine1="        newTopicImage.attach { readImageForUpload(getApplication(), Uri.parse(uri)) }"
         errorLine2="                                                                    ~~~~~~~~~~~~~~">
         <location
             file="src/main/kotlin/com/myhobbyislearning/fibersocial/feed/FeedAndroidViewModel.kt"
             line="151"
             column="69"/>
-    </issue>
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="        replyImage.attach { readImageForUpload(getApplication(), Uri.parse(uri)) }"
-        errorLine2="                                                                 ~~~~~~~~~~~~~~">
-        <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/feed/FeedAndroidViewModel.kt"
-            line="155"
-            column="66"/>
-    </issue>
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="        feedbackImage.attach { readImageForUpload(getApplication(), Uri.parse(uri)) }"
-        errorLine2="                                                                    ~~~~~~~~~~~~~~">
-        <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/feed/FeedAndroidViewModel.kt"
-            line="159"
-            column="69"/>
-    </issue>
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="            data = Uri.parse("
-        errorLine2="                   ^">
-        <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/ReminderScheduler.kt"
-            line="63"
-            column="20"/>
     </issue>
 
 </issues>

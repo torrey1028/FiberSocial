@@ -2,6 +2,7 @@
 
 package com.myhobbyislearning.fibersocial.ui
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -18,6 +19,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.myhobbyislearning.fibersocial.debug.DebugLog
 import com.myhobbyislearning.fibersocial.debug.describeUrlForLog
 
+// Ravelry's pages (sign-in form, profile editor) are script-driven, so this WebView needs JavaScript.
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 actual fun PlatformWebView(
     url: String,
