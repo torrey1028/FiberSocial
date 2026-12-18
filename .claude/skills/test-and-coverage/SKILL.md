@@ -63,7 +63,8 @@ python3 scripts/compare_coverage.py <LABEL> <report.xml> [baseline.xml]
   are excluded (kotlinx.serialization K2 encoder codegen — dead for deserialize-only DTOs).
 - Threshold `HIGH_COVERAGE_THRESHOLD = 0.85`: **below** it only a `0.001` rounding
   tolerance is allowed; **at/above** it a PR may regress by up to (not including)
-  `0.01` (1 point).
+  `0.01` (1 point). Labels `composeApp` and `app` instead get a fixed 0.5 point tolerance at every
+  level (`RATCHET_TOLERANCE_BY_LABEL`), because identical code measures about 0.3 points apart run to run.
 - **Absolute floor** (`COVERAGE_FLOORS_BY_LABEL`; `JVM`: INSTRUCTION 92.0 %, BRANCH 85.0 %), checked on
   every run, with or without a baseline, so the 1-point allowance cannot erode coverage
   one merge at a time. Raise it when coverage rises; never lower it to pass an ordinary change.

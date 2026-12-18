@@ -180,6 +180,9 @@ class FeedScreenDestinationNavTest {
     }
 
     private fun openTopic() {
+        // After Back the feed list is briefly in the tree but not yet in the merged tree the
+        // click uses, so wait for the row to be clickable instead of assuming it is.
+        compose.awaitText("Topic 100")
         compose.onNodeWithText("Topic 100").performClick()
         assertPushed()
     }

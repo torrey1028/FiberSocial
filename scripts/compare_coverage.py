@@ -12,7 +12,8 @@ an absolute floor (COVERAGE_FLOORS_BY_LABEL), with or without a baseline.
 With a baseline, it also marks each metric OK/REGRESSION, except a metric
 listed in FLOOR_ONLY_METRICS: that one is checked against its floor only.
 Below HIGH_COVERAGE_THRESHOLD, only a 0.1% rounding tolerance is allowed. Once baseline coverage is above that threshold,
-PRs may regress it by up to (but not including) 1 point — past that
+PRs may regress it by up to (but not including) 1 point. A label in RATCHET_TOLERANCE_BY_LABEL
+replaces both rules with one fixed tolerance at every level (a drop up to and including it passes) — past that
 threshold we're into diminishing returns on squeezing out more coverage,
 so a small regression there isn't worth blocking a PR over. On regression
 it also prints exactly what to fix: how many more units must be covered
@@ -56,6 +57,17 @@ COVERAGE_FLOORS_BY_LABEL = {
     "app": {"INSTRUCTION": 0.69, "BRANCH": 0.45},
 }
 
+# Per-label ratchet tolerance, as a fraction. It replaces the 0.1 point / 1 point rule
+# above for that label, at every coverage level: a drop up to and including it passes.
+# :composeApp and :app report different coverage for identical code from run to run
+# (about 0.3 points: 12 of 4291 branches on composeApp, 23 of 2733 instructions on app),
+# so the 0.1 point rule fails unrelated PRs. 0.5 points is above that noise and still
+# catches the loss of 20 or more branches. Floors are unchanged. JVM keeps the default rule.
+RATCHET_TOLERANCE_BY_LABEL = {
+    "composeApp": 0.005,
+    "app": 0.005,
+}
+
 # Metrics that skip the baseline ratchet and are checked against the floor only.
 # :app has only 126 branches, so the 0.1 point ratchet would fail a PR that adds
 # one `if` or deletes one covered branch. Keep this list short.
@@ -77,7 +89,9 @@ def is_excluded_method(name):
     return any(name.startswith(p) for p in EXCLUDED_METHOD_PREFIXES)
 
 
-def allowed_drop(baseline):
+def allowed_drop(baseline, label=None):
+    if label in RATCHET_TOLERANCE_BY_LABEL:
+        return RATCHET_TOLERANCE_BY_LABEL[label]
     if baseline > HIGH_COVERAGE_THRESHOLD:
         return HIGH_COVERAGE_REGRESSION_ALLOWANCE
     return ROUNDING_TOLERANCE
@@ -193,8 +207,9 @@ def main():
         c_cov, c_mis = current.get(t, (0, 0))
         b = b_cov / (b_cov + b_mis) if b_cov + b_mis else 0
         c = c_cov / (c_cov + c_mis) if c_cov + c_mis else 0
-        drop = allowed_drop(b)
-        ok = c > b - drop if b > HIGH_COVERAGE_THRESHOLD else c >= b - drop
+        drop = allowed_drop(b, label)
+        strict = label not in RATCHET_TOLERANCE_BY_LABEL and b > HIGH_COVERAGE_THRESHOLD
+        ok = c > b - drop if strict else c >= b - drop
         print(
             f"{label} {t}: {c:.3%} ({c_cov}/{c_cov + c_mis}) vs baseline "
             f"{b:.3%} ({b_cov}/{b_cov + b_mis})  {'OK' if ok else 'REGRESSION'}"

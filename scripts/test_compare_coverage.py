@@ -98,9 +98,9 @@ class CompareCoverageTest(unittest.TestCase):
         self.assertIn("BELOW FLOOR", out)
 
     def test_app_ratchet_drop_fails_below_85_percent(self):
-        # Under 85 % only the 0.1 point rounding tolerance applies.
+        # app tolerates 0.5 points (run-to-run noise); a 0.6 point drop fails.
         base = report((701, 299), (508, 492))
-        rc, out = self.run_script(report((698, 302), (508, 492)), base, label="app")
+        rc, out = self.run_script(report((695, 305), (508, 492)), base, label="app")
         self.assertEqual(rc, 1)
         self.assertIn("REGRESSION", out)
         self.assertEqual(self.run_script(report((720, 280), (520, 480)), base, label="app")[0], 0)
@@ -116,7 +116,7 @@ class CompareCoverageTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("BELOW FLOOR", out)
         # INSTRUCTION is still ratcheted for app.
-        rc, out = self.run_script(report((698, 302), (508, 492)), base, label="app")
+        rc, out = self.run_script(report((695, 305), (508, 492)), base, label="app")
         self.assertEqual(rc, 1)
         self.assertIn("REGRESSION", out)
 
@@ -125,6 +125,49 @@ class CompareCoverageTest(unittest.TestCase):
         rc, out = self.run_script(report((872, 128), (700, 300)), base, label="composeApp")
         self.assertEqual(rc, 1)
         self.assertIn("REGRESSION", out)
+
+    def test_app_tolerates_04_point_drop(self):
+        base = report((701, 299), (508, 492))
+        rc, out = self.run_script(report((697, 303), (508, 492)), base, label="app")
+        self.assertEqual(rc, 0, out)
+
+    def test_compose_app_tolerates_04_point_drop(self):
+        base = report((872, 128), (709, 291))
+        # 0.4 point drop on both metrics, above and below 85 %.
+        rc, out = self.run_script(report((868, 132), (705, 295)), base, label="composeApp")
+        self.assertEqual(rc, 0, out)
+
+    def test_compose_app_fails_06_point_drop(self):
+        base = report((872, 128), (709, 291))
+        rc, out = self.run_script(report((872, 128), (703, 297)), base, label="composeApp")
+        self.assertEqual(rc, 1)
+        self.assertIn("REGRESSION", out)
+        rc, out = self.run_script(report((866, 134), (709, 291)), base, label="composeApp")
+        self.assertEqual(rc, 1)
+        self.assertIn("REGRESSION", out)
+
+    def test_tolerance_does_not_lift_the_floor(self):
+        # 0.4 point drop passes the ratchet but lands below the 70 % branch floor.
+        base = report((872, 128), (702, 298))
+        rc, out = self.run_script(report((872, 128), (698, 302)), base, label="composeApp")
+        self.assertEqual(rc, 1)
+        self.assertIn("BELOW FLOOR", out)
+
+    def test_jvm_keeps_default_tolerance(self):
+        # JVM is not in RATCHET_TOLERANCE_BY_LABEL: above 85 % it allows under 1 point.
+        rc, _ = self.run_script(report((930, 70), (869, 131)), self.GOOD)
+        self.assertEqual(rc, 0)
+        rc, out = self.run_script(report((925, 75), (869, 131)), self.GOOD)
+        self.assertEqual(rc, 1)
+        self.assertIn("REGRESSION", out)
+
+    def test_allowed_drop_default_rule(self):
+        sys.path.insert(0, os.path.dirname(SCRIPT))
+        import compare_coverage as cc
+        self.assertEqual(cc.allowed_drop(0.7, "JVM"), 0.001)
+        self.assertEqual(cc.allowed_drop(0.9, "JVM"), 0.01)
+        self.assertEqual(cc.allowed_drop(0.7, "composeApp"), 0.005)
+        self.assertEqual(cc.allowed_drop(0.9, "app"), 0.005)
 
 
 if __name__ == "__main__":
