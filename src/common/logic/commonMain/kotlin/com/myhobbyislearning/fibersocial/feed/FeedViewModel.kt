@@ -634,27 +634,12 @@ class FeedViewModel(
         val current = _state.value as? FeedState.Loaded ?: return
         if (current.items.none { it.id == topicId }) return
         if (!_drawerUnread.value.yourPostsHasUnread || !current.myPosts) return
-        val generation = sessionGeneration
-        val expiryToken = sessionExpirySignal.token()
-        scope.launch {
-            try {
-                val unread = repository.getYourPostsUnread()
-                if (generation != sessionGeneration) return@launch
-                _drawerUnread.value = _drawerUnread.value.copy(yourPostsHasUnread = unread)
-                AppLog.d(
-                    "your-posts dot after reading -> " +
-                        "${_drawerUnread.value.yourPostsHasUnread}",
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SessionExpiredException) {
-                if (generation != sessionGeneration) return@launch
-                AppLog.d("your-posts dot refresh session expired")
-                sessionExpirySignal.signal(expiryToken)
-            } catch (e: Exception) {
-                AppLog.error("your-posts dot refresh failed", e)
-            }
-        }
+        reprobeDot(
+            label = "your-posts",
+            probe = { repository.getYourPostsUnread() },
+            read = { it.yourPostsHasUnread },
+            write = { dots, unread -> dots.copy(yourPostsHasUnread = unread) },
+        )
     }
 
     /**
@@ -689,25 +674,42 @@ class FeedViewModel(
      */
     fun refreshMessagesUnreadAfterReading() {
         if (!_drawerUnread.value.messagesHaveUnread) return
+        reprobeDot(
+            label = "messages",
+            probe = { repository.getMessagesUnread() },
+            read = { it.messagesHaveUnread },
+            write = { dots, unread -> dots.copy(messagesHaveUnread = unread) },
+        )
+    }
+
+    /**
+     * Re-runs one drawer dot's probe and writes the answer into [_drawerUnread]. Shared by
+     * [refreshDrawerUnreadAfterReading] and [refreshMessagesUnreadAfterReading]; the gates
+     * stay with the callers. [label] prefixes the log lines. An answer or a session expiry
+     * from before an account reset is dropped. A failure keeps the dot as it is.
+     */
+    private fun reprobeDot(
+        label: String,
+        probe: suspend () -> Boolean,
+        read: (DrawerUnread) -> Boolean,
+        write: (DrawerUnread, Boolean) -> DrawerUnread,
+    ) {
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
         scope.launch {
             try {
-                val unread = repository.getMessagesUnread()
+                val unread = probe()
                 if (generation != sessionGeneration) return@launch
-                _drawerUnread.value = _drawerUnread.value.copy(messagesHaveUnread = unread)
-                AppLog.d(
-                    "messages dot after reading -> " +
-                        "${_drawerUnread.value.messagesHaveUnread}",
-                )
+                _drawerUnread.value = write(_drawerUnread.value, unread)
+                AppLog.d("$label dot after reading -> ${read(_drawerUnread.value)}")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
-                AppLog.d("messages dot refresh session expired")
+                AppLog.d("$label dot refresh session expired")
                 sessionExpirySignal.signal(expiryToken)
             } catch (e: Exception) {
-                AppLog.error("messages dot refresh failed", e)
+                AppLog.error("$label dot refresh failed", e)
             }
         }
     }
@@ -745,45 +747,19 @@ class FeedViewModel(
         // not keep saying Messages. With no feed to fall back to (Loading/Error), the
         // group is where the next launch should land. Otherwise the store names the feed
         // the user sees; a switch that succeeds then moves it to the group.
-        val target = LastDestination.Group(group.id)
-        val current = switchableFeed()
-        if (current == null) {
-            persistLastDestination(target)
-            return
-        }
-        val fallback = fallbackForSwitch(current)
-        // A tap on the group that is already loading keeps the fetch in flight.
-        if (switchJob?.isActive == true && !current.myPosts && current.selectedGroup?.id == group.id) {
-            persistSwitchStart(fallback, target)
-            return
-        }
-        AppLog.d("FeedViewModel.selectGroup(${group.name})")
-        val written = persistSwitchStart(fallback, target)
-        switchFallback = fallback
-        switchJob?.cancel()
-        // Opening a group is what clears its activity dot (issue #350 part 3).
-        markGroupViewed(group)
-        // Switch to the new group immediately (issue #214): show it selected in the chrome
-        // with a blank, loading content area rather than leaving the old group's topics
-        // under a spinner. Set synchronously (before launching the fetch) so the chrome —
-        // which reads title/drawer selection from stale — updates on this same frame; the
-        // empty items make the content show a spinner until the fetch lands.
-        _state.value = FeedState.Refreshing(
-            current.copy(
-                selectedGroup = group,
-                myPosts = false,
-                items = emptyList(),
-                hasMore = false,
-                loadingMore = false,
-                nextPage = 2,
-            ),
-        )
-        val generation = sessionGeneration
-        val expiryToken = sessionExpirySignal.token()
-        switchJob = scope.launch {
-            val result = try {
-                val page = repository.getFeedItemsPage(group, page = 1)
-                AppLog.d("selectGroup loaded ${page.items.size} items")
+        switchFeed(
+            name = "selectGroup",
+            startLog = "FeedViewModel.selectGroup(${group.name})",
+            target = LastDestination.Group(group.id),
+            // A tap on the group that is already loading keeps the fetch in flight.
+            alreadyShowing = {
+                switchJob?.isActive == true && !it.myPosts && it.selectedGroup?.id == group.id
+            },
+            // Opening a group is what clears its activity dot (issue #350 part 3).
+            onSwitching = { markGroupViewed(group) },
+            blank = { it.copy(selectedGroup = group, myPosts = false) },
+            fetch = { repository.getFeedItemsPage(group, page = 1) },
+            loaded = { current, page ->
                 FeedState.Loaded(
                     user = current.user,
                     groups = current.groups,
@@ -791,22 +767,8 @@ class FeedViewModel(
                     items = page.items,
                     hasMore = page.hasMore,
                 )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SessionExpiredException) {
-                if (generation != sessionGeneration) return@launch
-                AppLog.d("selectGroup session expired")
-                sessionExpirySignal.signal(expiryToken)
-                fallback
-            } catch (e: Exception) {
-                AppLog.error("selectGroup error", e)
-                fallback
-            }
-            if (generation != sessionGeneration) return@launch
-            switchFallback = null
-            if (result !== fallback) persistLastDestinationIfUnchanged(written, target)
-            _state.value = result
-        }
+            },
+        )
     }
 
     /**
@@ -824,25 +786,77 @@ class FeedViewModel(
         // both cases the drawer tap already dismissed Messages at the screen level, so the
         // user still navigated somewhere the next launch should reopen. A switch that
         // starts names the feed the user sees until My Posts loads.
-        val target = LastDestination.MyPosts
+        switchFeed(
+            name = "selectMyPosts",
+            startLog = "FeedViewModel.selectMyPosts()",
+            target = LastDestination.MyPosts,
+            alreadyShowing = { it.myPosts },
+            onSwitching = {},
+            blank = { it.copy(selectedGroup = null, myPosts = true) },
+            fetch = { current -> repository.getMyPostsPage(current.groups, page = 1) },
+            loaded = { current, page ->
+                FeedState.Loaded(
+                    user = current.user,
+                    groups = current.groups,
+                    selectedGroup = null,
+                    myPosts = true,
+                    items = page.items,
+                    hasMore = page.hasMore,
+                )
+            },
+        )
+    }
+
+    /**
+     * The switch [selectGroup] and [selectMyPosts] share. Writes the store, then switches
+     * the chrome to the new selection at once with a blank, loading content area and
+     * fetches the first page.
+     *
+     * The store is written BEFORE every no-op (issue #381): the drawer tap has already
+     * dismissed the Messages overlay at the screen level, so the store must not keep saying
+     * Messages. With no feed to fall back to (Loading/Error), [target] is where the next
+     * launch should land. When the feed is [alreadyShowing] the target, the store names the
+     * feed the user sees. A switch that starts names the feed the user sees until the
+     * target loads, and a switch that succeeds then moves it to [target].
+     *
+     * @param name Prefix of the log lines.
+     * @param startLog Log line for a switch that starts.
+     * @param alreadyShowing True when the stale feed already is, or is loading, the target.
+     * @param onSwitching Runs once the switch is going ahead and the old fetch is cancelled.
+     * @param blank The blank copy of the stale feed that shows the new selection while loading.
+     * @param fetch Loads the first page. Gets the stale feed.
+     * @param loaded The loaded feed for the fetched page. Gets the stale feed.
+     */
+    private fun switchFeed(
+        name: String,
+        startLog: String,
+        target: LastDestination,
+        alreadyShowing: (FeedState.Loaded) -> Boolean,
+        onSwitching: () -> Unit,
+        blank: (FeedState.Loaded) -> FeedState.Loaded,
+        fetch: suspend (FeedState.Loaded) -> FeedItemsPage,
+        loaded: (FeedState.Loaded, FeedItemsPage) -> FeedState.Loaded,
+    ) {
         val current = switchableFeed()
         if (current == null) {
             persistLastDestination(target)
             return
         }
         val fallback = fallbackForSwitch(current)
-        if (current.myPosts) {
+        if (alreadyShowing(current)) {
             persistSwitchStart(fallback, target)
             return
         }
-        AppLog.d("FeedViewModel.selectMyPosts()")
+        AppLog.d(startLog)
         val written = persistSwitchStart(fallback, target)
         switchFallback = fallback
         switchJob?.cancel()
+        onSwitching()
+        // Set synchronously (before launching the fetch) so the chrome, which reads
+        // title/drawer selection from stale, updates on this same frame (issue #214). The
+        // empty items make the content show a spinner until the fetch lands.
         _state.value = FeedState.Refreshing(
-            current.copy(
-                selectedGroup = null,
-                myPosts = true,
+            blank(current).copy(
                 items = emptyList(),
                 hasMore = false,
                 loadingMore = false,
@@ -853,25 +867,18 @@ class FeedViewModel(
         val expiryToken = sessionExpirySignal.token()
         switchJob = scope.launch {
             val result = try {
-                val page = repository.getMyPostsPage(current.groups, page = 1)
-                AppLog.d("selectMyPosts loaded ${page.items.size} items")
-                FeedState.Loaded(
-                    user = current.user,
-                    groups = current.groups,
-                    selectedGroup = null,
-                    myPosts = true,
-                    items = page.items,
-                    hasMore = page.hasMore,
-                )
+                val page = fetch(current)
+                AppLog.d("$name loaded ${page.items.size} items")
+                loaded(current, page)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
-                AppLog.d("selectMyPosts session expired")
+                AppLog.d("$name session expired")
                 sessionExpirySignal.signal(expiryToken)
                 fallback
             } catch (e: Exception) {
-                AppLog.error("selectMyPosts error", e)
+                AppLog.error("$name error", e)
                 fallback
             }
             if (generation != sessionGeneration) return@launch
