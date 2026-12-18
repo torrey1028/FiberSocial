@@ -34,6 +34,8 @@ import kotlinx.coroutines.launch
  * Android wraps it in an `AndroidViewModel` and iOS in `IosFeedModel`. A platform supplies
  * only what differs: the [scope], how to read a picked image ([readImage]), the OS part of a
  * session reset ([sessionPlatform]) and what to do when an RSVP changes ([onAttendanceChanged]).
+ * The [scope] must be main-confined (single-threaded): `FeedViewModel`'s last-destination
+ * writes depend on launch order.
  *
  * Every view model is listed once in [sessionViewModels], with its expiry flow. The session
  * expiry merge and [resetSession] both read that list, so a view

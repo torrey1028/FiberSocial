@@ -2647,10 +2647,14 @@ class FeedViewModelTest {
             private set
         var gateReads = false
         val readGate = CompletableDeferred<Unit>()
+        val readStarted = CompletableDeferred<Unit>()
 
         override suspend fun load(): LastDestination? {
             val value = stored
-            if (gateReads) readGate.await()
+            if (gateReads) {
+                readStarted.complete(Unit)
+                readGate.await()
+            }
             return value
         }
 
@@ -2674,7 +2678,7 @@ class FeedViewModelTest {
 
             // The switch lands and its success check starts reading the store.
             park.complete(Unit)
-            yield()
+            destinationStore.readStarted.await()
             vm.resetSession()
             destinationStore.readGate.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
