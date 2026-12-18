@@ -112,4 +112,55 @@ class EventsStateRetryTest {
         compose.onNodeWithText("Stitch n Bitch").assertIsDisplayed()
         compose.onNode(spinner).assertExists()
     }
+
+    @Test
+    fun `A fast failing retry clears the refresh spinner on the events list`() {
+        var state by mutableStateOf<EventsState>(EventsState.Loaded(events = emptyList()))
+        compose.setContent {
+            EventsScreen(
+                state = state,
+                group = group,
+                onBack = {},
+                onEventClick = {},
+                onRefresh = { state = EventsState.Loading; state = EventsState.Error("boom") },
+            )
+        }
+        compose.runOnIdle { state = EventsState.Error("boom") }
+        compose.onNodeWithText("Try again").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Try again").assertIsDisplayed()
+        compose.onNode(spinner).assertDoesNotExist()
+    }
+
+    @Test
+    fun `A fast failing retry clears the refresh spinner on the event detail`() {
+        val message = "Couldn't load this event. Check your connection and try again."
+        val loaded = EventDetailState.Loaded(
+            detail = EventDetail(
+                title = "Stitch n Bitch",
+                eventType = null,
+                startsAt = null,
+                whenText = "July 10, 2026 @ 5:30 PM",
+                venue = null,
+                descriptionHtml = "",
+                discussions = emptyList(),
+            ),
+        )
+        var state by mutableStateOf<EventDetailState>(loaded)
+        compose.setContent {
+            EventDetailScreen(
+                eventPermalink = "stitch-n-bitch",
+                state = state,
+                attendees = emptyList(),
+                onBack = {},
+                onToggleAttendance = {},
+                onRefresh = { state = EventDetailState.Loading; state = EventDetailState.Error(message) },
+            )
+        }
+        compose.runOnIdle { state = EventDetailState.Error(message) }
+        compose.onNodeWithText("Try again").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Try again").assertIsDisplayed()
+        compose.onNode(spinner).assertDoesNotExist()
+    }
 }

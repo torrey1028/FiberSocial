@@ -44,7 +44,9 @@ sealed class EventsState {
      * Loading failed.
      * @property message Human-readable error description.
      */
-    data class Error(val message: String) : EventsState()
+    // Not a data class: each failure must be a new value, or an equal Error after Loading
+    // is dropped and the screen never clears its pull spinner (the screens key on state).
+    class Error(val message: String) : EventsState()
 }
 
 /**
