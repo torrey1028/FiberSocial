@@ -180,11 +180,7 @@ object NotificationSync {
             val effective = cadence
                 ?: KeyValueNotificationSettingsStore(NsUserDefaultsKeyValueStore(NOTIFICATION_SETTINGS_STORE_NAME))
                     .load().effectivePollCadence
-            val hours = when (effective) {
-                PollCadence.HOURLY -> 1
-                PollCadence.A_FEW_TIMES_A_DAY -> 6
-                PollCadence.ONCE_A_DAY -> 24
-            }
+            val hours = effective.pollIntervalHours()
             val request = BGAppRefreshTaskRequest(identifier = REFRESH_TASK_IDENTIFIER).apply {
                 earliestBeginDate = NSDate.dateWithTimeIntervalSinceNow(hours * 3600.0)
             }

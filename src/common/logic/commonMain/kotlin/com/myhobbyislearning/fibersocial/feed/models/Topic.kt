@@ -53,4 +53,13 @@ data class Topic(
     val summary: String? = null,
     @SerialName("summary_html") val summaryHtml: String? = null,
     @SerialName("last_read") val lastRead: Int = 0,
-)
+) {
+    /**
+     * Posts numbered `(lastRead, postsCount]`, so the posts the user has not read. Never
+     * negative: a read marker transiently ahead of the count gives 0.
+     */
+    val unreadCount: Int get() = (postsCount - lastRead).coerceAtLeast(0)
+
+    /** Whether any post lies beyond the user's read marker. True exactly when [unreadCount] > 0. */
+    val hasUnread: Boolean get() = postsCount > lastRead
+}

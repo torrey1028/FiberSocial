@@ -158,4 +158,11 @@ class PollCadenceLabelTest {
         assertEquals("A few times a day", pollCadenceLabel(PollCadence.A_FEW_TIMES_A_DAY))
         assertEquals("Once a day", pollCadenceLabel(PollCadence.ONCE_A_DAY))
     }
+
+    @Test
+    fun `poll cadence maps to interval hours`() {
+        assertEquals(1, PollCadence.HOURLY.pollIntervalHours())
+        assertEquals(6, PollCadence.A_FEW_TIMES_A_DAY.pollIntervalHours())
+        assertEquals(24, PollCadence.ONCE_A_DAY.pollIntervalHours())
+    }
 }

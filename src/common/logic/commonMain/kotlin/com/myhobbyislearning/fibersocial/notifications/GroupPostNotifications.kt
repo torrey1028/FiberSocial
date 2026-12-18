@@ -4,12 +4,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
-import kotlin.time.Duration.Companion.days
 import kotlinx.serialization.Serializable
-
-/** How long a subscribed group's mark survives without a sync refreshing it. Matches
- *  `KNOWN_EVENT_RETENTION` / `KNOWN_TOPIC_RETENTION` / `KNOWN_MESSAGE_RETENTION`. */
-private val KNOWN_GROUP_RETENTION = 60.days
 
 /**
  * How far down a subscribed group's topic list one sync looks for new posts. Small on
@@ -100,7 +95,7 @@ object GroupPostsNotificationPlanner {
         mutedTopics: Set<Long>,
         alreadyNotifiedTopics: Set<Long>,
     ): Boolean = repliedAtMs > prior.latestActivityMs &&
-        topic.postsCount > topic.lastRead &&
+        topic.hasUnread &&
         topic.id !in mutedTopics &&
         topic.id !in alreadyNotifiedTopics
 
@@ -216,9 +211,8 @@ object GroupPostsNotificationPlanner {
         // the rest age out after a long absence rather than accumulating forever, and one
         // that comes back re-seeds silently. A subscribed group whose fetch failed this
         // cycle keeps its mark, so the next healthy sync compares against the same baseline.
-        val retained = known.filter { (id, mark) ->
-            (subscribedGroupIds == null || id in subscribedGroupIds) &&
-                nowMs - mark.lastSeenMs < KNOWN_GROUP_RETENTION.inWholeMilliseconds
+        val retained = known.pruneByLastSeen(nowMs) { it.lastSeenMs }.filterKeys { id ->
+            subscribedGroupIds == null || id in subscribedGroupIds
         }
         return GroupPostsPlan(notifications = notifications, newKnownGroups = retained + marks)
     }

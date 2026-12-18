@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.notifications.NotificationSync
+import com.myhobbyislearning.fibersocial.notifications.resolveNotificationDeepLink
 import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_EVENT_GROUP_ID_KEY
 import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_EVENT_PERMALINK_KEY
 import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_GROUP_ID_KEY
@@ -95,27 +96,19 @@ private class NotificationDelegate : NSObject(), UNUserNotificationCenterDelegat
      * pre-#351 build — one that may still be sitting in Notification Center across the
      * upgrade — keeps working instead of tapping to nothing.
      */
-    private fun Map<Any?, *>.toDeepLink(): DeepLink? {
-        (this[NOTIFICATION_EVENT_PERMALINK_KEY] as? String)?.let { permalink ->
-            return DeepLink.Event(
-                permalink = permalink,
-                groupId = (this[NOTIFICATION_EVENT_GROUP_ID_KEY] as? String)?.toLongOrNull(),
-            )
-        }
-        (this[NOTIFICATION_TOPIC_ID_KEY] as? String)?.toLongOrNull()?.let { return DeepLink.Topic(it) }
+    private fun Map<Any?, *>.toDeepLink(): DeepLink? = resolveNotificationDeepLink(
+        eventPermalink = this[NOTIFICATION_EVENT_PERMALINK_KEY] as? String,
         // Ids travel as decimal STRINGS through userInfo (see NOTIFICATION_EVENT_GROUP_ID_KEY),
-        // so these are parsed, not cast. iOS posts no group summary, so there is no bare
-        // "open Messages" key to fall through to the way Android's summary needs one.
-        (this[NOTIFICATION_MESSAGE_THREAD_ID_KEY] as? String)?.toLongOrNull()?.let { threadRootId ->
-            return DeepLink.Message(
-                threadRootId = threadRootId,
-                messageId = (this[NOTIFICATION_MESSAGE_ID_KEY] as? String)?.toLongOrNull() ?: 0L,
-            )
-        }
-        (this[NOTIFICATION_GROUP_ID_KEY] as? String)?.toLongOrNull()?.let { return DeepLink.Group(it) }
-        if (this[NOTIFICATION_OPEN_MY_POSTS_KEY] != null) return DeepLink.MyPosts
-        return null
-    }
+        // so they are parsed, not cast. iOS posts no group summary, so there is no bare
+        // "open Messages" key.
+        eventGroupId = (this[NOTIFICATION_EVENT_GROUP_ID_KEY] as? String)?.toLongOrNull(),
+        topicId = (this[NOTIFICATION_TOPIC_ID_KEY] as? String)?.toLongOrNull(),
+        messageThreadId = (this[NOTIFICATION_MESSAGE_THREAD_ID_KEY] as? String)?.toLongOrNull(),
+        messageId = (this[NOTIFICATION_MESSAGE_ID_KEY] as? String)?.toLongOrNull(),
+        groupId = (this[NOTIFICATION_GROUP_ID_KEY] as? String)?.toLongOrNull(),
+        openMessages = false,
+        openMyPosts = this[NOTIFICATION_OPEN_MY_POSTS_KEY] != null,
+    )
 
     /** Notifications arriving while the app is foregrounded still show as banners
      *  (Android posts them regardless of foreground state too). */
