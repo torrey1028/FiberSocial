@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.ui.AuthorRow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
@@ -31,7 +32,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.myhobbyislearning.fibersocial.debug.AppLog
-import com.myhobbyislearning.fibersocial.profile.UsernameLink
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,7 +44,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.myhobbyislearning.fibersocial.ui.Avatar
 import com.myhobbyislearning.fibersocial.ui.ErrorState
 import com.myhobbyislearning.fibersocial.ui.LoadingBox
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
@@ -201,16 +200,14 @@ internal fun EventDetailContent(
 
 @Composable
 private fun AttendeeRow(attendee: EventAttendee) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-    ) {
-        Avatar(url = attendee.avatarUrl, size = 36.dp)
-        Spacer(Modifier.width(10.dp))
-        UsernameLink(username = attendee.username, style = MaterialTheme.typography.bodyMedium)
-    }
+    AuthorRow(
+        avatarUrl = attendee.avatarUrl,
+        username = attendee.username,
+        nameStyle = MaterialTheme.typography.bodyMedium,
+        avatarSize = 36.dp,
+        avatarGap = 10.dp,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+    )
 }
 
 /** RSVP toggle — the site calls this saving an event ("save event" / "event saved"). */

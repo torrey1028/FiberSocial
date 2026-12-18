@@ -1,0 +1,52 @@
+package com.myhobbyislearning.fibersocial.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.myhobbyislearning.fibersocial.feed.relativeTime
+import com.myhobbyislearning.fibersocial.profile.UsernameLink
+
+/**
+ * An avatar next to a tappable username, with an optional timestamp below the name.
+ * A null [username] shows "@unknown" as plain text.
+ *
+ * @param timestamp ISO timestamp, shown as a relative time; omitted when null.
+ */
+@Composable
+fun AuthorRow(
+    avatarUrl: String?,
+    username: String?,
+    nameStyle: TextStyle,
+    avatarSize: Dp,
+    modifier: Modifier = Modifier,
+    avatarGap: Dp = 8.dp,
+    timestamp: String? = null,
+) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Avatar(url = avatarUrl, size = avatarSize)
+        Spacer(Modifier.width(avatarGap))
+        Column {
+            if (username != null) {
+                UsernameLink(username = username, style = nameStyle)
+            } else {
+                Text(text = "@unknown", style = nameStyle)
+            }
+            if (timestamp != null) {
+                Text(
+                    text = relativeTime(timestamp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

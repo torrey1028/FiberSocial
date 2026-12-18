@@ -1,6 +1,8 @@
 package com.myhobbyislearning.fibersocial.messages
 
-import androidx.compose.foundation.background
+import com.myhobbyislearning.fibersocial.ui.UnreadDot
+import com.myhobbyislearning.fibersocial.ui.ListFooter
+import com.myhobbyislearning.fibersocial.ui.LoadMoreEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,24 +13,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -131,9 +127,9 @@ fun MessagesScreen(
 }
 
 /**
- * The scrolling list of conversations, with the feed's scroll-proximity paging (the same
- * `derivedStateOf` + `LaunchedEffect` shape `FeedList` uses, so both lists pre-fetch at the
- * same point rather than one waiting until the user hits the true end).
+ * The scrolling list of conversations, with the feed's scroll-proximity paging (it pre-fetches
+ * through the shared `LoadMoreEffect`, as `FeedList` does, so both lists load the next page
+ * before the user hits the true end).
  */
 @Composable
 private fun MessageThreadList(
@@ -145,16 +141,7 @@ private fun MessageThreadList(
     listState: LazyListState,
     modifier: Modifier = Modifier,
 ) {
-    val shouldLoadMore by remember {
-        derivedStateOf {
-            val layoutInfo = listState.layoutInfo
-            val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            lastVisibleIndex >= layoutInfo.totalItemsCount - 1 - LOAD_MORE_THRESHOLD
-        }
-    }
-    LaunchedEffect(shouldLoadMore, hasMore, loadingMore) {
-        if (shouldLoadMore && hasMore && !loadingMore) onLoadMore()
-    }
+    LoadMoreEffect(listState, hasMore, loadingMore, LOAD_MORE_THRESHOLD, onLoadMore)
 
     LazyColumn(
         state = listState,
@@ -170,12 +157,7 @@ private fun MessageThreadList(
             )
         }
         if (loadingMore) {
-            item(key = "messages-loading-more") {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp) }
-            }
+            item(key = "messages-loading-more") { ListFooter(loadingMore = true, strokeWidth = 2.dp) }
         }
     }
 }
@@ -263,7 +245,7 @@ internal fun MessageThreadRow(
                     }
                     if (thread.hasUnread) {
                         Spacer(modifier = Modifier.width(6.dp))
-                        UnreadDot()
+                        UnreadDot(description = "Unread messages")
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -294,17 +276,6 @@ internal fun MessageThreadRow(
             }
         }
     }
-}
-
-/** Unread marker on a conversation row, matching the drawer's dot. */
-@Composable
-private fun UnreadDot(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(9.dp)
-            .background(MaterialTheme.colorScheme.primary, CircleShape)
-            .semantics { contentDescription = "Unread messages" },
-    )
 }
 
 /**
