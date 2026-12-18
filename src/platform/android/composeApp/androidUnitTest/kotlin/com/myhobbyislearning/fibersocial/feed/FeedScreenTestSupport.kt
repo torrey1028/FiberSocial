@@ -133,8 +133,11 @@ fun navTestApiClient(
             request.method == HttpMethod.Post && path.endsWith("/topics/create.json") ->
                 """{"topic":{"id":200,"title":"Freshly posted","forum_posts_count":1,""" +
                     """"created_by_user":{"username":"yarnie"}}}"""
+            request.method == HttpMethod.Post && path.endsWith("/messages/create.json") ->
+                """{"message":{"id":900,"subject":"Hi","recipient":{"username":"sam"}}}"""
             !get -> "{}"
             path.contains("/current_user") -> """{"user":{"id":42,"username":"yarnie"}}"""
+            path == "/people/sam.json" -> """{"user":{"id":9,"username":"sam","first_name":"Sam"}}"""
             path.contains("memberships") ->
                 """<html><body><a href="https://www.ravelry.com/groups/kal-hub">KAL Hub</a>""" +
                     """<a href="https://www.ravelry.com/groups/${SupportGroup.PERMALINK}">Support</a></body></html>"""

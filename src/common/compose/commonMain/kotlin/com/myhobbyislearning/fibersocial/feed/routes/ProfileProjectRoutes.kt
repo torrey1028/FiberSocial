@@ -49,8 +49,8 @@ internal fun ProjectRoute(
 
 /**
  * A user profile, shown over whichever screen opened it. [onSendMessage] receives the
- * recipient to address and opens the composer; the profile is already dismissed and the
- * compose state reset by then.
+ * recipient to address and opens the composer. The profile stays open under the composer
+ * (issue #393), so Back and a send return to it; only the compose state is reset by then.
  */
 @Composable
 internal fun ProfileRoute(
@@ -90,10 +90,8 @@ internal fun ProfileRoute(
                 moderation.unblock(profileUsername)
             }
         },
-        // Opens the composer addressed to this person (issue #373). The profile is
-        // DISMISSED rather than left underneath because the profile check in FeedScreen sits
-        // above the composer's — leaving it open would swallow the composer and the button
-        // would visibly do nothing.
+        // Opens the composer addressed to this person (issue #373). The profile stays open
+        // underneath: FeedScreen draws the composer over it, and Back returns here (#393).
         onSendMessage = { username ->
             val profile = (state as? UserProfileState.Loaded)?.profile
             val recipient = UserSearchResult(
@@ -105,7 +103,6 @@ internal fun ProfileRoute(
                 displayName = profile?.firstName?.takeIf { it.isNotBlank() } ?: username,
                 avatarUrl = profile?.avatarUrl,
             )
-            viewModel.userProfile.dismiss()
             // Clears any error or stale picker state left by a previous compose, so the
             // composer opens blank exactly as the FAB entry does.
             viewModel.messages.resetCompose()

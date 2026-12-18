@@ -286,8 +286,8 @@ fun FeedScreen(
     // cancelled read leaves it null and the next open retries.
     LaunchedEffect(Screen.Settings in stack) { settingsViewModel.load() }
     // The message composer (issue #374) has two entries with different ways back: Screen.NewMessage
-    // (the Messages FAB, or a profile with a locked recipient, issue #373) lands on the list
-    // and Screen.ReplyMessage (from an open thread) lands on the still-open thread. Two
+    // (the Messages FAB) lands on the list, or on the still-open profile when a profile with
+    // a locked recipient opened it (issues #373 and #393), and Screen.ReplyMessage (from an open thread) lands on the still-open thread. Two
     // screens, not one with a nullable, so "new message" and "reply to thread 0" never mix.
     // The delete-account page (issues #478, #481) carries the username it was OPENED for
     // in Screen.DeleteAccount: the feed's copy of the signed-in user is null for a moment
@@ -560,8 +560,14 @@ fun FeedScreen(
     // Rendered before everything else: a username can be tapped from a topic, a feed card,
     // or an event's attendee list, and the profile must show over whichever is open —
     // backing out returns there untouched.
+    //
+    // The message composer opened from the profile ("Send message") is the one screen that
+    // shows over it: the profile stays open underneath, so Back from the composer (or a
+    // sent message) returns to the profile (issue #393).
     val userProfileState by viewModel.userProfile.state.collectAsState()
-    if (userProfileState !is UserProfileState.Hidden) {
+    // ReplyMessage is defensive: no UI opens a profile from the reply composer today.
+    val composerOverProfile = stack.top.let { it is Screen.NewMessage || it is Screen.ReplyMessage }
+    if (userProfileState !is UserProfileState.Hidden && !composerOverProfile) {
         ProfileRoute(
             viewModel = viewModel,
             state = userProfileState,

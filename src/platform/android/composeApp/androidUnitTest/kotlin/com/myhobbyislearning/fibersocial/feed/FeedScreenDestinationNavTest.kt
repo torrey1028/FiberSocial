@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.messages.MessagesState
@@ -973,5 +975,68 @@ class FeedScreenDestinationNavTest {
         back()
         compose.runOnIdle { assertTrue(model.groupPreview.state.value !is GroupPreviewState.Hidden) }
         compose.awaitText("Topic 100")
+    }
+
+    // ---- Message composer opened from a profile (issue #393) ---------------------------
+
+    private fun openComposerFromProfile() {
+        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        openTopic()
+        compose.runOnIdle { model.userProfile.open("sam") }
+        compose.awaitText("Send message")
+        compose.onNodeWithText("Send message").performClick()
+        compose.awaitText("New message")
+    }
+
+    @Test
+    fun `Back from the composer opened from a profile returns to the profile then the topic`() {
+        start()
+        openComposerFromProfile()
+        // The composer shows over the profile and not behind it.
+        compose.onNodeWithTag("NewMessageScreen").assertIsDisplayed()
+        compose.onAllNodesWithText("Send message").assertCountEquals(0)
+        back()
+        compose.awaitText("Send message")
+        compose.awaitNoText("New message")
+        back()
+        compose.awaitNoText("@sam")
+        compose.awaitText("Topic 100")
+        compose.runOnIdle { assertTrue(model.userProfile.state.value is UserProfileState.Hidden) }
+        back()
+        assertOnFeed()
+    }
+
+    @Test
+    fun `a draft in the composer opened from a profile asks before Back returns to the profile`() {
+        start()
+        openComposerFromProfile()
+        compose.onNodeWithText("Message").performTextInput("half written")
+        systemBack()
+        compose.awaitText("Discard this message?")
+        compose.onNodeWithText("Discard").performClick()
+        compose.awaitText("Send message")
+        compose.awaitNoText("New message")
+    }
+
+    @Test
+    fun `recreation keeps the profile under the composer`() {
+        start()
+        openComposerFromProfile()
+        recreate()
+        compose.awaitText("New message")
+        back()
+        compose.awaitText("Send message")
+    }
+
+    @Test
+    fun `sending from the composer opened from a profile returns to the profile`() {
+        start()
+        openComposerFromProfile()
+        compose.onNodeWithTag("MessageSubjectField").performTextInput("Hi")
+        compose.onNodeWithText("Message").performTextInput("hello there")
+        compose.onNodeWithText("Send").performClick()
+        compose.awaitNoText("New message")
+        compose.awaitText("Send message")
+        compose.runOnIdle { assertTrue(model.userProfile.state.value is UserProfileState.Loaded) }
     }
 }
