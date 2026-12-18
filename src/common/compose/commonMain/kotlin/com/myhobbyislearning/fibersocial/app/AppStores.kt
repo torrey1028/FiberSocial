@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.feed.KeyValueGroupLastViewedStore
 import com.myhobbyislearning.fibersocial.feed.KeyValueGroupOrderStore
 import com.myhobbyislearning.fibersocial.feed.KeyValueLastDestinationStore
 import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
+import com.myhobbyislearning.fibersocial.notifications.ForegroundSyncThrottle
 import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationSettingsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
@@ -32,6 +33,7 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
     fun newNotificationState() = KeyValueNotificationStateStore(factory(StoreNames.NOTIFICATION_STATE))
     fun newMutedTopics() = KeyValueMutedTopicsStore(factory(StoreNames.NOTIFICATION_STATE))
     fun newSubscribedGroups() = KeyValueSubscribedGroupsStore(factory(StoreNames.NOTIFICATION_STATE))
+    fun newForegroundSyncThrottle() = ForegroundSyncThrottle(factory(StoreNames.NOTIFICATION_STATE))
     fun newLastDestination() = KeyValueLastDestinationStore(factory(StoreNames.LAST_DESTINATION))
     fun newGroupOrder() = KeyValueGroupOrderStore(factory(StoreNames.GROUP_ORDER))
     fun newGroupLastViewed() = KeyValueGroupLastViewedStore(factory(StoreNames.GROUP_LAST_VIEWED))
@@ -49,6 +51,7 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
         newLastDestination(),
         newGroupOrder(),
         newGroupLastViewed(),
+        newForegroundSyncThrottle(),
     )
 
     /** The stores that keep one list for each account on disk. A logout keeps their data. */

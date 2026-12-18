@@ -51,14 +51,14 @@ fun onAppLaunch() {
     UNUserNotificationCenter.currentNotificationCenter().delegate = notificationDelegate
 
     val center = NSNotificationCenter.defaultCenter
-    // Sync on every foreground activation: with opportunistic background refresh this
-    // is the delivery path a user actually experiences (docs/planning/iOSPort.md §5).
+    // Sync on foreground activation (throttled to once per 15 min): with opportunistic
+    // background refresh this is the delivery path a user actually experiences (docs/planning/iOSPort.md §5).
     center.addObserverForName(
         UIApplicationDidBecomeActiveNotification,
         `object` = null,
         queue = NSOperationQueue.mainQueue,
     ) { _ ->
-        NotificationSync.runOnce()
+        NotificationSync.runOnceIfDue()
         // Same activation drives the drawer's unread dots (issue #350 part 1) — reuse
         // this observer rather than registering a second one for the same notification.
         ForegroundActivations.notifyForegrounded()
