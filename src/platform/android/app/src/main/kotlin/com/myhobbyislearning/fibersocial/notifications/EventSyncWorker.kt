@@ -45,11 +45,13 @@ class EventSyncWorker(
                 tokenStorage = KeyValueTokenStorage(encryptedKeyValueStore(applicationContext, AUTH_PREFS_NAME)),
                 clientId = BuildConfig.RAVELRY_CLIENT_ID,
                 clientSecret = BuildConfig.RAVELRY_CLIENT_SECRET,
-                storage = NotificationSyncStorage(
-                    state = plainKeyValueStore(applicationContext, NOTIFICATION_STATE_PREFS_NAME),
-                    settings = plainKeyValueStore(applicationContext, NOTIFICATION_SETTINGS_PREFS_NAME),
-                    blockedUsers = plainKeyValueStore(applicationContext, BLOCKED_USERS_PREFS_NAME),
-                ),
+                storage = {
+                    NotificationSyncStorage(
+                        state = plainKeyValueStore(applicationContext, NOTIFICATION_STATE_PREFS_NAME),
+                        settings = plainKeyValueStore(applicationContext, NOTIFICATION_SETTINGS_PREFS_NAME),
+                        blockedUsers = plainKeyValueStore(applicationContext, BLOCKED_USERS_PREFS_NAME),
+                    )
+                },
                 messagesEnabled = FeatureFlags.messagesEnabled,
                 now = Clock.System.now(),
                 timeZone = TimeZone.currentSystemDefault(),

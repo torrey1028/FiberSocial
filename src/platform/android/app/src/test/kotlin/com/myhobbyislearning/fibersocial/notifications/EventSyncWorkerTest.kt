@@ -67,6 +67,12 @@ class EventSyncWorkerTest {
     }
 
     @Test
+    fun `a logged out user gets success even when the settings store cannot open`() = runBlocking {
+        // The stores open only after the login check, so a logged out user never touches them.
+        assertEquals(Result.success(), worker(contextWithBrokenSettingsStore(), attempt = 2).doWork())
+    }
+
+    @Test
     fun `an expired session is success so the poll resumes after the next login`() = runBlocking {
         // Only the reminders leg is on, so the saved events scrape is the only leg that runs. With
         // no session cookie it throws SessionExpiredException before any request is sent. With

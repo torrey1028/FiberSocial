@@ -90,11 +90,13 @@ object NotificationSync {
             tokenStorage = KeyValueTokenStorage(KeychainKeyValueStore(AUTH_STORE_NAME)),
             clientId = ravelryClientId(),
             clientSecret = ravelryClientSecret(),
-            storage = NotificationSyncStorage(
+            storage = {
+                NotificationSyncStorage(
                 state = NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME),
                 settings = NsUserDefaultsKeyValueStore(NOTIFICATION_SETTINGS_STORE_NAME),
                 blockedUsers = NsUserDefaultsKeyValueStore(BLOCKED_USERS_STORE_NAME),
-            ),
+                )
+            },
             messagesEnabled = FeatureFlags.messagesEnabled,
             now = Clock.System.now(),
             timeZone = TimeZone.currentSystemDefault(),
