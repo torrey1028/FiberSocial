@@ -11,6 +11,8 @@ import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
+import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.storage.AUTH_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_SETTINGS_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.encryptedKeyValueStore
@@ -59,6 +61,14 @@ class EventSyncWorkerTest {
             check(name != NOTIFICATION_SETTINGS_PREFS_NAME) { "settings store unavailable" }
             return super.getSharedPreferences(name, mode)
         }
+    }
+
+    @Test
+    fun `a worker run seeds the debug flag before it reads a feature flag`() = runBlocking {
+        // WorkManager can start an overdue worker before Application.onCreate seeds DebugFlags.
+        DebugFlags.initDebugBuild(false)
+        worker().doWork()
+        assertTrue(FeatureFlags.messagesEnabled)
     }
 
     @Test

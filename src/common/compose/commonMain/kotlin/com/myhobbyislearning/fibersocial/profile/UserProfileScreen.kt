@@ -80,8 +80,8 @@ import com.myhobbyislearning.fibersocial.ui.GroupBadge
  *   user yet) HIDES the action rather than showing it: offering "message yourself" is a
  *   worse failure than briefly omitting an affordance, and the profile is only reachable
  *   from screens the loaded feed already backs. Also hidden outright when
- *   [FeatureFlags.messagesEnabled] is false — Messages is compile-time gated out of
- *   release builds, and this is one of its entry points.
+ *   [FeatureFlags.messagesEnabled] is false — Messages is gated by a runtime flag, seeded at
+ *   start-up, that is off in release builds, and this is one of its entry points.
  * @param onSendMessage Invoked with the profile owner's username.
  * @param isBlocked Whether the profile owner is on the local blocked-users list (issue
  *   #410). Drives the header's Block/Unblock action; like [onSendMessage] this is gated

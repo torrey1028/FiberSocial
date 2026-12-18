@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import com.myhobbyislearning.fibersocial.BuildConfig
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.storage.AUTH_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_PREFS_NAME
@@ -37,6 +38,9 @@ class EventSyncWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        // WorkManager's start-up provider can run an overdue worker before Application.onCreate.
+        // Seed the debug flag here too. The call is idempotent.
+        DebugFlags.initDebugBuild(BuildConfig.DEBUG)
         AppLog.d("EventSyncWorker starting (attempt $runAttemptCount)")
         // A CancellationException propagates: WorkManager stopped us (constraint lost,
         // timeout), and that must not be turned into a retry result.

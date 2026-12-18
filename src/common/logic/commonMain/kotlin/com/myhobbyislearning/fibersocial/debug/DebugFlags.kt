@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.debug
 
+import kotlin.concurrent.Volatile
+
 /**
  * Opt-in switches for diagnostics that are too sensitive to leave on (issue #395).
  *
@@ -34,6 +36,7 @@ package com.myhobbyislearning.fibersocial.debug
  */
 object DebugFlags {
 
+    @Volatile
     private var debugBuild = false
     private var sessionCookieLogging = false
 
