@@ -71,6 +71,8 @@ class SessionCookieCacheTest {
         assertTrue(isRavelryHost("ravelry.com"))
         assertTrue(isRavelryHost("www.ravelry.com"))
         assertFalse(isRavelryHost("evilravelry.com"))
+        assertFalse(isRavelryHost("ravelry.com.evil.org"))
+        assertFalse(isRavelryHost("notravelry.com"))
         assertFalse(isRavelryHost("images4-f.ravelrycache.com"))
     }
 

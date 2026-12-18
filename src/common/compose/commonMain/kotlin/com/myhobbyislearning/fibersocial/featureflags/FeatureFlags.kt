@@ -3,7 +3,7 @@ package com.myhobbyislearning.fibersocial.featureflags
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 
 /**
- * Compile-time gates for features still under development on `main`. Each flag is
+ * Gates for features still under development on `main`. Each flag is
  * backed by [DebugFlags], which each platform seeds once at startup from its own
  * debug/release constant (`BuildConfig.DEBUG`, `Platform.isDebugBinary`). Until that
  * call the flags are off, so a missed call fails closed. A feature ships to
