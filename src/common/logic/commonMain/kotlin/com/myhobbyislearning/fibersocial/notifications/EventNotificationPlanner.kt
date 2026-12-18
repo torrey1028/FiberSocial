@@ -1,14 +1,10 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.events.GroupEvent
-import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
-
-/** How long a known event is remembered after it was last seen before being pruned. */
-private val KNOWN_EVENT_RETENTION = 60.days
 
 /**
  * A "new event was added to your group" notification to post.
@@ -123,9 +119,7 @@ object EventNotificationPlanner {
                 }
         }
 
-        val retainedKnown = known.filterValues { lastSeenMs ->
-            nowMs - lastSeenMs < KNOWN_EVENT_RETENTION.inWholeMilliseconds
-        }
+        val retainedKnown = known.pruneByLastSeen(nowMs) { it }
         // Every currently-visible event gets its last-seen stamp refreshed, so an event
         // that stays listed is never pruned; one unseen for the whole retention window
         // is forgotten and would be re-announced on return (deliberate: after 60 days
