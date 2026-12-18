@@ -614,36 +614,48 @@ fun FeedScreen(
             Screen.About -> AboutRoute(onBack = { stack.remove(Screen.About) })
             Screen.BlockedUsers ->
                 BlockedUsersRoute(blockedUsersStore, moderationViewModel, onBack = { stack.remove(Screen.BlockedUsers) })
-            Screen.Settings -> SettingsRoute(
-                user = user,
-                notificationSettings = notificationSettings,
-                onUpdateSettings = { transform -> settingsViewModel.update(transform) },
-                themeMode = themeMode,
-                onThemeModeSelected = onThemeModeSelected,
-                onPollCadenceChanged = onPollCadenceChanged,
-                onRunEventSync = onRunEventSync,
-                onLogout = onLogout,
-                onBack = { stack.remove(Screen.Settings) },
-                onOpenDebugPanel = if (debugPanelEnabled) {
-                    { stack.remove(Screen.Settings); showDebugPanel = true }
-                } else {
-                    null
-                },
-                onOpenAbout = { stack.push(Screen.About) },
-                onOpenBlockedUsers = { stack.push(Screen.BlockedUsers) },
-                // Guideline 5.1.1(v). Ravelry's deletion control is a logged-in
-                // profile-edit link with no API behind it, so the last step is necessarily a
-                // web page — but it opens IN the app, not by punting to the default browser,
-                // which is what guideline 4 rejected 0.3.2 for (issue #481). Sign-out happens
-                // when that page is closed, not here: this screen is inside FeedScreen, so
-                // logging out now would tear the page down before the user ever saw it.
-                onDeleteAccount = {
-                    // Captured at tap time into the screen, so the page and the allowlist
-                    // guarding it can never be resolved against different identities.
-                    val handle = user?.username
-                    stack.push(Screen.DeleteAccount(ravelryAccountDeletionUrl(handle), handle))
-                },
-            )
+            Screen.Settings -> {
+                SettingsRoute(
+                    user = user,
+                    notificationSettings = notificationSettings,
+                    onUpdateSettings = { transform -> settingsViewModel.update(transform) },
+                    themeMode = themeMode,
+                    onThemeModeSelected = onThemeModeSelected,
+                    onPollCadenceChanged = onPollCadenceChanged,
+                    onRunEventSync = onRunEventSync,
+                    onLogout = onLogout,
+                    onBack = { stack.remove(Screen.Settings) },
+                    onOpenDebugPanel = if (debugPanelEnabled) {
+                        { showDebugPanel = true }
+                    } else {
+                        null
+                    },
+                    onOpenAbout = { stack.push(Screen.About) },
+                    onOpenBlockedUsers = { stack.push(Screen.BlockedUsers) },
+                    // Guideline 5.1.1(v). Ravelry's deletion control is a logged-in
+                    // profile-edit link with no API behind it, so the last step is necessarily a
+                    // web page — but it opens IN the app, not by punting to the default browser,
+                    // which is what guideline 4 rejected 0.3.2 for (issue #481). Sign-out happens
+                    // when that page is closed, not here: this screen is inside FeedScreen, so
+                    // logging out now would tear the page down before the user ever saw it.
+                    onDeleteAccount = {
+                        // Captured at tap time into the screen, so the page and the allowlist
+                        // guarding it can never be resolved against different identities.
+                        val handle = user?.username
+                        stack.push(Screen.DeleteAccount(ravelryAccountDeletionUrl(handle), handle))
+                    },
+                )
+                // Over Settings, not the feed: Back from the panel returns here (#540).
+                // showDebugPanel is set only when debugPanelEnabled.
+                if (showDebugPanel) {
+                    DebugPanel(
+                        onForceSessionExpiry = { viewModel.debugForceSessionExpiry() },
+                        onForceFeedError = { viewModel.debugForceFeedError() },
+                        onRunEventSync = onRunEventSync,
+                        onDismiss = { showDebugPanel = false },
+                    )
+                }
+            }
             // ABOVE the open thread on purpose: a reply is composed from inside a thread,
             // exactly as the topic composer sits above the feed it posts to.
             is Screen.NewMessage -> MessageComposerRoute(
@@ -804,15 +816,6 @@ fun FeedScreen(
             stack.push(Screen.NewTopic)
         },
     )
-
-    if (showDebugPanel) {
-        DebugPanel(
-            onForceSessionExpiry = { viewModel.debugForceSessionExpiry() },
-            onForceFeedError = { viewModel.debugForceFeedError() },
-            onRunEventSync = onRunEventSync,
-            onDismiss = { showDebugPanel = false },
-        )
-    }
 }
 
 /**

@@ -553,16 +553,30 @@ class FeedScreenDestinationNavTest {
         compose.awaitNoText("Debug Panel")
     }
 
-    // Opening the panel closes Settings, so the panel sits over the feed, and a panel action
-    // dismisses it back to the feed.
+    // The panel sits over Settings (#540), so a panel action dismisses it back to Settings.
     @Test
-    fun `a debug panel action closes the panel over the feed`() {
+    fun `a debug panel action closes the panel over Settings`() {
         start(debugPanelEnabled = true)
         openSettings()
         compose.onNodeWithText("Debug panel").performClick()
         compose.awaitText("Debug Panel")
         compose.onNodeWithText("Force Feed Error").performClick()
         compose.awaitNoText("Debug Panel")
+        assertOnSettings()
+    }
+
+    @Test
+    fun `dismissing the debug panel returns to Settings and then Back reaches the feed`() {
+        start(debugPanelEnabled = true)
+        openSettings()
+        compose.onNodeWithText("Debug panel").performClick()
+        compose.awaitText("Debug Panel")
+        // Robolectric's activity Back never reaches the sheet's dialog window, so this closes
+        // it through its scrim, which calls the same onDismissRequest as Back does.
+        compose.onNodeWithContentDescription("Close sheet").performClick()
+        compose.awaitNoText("Debug Panel")
+        assertOnSettings()
+        back()
         assertOnFeed()
     }
 
@@ -935,13 +949,14 @@ class FeedScreenDestinationNavTest {
     }
 
     @Test
-    fun `recreation over a debug panel closes the panel`() {
+    fun `recreation over a debug panel closes the panel and keeps Settings`() {
         start(debugPanelEnabled = true)
         openSettings()
         compose.onNodeWithText("Debug panel").performClick()
         compose.awaitText("Debug Panel")
         recreate()
         compose.awaitNoText("Debug Panel")
+        assertOnSettings()
     }
 
     @Test
