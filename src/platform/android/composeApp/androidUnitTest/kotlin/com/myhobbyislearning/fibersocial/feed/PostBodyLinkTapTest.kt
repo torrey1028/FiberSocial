@@ -7,6 +7,11 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.click
 import androidx.compose.ui.geometry.Offset
 import com.myhobbyislearning.fibersocial.feed.html.Inline
@@ -132,5 +137,29 @@ class PostBodyLinkTapTest {
         )))))
         compose.onNodeWithText("LINKLINKLINKLINKLINK", substring = true).performTouchInput { click(Offset(3f, centerY)) }
         compose.runOnIdle { assertEquals(listOf("https://example.com/h"), opened) }
+    }
+
+    @Test
+    fun `a link is exposed as its own focusable clickable node`() {
+        show(linkDoc("https://example.com/a"))
+        val linkNodes = compose.onAllNodes(
+            SemanticsMatcher("is a link node") {
+                it.config.contains(SemanticsActions.OnClick) &&
+                    it.config.contains(SemanticsActions.RequestFocus) &&
+                    !it.config.contains(SemanticsProperties.Text)
+            },
+            useUnmergedTree = true,
+        ).fetchSemanticsNodes()
+        assertEquals(1, linkNodes.size, compose.onRoot(useUnmergedTree = true).printToString())
+    }
+
+    @Test
+    fun `a footnote link and a non-interactive link expose no link node`() {
+        show(linkDoc("#fn1"))
+        val linkNodes = compose.onAllNodes(
+            SemanticsMatcher("is a link node") { it.config.contains(SemanticsActions.OnClick) },
+            useUnmergedTree = true,
+        ).fetchSemanticsNodes()
+        assertTrue(linkNodes.isEmpty())
     }
 }

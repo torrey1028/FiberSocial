@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.feed
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -61,14 +62,30 @@ class BuildInlineTextTest {
     }
 
     @Test
-    fun `links carry a resolved url annotation and link styling`() {
+    fun `links are clickable link annotations tagged with the resolved target`() {
+        var tapped: String? = null
+        val text = buildInlineText(
+            listOf(Inline.Link("/groups/ravelry-api", listOf(Inline.Text("the group")))),
+            LINK, CODE_BG,
+            onLinkTap = { tapped = it },
+        )
+        val range = text.getLinkAnnotations(0, text.length).single()
+        val link = range.item as LinkAnnotation.Clickable
+        assertEquals("https://www.ravelry.com/groups/ravelry-api", link.tag)
+        assertEquals("the group", text.text.substring(range.start, range.end))
+        assertEquals(LINK, link.styles?.style?.color)
+        assertEquals(TextDecoration.Underline, link.styles?.style?.textDecoration)
+        link.linkInteractionListener?.onClick(link)
+        assertEquals("https://www.ravelry.com/groups/ravelry-api", tapped)
+    }
+
+    @Test
+    fun `links without a tap handler are styled but not link annotations`() {
         val text = buildInlineText(
             listOf(Inline.Link("/groups/ravelry-api", listOf(Inline.Text("the group")))),
             LINK, CODE_BG,
         )
-        val annotation = text.getStringAnnotations(URL_ANNOTATION, 0, text.length).single()
-        assertEquals("https://www.ravelry.com/groups/ravelry-api", annotation.item)
-        assertEquals("the group", text.text.substring(annotation.start, annotation.end))
+        assertTrue(text.getLinkAnnotations(0, text.length).isEmpty())
         val style = text.spanStyles.single()
         assertEquals(LINK, style.item.color)
         assertEquals(TextDecoration.Underline, style.item.textDecoration)
@@ -79,9 +96,11 @@ class BuildInlineTextTest {
         val text = buildInlineText(
             listOf(Inline.Link("#fn1", listOf(Inline.Text("1")))),
             LINK, CODE_BG,
+            onLinkTap = {},
         )
-        assertTrue(text.getStringAnnotations(URL_ANNOTATION, 0, text.length).isEmpty())
+        assertTrue(text.getLinkAnnotations(0, text.length).isEmpty())
         assertEquals("1", text.text)
+        assertEquals(TextDecoration.Underline, text.spanStyles.single().item.textDecoration)
     }
 
     @Test
