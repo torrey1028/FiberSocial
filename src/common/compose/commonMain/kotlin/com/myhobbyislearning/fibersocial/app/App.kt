@@ -18,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import com.myhobbyislearning.fibersocial.auth.AuthState
-import com.myhobbyislearning.fibersocial.auth.RELOGIN_FOR_MESSAGES_MESSAGE
 import com.myhobbyislearning.fibersocial.feed.FeedScreen
 import com.myhobbyislearning.fibersocial.feed.LocalProjectLinkOpener
 import com.myhobbyislearning.fibersocial.login.LoginScreen
@@ -134,15 +133,20 @@ fun App(host: AppHost, models: FeedScreenModels) {
                 is AuthState.Error ->
                     LoginScreen(
                         errorMessage = (authState as AuthState.Error).message,
+                        isNotice = (authState as AuthState.Error).isNotice,
                         onLoginClick = { showWebView = true },
                     )
                 AuthState.ReloginRequired -> {
-                    // A login from before the message scope (issue #392): end the session once,
-                    // with the full reset, then say why on the login screen. The token is
-                    // cleared by the reset and every later login records its scope, so this
-                    // runs once. Nothing of the feed is shown meanwhile.
+                    // A login from before the message scope (issue #392): sign out once (token,
+                    // cookies and sync; the settings stay), then say why on the login screen.
+                    // The token is cleared and every later login records its scope, so this
+                    // runs once. Nothing of the feed is shown meanwhile. When a reset is
+                    // already running, it ends the session itself: leave the spinner now.
                     LaunchedEffect(Unit) {
-                        models.sessionEnd.end { host.auth.failLogin(RELOGIN_FOR_MESSAGES_MESSAGE) }
+                        val started = models.sessionEnd.endKeepingSettings {
+                            host.auth.noticeReloginForMessages()
+                        }
+                        if (!started) host.auth.noticeReloginForMessages()
                     }
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()

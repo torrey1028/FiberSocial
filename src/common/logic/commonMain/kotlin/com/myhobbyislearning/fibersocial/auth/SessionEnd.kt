@@ -25,11 +25,23 @@ class SessionEnd(
      * itself must not start a second one. Call it on the main thread.
      */
     fun end(afterReset: () -> Unit) {
-        if (running) return
+        launchReset(afterReset) { resetter.resetSession() }
+    }
+
+    /**
+     * The one-time forced sign-out (issue #392): [SessionResetter.signOutKeepingSettings],
+     * then [afterReset]. Returns false when a reset is already running: nothing was started
+     * and [afterReset] will NOT run, so the caller must leave its waiting screen itself.
+     */
+    fun endKeepingSettings(afterReset: () -> Unit): Boolean =
+        launchReset(afterReset) { resetter.signOutKeepingSettings() }
+
+    private fun launchReset(afterReset: () -> Unit, reset: suspend () -> Unit): Boolean {
+        if (running) return false
         running = true
         scope.launch {
             try {
-                resetter.resetSession()
+                reset()
             } catch (e: Exception) {
                 AppLog.error("ending the session failed", e)
             } finally {
@@ -37,6 +49,7 @@ class SessionEnd(
                 afterReset()
             }
         }
+        return true
     }
 
     /** The user chose to log out. [logout] changes the auth state. */

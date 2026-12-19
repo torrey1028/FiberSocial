@@ -127,6 +127,7 @@ class AppTest {
         termsGate: CompletableDeferred<Unit>? = null,
         sessionExpired: () -> Boolean = { false },
         loginPredatesMessageScope: Boolean = false,
+        sessionPlatform: SessionPlatform = NoopPlatform,
     ): Fixture {
         val token = AuthToken(
             "token", "refresh", Long.MAX_VALUE, "sess=1",
@@ -154,7 +155,7 @@ class AppTest {
             tokenStorage = tokens,
             scope = scope,
             stores = stores,
-            sessionPlatform = NoopPlatform,
+            sessionPlatform = sessionPlatform,
             readImage = { null },
             onAttendanceChanged = {},
         )
@@ -202,6 +203,26 @@ class AppTest {
         compose.onAllNodesWithText("Topic 100").assertCountEquals(0)
         assertEquals(null, f.tokens.stored)
         assertTrue(f.host.authenticatedCadence == null)
+    }
+
+    @Test
+    fun `the forced sign out leaves the spinner when another reset is already running`() {
+        val gate = CompletableDeferred<Unit>()
+        val busy = object : SessionPlatform by NoopPlatform {
+            override suspend fun clearWebSession() { gate.await() }
+        }
+        val f = fixture(
+            loggedIn = true, termsVersion = CURRENT_TERMS_VERSION,
+            loginPredatesMessageScope = true, sessionPlatform = busy,
+        )
+        // A reset (for example an expiry) is in flight when the launch check finds the old login.
+        f.models.sessionEnd.end {}
+
+        compose.setContent { App(f.host, f.models) }
+
+        compose.awaitText("Please sign in again to turn on Messages.")
+        compose.awaitText("Log in with Ravelry")
+        gate.complete(Unit)
     }
 
     @Test

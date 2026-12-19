@@ -16,7 +16,7 @@ import kotlinx.coroutines.test.runTest
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SessionEndTest {
 
-    private class Fixture(failReset: Boolean = false) {
+    private class Fixture(failReset: Boolean = false, withStore: Boolean = false) {
         val calls = mutableListOf<String>()
         val tokenStorage = FakeTokenStorage().apply {
             seedToken(AuthToken("access", "refresh", Long.MAX_VALUE, "sess=1"))
@@ -36,7 +36,13 @@ class SessionEndTest {
             viewModels = listOf(object : SessionScoped {
                 override fun resetSession() { calls += "viewModel" }
             }),
-            accountStores = emptyList(),
+            accountStores = if (withStore) {
+                listOf(object : AccountDataStore {
+                    override suspend fun clearAccountData() { calls += "accountStore" }
+                })
+            } else {
+                emptyList()
+            },
             notificationState = stateStore,
             platform = platform,
             clearApiCache = { calls += "apiCache" },
@@ -61,6 +67,56 @@ class SessionEndTest {
             assertNull(expiry.tokenStorage.load())
             assertNull(explicit.tokenStorage.load())
             assertEquals(listOf("showLogin: reset ran=true", "logout", "logout"), ui)
+        }
+
+    @Test
+    fun `the forced sign out clears the login and keeps the user settings`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val full = Fixture(withStore = true)
+            val light = Fixture(withStore = true)
+            var lightDone = false
+
+            assertEquals(true, SessionEnd(light.resetter, this).endKeepingSettings { lightDone = true })
+            SessionEnd(full.resetter, this).onExplicitLogout {}
+
+            assertEquals(true, lightDone)
+            assertNull(light.tokenStorage.load())
+            assertEquals(listOf("cancelBackgroundSync", "apiCache", "clearWebSession"), light.calls.filter { it != "accountStore" })
+            // A normal log out still does the full reset, group order and the rest.
+            assertEquals(true, "accountStore" in full.calls)
+            assertEquals(false, "accountStore" in light.calls)
+            assertEquals(false, "viewModel" in light.calls)
+        }
+
+    @Test
+    fun `the forced sign out reports that a running reset kept it from starting`() =
+        runTest(UnconfinedTestDispatcher()) {
+            lateinit var end: SessionEnd
+            var started: Boolean? = null
+            var afterLight = 0
+            val resetter = SessionResetter(
+                authRepository = AuthRepository(mockOAuthClient(TOKEN_JSON), FakeTokenStorage()),
+                viewModels = listOf(object : SessionScoped {
+                    override fun resetSession() { started = end.endKeepingSettings { afterLight++ } }
+                }),
+                accountStores = emptyList(),
+                notificationState = KeyValueNotificationStateStore(FakeKeyValueStore()),
+                platform = object : SessionPlatform {
+                    override suspend fun cancelBackgroundSync() {}
+                    override suspend fun cancelReminders(reminders: List<ScheduledReminder>) {}
+                    override suspend fun clearDeliveredNotifications() {}
+                    override suspend fun clearWebSession() {}
+                },
+                clearApiCache = {},
+            )
+            end = SessionEnd(resetter, this)
+
+            end.end {}
+
+            assertEquals(false, started)
+            assertEquals(0, afterLight)
+            assertEquals(true, end.endKeepingSettings { afterLight++ })
+            assertEquals(1, afterLight)
         }
 
     @Test

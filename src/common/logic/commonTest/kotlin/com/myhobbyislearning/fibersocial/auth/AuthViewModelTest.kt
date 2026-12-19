@@ -5,6 +5,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
+import com.myhobbyislearning.fibersocial.debug.DebugLog
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -124,13 +125,14 @@ class AuthViewModelTest {
             val vm = checked(storage)
             awaitChildren(coroutineContext[Job]!!)
             assertEquals(AuthState.ReloginRequired, vm.state.value)
-            // The host ends the session (this stands for the full reset), then shows the message.
+            // The host signs the user out (this stands for it), then shows the notice.
             storage.clear()
-            vm.failLogin(RELOGIN_FOR_MESSAGES_MESSAGE)
-            assertEquals(
-                "Please sign in again to turn on Messages.",
-                assertIs<AuthState.Error>(vm.state.value).message,
-            )
+            DebugLog.log("a line of the old session")
+            vm.noticeReloginForMessages()
+            val shown = assertIs<AuthState.Error>(vm.state.value)
+            assertEquals("Please sign in again to turn on Messages.", shown.message)
+            assertEquals(true, shown.isNotice)
+            assertEquals("", DebugLog.dump())
         }
 
     @Test
