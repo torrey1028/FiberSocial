@@ -1,7 +1,7 @@
 package com.myhobbyislearning.fibersocial.messages
 
-import com.myhobbyislearning.fibersocial.feed.models.sameUsername
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.sameUsername
 import com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp
 
 /**
@@ -110,8 +110,8 @@ data class MessageThread(
  *   O(n · depth) and cannot hang.
  * - **Duplicate ids collapse.** The same message arriving from two folders (or two
  *   overlapping pages) is de-duplicated by [Message.id], first occurrence winning. One
- *   exception: the first copy stays; if it has no body and a later copy has one, only
- *   `contentHtml` and `folderName` come from the later copy (issue #382).
+ *   exception: if the first copy has no body and a later copy has one, only `contentHtml`
+ *   and `folderName` come from the later copy (issue #382).
  *
  * Ordering within a thread is by parsed `sent_at` ascending, tie-broken by [Message.id].
  * Messages with an unparseable or absent `sent_at` sort LAST (by id) rather than to the
