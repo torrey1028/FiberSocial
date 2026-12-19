@@ -23,13 +23,13 @@ kotlin {
         commonMain {
             dependencies {
                 api(project(":common"))
-                api(compose.runtime)
-                api(compose.foundation)
-                api(compose.material3)
+                api(libs.compose.runtime)
+                api(libs.compose.foundation)
+                api(libs.compose.material3)
                 // Only for the experimental pullRefresh APIs in ui/PullToRefresh.kt.
-                implementation(compose.material)
-                api(compose.ui)
-                implementation(compose.components.resources)
+                implementation(libs.compose.material)
+                api(libs.compose.ui)
+                implementation(libs.compose.components.resources)
                 // The shared back handler (ui/AppBackHandler.kt).
                 implementation(libs.navigationevent.compose)
                 // Final release of the KMP icons artifact (discontinued upstream; the icons
