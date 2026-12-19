@@ -404,9 +404,9 @@ internal fun GroupDrawer(
                     // At least the 56dp of the item this row replaces; it grows with a
                     // large font so the Edit/Done button is not clipped.
                     .heightIn(min = 56.dp)
-                    // The Edit/Done button ends where the badge slot of a group row ends (40dp from the edge,
-                    // measured by a test), so it lines up with the reorder trash icon.
-                    .padding(start = 64.dp, end = 40.dp),
+                    // 12dp margin + 24dp item end padding: the Edit/Done button ends where it ended
+                    // in the badge slot of the item this row replaces.
+                    .padding(start = 64.dp, end = 36.dp),
             ) {
                 Text(
                     text = "Groups",

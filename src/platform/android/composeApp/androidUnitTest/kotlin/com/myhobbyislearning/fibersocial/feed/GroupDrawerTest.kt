@@ -19,7 +19,9 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import com.myhobbyislearning.fibersocial.feed.models.Group
@@ -278,7 +280,7 @@ class GroupDrawerTest {
     }
 
     @Test
-    fun `Edit and Done end where the reorder trash icon ends`() {
+    fun `Edit and Done end 36dp from the drawer edge as they did in the old badge slot`() {
         compose.setContent {
             GroupDrawer(
                 groups = twoGroups,
@@ -290,11 +292,11 @@ class GroupDrawerTest {
                 onSettingsClick = {},
             )
         }
+        val width = compose.onRoot().fetchSemanticsNode().boundsInRoot.right
+        val expected = width - with(compose.density) { 36.dp.toPx() }
+        assertEquals(expected, compose.onNodeWithText("Edit").fetchSemanticsNode().boundsInRoot.right)
         compose.onNodeWithText("Edit").performClick()
-        // Same right edge as the trash IconButton in the group rows below the header.
-        val trash = compose.onNodeWithContentDescription("Leave KAL Hub").fetchSemanticsNode().boundsInRoot.right
-        val done = compose.onNodeWithText("Done").fetchSemanticsNode().boundsInRoot.right
-        assertEquals(trash, done)
+        assertEquals(expected, compose.onNodeWithText("Done").fetchSemanticsNode().boundsInRoot.right)
     }
 
     @Test
