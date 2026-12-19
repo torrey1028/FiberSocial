@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Group
@@ -48,11 +49,17 @@ data class FeedItemsPage(
  *   `unread_only` filter, so the server already knows the answer and there is no local
  *   last-viewed state to invent. Reading a message is what clears it — see
  *   [FeedRepository.getMessagesUnread] for the narrow re-probe that notices.
+ * @property messagesNeedSignIn The unread probe was refused because the token lacks the
+ *   `message-read` scope (issue #392). Then [messagesHaveUnread] is `false` because the
+ *   answer is unknown, not because the inbox is empty. Only a new sign-in fixes it. This is
+ *   not session expiry: the rest of the app keeps working. A screen can use it to show
+ *   "Sign in again to use Messages".
  */
 data class DrawerUnread(
     val unreadGroupForumIds: Set<Long> = emptySet(),
     val yourPostsHasUnread: Boolean = false,
     val messagesHaveUnread: Boolean = false,
+    val messagesNeedSignIn: Boolean = false,
 )
 
 /**
@@ -152,7 +159,7 @@ class FeedRepository(
         now: Long,
     ): DrawerUnreadResult = coroutineScope {
         val posting = async { getYourPostsUnread() }
-        val messages = async { getMessagesUnreadOrNone() }
+        val messages = async { probeMessagesUnread() }
         val activity = async { getGroupActivity(groups) }
         val dots = resolveGroupDots(
             groups = groups,
@@ -160,11 +167,13 @@ class FeedRepository(
             lastViewed = groupLastViewed,
             now = now,
         )
+        val messagesProbe = messages.await()
         DrawerUnreadResult(
             unread = DrawerUnread(
                 unreadGroupForumIds = dots.unreadGroupForumIds,
                 yourPostsHasUnread = posting.await(),
-                messagesHaveUnread = messages.await(),
+                messagesHaveUnread = messagesProbe == MessagesProbe.UNREAD,
+                messagesNeedSignIn = messagesProbe == MessagesProbe.NEEDS_SIGN_IN,
             ),
             groupLastViewed = dots.lastViewed,
         )
@@ -202,6 +211,9 @@ class FeedRepository(
             .messages
             .isNotEmpty()
 
+    /** What the drawer's inbox probe learned. */
+    private enum class MessagesProbe { UNREAD, NONE, NEEDS_SIGN_IN }
+
     /**
      * [getMessagesUnread] with the same soft-failure contract the per-group leg has: a
      * broken messages probe degrades to "no dot" rather than taking the Posts and group
@@ -209,17 +221,24 @@ class FeedRepository(
      * reasons — a swallowed [SessionExpiredException] renders as "no mail" and hides an
      * expired session behind an innocent-looking drawer, and a swallowed
      * [CancellationException] breaks structured concurrency for the enclosing scope.
+     *
+     * A missing `message-read` scope (issue #392) is reported as [MessagesProbe.NEEDS_SIGN_IN]
+     * instead of being skipped silently. It is a [com.myhobbyislearning.fibersocial.auth.ForbiddenException],
+     * not session expiry, so it is never rethrown.
      */
-    private suspend fun getMessagesUnreadOrNone(): Boolean =
+    private suspend fun probeMessagesUnread(): MessagesProbe =
         try {
-            getMessagesUnread()
+            if (getMessagesUnread()) MessagesProbe.UNREAD else MessagesProbe.NONE
         } catch (e: SessionExpiredException) {
             throw e
         } catch (e: CancellationException) {
             throw e
+        } catch (e: MessageReadScopeRequiredException) {
+            AppLog.error("getDrawerUnread: messages need a new sign-in", e)
+            MessagesProbe.NEEDS_SIGN_IN
         } catch (e: Exception) {
             AppLog.error("getDrawerUnread: skipping the messages leg", e)
-            false
+            MessagesProbe.NONE
         }
 
     /**

@@ -906,6 +906,77 @@ class FeedRepositoryTest {
         assertEquals(setOf(42L), result.unread.unreadGroupForumIds)
     }
 
+    /** A repo whose `/messages/list` answers [status] with [body]; every other leg is empty. */
+    private fun repoWithMessagesRefusal(status: HttpStatusCode, body: String): FeedRepository {
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath.contains("/messages/list")) {
+                respond(
+                    body,
+                    status,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            } else {
+                respond(
+                    """{"topics":[]}""",
+                    HttpStatusCode.OK,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            }
+        }
+        val client = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        return FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
+    }
+
+    @Test
+    fun `getDrawerUnread reports that messages need a new sign-in on a message-read 403`() =
+        runTest {
+            val repo = repoWithMessagesRefusal(
+                HttpStatusCode.Forbidden,
+                """{"error":"message-read scope is required for this action"}""",
+            )
+
+            val result = repo.getDrawerUnread(dotGroups, emptyMap(), now = 0L)
+
+            assertTrue(result.unread.messagesNeedSignIn)
+            // Unknown, not empty: the dot stays dark, and the flag is what says why.
+            assertFalse(result.unread.messagesHaveUnread)
+        }
+
+    @Test
+    fun `getDrawerUnread does not ask for a new sign-in on a 403 for another reason`() =
+        runTest {
+            val repo = repoWithMessagesRefusal(
+                HttpStatusCode.Forbidden,
+                """{"error":"not your message"}""",
+            )
+
+            val result = repo.getDrawerUnread(dotGroups, emptyMap(), now = 0L)
+
+            assertFalse(result.unread.messagesNeedSignIn)
+            assertFalse(result.unread.messagesHaveUnread)
+        }
+
+    @Test
+    fun `getDrawerUnread does not ask for a new sign-in on a server error`() = runTest {
+        val repo = repoWithMessagesRefusal(HttpStatusCode.InternalServerError, "boom")
+
+        val result = repo.getDrawerUnread(dotGroups, emptyMap(), now = 0L)
+
+        assertFalse(result.unread.messagesNeedSignIn)
+    }
+
+    @Test
+    fun `getDrawerUnread does not ask for a new sign-in when the inbox answers`() = runTest {
+        val repo = drawerRepo(
+            topicsByForumId = mapOf(42L to """{"topics":[]}""", 77L to """{"topics":[]}"""),
+            messagesJson = unreadMessageJson(),
+        )
+
+        assertFalse(repo.getDrawerUnread(dotGroups, emptyMap(), now = 0L).unread.messagesNeedSignIn)
+    }
+
     @Test
     fun `getDrawerUnread propagates session expiry from the messages leg`() = runTest {
         // The other two legs succeed, so the messages probe is the only one that can raise

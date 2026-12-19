@@ -194,6 +194,44 @@ class MessagesViewModelTest {
             assertTrue(state.message.contains("Sign out and back in"))
         }
 
+    @Test
+    fun `a load refused with a 403 for another reason is a plain error`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val engine = MockEngine {
+                respond(
+                    """{"error":"not your message"}""",
+                    HttpStatusCode.Forbidden,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            }
+            val vm = MessagesViewModel(RavelryApiClient(HttpClient(engine), FakeFeedTokenStorage()), this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+
+            val state = assertIs<MessagesState.Error>(vm.state.value)
+            assertTrue(!state.signInAgain)
+            // A 403 is never session expiry (issue #82).
+            assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
+        }
+
+    @Test
+    fun `a message-read 403 is not session expiry`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val engine = MockEngine {
+                respond(
+                    """{"error":"message-read scope is required for this action"}""",
+                    HttpStatusCode.Forbidden,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            }
+            val vm = MessagesViewModel(RavelryApiClient(HttpClient(engine), FakeFeedTokenStorage()), this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertTrue(assertIs<MessagesState.Error>(vm.state.value).signInAgain)
+            assertNull(withTimeoutOrNull(100) { vm.sessionExpired.first() })
+        }
+
     /**
      * Issue #330 in miniature: the events screen's error recovery called a refresh that
      * no-ops unless already loaded, so its error screen could never be left. [retry] must

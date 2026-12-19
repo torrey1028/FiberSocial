@@ -109,7 +109,9 @@ data class MessageThread(
  *   Chains deeper than [MAX_PARENT_WALK_DEPTH] are treated the same way. Grouping is
  *   O(n · depth) and cannot hang.
  * - **Duplicate ids collapse.** The same message arriving from two folders (or two
- *   overlapping pages) is de-duplicated by [Message.id], first occurrence winning.
+ *   overlapping pages) is de-duplicated by [Message.id], first occurrence winning. One
+ *   exception: when the copies differ in shape, the first copy that has a body
+ *   ([Message.contentHtml]) wins over earlier copies that have none (issue #382).
  *
  * Ordering within a thread is by parsed `sent_at` ascending, tie-broken by [Message.id].
  * Messages with an unparseable or absent `sent_at` sort LAST (by id) rather than to the
@@ -125,7 +127,15 @@ fun groupIntoThreads(messages: List<Message>, currentUsername: String): List<Mes
     if (messages.isEmpty()) return emptyList()
 
     val byId = LinkedHashMap<Long, Message>(messages.size)
-    for (message in messages) if (!byId.containsKey(message.id)) byId[message.id] = message
+    for (message in messages) {
+        val kept = byId[message.id]
+        // First occurrence wins, except that a copy WITH a body replaces one without
+        // (issue #382). The same id can arrive in the list shape (no body) and the full
+        // shape, for example a page whose body was missing and a later page that has it.
+        if (kept == null || (kept.contentHtml.isNullOrBlank() && !message.contentHtml.isNullOrBlank())) {
+            byId[message.id] = message
+        }
+    }
 
     val roots = LinkedHashMap<Long, Message>()
     val buckets = LinkedHashMap<Long, MutableList<Message>>()
