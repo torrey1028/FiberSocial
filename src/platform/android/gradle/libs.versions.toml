@@ -23,8 +23,8 @@ ksoup = "0.2.6"
 markdown = "0.7.18"
 # Final release of the KMP icons artifact (discontinued upstream).
 materialIcons = "1.7.3"
-coil = "3.5.0" # held back: 3.7 is the next step, after the AGP 9 move
-activityCompose = "1.9.0"
+coil = "3.7.0"
+activityCompose = "1.13.1"
 lifecycle = "2.10.0"
 securityCrypto = "1.1.0"
 work = "2.12.0"
