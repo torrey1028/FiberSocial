@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.geometry.Offset
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -111,6 +112,44 @@ class PullToRefreshBoxTest {
         compose.onAllNodes(indicator).assertCountEquals(1)
 
         refreshing = false
+        compose.waitForIdle()
+
+        compose.onAllNodes(indicator).assertCountEquals(0)
+    }
+
+    @Test
+    fun `dragging down shows the indicator when enabled`() {
+        compose.setContent {
+            PullToRefreshBox(refreshing = false, onRefresh = {}) {
+                LazyColumn(modifier = Modifier.testTag("list")) {
+                    items(20) { index -> Text("Item $index") }
+                }
+            }
+        }
+
+        compose.onNodeWithTag("list").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 150f))
+        }
+        compose.waitForIdle()
+
+        compose.onAllNodes(indicator).assertCountEquals(1)
+    }
+
+    @Test
+    fun `dragging down does not show the indicator when disabled`() {
+        compose.setContent {
+            PullToRefreshBox(refreshing = false, onRefresh = {}, enabled = false) {
+                LazyColumn(modifier = Modifier.testTag("list")) {
+                    items(20) { index -> Text("Item $index") }
+                }
+            }
+        }
+
+        compose.onNodeWithTag("list").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 150f))
+        }
         compose.waitForIdle()
 
         compose.onAllNodes(indicator).assertCountEquals(0)

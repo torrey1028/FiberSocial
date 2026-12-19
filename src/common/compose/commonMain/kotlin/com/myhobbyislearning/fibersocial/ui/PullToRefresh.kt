@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -19,6 +20,10 @@ import androidx.compose.ui.Modifier
  * Built on the Material 3 `pullToRefresh` modifier and `PullToRefreshDefaults.Indicator`
  * rather than Material 3's `PullToRefreshBox`, because that box has no way to switch the
  * gesture off. Centralizing the `@OptIn` here keeps it out of every call site.
+ *
+ * The indicator arc uses the theme `primary` colour on purpose, to keep the brand colour;
+ * the container keeps the Material 3 default. Do not change this to the Material 3 default
+ * arc colour (orchestrator taste call, 2026-12-19).
  *
  * @param enabled Set `false` to suppress the pull gesture entirely (the gesture is simply
  *   not detected — [onRefresh] is never invoked) — e.g. while some other in-progress
@@ -47,6 +52,7 @@ fun PullToRefreshBox(
         PullToRefreshDefaults.Indicator(
             state = state,
             isRefreshing = refreshing,
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }
