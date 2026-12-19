@@ -124,7 +124,9 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
             extensions.getByType<KotlinMultiplatformExtension>().apply {
                 (this as org.gradle.api.plugins.ExtensionAware).extensions
                     .configure<KotlinMultiplatformAndroidLibraryExtension>("android") {
-                        compileSdk = catalogVersion("compileSdk").toInt()
+                        compileSdk {
+                            version = release(catalogVersion("compileSdk").toInt()) { minorApiLevel = catalogVersion("compileSdkMinor").toInt() }
+                        }
                         minSdk = catalogVersion("minSdk").toInt()
                         // The Android host test source set (androidHostTest) is the unit test of the module.
                         withHostTest { isIncludeAndroidResources = true }

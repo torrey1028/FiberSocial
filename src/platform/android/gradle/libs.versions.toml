@@ -2,14 +2,16 @@
 # Android SDK levels. Every module reads these, so all modules compile against the same SDK.
 # 37 needs AGP 9.5+ (Compose Multiplatform 1.13 and Coil 3.7 need it); 35+ is needed by the Compose 1.11 artifacts.
 compileSdk = "37"
+# The minor API level of compileSdk: the Compose 1.13 artifacts need 37.1.
+compileSdkMinor = "1"
 minSdk = "26"
 targetSdk = "36"
 
 agp = "9.5.3"
 kotlin = "2.5.0"
-composeMultiplatform = "1.11.1" # held back: 1.13 is the next step, after the AGP 9 move
-# androidx Compose version that Compose Multiplatform 1.11.1 pins.
-composeAndroidx = "1.11.2"
+composeMultiplatform = "1.13.0"
+# androidx Compose version that Compose Multiplatform 1.13.0 pins.
+composeAndroidx = "1.13.0"
 
 ktor = "3.6.3" # 3.x only; Coil reaches it through coil-network-ktor3
 coroutines = "1.11.0"
