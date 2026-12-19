@@ -13,6 +13,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
 
 /**
  * The forum-style card (issue #185): title, "Started by @starter", the author-written
@@ -33,8 +36,8 @@ class TopicCardTest {
         postCount: Int = 3,
         unreadCount: Int = 0,
         sticky: Boolean = false,
-        lastPostAt: String? = null,
-        createdAt: String? = null,
+        lastPostAt: Instant? = null,
+        createdAt: Instant? = null,
     ) = FeedItem(
         id = 1L,
         groupId = 10L,
@@ -76,9 +79,23 @@ class TopicCardTest {
         // Issue #242: the card should surface the topic's original start time, not just
         // its last-reply time.
         compose.setContent {
-            TopicCard(item = item(author = "yarnie", createdAt = "2020/01/01 00:00:00 +0000"), onClick = {})
+            TopicCard(item = item(author = "yarnie", createdAt = Instant.parse("2020-01-01T00:00:00Z")), onClick = {})
         }
         compose.onNodeWithText("ago by @yarnie", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `shows the started time as relative text`() {
+        compose.setContent {
+            TopicCard(item = item(author = "yarnie", createdAt = Clock.System.now() - 3.hours), onClick = {})
+        }
+        compose.onNodeWithText("Started 3h ago by @yarnie").assertIsDisplayed()
+    }
+
+    @Test
+    fun `shows the last post time as relative text`() {
+        compose.setContent { TopicCard(item = item(lastPostAt = Clock.System.now() - 5.hours), onClick = {}) }
+        compose.onNodeWithText("Last post 5h ago").assertIsDisplayed()
     }
 
     @Test
@@ -92,7 +109,7 @@ class TopicCardTest {
         // Issue #242: once "Started ... ago" appears too, the bottom-row time must be
         // labeled so it isn't mistaken for the start time.
         compose.setContent {
-            TopicCard(item = item(lastPostAt = "2020/01/01 00:00:00 +0000"), onClick = {})
+            TopicCard(item = item(lastPostAt = Instant.parse("2020-01-01T00:00:00Z")), onClick = {})
         }
         compose.onNodeWithText("Last post", substring = true).assertIsDisplayed()
     }
@@ -104,7 +121,7 @@ class TopicCardTest {
         // simply be absent pre-reply).
         compose.setContent {
             TopicCard(
-                item = item(postCount = 1, lastPostAt = null, createdAt = "2020/01/01 00:00:00 +0000"),
+                item = item(postCount = 1, lastPostAt = null, createdAt = Instant.parse("2020-01-01T00:00:00Z")),
                 onClick = {},
             )
         }
@@ -119,8 +136,8 @@ class TopicCardTest {
             TopicCard(
                 item = item(
                     postCount = 1,
-                    lastPostAt = "2020/06/01 00:00:00 +0000",
-                    createdAt = "2020/01/01 00:00:00 +0000",
+                    lastPostAt = Instant.parse("2020-06-01T00:00:00Z"),
+                    createdAt = Instant.parse("2020-01-01T00:00:00Z"),
                 ),
                 onClick = {},
             )

@@ -80,6 +80,8 @@ class FakeFeedScreenModel(
     override fun debugForceFeedError() = Unit
 }
 
+// The ISO `sent_at` values below are deliberately unparseable (not the Ravelry wire format);
+// the navigation tests do not depend on message times.
 /** The message list the navigation tests start with: one thread, id 7. */
 const val NAV_MESSAGES_JSON =
     """{"messages":[{"id":7,"subject":"Hello there","sender":{"id":5,"username":"pal"},""" +

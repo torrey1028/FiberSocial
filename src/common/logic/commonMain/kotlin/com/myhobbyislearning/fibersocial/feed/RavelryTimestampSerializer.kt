@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.messages.ravelryTimestamp
 import kotlin.time.Instant
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
@@ -21,6 +22,7 @@ import kotlinx.serialization.encoding.Encoder
  *
  * Writing uses the same format in UTC (whole seconds).
  */
+@OptIn(ExperimentalSerializationApi::class)
 object RavelryTimestampSerializer : KSerializer<Instant?> {
     override val descriptor: SerialDescriptor =
         PrimitiveSerialDescriptor("RavelryTimestamp", PrimitiveKind.STRING).nullable

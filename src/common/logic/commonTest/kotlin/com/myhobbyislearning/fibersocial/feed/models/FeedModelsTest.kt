@@ -178,7 +178,7 @@ class FeedItemTest {
         bodySummary: String = "Can I sub DK for worsted? I have this beautiful skein...",
         bodySummaryHtml: String = "",
     ) = FeedItem(
-        id = 3L, groupId = 10L, groupName = "KAL Hub", lastPostAt = "2024-01-13",
+        id = 3L, groupId = 10L, groupName = "KAL Hub", lastPostAt = Instant.parse("2024-01-13T00:00:00Z"),
         author = author, title = "Yarn substitution help?",
         bodySummary = bodySummary,
         bodySummaryHtml = bodySummaryHtml,

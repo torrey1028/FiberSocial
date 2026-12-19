@@ -47,8 +47,7 @@ enum class MessageFolder(val wireName: String) {
  *   renders a message correspondent with no adapter.
  * @property recipient Who received it. In [MessageFolder.SENT] this is the other party;
  *   in [MessageFolder.INBOX] it is the signed-in user.
- * @property sentAt Ravelry API timestamp (`"yyyy/MM/dd HH:mm:ss Z"`), same format as
- *   `Post.createdAt`, so the existing relative-time formatting applies unchanged.
+ * @property sentAt When it was sent: the decoded instant (wire format `yyyy/MM/dd HH:mm:ss Z`, read by [RavelryTimestampSerializer]); null when missing or unparseable.
  * @property readMessage Whether the message has been read. Drives the unread dot and is
  *   what [com.myhobbyislearning.fibersocial.feed.RavelryApiClient.markMessageRead] flips.
  * @property replied Whether the recipient has replied to this message.
