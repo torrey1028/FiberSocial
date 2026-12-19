@@ -12,7 +12,7 @@ REPO="torrey1028/FiberSocial"
 # tests run the same commonTest suite on the Android target; they are run here
 # too, but only the JVM report is gated (the same split CI uses).
 cd "$COMMON_DIR/../platform/android"
-./gradlew :common:jvmCoverageReport :common:testDebugUnitTest
+./gradlew :common:jvmCoverageReport :common:testAndroidHostTest
 
 JVM_REPORT="$COMMON_DIR/logic/build/reports/jacoco/jvmCoverageReport/report.xml"
 

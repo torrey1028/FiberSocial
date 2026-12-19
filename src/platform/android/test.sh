@@ -8,9 +8,9 @@ cd "$ANDROID_DIR"
 # Runs the unit tests, then the Jacoco reports, then the same coverage gate CI runs
 # (.github/workflows/android-build.yml): a floor and a ratchet against the baseline
 # of the latest successful main run, for :composeApp and :app.
-./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest
+./gradlew :composeApp:testAndroidHostTest :app:testDebugUnitTest
 ./gradlew --continue :composeApp:debugUnitTestCoverageReport :app:debugUnitTestCoverageReport \
-    -x :composeApp:testDebugUnitTest -x :app:testDebugUnitTest
+    -x :composeApp:testAndroidHostTest -x :app:testDebugUnitTest
 
 # The gate cannot run without python3. Fail here: exiting 0 would pass it unchecked.
 if ! command -v python3 >/dev/null 2>&1; then

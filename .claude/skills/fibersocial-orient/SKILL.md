@@ -31,7 +31,7 @@ KMP targets & source sets (both shared modules):
   source sets exist in the KMP hierarchy, but only `commonTest` holds test code).
   Exports XCFramework `FiberSocialCommon`.
 - `:composeApp`: `commonMain / androidMain / iosMain`; tests in `commonTest`,
-  `androidUnitTest` (Robolectric Compose UI), `iosTest`.
+  `androidHostTest` (Robolectric Compose UI), `iosTest`.
 
 ## Folder-structure convention (issue #217)
 

@@ -1,14 +1,17 @@
 plugins {
     // Kotlin Multiplatform, Android library settings, source roots: build-logic/.../KmpLibraryConventionPlugin.kt
     id("fibersocial.kmp-library")
-    id("fibersocial.android-unit-test-resources")
     id("fibersocial.compose-multiplatform")
     // Jacoco report of the debug unit tests (android-build.yml gates it): debugUnitTestCoverageReport.
     id("fibersocial.android-coverage-report")
 }
 
 kotlin {
-    androidTarget()
+    android {
+        namespace = "com.myhobbyislearning.fibersocial.composeapp"
+        // Compose Resources ship as Android assets, and its context provider comes from a merged manifest.
+        androidResources { enable = true }
+    }
 
     // The framework the Xcode project (src/platform/ios) embeds via the
     // embedAndSignAppleFrameworkForXcode build phase. Static: single consumer, no
@@ -56,7 +59,7 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.test)
             }
         }
-        androidUnitTest {
+        androidHostTest {
             dependencies {
                 implementation(libs.junit)
                 implementation(libs.robolectric)
@@ -67,18 +70,11 @@ kotlin {
                 implementation(libs.ktor.serialization.kotlinx.json)
                 // androidx version matching the Compose version CMP 1.11.1 pins.
                 implementation(libs.compose.ui.test.junit4)
+                // Registers the test ComponentActivity that createAndroidComposeRule launches.
+                implementation(libs.compose.ui.test.manifest)
             }
         }
     }
-}
-
-dependencies {
-    // Registers the test ComponentActivity that createAndroidComposeRule launches.
-    debugImplementation(libs.compose.ui.test.manifest)
-}
-
-android {
-    namespace = "com.myhobbyislearning.fibersocial.composeapp"
 }
 
 compose.resources {
@@ -93,17 +89,11 @@ compose.resources {
     )
 }
 
-// createAndroidComposeRule resolves the test ComponentActivity from the merged
-// manifest, and ui-test-manifest only contributes it to the debug variant — on
-// testReleaseUnitTest every rule-based test dies with "Unable to resolve activity".
-// (The old :app world excluded only 10 classes; that list had gone stale because
-// nothing in CI runs release unit tests. This is the full createAndroidComposeRule
-// set — only the pure-logic tests, e.g. PostBodyTest, run on the release variant.)
 tasks.withType<Test>().configureEach {
     // robolectric.properties pins the Robolectric SDK to 26. The tests ran on SDK 26 (the minSdk)
     // under AGP 8, which set the unit-test targetSdk to the minSdk. AGP 9 sets it to the compileSdk
     // (37), which Robolectric cannot run on Java 17, and tests that pass on 26 fail on 33 and above.
-    // The KMP androidUnitTest source set does not put a resources directory on the test classpath,
+    // The KMP androidHostTest source set does not put a resources directory on the test classpath,
     // so add it here.
     // AGP sets the classpath after this block runs, so add the directory when the task starts.
     val robolectricConfig = files("../../platform/android/composeApp/androidUnitTest/resources")
@@ -113,27 +103,6 @@ tasks.withType<Test>().configureEach {
     inputs.files(robolectricConfig)
         .withPropertyName("robolectricConfig")
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    if (name == "testReleaseUnitTest") {
-        exclude(
-            "**/CloseDrawerOnBackTest*",
-            "**/DeletePostUiTest*",
-            "**/EventDetailScreenPullToRefreshTest*",
-            "**/EventsScreenPullToRefreshTest*",
-            "**/FeedErrorStateTest*",
-            "**/FeedFabsTest*",
-            "**/FiberSocialThemeTest*",
-            "**/GroupDrawerTest*",
-            "**/NewTopicScreenTest*",
-            "**/ProjectPhotoPickerDialogTest*",
-            "**/PullToRefreshBoxTest*",
-            "**/ReplyComposerTest*",
-            "**/SettingsScreenTest*",
-            "**/TopicCardTest*",
-            "**/TopicDetailRouteTest*",
-            "**/TopicDetailScreenBackTest*",
-            "**/TopicDetailScreenPullToRefreshTest*",
-        )
-    }
 }
 
 // A passing Kotlin/Native test prints nothing by default, so the "SKIPPED (no keychain)"
