@@ -531,7 +531,8 @@ class FeedViewModel(
                 AppLog.d(
                     "drawer unread -> ${dots.size} " +
                         "of ${groups.size} group(s), yourPosts=${result.unread.yourPostsHasUnread}, " +
-                        "messages=${result.unread.messagesHaveUnread}",
+                        "messages=${result.unread.messagesHaveUnread}, " +
+                        "messagesNeedSignIn=${result.unread.messagesNeedSignIn}",
                 )
             } catch (e: CancellationException) {
                 throw e
