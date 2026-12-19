@@ -70,6 +70,46 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun `tapping sign out and erase settings asks first and then invokes only onSignOutAndErase`() {
+        var signOuts = 0
+        var erases = 0
+        compose.setContent {
+            SettingsScreen(user = user, onBack = {}, onSignOut = { signOuts++ }, onSignOutAndErase = { erases++ })
+        }
+        compose.onNodeWithText("Sign out and erase settings").performScrollTo().performClick()
+        compose.onNodeWithText("Sign out and erase settings?").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, erases) }
+
+        compose.onNodeWithTag("ConfirmSignOutAndErase").performClick()
+
+        compose.runOnIdle {
+            assertEquals(1, erases)
+            assertEquals(0, signOuts)
+        }
+        compose.onNodeWithText("Sign out and erase settings?").assertDoesNotExist()
+    }
+
+    @Test
+    fun `canceling the sign out and erase dialog erases nothing`() {
+        var erases = 0
+        compose.setContent {
+            SettingsScreen(user = user, onBack = {}, onSignOut = {}, onSignOutAndErase = { erases++ })
+        }
+        compose.onNodeWithText("Sign out and erase settings").performScrollTo().performClick()
+        compose.onNodeWithText("Cancel").performClick()
+
+        compose.runOnIdle { assertEquals(0, erases) }
+        compose.onNodeWithText("Sign out and erase settings?").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the sign out dialog says that the settings stay`() {
+        compose.setContent { SettingsScreen(user = user, onBack = {}, onSignOut = {}) }
+        compose.onNodeWithText("Sign out").performClick()
+        compose.onNodeWithText("Your settings stay on this device", substring = true).assertIsDisplayed()
+    }
+
+    @Test
     fun `canceling the sign out dialog does not sign out`() {
         var signOuts = 0
         compose.setContent {

@@ -70,7 +70,7 @@ class FeedScreenModels(
         // Last viewed feed destination (issue #381): the same store the host hands FeedScreen
         // for the Messages leg; both wrap the same prefs file or defaults namespace.
         stores.newLastDestination(),
-        onUserKnown = { blockedUsersStore.selectAccount(it.accountKey) },
+        onUserKnown = { stores.selectAccount(it.accountKey) },
     )
 
     // Joining from the group browser changes membership, so the feed re-scrapes it and
@@ -164,7 +164,7 @@ class FeedScreenModels(
         authRepository = authRepository,
         viewModels = sessionViewModels.map { it.viewModel },
         accountStores = stores.newAccountStores(),
-        // The blocked users stay on disk, one list for each account (Ravelry has no copy).
+        // The settings and the blocked users of every account stay on disk (Ravelry has no copy).
         accountScopedStores = stores.accountScopedStores(),
         notificationState = stores.newNotificationState(),
         platform = sessionPlatform,
@@ -172,13 +172,10 @@ class FeedScreenModels(
     )
 
     /**
-     * Ends the session: clears everything that belongs to the account. The explicit logout
-     * and the session expiry both go through this, so neither one can leave data behind.
+     * Ends the session. Sign out, session expiry and the forced re-login (#392) keep the
+     * settings of every account. [SessionEnd.endAndErase] also erases the signed-in account's.
      */
     val sessionEnd = SessionEnd(sessionResetter, scope)
-
-    /** Resets every view model, store and platform part of the session. See [SessionResetter]. */
-    suspend fun resetSession() = sessionResetter.resetSession()
 
     override fun attachNewTopicImage(uri: String) = newTopicImage.attach { readImage(uri) }
 

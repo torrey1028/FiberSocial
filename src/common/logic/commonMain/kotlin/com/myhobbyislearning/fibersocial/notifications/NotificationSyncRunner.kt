@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
@@ -37,6 +38,9 @@ class NotificationSyncRunner(
     private val subscribedGroupsStore: SubscribedGroupsStore = SubscribedGroupsStore.EMPTY,
     // Local blocked-users list (issue #410); null for callers that don't wire it.
     private val blockedUsersStore: BlockedUsersStore? = null,
+    // The settings of the active account. When set, no cycle reads or writes a setting before
+    // an account is active (see [resolveAccount]); null for callers that do not wire it.
+    private val accountSettings: AccountSettings? = null,
     // Platform feature flag: false (release builds) means the messages leg never runs, so no
     // `/messages/list.json` call is made even though the setting defaults to on.
     private val messagesEnabled: Boolean,
@@ -65,6 +69,7 @@ class NotificationSyncRunner(
      * @param timeZone Zone for interpreting venue-local event times (pass the device zone).
      */
     suspend fun sync(now: Instant, timeZone: TimeZone): NotificationSyncPlan = coroutineScope {
+        if (!resolveAccount()) return@coroutineScope NO_ACCOUNT_PLAN
         val settings = settingsStore.load()
         val messagesWanted = messagesEnabled && settings.newMessagesEnabled
         // Reminders need each RSVP'd event's page for its start time; skip the whole
@@ -463,6 +468,21 @@ class NotificationSyncRunner(
      * failed [Result]; the caller then keeps the saved message mark. Session expiry and
      * cancellation still propagate.
      */
+    /**
+     * True when an account is active. After a sign-out no account is active, so a store reads
+     * nothing: the settings of the previous account are not used. A login selects its account
+     * when the feed loads. A sync that runs before that (or the first one after an update, when
+     * the app was not opened yet) asks Ravelry who is signed in and selects that account itself.
+     * When that fails, the cycle does nothing and the next one tries again.
+     */
+    private suspend fun resolveAccount(): Boolean {
+        val settings = accountSettings ?: return true
+        if (settings.active() != null) return true
+        val user = isolated("current user") { apiClient.getCurrentUser() }.getOrNull() ?: return false
+        settings.select(user.accountKey)
+        return true
+    }
+
     private suspend fun fetchInbox(): Result<List<Message>> = try {
         Result.success(
             scrapeConcurrency.withPermit {
@@ -561,4 +581,15 @@ class NotificationSyncRunner(
         val failedPermalinks: Set<String>,
         val listFailed: Boolean,
     )
+
+    private companion object {
+        /** The result of a cycle that ran with no active account: nothing to notify, arm or save. */
+        val NO_ACCOUNT_PLAN = NotificationSyncPlan(
+            newEventNotifications = emptyList(),
+            remindersToSchedule = emptyList(),
+            remindersToCancel = emptyList(),
+            newState = NotificationState(),
+            failedLegs = setOf(SyncLeg.CURRENT_USER),
+        )
+    }
 }

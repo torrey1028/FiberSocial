@@ -111,13 +111,13 @@ class FeedScreenModelsTest {
     }
 
     @Test
-    fun `resetSession resets the view models and clears the token`() = runTest(UnconfinedTestDispatcher()) {
+    fun `sign out resets the view models and clears the token`() = runTest(UnconfinedTestDispatcher()) {
         val tokens = MemoryTokens()
         val models = models(backgroundScope, tokens)
         models.groupPreview.open(Group(id = 1L, name = "Lace Knitters", permalink = "lace-knitters", forumId = 11L))
         models.userProfile.open("friend")
 
-        models.resetSession()
+        models.sessionEnd.end {}
 
         assertEquals(GroupPreviewState.Hidden, models.groupPreview.state.value)
         assertEquals(UserProfileState.Hidden, models.userProfile.state.value)

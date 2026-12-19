@@ -428,6 +428,7 @@ class FeedViewModel(
         // Per-account in-memory caches: the next account must reload its own last-viewed
         // map and may restore its own last destination.
         groupLastViewed = null
+        prefetchedUser = null
         forumsViewedDuringRefresh = emptySet()
         lastDestinationRestored = false
     }
@@ -443,6 +444,19 @@ class FeedViewModel(
         sessionExpirySignal.drain()
     }
 
+    // The user that [prefetchUser] fetched, for the next [fetchFeed] to use once.
+    private var prefetchedUser: RavelryUser? = null
+
+    private suspend fun prefetchUser(generation: Int) {
+        prefetchedUser = try {
+            repository.getCurrentUser().also { if (generation == sessionGeneration) onUserKnown(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     fun load() {
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
@@ -453,6 +467,11 @@ class FeedViewModel(
             // Restoring here — as part of the initial fetch — is what keeps notification
             // deep links safe (issue #381): FeedScreen's deep-link effect only routes once
             // the feed is loaded, so it always runs after this and the tap still wins.
+            // The settings belong to the account, and the account is known only from the user:
+            // fetch the user first, so the stores read this account's last destination.
+            // A failure here is not handled: fetchFeed asks again and reports it.
+            prefetchUser(generation)
+            if (generation != sessionGeneration) return@launch
             val restored = consumeRestoredDestination(generation)
             if (generation != sessionGeneration) return@launch
             AppLog.d("FeedViewModel.load() restored destination: $restored")
@@ -983,12 +1002,14 @@ class FeedViewModel(
         // Taken when fetchFeed starts, so a reset that runs later makes it stale.
         expiryToken: SessionExpirySignal.Token,
     ): FeedState = try {
-        val user = repository.getCurrentUser()
+        // A prefetched user was already announced to [onUserKnown] by [prefetchUser].
+        val prefetched = prefetchedUser?.also { prefetchedUser = null }
+        val user = prefetched ?: repository.getCurrentUser()
         AppLog.d("fetched user=${user.username}")
         // Before any state with this user is published: the blocked-users list of this account
         // must be in memory when the feed first renders, or the feed shows once unfiltered.
         // Skipped when the account was reset meanwhile, so the old account cannot be selected.
-        if (generation == sessionGeneration) onUserKnown(user)
+        if (prefetched == null && generation == sessionGeneration) onUserKnown(user)
         val fetched = repository.getUserGroups(user.username)
         AppLog.d("fetched ${fetched.size} groups: ${fetched.map { it.name }}")
         val storedOrder = groupOrderStore.load()

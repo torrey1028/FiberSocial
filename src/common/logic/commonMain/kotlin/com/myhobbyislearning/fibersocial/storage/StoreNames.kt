@@ -14,4 +14,7 @@ object StoreNames {
     const val NOTIFICATION_SETTINGS = "notification_settings"
     const val THEME_SETTINGS = "theme_settings"
     const val TERMS_ACCEPTANCE = "terms_acceptance"
+
+    /** Which account is signed in, and whether the one-time move of the old settings ran. See `AccountSettings`. */
+    const val ACCOUNT_SETTINGS = "account_settings"
 }

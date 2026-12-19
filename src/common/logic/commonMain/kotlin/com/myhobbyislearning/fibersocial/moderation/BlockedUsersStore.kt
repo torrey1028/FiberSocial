@@ -149,6 +149,13 @@ class KeyValueBlockedUsersStore(private val store: KeyValueStore) : BlockedUsers
     // case-sensitive, so block/unblock must compare case-insensitively themselves rather
     // than delegate to plain Set +/-, or unblock() from a differently-cased call site
     // would silently no-op instead of removing the stored entry.
+    override suspend fun eraseActiveAccount() {
+        mutex.withLock {
+            activeAccountEntry.load()?.let { accountEntry(it).clear() }
+            _blockedUsernames.value = emptySet()
+        }
+    }
+
     override suspend fun block(username: String) = mutate { current ->
         if (current.containsUsername(username)) current else current + username
     }

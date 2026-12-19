@@ -2,11 +2,11 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.app.ravelryClientId
 import com.myhobbyislearning.fibersocial.app.ravelryClientSecret
+import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.storage.AUTH_STORE_NAME
-import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_STORE_NAME
 import com.myhobbyislearning.fibersocial.storage.KeychainKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_SETTINGS_STORE_NAME
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_STATE_STORE_NAME
@@ -74,7 +74,9 @@ object NotificationSync {
     }
 
     private fun throttle() =
-        ForegroundSyncThrottle(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME))
+        ForegroundSyncThrottle(
+            AccountSettings(::NsUserDefaultsKeyValueStore).keyed(NOTIFICATION_STATE_STORE_NAME),
+        )
 
     /** Stops the sync in flight and withdraws the background-refresh request. */
     fun cancelAll() {
@@ -91,11 +93,7 @@ object NotificationSync {
             clientId = ravelryClientId(),
             clientSecret = ravelryClientSecret(),
             storage = {
-                NotificationSyncStorage(
-                state = NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME),
-                settings = NsUserDefaultsKeyValueStore(NOTIFICATION_SETTINGS_STORE_NAME),
-                blockedUsers = NsUserDefaultsKeyValueStore(BLOCKED_USERS_STORE_NAME),
-                )
+                NotificationSyncStorage(::NsUserDefaultsKeyValueStore)
             },
             messagesEnabled = FeatureFlags.messagesEnabled,
             now = Clock.System.now(),

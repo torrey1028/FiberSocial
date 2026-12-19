@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.app
 
 import com.myhobbyislearning.fibersocial.auth.AccountDataStore
 import com.myhobbyislearning.fibersocial.auth.AccountScopedStore
+import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.feed.KeyValueGroupLastViewedStore
 import com.myhobbyislearning.fibersocial.feed.KeyValueGroupOrderStore
 import com.myhobbyislearning.fibersocial.feed.KeyValueLastDestinationStore
@@ -27,23 +28,39 @@ import com.myhobbyislearning.fibersocial.storage.StoreNames
  */
 class AppStores(private val factory: (name: String) -> KeyValueStore) {
 
+    /**
+     * Which account is signed in. The stores below that belong to an account read and write
+     * that account's keys; with no account they read nothing and drop writes.
+     */
+    val accountSettings = AccountSettings(factory)
+
     /** The one blocked-users store of the app. */
     val blockedUsers = KeyValueBlockedUsersStore(factory(StoreNames.BLOCKED_USERS))
 
-    fun newNotificationState() = KeyValueNotificationStateStore(factory(StoreNames.NOTIFICATION_STATE))
-    fun newMutedTopics() = KeyValueMutedTopicsStore(factory(StoreNames.NOTIFICATION_STATE))
-    fun newSubscribedGroups() = KeyValueSubscribedGroupsStore(factory(StoreNames.NOTIFICATION_STATE))
-    fun newForegroundSyncThrottle() = ForegroundSyncThrottle(factory(StoreNames.NOTIFICATION_STATE))
-    fun newLastDestination() = KeyValueLastDestinationStore(factory(StoreNames.LAST_DESTINATION))
-    fun newGroupOrder() = KeyValueGroupOrderStore(factory(StoreNames.GROUP_ORDER))
-    fun newGroupLastViewed() = KeyValueGroupLastViewedStore(factory(StoreNames.GROUP_LAST_VIEWED))
+    /**
+     * Makes [accountKey] (`RavelryUser.accountKey`) the active account of every per-account
+     * store. Call it before any setting of the account is read.
+     */
+    suspend fun selectAccount(accountKey: String) {
+        accountSettings.select(accountKey)
+        blockedUsers.selectAccount(accountKey)
+    }
 
-    // App settings. They belong to the device, not to the account, so a logout keeps them.
+    // The settings of the signed-in account: stored once for each account.
+    fun newNotificationState() = KeyValueNotificationStateStore(accountSettings.keyed(StoreNames.NOTIFICATION_STATE))
+    fun newMutedTopics() = KeyValueMutedTopicsStore(accountSettings.keyed(StoreNames.NOTIFICATION_STATE))
+    fun newSubscribedGroups() = KeyValueSubscribedGroupsStore(accountSettings.keyed(StoreNames.NOTIFICATION_STATE))
+    fun newForegroundSyncThrottle() = ForegroundSyncThrottle(accountSettings.keyed(StoreNames.NOTIFICATION_STATE))
+    fun newLastDestination() = KeyValueLastDestinationStore(accountSettings.keyed(StoreNames.LAST_DESTINATION))
+    fun newGroupOrder() = KeyValueGroupOrderStore(accountSettings.keyed(StoreNames.GROUP_ORDER))
+    fun newGroupLastViewed() = KeyValueGroupLastViewedStore(accountSettings.keyed(StoreNames.GROUP_LAST_VIEWED))
+
+    // App settings. They belong to the device, not to the account, so no sign-out touches them.
     fun newNotificationSettings() = KeyValueNotificationSettingsStore(factory(StoreNames.NOTIFICATION_SETTINGS))
     fun newThemeSettings() = KeyValueThemeSettingsStore(factory(StoreNames.THEME_SETTINGS))
     fun newTermsAcceptance() = KeyValueTermsAcceptanceStore(factory(StoreNames.TERMS_ACCEPTANCE))
 
-    /** The stores that hold data of the logged-in account. A logout clears them. */
+    /** The stores of the signed-in account's settings. Only "sign out and erase settings" clears them. */
     fun newAccountStores(): List<AccountDataStore> = listOf(
         newNotificationState(),
         newMutedTopics(),
@@ -54,6 +71,9 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
         newForegroundSyncThrottle(),
     )
 
-    /** The stores that keep one list for each account on disk. A logout keeps their data. */
-    fun accountScopedStores(): List<AccountScopedStore> = listOf(blockedUsers)
+    /**
+     * The stores that know which account is active. Every sign-out detaches them, and keeps
+     * their data. "Sign out and erase settings" erases the active account's blocked users.
+     */
+    fun accountScopedStores(): List<AccountScopedStore> = listOf(blockedUsers, accountSettings)
 }

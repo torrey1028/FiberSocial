@@ -3,12 +3,14 @@ package com.myhobbyislearning.fibersocial.notifications
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.auth.TestDevice
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.respondError
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -746,6 +748,76 @@ class NotificationSyncRunnerTest {
         assertEquals(1L, notification.groupId)
         assertEquals("Kirkland Fiber Arts Circle", notification.groupName)
         assertEquals(listOf("Yarn swap"), notification.topicTitles)
+    }
+
+    @Test
+    fun `a sync after sign out never uses the subscriptions of the previous account`() = runTest {
+        val device = TestDevice()
+        device.logIn("alice")
+        device.subscribed.setSubscribed(1L, true)
+        device.accounts.detachAccount()
+        // The token now belongs to yarnie, whose own subscriptions are empty.
+        val runner = NotificationSyncRunner(
+            syncApiClientWithGroupTopic({ "2026/07/02 06:00:00 +0000" }),
+            TestDevice(device.files).state,
+            InMemorySettingsStore(),
+            subscribedGroupsStore = TestDevice(device.files).subscribed,
+            accountSettings = TestDevice(device.files).accounts,
+            messagesEnabled = true,
+        )
+
+        val plan = runner.sync(NOW, ZONE)
+
+        assertTrue(plan.newState.knownGroups.isEmpty())
+        assertTrue(plan.newGroupPostsNotifications.isEmpty())
+        assertEquals("yarnie", TestDevice(device.files).accounts.active())
+        // The state of this cycle went to yarnie, not to alice.
+        device.logIn("alice")
+        assertNull(device.state.load())
+    }
+
+    @Test
+    fun `a sync with no account and no known user does nothing`() = runTest {
+        val device = TestDevice()
+        device.logIn("alice")
+        device.subscribed.setSubscribed(1L, true)
+        device.accounts.detachAccount()
+        val engine = MockEngine { respondError(HttpStatusCode.InternalServerError) }
+        val failing = RavelryApiClient(
+            HttpClient(engine) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } },
+            FakeFeedTokenStorage(),
+        )
+
+        val plan = NotificationSyncRunner(
+            failing,
+            device.state,
+            InMemorySettingsStore(),
+            subscribedGroupsStore = device.subscribed,
+            accountSettings = device.accounts,
+            messagesEnabled = true,
+        ).sync(NOW, ZONE)
+
+        assertEquals(setOf(SyncLeg.CURRENT_USER), plan.failedLegs)
+        assertTrue(plan.newGroupPostsNotifications.isEmpty())
+        assertNull(device.accounts.active())
+    }
+
+    @Test
+    fun `a sync of the active account uses its own subscriptions and saves to its own state`() = runTest {
+        val device = TestDevice()
+        device.logIn("yarnie")
+        device.subscribed.setSubscribed(1L, true)
+
+        val plan = NotificationSyncRunner(
+            syncApiClientWithGroupTopic({ "2026/07/02 06:00:00 +0000" }),
+            device.state,
+            InMemorySettingsStore(),
+            subscribedGroupsStore = device.subscribed,
+            accountSettings = device.accounts,
+            messagesEnabled = true,
+        ).sync(NOW, ZONE)
+
+        assertTrue(plan.newState.knownGroups.containsKey(1L))
     }
 
     @Test

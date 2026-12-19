@@ -28,6 +28,8 @@ class GroupStoreCompatTest {
     fun `the group order store reads the file and key of the former Android store`() = runBlocking {
         app.getSharedPreferences("group_order", Context.MODE_PRIVATE).edit().putString("order", "[3,1,2]").commit()
 
+        // The first account that logs in gets the settings of the former, per-device store.
+        stores.selectAccount("1")
         assertEquals(listOf(3L, 1L, 2L), stores.newGroupOrder().load())
     }
 
@@ -36,6 +38,7 @@ class GroupStoreCompatTest {
         app.getSharedPreferences("group_last_viewed", Context.MODE_PRIVATE)
             .edit().putString("last_viewed", """{"7":1000}""").commit()
 
+        stores.selectAccount("1")
         assertEquals(mapOf(7L to 1000L), stores.newGroupLastViewed().load())
     }
 }

@@ -196,15 +196,27 @@ class AppTest {
     @Test
     fun `a login from before the message scope is signed out once with a message`() {
         val f = fixture(loggedIn = true, termsVersion = CURRENT_TERMS_VERSION, loginPredatesMessageScope = true)
-        runBlocking { f.stores.newGroupOrder().save(listOf(3L, 1L, 2L)) }
+        // The settings of the signed-in account (the test user has id 42).
+        runBlocking {
+            f.stores.selectAccount("42")
+            f.stores.newGroupOrder().save(listOf(3L, 1L, 2L))
+        }
         compose.setContent { App(f.host, f.models) }
 
         compose.awaitText("Please sign in again to turn on Messages.")
         compose.awaitText("Log in with Ravelry")
         compose.onAllNodesWithText("Topic 100").assertCountEquals(0)
         assertEquals(null, f.tokens.stored)
-        // The forced sign out keeps the user settings, here the group order.
-        assertEquals(listOf(3L, 1L, 2L), runBlocking { f.stores.newGroupOrder().load() })
+        // The forced sign out keeps the user settings, here the group order. Nobody is signed
+        // in, so nothing reads them; the account gets them back at its next login.
+        assertEquals(null, runBlocking { f.stores.newGroupOrder().load() })
+        assertEquals(
+            listOf(3L, 1L, 2L),
+            runBlocking {
+                f.stores.selectAccount("42")
+                f.stores.newGroupOrder().load()
+            },
+        )
         assertTrue(f.host.authenticatedCadence == null)
     }
 
