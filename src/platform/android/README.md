@@ -75,5 +75,5 @@ see [`../../README.md`](../../README.md#tests). Directly:
 | `SDK location not found` | Set `ANDROID_HOME` or `sdk.dir` in `local.properties` |
 | Wrong JDK / `Unsupported class file` | Use JDK 17 (`JAVA_HOME`) |
 | Login fails with `invalid_client` | Missing credentials in `local.properties`; after adding them run `./gradlew clean` |
-| App crashes on launch with Tink / `EncryptedSharedPreferences` errors | `adb shell pm clear com.myhobbyislearning.fibersocial.debug` (current builds recover on their own and just ask you to log in again) |
+| App crashes on launch with Tink / `EncryptedSharedPreferences` errors | `adb shell pm clear com.myhobbyislearning.fibersocial.debug` (only for builds older than the self-heal fix; current builds recover on their own and just ask you to log in again) |
 | Device not detected | `adb kill-server && adb start-server`; replug; on WSL re-run `attach-device.ps1` |

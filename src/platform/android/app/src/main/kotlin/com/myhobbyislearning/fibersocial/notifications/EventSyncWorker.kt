@@ -64,7 +64,7 @@ class EventSyncWorker(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // Opening a store can fail too (a corrupted keyset), same as a failed sync.
+            // Opening a store can fail too (the migration or the Keystore failed), same as a failed sync.
             NotificationSyncOutcome.Failed(e)
         }
         return when (outcome) {

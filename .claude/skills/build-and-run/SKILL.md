@@ -93,19 +93,19 @@ iOS mirror of this file: `src/platform/ios/Config.local.xcconfig` (gitignored) �
 
 ---
 
-## C. Keyset corruption on launch (recovery)
+## C. Unreadable stored tokens on launch (recovery)
 
-Symptom on launch: Tink `AndroidKeysetManager` errors, e.g. `InvalidProtocolBufferException: Protocol message contained an invalid tag` — typically after an uninstall/reinstall cycle.
+Older builds stored tokens in `EncryptedSharedPreferences`. A corrupt Tink keyset there (`AndroidKeysetManager` errors, e.g. `InvalidProtocolBufferException: Protocol message contained an invalid tag`) crashed the launch.
 
-This is now **self-healed**: `encryptedKeyValueStore` wipes the unreadable `EncryptedSharedPreferences` file and recreates it, so the app just asks the user to log in again instead of crashing.
+Current builds recover on their own. An undecryptable value in the new Keystore-backed store reads as missing and is removed, so the app asks the user to log in again. A corrupt old file is wiped once during the migration. A value that fails only because the Keystore is busy is kept.
 
-**GOTCHA — a build predating that fix still crashes this way.** Manual recovery:
+**GOTCHA — a build older than the self-heal fix still crashes this way.** `pm clear` is only for those builds. Manual recovery:
 
 ```bash
 adb shell pm clear com.myhobbyislearning.fibersocial.debug   # .debug builds; the unsuffixed id (published app, or a pre-suffix debug build) loses its data too, so check first
 ```
 
-Root cause (issue #188): auth prefs (`fibersocial_auth`) were in Android cloud auto-backup, but the Tink master key is device-bound, so every restore re-seeds an undecryptable keyset. `deploy.sh` no longer needs a post-install `pm clear` — the self-heal handles the reinstall case.
+Root cause (issue #188): auth prefs (`fibersocial_auth`) were in Android cloud auto-backup, but the master key is device-bound, so every restore re-seeded an undecryptable keyset. `deploy.sh` does not need a post-install `pm clear`.
 
 ---
 

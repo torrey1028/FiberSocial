@@ -1,6 +1,9 @@
 package com.myhobbyislearning.fibersocial.storage
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
 import com.myhobbyislearning.fibersocial.R
@@ -13,9 +16,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
+import java.security.ProviderException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import javax.crypto.AEADBadTagException
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -81,7 +89,7 @@ class KeystoreKeyValueStoreTest {
     fun `a value that cannot be decrypted reads as missing and is removed`() = runTest {
         val store = encryptedKeyValueStore(context, name)
         store.putString("token", "v")
-        FakeAndroidKeyStore.keys.remove("fibersocial.kv.$name")
+        FakeAndroidKeyStore.loseKey("fibersocial.kv.$name")
         assertNull(store.getString("token"))
         val raw = context.getSharedPreferences(keystoreStoreFileName(name), Context.MODE_PRIVATE)
         assertFalse(raw.contains("token"))
@@ -126,7 +134,7 @@ class KeystoreKeyValueStoreTest {
     fun `a corrupt old file is wiped and the user signs in again`() = runTest {
         createLegacy(mapOf("token" to "old-token"))
         // The master key is gone, so the Tink keyset in the old file cannot be opened.
-        FakeAndroidKeyStore.keys.remove("_androidx_security_master_key_")
+        FakeAndroidKeyStore.loseKey("_androidx_security_master_key_")
 
         val store = encryptedKeyValueStore(context, name)
 
@@ -148,18 +156,202 @@ class KeystoreKeyValueStoreTest {
         assertFalse(file.exists())
     }
 
+    /** Excluded paths per section: `full-backup-content`, `cloud-backup`, `device-transfer`. */
+    private fun excludesBySection(res: Int): Map<String, Set<String>> {
+        val result = mutableMapOf<String, MutableSet<String>>()
+        val parser = context.resources.getXml(res)
+        var section: String? = null
+        while (parser.next() != XmlPullParser.END_DOCUMENT) {
+            if (parser.eventType != XmlPullParser.START_TAG) continue
+            when (parser.name) {
+                "full-backup-content", "cloud-backup", "device-transfer" -> {
+                    section = parser.name
+                    result.getOrPut(parser.name) { mutableSetOf() }
+                }
+                "exclude" -> result.getOrPut(checkNotNull(section)) { mutableSetOf() } +=
+                    parser.getAttributeValue(null, "path")
+            }
+        }
+        return result
+    }
+
+    private val expectedExcludes
+        get() = setOf("${keystoreStoreFileName(AUTH_PREFS_NAME)}.xml", "$AUTH_PREFS_NAME.xml")
+
     @Test
     fun `backup rules exclude the new store file and the old one`() {
-        val expected = setOf("${keystoreStoreFileName(AUTH_PREFS_NAME)}.xml", "$AUTH_PREFS_NAME.xml")
-        for (res in listOf(R.xml.backup_rules, R.xml.data_extraction_rules)) {
-            val excluded = mutableSetOf<String>()
-            val parser = context.resources.getXml(res)
-            while (parser.next() != XmlPullParser.END_DOCUMENT) {
-                if (parser.eventType == XmlPullParser.START_TAG && parser.name == "exclude") {
-                    excluded += parser.getAttributeValue(null, "path")
+        val sections = excludesBySection(R.xml.backup_rules)
+        assertEquals(setOf("full-backup-content"), sections.keys)
+        assertTrue(sections.getValue("full-backup-content").containsAll(expectedExcludes), "excludes $sections")
+    }
+
+    @Test
+    fun `cloud backup excludes the new store file and the old one`() {
+        val excluded = excludesBySection(R.xml.data_extraction_rules)["cloud-backup"]
+        assertNotNull(excluded, "no cloud-backup section")
+        assertTrue(excluded.containsAll(expectedExcludes), "cloud-backup excludes $excluded")
+    }
+
+    @Test
+    fun `device transfer excludes the new store file and the old one`() {
+        val excluded = excludesBySection(R.xml.data_extraction_rules)["device-transfer"]
+        assertNotNull(excluded, "no device-transfer section")
+        assertTrue(excluded.containsAll(expectedExcludes), "device-transfer excludes $excluded")
+    }
+
+    // --- failure handling ---
+
+    private fun newPrefs(delegateTo: SharedPreferences = context.getSharedPreferences(
+        keystoreStoreFileName(name), Context.MODE_PRIVATE,
+    )) = delegateTo
+
+    private val alias get() = "fibersocial.kv.$name"
+
+    private fun plainStore(cipher: KeystoreCipher = KeystoreCipher(alias), prefs: SharedPreferences = newPrefs()) =
+        KeystoreKeyValueStore(prefs, cipher)
+
+    @Test
+    fun `a transient keystore failure keeps the stored value`() = runTest {
+        val good = plainStore()
+        good.putString("token", "v")
+        val flaky = plainStore(object : KeystoreCipher(alias) {
+            override fun decrypt(entryKey: String, sealed: ByteArray): ByteArray =
+                throw ProviderException("keystore busy")
+        })
+
+        assertNull(flaky.getString("token"))
+
+        assertEquals("v", good.getString("token"))
+    }
+
+    @Test
+    fun `a bad Base64 value reads as missing and is removed`() = runTest {
+        val store = plainStore()
+        newPrefs().edit().putString("token", "%%% not base64 %%%").commit()
+        assertNull(store.getString("token"))
+        assertFalse(newPrefs().contains("token"))
+    }
+
+    @Test
+    fun `a key that is permanently invalidated removes the value`() = runTest {
+        val good = plainStore()
+        good.putString("token", "v")
+        val invalid = plainStore(object : KeystoreCipher(alias) {
+            override fun decrypt(entryKey: String, sealed: ByteArray): ByteArray =
+                throw KeyPermanentlyInvalidatedException()
+        })
+        assertNull(invalid.getString("token"))
+        assertFalse(newPrefs().contains("token"))
+    }
+
+    @Test
+    fun `a new write that lands during a failed read is not deleted`() = runTest {
+        val writer = plainStore()
+        writer.putString("token", "old")
+        val racing = plainStore(object : KeystoreCipher(alias) {
+            override fun decrypt(entryKey: String, sealed: ByteArray): ByteArray {
+                // A second store writes a new login while this read is failing.
+                writer.writeString("token", "new-login", synchronous = true)
+                throw AEADBadTagException("bad tag")
+            }
+        })
+
+        assertNull(racing.getString("token"))
+
+        assertEquals("new-login", writer.getString("token"))
+    }
+
+    @Test
+    fun `stores with the same alias create the key once`() {
+        val ciphers = List(8) { KeystoreCipher(alias) }
+        val start = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(ciphers.size)
+        try {
+            val sealed = ciphers.map { c ->
+                pool.submit<ByteArray> {
+                    start.await()
+                    c.encrypt("k", "v".toByteArray())
                 }
             }
-            assertTrue(excluded.containsAll(expected), "res $res excludes $excluded")
+            start.countDown()
+            val all = sealed.map { it.get() }
+            assertEquals(1, FakeAndroidKeyStore.generated[alias])
+            all.forEach { assertEquals("v", String(ciphers[0].decrypt("k", it))) }
+        } finally {
+            pool.shutdownNow()
         }
+    }
+
+    @Test
+    fun `a failing keystore during the migration keeps the old file and does not throw`() = runTest {
+        createLegacy(mapOf("token" to "old-token"))
+        val broken = plainStore(object : KeystoreCipher(alias) {
+            override fun encrypt(entryKey: String, plain: ByteArray): ByteArray =
+                throw ProviderException("keystore broken")
+        })
+
+        migrateLegacyEncryptedPrefs(context, name, broken)
+
+        assertTrue(prefsFile(name).exists())
+        assertFalse(broken.isMigrated())
+        // A later start with a working Keystore finishes the move.
+        assertEquals("old-token", encryptedKeyValueStore(context, name).getString("token"))
+        assertFalse(prefsFile(name).exists())
+    }
+
+    @Test
+    fun `a failed commit keeps the old file`() = runTest {
+        createLegacy(mapOf("token" to "old-token"))
+        val store = plainStore(prefs = FailingCommitPrefs(newPrefs()))
+
+        migrateLegacyEncryptedPrefs(context, name, store)
+
+        assertTrue(prefsFile(name).exists())
+        assertEquals("old-token", encryptedKeyValueStore(context, name).getString("token"))
+        assertFalse(prefsFile(name).exists())
+    }
+
+    @Test
+    fun `a failed delete of the old file does not bring tokens back after sign-out`() = runTest {
+        createLegacy(mapOf("token" to "old-token"))
+        val stuck = object : ContextWrapper(context) {
+            override fun deleteSharedPreferences(name: String): Boolean = false
+        }
+        val store = plainStore()
+
+        migrateLegacyEncryptedPrefs(stuck, name, store)
+        assertEquals("old-token", store.getString("token"))
+        assertTrue(prefsFile(name).exists())
+
+        store.remove("token") // sign out
+        val restarted = encryptedKeyValueStore(context, name)
+
+        assertNull(restarted.getString("token"))
+        assertFalse(prefsFile(name).exists())
+    }
+
+    @Test
+    fun `a failed delete of the old master key is ignored`() = runTest {
+        createLegacy(mapOf("token" to "old-token"))
+        FakeAndroidKeyStore.failDeletes = true
+        try {
+            val store = encryptedKeyValueStore(context, name)
+            assertEquals("old-token", store.getString("token"))
+            assertFalse(prefsFile(name).exists())
+        } finally {
+            FakeAndroidKeyStore.failDeletes = false
+        }
+    }
+}
+
+/** A [SharedPreferences] whose `putString` edits never commit successfully. */
+private class FailingCommitPrefs(private val delegate: SharedPreferences) : SharedPreferences by delegate {
+    override fun edit(): SharedPreferences.Editor = FailingEditor(delegate.edit())
+
+    private class FailingEditor(private val d: SharedPreferences.Editor) : SharedPreferences.Editor by d {
+        override fun putString(key: String?, value: String?): SharedPreferences.Editor = apply { d.putString(key, value) }
+        override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor =
+            apply { d.putBoolean(key, value) }
+        override fun commit(): Boolean = false
     }
 }

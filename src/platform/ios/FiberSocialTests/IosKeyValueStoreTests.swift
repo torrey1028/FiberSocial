@@ -96,7 +96,12 @@ final class KeychainKeyValueStoreTests: XCTestCase {
             kSecValueData as String: Data("old".utf8),
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
         ]
-        SecItemDelete(add as CFDictionary)
+        let clear: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "xctest_keychain",
+            kSecAttrAccount as String: "k",
+        ]
+        SecItemDelete(clear as CFDictionary)
         XCTAssertEqual(SecItemAdd(add as CFDictionary, nil), errSecSuccess)
         XCTAssertEqual(
             accessibility(service: "xctest_keychain", key: "k"),
@@ -107,6 +112,35 @@ final class KeychainKeyValueStoreTests: XCTestCase {
         let value = try await fresh.getString(key: "k")
 
         XCTAssertEqual(value, "old")
+        XCTAssertEqual(
+            accessibility(service: "xctest_keychain", key: "k"),
+            kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
+        )
+    }
+
+    func testOverwriteFixesAnItemThatKeepsTheOldAccessibility() async throws {
+        // Run the one-time migration first, so it cannot fix the seeded item later.
+        let fresh = KeychainKeyValueStore(service: "xctest_keychain")
+        let missing = try await fresh.getString(key: "k2")
+        XCTAssertNil(missing)
+
+        let seed: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "xctest_keychain",
+            kSecAttrAccount as String: "k",
+            kSecValueData as String: Data("old".utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        ]
+        XCTAssertEqual(SecItemAdd(seed as CFDictionary, nil), errSecSuccess)
+        XCTAssertEqual(
+            accessibility(service: "xctest_keychain", key: "k"),
+            kSecAttrAccessibleAfterFirstUnlock as String
+        )
+
+        try await fresh.putString(key: "k", value: "new")
+
+        let value = try await fresh.getString(key: "k")
+        XCTAssertEqual(value, "new")
         XCTAssertEqual(
             accessibility(service: "xctest_keychain", key: "k"),
             kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String

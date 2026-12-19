@@ -148,6 +148,8 @@ class KeychainKeyValueStore(private val service: String) : KeyValueStore {
                 val updateStatus = withQuery(key) { query ->
                     withDictionary({
                         CFDictionaryAddValue(it, kSecValueData, dataRef)
+                        // An overwrite also fixes an item that still has the old accessibility.
+                        CFDictionaryAddValue(it, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
                     }) { update -> SecItemUpdate(query, update) }
                 }
                 if (updateStatus != errSecSuccess) {

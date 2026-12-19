@@ -20,13 +20,16 @@ private val migrationLock = Any()
 /**
  * Moves the values of the old `EncryptedSharedPreferences` file [legacyName] into [target],
  * once. Returns at once when the old file does not exist (a fresh install, or already migrated).
+ * It never throws.
  *
- * Order: copy every value, commit, and only then delete the old file and its master key. If
- * the process dies in between, the next call copies again and nothing is lost.
+ * Order: copy every value, commit, write the `__migrated` marker, and only then delete the old
+ * file and its master key. If the process dies before the marker, the next call copies again
+ * and nothing is lost. With the marker, the next call never copies: it only tries the delete
+ * again, so a sign-out after a failed delete stays a sign-out.
  *
- * If the old file cannot be read (a corrupt keyset), the old file is deleted and nothing is
- * copied: the user signs in again, as before. If a value cannot be written, the old file stays,
- * and the next call tries again.
+ * If the old file cannot be read (a corrupt keyset), it is deleted and nothing is copied: the
+ * user signs in again. If a value cannot be written, the old file stays, and the next call
+ * tries again.
  */
 internal fun migrateLegacyEncryptedPrefs(
     appContext: Context,
@@ -35,6 +38,10 @@ internal fun migrateLegacyEncryptedPrefs(
     openLegacy: (Context, String) -> SharedPreferences = ::openLegacyEncryptedPrefs,
 ) = synchronized(migrationLock) {
     if (!legacyFile(appContext, legacyName).exists()) return@synchronized
+    if (target.isMigrated()) {
+        deleteLegacy(appContext, legacyName)
+        return@synchronized
+    }
     val values = try {
         openLegacy(appContext, legacyName).all.filterValues { it is String }
     } catch (e: Exception) {
@@ -42,12 +49,21 @@ internal fun migrateLegacyEncryptedPrefs(
         deleteLegacy(appContext, legacyName)
         return@synchronized
     }
-    for ((key, value) in values) {
-        if (target.contains(key)) continue
-        if (!target.writeString(key, value as String, synchronous = true)) {
-            DebugLog.log("could not write a migrated value; keeping the old file for the next start")
+    try {
+        for ((key, value) in values) {
+            if (target.contains(key)) continue
+            if (!target.writeString(key, value as String, synchronous = true)) {
+                DebugLog.log("could not write a migrated value; keeping the old file for the next start")
+                return@synchronized
+            }
+        }
+        if (!target.markMigrated()) {
+            DebugLog.log("could not write the migration marker; keeping the old file for the next start")
             return@synchronized
         }
+    } catch (e: Exception) {
+        DebugLog.log("migration write failed (${describeException(e)}); keeping the old file, user signs in again")
+        return@synchronized
     }
     deleteLegacy(appContext, legacyName)
 }
@@ -66,7 +82,9 @@ private fun openLegacyEncryptedPrefs(appContext: Context, name: String): SharedP
 
 /** The Tink keysets live inside the old prefs file, so deleting it removes them too. */
 private fun deleteLegacy(appContext: Context, name: String) {
-    appContext.deleteSharedPreferences(name)
+    if (!appContext.deleteSharedPreferences(name)) {
+        DebugLog.log("could not delete the old prefs file; it is tried again on the next start")
+    }
     try {
         KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(LEGACY_MASTER_KEY_ALIAS)
     } catch (e: Exception) {

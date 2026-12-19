@@ -37,7 +37,7 @@ class FiberSocialApplication : Application(), SingletonImageLoader.Factory {
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
-        // Deferred to first use: EncryptedSharedPreferences creation isn't free, and the
+        // Deferred to first use: opening the encrypted store (it may run the one-time migration) isn't free, and the
         // cookie lambda runs on OkHttp dispatcher threads, not the main thread.
         val tokenStorage by lazy { KeyValueTokenStorage(encryptedKeyValueStore(this, AUTH_PREFS_NAME)) }
         return ImageLoader.Builder(context)
