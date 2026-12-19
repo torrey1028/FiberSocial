@@ -1997,28 +1997,23 @@ class FeedViewModelTest {
         messagesPayload: MutableStateFlow<String> = MutableStateFlow(NO_UNREAD_MESSAGES_JSON),
         messagesStatus: MutableStateFlow<HttpStatusCode> = MutableStateFlow(HttpStatusCode.OK),
     ): FeedRepository {
-        val engine = MockEngine { request ->
-            val path = request.url.encodedPath
-            val status = if (path.contains("/messages/list")) messagesStatus.value else HttpStatusCode.OK
-            respond(
-                content = when {
-                    path.contains("/messages/list") -> messagesPayload.value
-                    path.contains("/current_user") -> CURRENT_USER_JSON
-                    path.contains("memberships") -> MEMBERSHIPS_HTML
-                    path.contains("/groups/search") -> GROUPS_JSON
-                    path.contains("filtered_topics") -> payload.value
-                    path.contains("/forums/") -> topicsJson(100L)
-                    path.contains("/topics/") -> topicDetailJson(100L, postsCount = postsCount)
-                    else -> error("Unexpected: $path")
-                },
-                status = status,
-                headers = headersOf("Content-Type", ContentType.Application.Json.toString()),
-            )
+        val api = routingApiClient(
+            status = { path ->
+                if (path.contains("/messages/list")) messagesStatus.value else HttpStatusCode.OK
+            },
+        ) { path ->
+            when {
+                path.contains("/messages/list") -> messagesPayload.value
+                path.contains("/current_user") -> CURRENT_USER_JSON
+                path.contains("memberships") -> MEMBERSHIPS_HTML
+                path.contains("/groups/search") -> GROUPS_JSON
+                path.contains("filtered_topics") -> payload.value
+                path.contains("/forums/") -> topicsJson(100L)
+                path.contains("/topics/") -> topicDetailJson(100L, postsCount = postsCount)
+                else -> error("Unexpected: $path")
+            }
         }
-        val client = HttpClient(engine) {
-            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
-        }
-        return FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
+        return FeedRepository(api, messagesEnabled = true)
     }
 
     /** One topic with unread replies in [forumId] — lights the "Your Posts" dot. */
@@ -2071,7 +2066,8 @@ class FeedViewModelTest {
             // Issue #392. The flag is a property of the latest probe, not a latch: once the
             // user signs in again the next full probe must report it gone.
             val messagesStatus = MutableStateFlow(HttpStatusCode.Forbidden)
-            val messagesBody = MutableStateFlow("""{"error":"message-read scope is required for this action"}""")
+            val messagesBody =
+                MutableStateFlow("""{"error":"message-read scope is required for this action"}""")
             val vm = FeedViewModel(
                 drawerDotRepo(
                     MutableStateFlow(readTopicJson),

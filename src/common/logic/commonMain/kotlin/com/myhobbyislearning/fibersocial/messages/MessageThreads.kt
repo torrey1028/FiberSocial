@@ -2,7 +2,6 @@ package com.myhobbyislearning.fibersocial.messages
 
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.sameUsername
-import com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp
 
 /**
  * Client-side conversation threading for Ravelry PMs (issue #368, epic #365).

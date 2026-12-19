@@ -65,12 +65,13 @@ class FakeFeedTokenStorage(
 
 fun routingApiClient(
     storage: TokenStorage = FakeFeedTokenStorage(),
+    status: (path: String) -> HttpStatusCode = { HttpStatusCode.OK },
     route: (path: String) -> String,
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         respond(
             content = route(request.url.encodedPath),
-            status = HttpStatusCode.OK,
+            status = status(request.url.encodedPath),
             headers = headersOf("Content-Type", ContentType.Application.Json.toString()),
         )
     }

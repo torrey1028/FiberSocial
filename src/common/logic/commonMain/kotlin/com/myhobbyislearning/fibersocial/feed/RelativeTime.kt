@@ -41,8 +41,10 @@ fun parseRavelryTimestamp(dateString: String?): Instant? {
     }
 }
 
-/** Renders how long ago [instant] was, relative to [now] (`"30m ago"`, `"5h ago"`,
- * `"2d ago"`, `"2w ago"`). Empty string when it is `null`. */
+/**
+ * Renders how long ago [instant] was, relative to [now] (`"30m ago"`, `"5h ago"`,
+ * `"2d ago"`, `"2w ago"`). Empty string when it is `null`.
+ */
 fun relativeTimeOf(instant: Instant?, now: Instant = Clock.System.now()): String =
     if (instant == null) "" else relativeTimeSince(instant.toEpochMilliseconds(), now)
 
