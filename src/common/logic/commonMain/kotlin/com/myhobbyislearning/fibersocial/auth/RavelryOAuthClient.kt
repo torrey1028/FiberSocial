@@ -68,7 +68,7 @@ class RavelryOAuthClient(
         }
     ) {
         basicAuth(clientId, clientSecret)
-    }.tokenOrThrow()
+    }.tokenOrThrow().copy(requestedScope = RavelryAuthManager.SCOPE)
 
     /**
      * Uses a refresh token to obtain a new [AuthToken] without user interaction.

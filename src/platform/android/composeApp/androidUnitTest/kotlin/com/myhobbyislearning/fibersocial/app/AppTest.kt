@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import com.myhobbyislearning.fibersocial.auth.AuthRepository
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.AuthViewModel
+import com.myhobbyislearning.fibersocial.auth.RavelryAuthManager
 import com.myhobbyislearning.fibersocial.auth.RavelryOAuthClient
 import com.myhobbyislearning.fibersocial.auth.SessionPlatform
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
@@ -117,6 +118,7 @@ class AppTest {
         val models: FeedScreenModels,
         val stores: AppStores,
         val probes: Map<String, ProbeStore>,
+        val tokens: MemoryTokens,
     )
 
     private fun fixture(
@@ -124,8 +126,12 @@ class AppTest {
         termsVersion: Int?,
         termsGate: CompletableDeferred<Unit>? = null,
         sessionExpired: () -> Boolean = { false },
+        loginPredatesMessageScope: Boolean = false,
     ): Fixture {
-        val token = AuthToken("token", "refresh", Long.MAX_VALUE, "sess=1")
+        val token = AuthToken(
+            "token", "refresh", Long.MAX_VALUE, "sess=1",
+            requestedScope = if (loginPredatesMessageScope) null else RavelryAuthManager.SCOPE,
+        )
         val tokens = MemoryTokens(if (loggedIn) token else null)
         val authRepository = AuthRepository(
             RavelryOAuthClient(HttpClient(MockEngine { respondOk() }), "id", "secret"),
@@ -153,7 +159,7 @@ class AppTest {
             onAttendanceChanged = {},
         )
         val auth = AuthViewModel(authRepository, scope).also { it.checkStoredAuth() }
-        return Fixture(FakeHost(auth), models, stores, probes)
+        return Fixture(FakeHost(auth), models, stores, probes, tokens)
     }
 
     @Test
@@ -184,6 +190,27 @@ class AppTest {
         compose.awaitText("Topic 100")
         compose.awaitDescription("Select group")
         compose.waitUntil(5_000) { f.host.authenticatedCadence != null }
+    }
+
+    @Test
+    fun `a login from before the message scope is signed out once with a message`() {
+        val f = fixture(loggedIn = true, termsVersion = CURRENT_TERMS_VERSION, loginPredatesMessageScope = true)
+        compose.setContent { App(f.host, f.models) }
+
+        compose.awaitText("Please sign in again to turn on Messages.")
+        compose.awaitText("Log in with Ravelry")
+        compose.onAllNodesWithText("Topic 100").assertCountEquals(0)
+        assertEquals(null, f.tokens.stored)
+        assertTrue(f.host.authenticatedCadence == null)
+    }
+
+    @Test
+    fun `a login that recorded its scope sees the feed and no message`() {
+        val f = fixture(loggedIn = true, termsVersion = CURRENT_TERMS_VERSION)
+        compose.setContent { App(f.host, f.models) }
+
+        compose.awaitText("Topic 100")
+        compose.onAllNodesWithText("Please sign in again to turn on Messages.").assertCountEquals(0)
     }
 
     @Test

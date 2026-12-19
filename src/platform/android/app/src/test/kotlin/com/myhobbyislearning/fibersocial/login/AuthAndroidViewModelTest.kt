@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.login
 import com.myhobbyislearning.fibersocial.auth.AuthState
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
+import com.myhobbyislearning.fibersocial.auth.RavelryAuthManager
 import com.myhobbyislearning.fibersocial.storage.AUTH_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.encryptedKeyValueStore
 import kotlinx.coroutines.runBlocking
@@ -33,10 +34,18 @@ class AuthAndroidViewModelTest {
 
     @Test
     fun `a first launch with a stored token is authenticated`() {
-        val token = AuthToken(accessToken = "a", refreshToken = "r", expiresAt = Long.MAX_VALUE, sessionCookie = "cookie")
+        val token = AuthToken(accessToken = "a", refreshToken = "r", expiresAt = Long.MAX_VALUE, sessionCookie = "cookie", requestedScope = RavelryAuthManager.SCOPE)
         runBlocking { KeyValueTokenStorage(encryptedKeyValueStore(app, AUTH_PREFS_NAME)).save(token) }
 
         assertEquals(AuthState.Authenticated(token), AuthAndroidViewModel(app).auth.state.value)
+    }
+
+    @Test
+    fun `a stored login from before the message scope asks for one sign in`() {
+        val old = AuthToken(accessToken = "a", refreshToken = "r", expiresAt = Long.MAX_VALUE, sessionCookie = "cookie")
+        runBlocking { KeyValueTokenStorage(encryptedKeyValueStore(app, AUTH_PREFS_NAME)).save(old) }
+
+        assertEquals(AuthState.ReloginRequired, AuthAndroidViewModel(app).auth.state.value)
     }
 
     @Test

@@ -34,6 +34,21 @@ class AuthRepositoryTest {
     }
 
     @Test
+    fun `login records the requested scope and a refresh keeps it`() = runTest {
+        val storage = FakeTokenStorage()
+        val repo = makeRepo(storage = storage)
+        assertEquals(RavelryAuthManager.SCOPE, repo.login("code", "verifier", "https://redirect").requestedScope)
+        assertEquals(RavelryAuthManager.SCOPE, repo.refreshToken().requestedScope)
+        assertEquals(RavelryAuthManager.SCOPE, storage.load()?.requestedScope)
+    }
+
+    @Test
+    fun `a refresh does not add a scope to a login that predates it`() = runTest {
+        val storage = FakeTokenStorage().apply { seedToken(AuthToken("a", "r", 0L)) }
+        assertNull(makeRepo(storage = storage).refreshToken().requestedScope)
+    }
+
+    @Test
     fun `getStoredToken returns null when storage is empty`() = runTest {
         assertNull(makeRepo().getStoredToken())
     }

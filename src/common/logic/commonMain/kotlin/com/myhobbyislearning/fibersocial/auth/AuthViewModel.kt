@@ -20,6 +20,13 @@ sealed class AuthState {
     object Loading : AuthState()
 
     /**
+     * A stored login was made before the message scope existed (issue #392). It is NOT
+     * published as [Authenticated]: the host ends the session once with a full reset, then
+     * calls [AuthViewModel.failLogin] with [RELOGIN_FOR_MESSAGES_MESSAGE].
+     */
+    object ReloginRequired : AuthState()
+
+    /**
      * The user is authenticated and [token] is ready for use.
      * @property token The current valid credentials.
      */
@@ -95,7 +102,13 @@ class AuthViewModel(
             _state.value = AuthState.Loading
             _state.value = try {
                 val token = repository.getStoredToken()
-                if (token != null) AuthState.Authenticated(token) else AuthState.Unauthenticated
+                when {
+                    token == null -> AuthState.Unauthenticated
+                    // One-time: the sign-out clears this token, and every later login records
+                    // its scope, so no later launch or update gets here again.
+                    token.predatesMessageScope -> AuthState.ReloginRequired
+                    else -> AuthState.Authenticated(token)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -134,3 +147,9 @@ class AuthViewModel(
  * detail, so the screen never shows it; the detail goes to [DebugLog] instead.
  */
 const val LOGIN_FAILED_MESSAGE: String = "Sign-in failed. Please try again."
+
+/**
+ * Shown on the login screen after the one-time sign-out for the message scope (issue #392).
+ * Owner decision: force a re-login on this upgrade only.
+ */
+const val RELOGIN_FOR_MESSAGES_MESSAGE: String = "Please sign in again to turn on Messages."

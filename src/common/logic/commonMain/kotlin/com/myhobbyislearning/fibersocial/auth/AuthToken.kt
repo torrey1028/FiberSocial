@@ -12,6 +12,11 @@ import kotlinx.serialization.Serializable
  * @property sessionCookie Full cookie string for `www.ravelry.com`, captured during
  *   WebView OAuth. Required for HTML scraping of pages not exposed by the API
  *   (e.g. group membership lists).
+ * @property requestedScope The OAuth scope the login asked for ([RavelryAuthManager.SCOPE] at
+ *   login time). `null` for a login made by a version before this field existed: Ravelry fixes
+ *   a token's scopes at login, so such a login may lack a scope added later (`message-write`,
+ *   issue #392). It lives in the token record, so it is written on every login, survives the
+ *   storage migration (which copies the record as it is), and a refresh keeps it.
  */
 @Serializable
 data class AuthToken(
@@ -19,4 +24,8 @@ data class AuthToken(
     val refreshToken: String,
     val expiresAt: Long,
     val sessionCookie: String? = null,
-)
+    val requestedScope: String? = null,
+) {
+    /** `true` for a login made before the scope was recorded, so it may lack `message-write`. */
+    val predatesMessageScope: Boolean get() = requestedScope == null
+}

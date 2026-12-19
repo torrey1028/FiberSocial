@@ -20,6 +20,12 @@ class RavelryOAuthClientTest {
     }
 
     @Test
+    fun `exchangeAuthCode records the scope it was asked for`() = runTest {
+        val token = mockOAuthClient(TOKEN_JSON).exchangeAuthCode("code", "verifier", "https://redirect")
+        assertEquals(RavelryAuthManager.SCOPE, token.requestedScope)
+    }
+
+    @Test
     fun `exchangeAuthCode sets expiresAt in the future`() = runTest {
         val before = kotlin.time.Clock.System.now().toEpochMilliseconds()
         val client = mockOAuthClient(TOKEN_JSON)
