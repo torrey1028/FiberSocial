@@ -129,11 +129,18 @@ fun groupIntoThreads(messages: List<Message>, currentUsername: String): List<Mes
     val byId = LinkedHashMap<Long, Message>(messages.size)
     for (message in messages) {
         val kept = byId[message.id]
-        // First occurrence wins, except that a copy WITH a body replaces one without
-        // (issue #382). The same id can arrive in the list shape (no body) and the full
-        // shape, for example a page whose body was missing and a later page that has it.
-        if (kept == null || (kept.contentHtml.isNullOrBlank() && !message.contentHtml.isNullOrBlank())) {
+        // The first copy wins (issue #382). The same id can arrive without a body and again
+        // with one, for example a page whose body was missing and a later overlapping page.
+        // Then only the body fields come from the later copy, as `backfillBodies` does: the
+        // first copy keeps its other state, such as a local `readMessage`, which the
+        // server's copy may not show yet.
+        if (kept == null) {
             byId[message.id] = message
+        } else if (kept.contentHtml.isNullOrBlank() && !message.contentHtml.isNullOrBlank()) {
+            byId[message.id] = kept.copy(
+                contentHtml = message.contentHtml,
+                folderName = message.folderName ?: kept.folderName,
+            )
         }
     }
 

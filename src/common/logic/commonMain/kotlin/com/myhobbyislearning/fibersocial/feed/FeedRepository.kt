@@ -199,7 +199,7 @@ class FeedRepository(
      * full `2 + groups.size` pass — the message-side twin of [getYourPostsUnread].
      *
      * Throws on failure. [getDrawerUnread] softens that itself (see
-     * [getMessagesUnreadOrNone]); the ViewModel's narrow re-probe catches it there.
+     * [probeMessagesUnread]); the ViewModel's narrow re-probe catches it there.
      */
     suspend fun getMessagesUnread(): Boolean =
         messagesEnabled && apiClient
