@@ -1,9 +1,5 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.feed
 
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -67,6 +63,7 @@ import com.myhobbyislearning.fibersocial.notifications.SettingsViewModel
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettingsStore
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
 import com.myhobbyislearning.fibersocial.settings.ThemeMode
+import com.myhobbyislearning.fibersocial.ui.AppBackHandler
 import kotlinx.coroutines.flow.first
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -865,7 +862,7 @@ internal fun shouldRestoreMessages(
  */
 @Composable
 internal fun BackToDefaultDestination(enabled: Boolean, onBack: () -> Unit) {
-    BackHandler(enabled = enabled, onBack = onBack)
+    AppBackHandler(enabled = enabled, onBack = onBack)
 }
 
 /**

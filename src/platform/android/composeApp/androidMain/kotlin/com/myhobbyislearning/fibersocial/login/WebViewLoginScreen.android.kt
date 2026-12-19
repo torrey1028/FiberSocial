@@ -24,8 +24,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.viewinterop.AndroidView
+import com.myhobbyislearning.fibersocial.ui.AppBackHandler
 import com.myhobbyislearning.fibersocial.auth.AuthCallback
 import com.myhobbyislearning.fibersocial.auth.MALFORMED_AUTH_CALLBACK_MESSAGE
 import com.myhobbyislearning.fibersocial.auth.RavelryAuthManager
@@ -70,7 +70,7 @@ actual fun WebViewLoginScreen(
     // screen entirely once there's nowhere further back to go within it. Without this,
     // nothing here handles back at all, so it falls through to the Activity default and
     // exits the app outright (issue #308).
-    BackHandler {
+    AppBackHandler {
         val webView = webViewRef
         if (webView != null && webView.canGoBack()) {
             webView.goBack()

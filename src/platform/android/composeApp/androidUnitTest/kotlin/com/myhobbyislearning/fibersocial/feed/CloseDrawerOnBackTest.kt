@@ -40,7 +40,7 @@ class CloseDrawerOnBackTest {
             compose.activity.onBackPressedDispatcher.onBackPressed()
         }
 
-        // No enabled BackHandler → the dispatcher's default behavior finishes the activity.
+        // No enabled AppBackHandler → the dispatcher's default behavior finishes the activity.
         compose.runOnIdle { assertTrue(compose.activity.isFinishing) }
     }
 }

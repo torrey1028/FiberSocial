@@ -1,15 +1,12 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.feed
 
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import com.myhobbyislearning.fibersocial.ui.AppBackHandler
 import com.myhobbyislearning.fibersocial.ui.LoadMoreEffect
 import com.myhobbyislearning.fibersocial.ui.AuthorRow
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -229,7 +226,7 @@ fun TopicDetailScreen(
     }
     // The system back button must mirror the top-bar back arrow instead of
     // finishing the activity (issue #38).
-    BackHandler(onBack = handleBack)
+    AppBackHandler(onBack = handleBack)
 
     // The post currently being edited, if any. Drives the bottom edit bar (below) instead
     // of a modal dialog so the text field and its confirm/cancel controls sit directly

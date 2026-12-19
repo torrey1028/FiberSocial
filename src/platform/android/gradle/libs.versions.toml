@@ -2,14 +2,18 @@
 # Android SDK levels. Every module reads these, so all modules compile against the same SDK.
 # 37 needs AGP 9.5+ (Compose Multiplatform 1.13 and Coil 3.7 need it); 35+ is needed by the Compose 1.11 artifacts.
 compileSdk = "37"
+# The minor API level of compileSdk: the Compose 1.13 artifacts need 37.1.
+compileSdkMinor = "1"
 minSdk = "26"
 targetSdk = "36"
 
 agp = "9.5.3"
 kotlin = "2.5.0"
-composeMultiplatform = "1.11.1" # held back: 1.13 is the next step, after the AGP 9 move
-# androidx Compose version that Compose Multiplatform 1.11.1 pins.
-composeAndroidx = "1.11.2"
+composeMultiplatform = "1.13.0"
+# androidx Compose version that Compose Multiplatform 1.13.0 pins.
+composeAndroidx = "1.13.0"
+# The Material 3 version the Compose Multiplatform 1.13.0 Gradle plugin uses for its compose.material3 accessor.
+composeMaterial3 = "1.9.0"
 
 ktor = "3.6.3" # 3.x only; Coil reaches it through coil-network-ktor3
 coroutines = "1.11.0"
@@ -21,8 +25,10 @@ ksoup = "0.2.6"
 markdown = "0.7.18"
 # Final release of the KMP icons artifact (discontinued upstream).
 materialIcons = "1.7.3"
-coil = "3.5.0" # held back: 3.7 is the next step, after the AGP 9 move
-activityCompose = "1.9.0"
+coil = "3.7.0"
+activityCompose = "1.13.1"
+# The version Compose Multiplatform 1.13.0 pins.
+navigationEvent = "1.1.0"
 lifecycle = "2.10.0"
 securityCrypto = "1.1.0"
 work = "2.12.0"
@@ -47,7 +53,13 @@ kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-t
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serializationJson" }
 kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
 
-compose-ui-backhandler = { module = "org.jetbrains.compose.ui:ui-backhandler", version.ref = "composeMultiplatform" }
+navigationevent-compose = { module = "org.jetbrains.androidx.navigationevent:navigationevent-compose", version.ref = "navigationEvent" }
+compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "composeMultiplatform" }
+compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeMultiplatform" }
+compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeMaterial3" }
+compose-material = { module = "org.jetbrains.compose.material:material", version.ref = "composeMultiplatform" }
+compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composeMultiplatform" }
+compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "composeMultiplatform" }
 compose-material-icons-core = { module = "org.jetbrains.compose.material:material-icons-core", version.ref = "materialIcons" }
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4", version.ref = "composeAndroidx" }
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest", version.ref = "composeAndroidx" }

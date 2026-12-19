@@ -142,6 +142,6 @@ summary; keep this principle in mind before adding any reply-preview field.)
 - `TopicDetailScreen` tracks a high-water mark `furthestSeen` (`mutableStateOf(0)`, keyed on
   `topic.id`). **Every exit path must sync it first:** `handleBack = { onMarkRead(furthestSeen); ... }`
   is wired to BOTH the top-bar back arrow (`IconButton(onClick = handleBack)`) and the system
-  `BackHandler(onBack = handleBack)`. "Mark all as read" (#227) bypasses scrolling by calling
+  `AppBackHandler(onBack = handleBack)`. "Mark all as read" (#227) bypasses scrolling by calling
   `onMarkRead(topic.postCount)` directly. **TRAP: if you add a new way to leave the screen, route it
   through `handleBack`** or the read marker won't advance and the unread badge will lie.

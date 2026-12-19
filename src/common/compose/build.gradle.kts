@@ -23,15 +23,15 @@ kotlin {
         commonMain {
             dependencies {
                 api(project(":common"))
-                api(compose.runtime)
-                api(compose.foundation)
-                api(compose.material3)
+                api(libs.compose.runtime)
+                api(libs.compose.foundation)
+                api(libs.compose.material3)
                 // Only for the experimental pullRefresh APIs in ui/PullToRefresh.kt.
-                implementation(compose.material)
-                api(compose.ui)
-                implementation(compose.components.resources)
-                // Multiplatform BackHandler (replaces androidx.activity.compose.BackHandler).
-                implementation(libs.compose.ui.backhandler)
+                implementation(libs.compose.material)
+                api(libs.compose.ui)
+                implementation(libs.compose.components.resources)
+                // The shared back handler (ui/AppBackHandler.kt).
+                implementation(libs.navigationevent.compose)
                 // Final release of the KMP icons artifact (discontinued upstream; the icons
                 // are plain ImageVectors, independent of the Compose version). Newer
                 // material3 no longer pulls icons in transitively. api: the app module's
@@ -68,7 +68,7 @@ kotlin {
                 implementation(libs.ktor.client.mock)
                 implementation(libs.ktor.client.content.negotiation)
                 implementation(libs.ktor.serialization.kotlinx.json)
-                // androidx version matching the Compose version CMP 1.11.1 pins.
+                // androidx version matching the Compose version CMP 1.13.0 pins.
                 implementation(libs.compose.ui.test.junit4)
                 // Registers the test ComponentActivity that createAndroidComposeRule launches.
                 implementation(libs.compose.ui.test.manifest)

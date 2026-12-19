@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalComposeUiApi::class, ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class)
 
 package com.myhobbyislearning.fibersocial.ui
 
@@ -13,9 +13,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.text.style.TextOverflow
 
 /**
@@ -47,7 +45,7 @@ fun BackScaffold(
 ) {
     // Always registered, so a disabled screen swallows system back rather than letting it
     // fall through to the handler underneath (that would leave the screen mid-send).
-    BackHandler { if (backEnabled) onBack() }
+    AppBackHandler { if (backEnabled) onBack() }
     Scaffold(
         modifier = modifier,
         topBar = {

@@ -13,7 +13,9 @@ internal fun Project.catalogVersion(name: String): String =
 /** The Android settings every module shares. Read the SDK levels from the version catalog. */
 internal fun Project.configureAndroidCommon(android: CommonExtension) {
     android.apply {
-        compileSdk = catalogVersion("compileSdk").toInt()
+        compileSdk {
+            version = release(catalogVersion("compileSdk").toInt()) { minorApiLevel = catalogVersion("compileSdkMinor").toInt() }
+        }
         defaultConfig.minSdk = catalogVersion("minSdk").toInt()
         compileOptions.sourceCompatibility = JavaVersion.VERSION_17
         compileOptions.targetCompatibility = JavaVersion.VERSION_17
