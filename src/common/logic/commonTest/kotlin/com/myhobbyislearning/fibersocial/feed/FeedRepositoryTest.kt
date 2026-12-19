@@ -294,8 +294,8 @@ class FeedRepositoryTest {
             }
         }
         val ids = repo.singlePageItems().map { it.id }
-        assertEquals(listOf(103L, 101L), ids.take(2))
-        assertEquals(setOf(100L, 102L), ids.drop(2).toSet())
+        // The two unknown times tie, and the sort is stable, so they keep the API order.
+        assertEquals(listOf(103L, 101L, 100L, 102L), ids)
     }
 
     @Test
@@ -483,6 +483,29 @@ class FeedRepositoryTest {
         }
         val page = repo.getMyPostsPage(twoGroups, page = 1)
         assertEquals(listOf(200L, 100L), page.items.map { it.id })
+    }
+
+    @Test
+    fun `getMyPostsPage sorts missing and unparseable times last`() = runTest {
+        val repo = repoWithRoute { path ->
+            when {
+                path.contains("filtered_topics") -> """{"topics":[
+                    {"id":100,"title":"Topic 100","forum_id":42},
+                    {"id":101,"title":"Topic 101","forum_id":42},
+                    {"id":102,"title":"Topic 102","forum_id":42},
+                    {"id":103,"title":"Topic 103","forum_id":42}
+                ]}"""
+                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = null)
+                path.contains("/topics/101") -> topicDetailJson(101L, repliedAt = "2024/01/10 00:00:00 +0000")
+                // Deliberately unparseable: ISO-8601 is not the Ravelry wire format.
+                path.contains("/topics/102") -> topicDetailJson(102L, repliedAt = "2024-01-30T00:00:00Z")
+                path.contains("/topics/103") -> topicDetailJson(103L, repliedAt = "2024/01/20 00:00:00 +0000")
+                else -> error("Unexpected: $path")
+            }
+        }
+        val page = repo.getMyPostsPage(twoGroups, page = 1)
+        // The two unknown times tie, and the sort is stable, so they keep the API order.
+        assertEquals(listOf(103L, 101L, 100L, 102L), page.items.map { it.id })
     }
 
     @Test
