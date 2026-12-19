@@ -1,4 +1,5 @@
 import com.android.build.api.dsl.CommonExtension
+import java.io.File
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
 import org.gradle.api.artifacts.VersionCatalogsExtension
@@ -15,5 +16,28 @@ internal fun Project.configureAndroidCommon(android: CommonExtension) {
         defaultConfig.minSdk = catalogVersion("minSdk").toInt()
         compileOptions.sourceCompatibility = JavaVersion.VERSION_17
         compileOptions.targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+/**
+ * The lint settings of every module that runs Android lint (:app and :lint-shared): a new issue of
+ * any severity fails the build (warningsAsErrors, #613), and known issues are recorded in [baseline].
+ */
+internal fun CommonExtension.configureFiberSocialLint(baseline: File) {
+    lint.apply {
+        this.baseline = baseline
+        abortOnError = true
+        warningsAsErrors = true
+        // These report "a newer version exists". The text changes with each upstream
+        // release, so a baseline entry would go stale and fail unrelated PRs. Version bumps
+        // are manual for now (#613).
+        disable += setOf("NewerVersionAvailable", "GradleDependency", "AndroidGradlePluginVersion")
+        // Fires as soon as Google publishes a new API level, so a warning would fail
+        // unrelated PRs on that day. Raising targetSdk is a manual decision (#613).
+        disable += "OldTargetApi"
+        // Date-based: it compares targetSdk with Play's deadline and today's date. It
+        // would fail unrelated PRs and tag builds the day Play's window opens. Raising
+        // targetSdk stays a manual decision that the owner tracks (#613).
+        disable += "ExpiringTargetSdkVersion"
     }
 }

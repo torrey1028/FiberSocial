@@ -32,6 +32,10 @@ gradlePlugin {
             id = "fibersocial.compose-multiplatform"
             implementationClass = "ComposeMultiplatformConventionPlugin"
         }
+        register("androidLintOnly") {
+            id = "fibersocial.android-lint-only"
+            implementationClass = "AndroidLintOnlyConventionPlugin"
+        }
         register("androidUnitTestResources") {
             id = "fibersocial.android-unit-test-resources"
             implementationClass = "AndroidUnitTestResourcesConventionPlugin"

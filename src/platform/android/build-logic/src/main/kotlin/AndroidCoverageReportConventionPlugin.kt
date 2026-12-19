@@ -21,8 +21,8 @@ import org.gradle.testing.jacoco.tasks.JacocoReport
  *   slot lambdas, so this drops some real UI code. The numbers are an upper bound.
  * - The generated Compose Resources accessors (`composeapp/resources`).
  * - `BuildConfig` and `R` classes. These excludes do nothing today: those classes are not in
- *   `tmp/kotlin-classes/debug`. They stay, so that adding a Java class directory later
- *   does not put them in the report.
+ *   `intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes`. They stay, so that adding
+ *   a Java class directory later does not put them in the report.
  *
  * Only the unit test task of the debug build has the Jacoco agent: `testDebugUnitTest` of an
  * application module, `testAndroidHostTest` of a module with the Android multiplatform library
@@ -35,7 +35,7 @@ class AndroidCoverageReportConventionPlugin : Plugin<Project> {
             pluginManager.apply("jacoco")
             val isApp = pluginManager.hasPlugin("com.android.application")
             val testTask = if (isApp) "testDebugUnitTest" else "testAndroidHostTest"
-            val classesDir = if (isApp) "tmp/kotlin-classes/debug" else "classes/kotlin/android/main"
+            val classesDir = if (isApp) "intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes" else "classes/kotlin/android/main"
             // The same version as :common (see jacoco in src/common/logic/build.gradle.kts).
             extensions.configure<JacocoPluginExtension> { toolVersion = "0.8.16" }
             tasks.withType(Test::class.java).configureEach {

@@ -1,5 +1,4 @@
 import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryExtension
-import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
 import java.io.File
 import java.util.Properties
 import org.gradle.api.GradleException
@@ -120,15 +119,6 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
             val sourceRoots = SourceRoots.load(this)
             val roots = sourceRoots.forModule(module)
             extensions.create("fiberSocial", FiberSocialExtension::class.java, this, roots)
-            // Android Lint reads only the source directories of the Android variant, so it would
-            // never see commonMain (#612). Add the commonMain root to the variant's Kotlin sources.
-            // The variant API is the way to do it: a directory added to the Android DSL source set
-            // makes the Kotlin compiler read each commonMain file twice, and the build fails.
-            roots["commonMain"]?.let { dir ->
-                extensions.configure<KotlinMultiplatformAndroidComponentsExtension> {
-                    onVariants { it.sources.kotlin?.addStaticSourceDirectory(dir.path) }
-                }
-            }
             extensions.getByType<KotlinMultiplatformExtension>().apply {
                 (this as org.gradle.api.plugins.ExtensionAware).extensions
                     .configure<KotlinMultiplatformAndroidLibraryExtension>("android") {

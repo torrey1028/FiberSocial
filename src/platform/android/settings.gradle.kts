@@ -17,5 +17,6 @@ rootProject.name = "FiberSocial"
 include(":app")
 include(":common")
 project(":common").projectDir = file("../../common/logic")
+include(":lint-shared")
 include(":composeApp")
 project(":composeApp").projectDir = file("../../common/compose")

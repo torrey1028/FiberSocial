@@ -51,26 +51,6 @@
             column="13"/>
     </issue>
     <issue
-        id="ModifierParameter"
-        message="Modifier parameter should be the first optional parameter"
-        errorLine1="    modifier: Modifier = Modifier,"
-        errorLine2="    ~~~~~~~~">
-        <location
-            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/FeedEmptyStates.kt"
-            line="109"
-            column="5"/>
-    </issue>
-    <issue
-        id="ModifierParameter"
-        message="Modifier parameter should be the first optional parameter"
-        errorLine1="    modifier: Modifier = Modifier,"
-        errorLine2="    ~~~~~~~~">
-        <location
-            file="commonMain/kotlin/com/myhobbyislearning/fibersocial/projects/ProjectPageScreen.kt"
-            line="191"
-            column="5"/>
-    </issue>
-    <issue
         id="MonochromeLauncherIcon"
         message="The application adaptive icon is missing a monochrome tag"
         errorLine1="&lt;adaptive-icon xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;>"
