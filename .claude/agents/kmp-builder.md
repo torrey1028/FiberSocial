@@ -100,9 +100,9 @@ Edit it only via Bash (`sed -i`, `cat >>`), never Read+Edit. Copy it into a fres
 
 Required release-signing keys (if building `assembleRelease`): `release.store.file`, `release.store.password`, `release.key.alias`, `release.key.password`. Missing keystore → build stays **unsigned** (`app-release-unsigned.apk`), which is not a failure. The keystore file does not travel with a worktree either — copy it, never regenerate (a new key = different signature = can't upgrade-install).
 
-## Keyset-corruption recovery
+## Unreadable stored tokens (recovery)
 
-Symptom on launch: Tink `AndroidKeysetManager` errors, e.g. `InvalidProtocolBufferException: Protocol message contained an invalid tag` (typically after an uninstall/reinstall cycle). Current builds **self-heal** — `encryptedKeyValueStore` wipes the unreadable `fibersocial_auth` prefs and recreates them, so the app just asks the user to log in again. Only builds *predating* that fix crash on it; recover manually:
+Older builds crashed on launch with Tink `AndroidKeysetManager` errors, e.g. `InvalidProtocolBufferException: Protocol message contained an invalid tag` (typically after an uninstall/reinstall cycle). Current builds recover on their own: an undecryptable value in the Keystore-backed store reads as missing and is removed, and a corrupt old `EncryptedSharedPreferences` file is wiped once during migration, so the app just asks the user to log in again. `pm clear` is only for builds older than the self-heal fix; recover those manually:
 
 ```bash
 adb shell pm clear com.myhobbyislearning.fibersocial.debug   # .debug builds; the unsuffixed id (published app, or a pre-suffix debug build) loses its data too, so check first

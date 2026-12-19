@@ -85,8 +85,8 @@ fun AboutScreen(
 
             Text(
                 text = "Your OAuth token and Ravelry session are stored on your device in " +
-                    "encrypted storage (Android's EncryptedSharedPreferences, or the iOS " +
-                    "Keychain) so you don't have to log in every time.",
+                    "encrypted storage (on Android, encrypted with a key held in the Android " +
+                    "Keystore; on iOS, the Keychain) so you don't have to log in every time.",
                 style = MaterialTheme.typography.bodyMedium,
             )
 

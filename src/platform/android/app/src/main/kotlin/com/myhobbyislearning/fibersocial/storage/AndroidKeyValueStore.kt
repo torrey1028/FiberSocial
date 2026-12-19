@@ -2,10 +2,6 @@ package com.myhobbyislearning.fibersocial.storage
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKeys
-import com.myhobbyislearning.fibersocial.debug.DebugLog
-import com.myhobbyislearning.fibersocial.debug.describeException
 
 /** [KeyValueStore] over a [SharedPreferences] instance, plain or encrypted alike. */
 class SharedPreferencesKeyValueStore(private val prefs: SharedPreferences) : KeyValueStore {
@@ -37,44 +33,28 @@ fun plainKeyValueStore(context: Context, name: String): KeyValueStore =
     SharedPreferencesKeyValueStore(context.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE))
 
 /**
- * `EncryptedSharedPreferences`-backed store — for secrets like OAuth tokens.
+ * Keystore-backed store — for secrets like OAuth tokens.
  *
- * Self-healing: an uninstall/reinstall cycle can leave the Tink keyset in the prefs
- * file undecryptable (its Keystore master key is gone, or auto-backup restored a stale
- * keyset), which used to crash the app on launch with AndroidKeysetManager errors
- * until a manual `adb shell pm clear`. Opening the store now recovers by wiping the
- * corrupted prefs file and recreating it — the stored token is unreadable either way,
- * so the only cost is the sign-in the user would have needed anyway.
+ * Each value is encrypted with an AES-GCM key held in the `AndroidKeyStore` (non-exportable,
+ * see [KeystoreCipher]) and kept in a plain `SharedPreferences` file named
+ * [keystoreStoreFileName]. The first call after an upgrade also moves any values from the old
+ * `EncryptedSharedPreferences` file into the new one (see [migrateLegacyEncryptedPrefs]).
+ *
+ * An entry that cannot be decrypted (the key is gone, for example after a restore on another
+ * device) reads as missing and is removed, so the user signs in again instead of the app failing.
  */
 fun encryptedKeyValueStore(context: Context, name: String): KeyValueStore {
     val appContext = context.applicationContext
-    return SharedPreferencesKeyValueStore(
-        createSelfHealing(
-            create = { encryptedPrefs(appContext, name) },
-            wipeCorrupted = { appContext.deleteSharedPreferences(name) },
-        ),
+    val store = KeystoreKeyValueStore(
+        prefs = appContext.getSharedPreferences(keystoreStoreFileName(name), Context.MODE_PRIVATE),
+        cipher = KeystoreCipher(keyAlias = "fibersocial.kv.$name"),
     )
+    migrateLegacyEncryptedPrefs(appContext, legacyName = name, target = store)
+    return store
 }
 
-private fun encryptedPrefs(appContext: Context, name: String): SharedPreferences =
-    EncryptedSharedPreferences.create(
-        name,
-        MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC),
-        appContext,
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    )
-
 /**
- * Runs [create], and on failure wipes the corrupted state via [wipeCorrupted] and tries
- * once more. A second failure propagates — that's a genuine bug, not stale state, and
- * must stay loud.
+ * The `SharedPreferences` file (without `.xml`) that holds the encrypted values of the store
+ * [name]. `backup_rules.xml` and `data_extraction_rules.xml` must exclude this file.
  */
-internal fun <T> createSelfHealing(create: () -> T, wipeCorrupted: () -> Unit): T =
-    try {
-        create()
-    } catch (e: Exception) {
-        DebugLog.log("encrypted prefs unreadable (${describeException(e)}); wiping and recreating")
-        wipeCorrupted()
-        create()
-    }
+fun keystoreStoreFileName(name: String): String = "${name}_ks"

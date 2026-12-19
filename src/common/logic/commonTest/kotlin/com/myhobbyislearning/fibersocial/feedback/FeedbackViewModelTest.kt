@@ -21,6 +21,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -148,7 +149,7 @@ class FeedbackViewModelTest {
     @Test
     fun `a send that was in flight during resetSession is dropped`() =
         runTest(UnconfinedTestDispatcher()) {
-            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<Unit>()
             val engine = MockEngine { _ ->
                 gate.await()
                 respond("", HttpStatusCode.Forbidden, headersOf())

@@ -113,7 +113,7 @@
   <ul>
     <li>
       Your OAuth token and Ravelry session are stored in encrypted, on-device storage
-      (Android's <code>EncryptedSharedPreferences</code>, or the iOS Keychain), so you don't
+      (on Android, encrypted with a key held in the Android Keystore; on iOS, the Keychain), so you don't
       have to log in every time.
     </li>
     <li>

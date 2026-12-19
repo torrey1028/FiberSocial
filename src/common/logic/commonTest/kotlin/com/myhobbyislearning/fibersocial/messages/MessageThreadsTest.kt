@@ -348,6 +348,53 @@ class MessageThreadsTest {
     }
 
     @Test
+    fun `a duplicate with a body gives its body to an earlier copy without one`() {
+        // The list shape has no body and the full shape has one (issue #382). The order of
+        // the two copies must not decide which one the thread keeps.
+        val bodyless = inbound(id = 1, sentAt = at(1))
+        val full = bodyless.copy(contentHtml = "<p>Hello</p>")
+
+        val bodylessFirst = groupIntoThreads(listOf(bodyless, full), me)
+        val fullFirst = groupIntoThreads(listOf(full, bodyless), me)
+
+        assertEquals("<p>Hello</p>", bodylessFirst.single().messages.single().contentHtml)
+        assertEquals("<p>Hello</p>", fullFirst.single().messages.single().contentHtml)
+    }
+
+    @Test
+    fun `of two duplicates that both have a body the first one wins`() {
+        val first = inbound(id = 1, sentAt = at(1)).copy(contentHtml = "<p>First</p>")
+        val second = first.copy(contentHtml = "<p>Second</p>")
+
+        val threads = groupIntoThreads(listOf(first, second), me)
+
+        assertEquals("<p>First</p>", threads.single().messages.single().contentHtml)
+    }
+
+    @Test
+    fun `a later copy with a body adds the body but keeps the first copy read state`() {
+        // A bodyless copy marked read locally, then an overlapping page whose copy has the
+        // body and a server read flag that has not caught up. Only the body may come over.
+        val bodyless = inbound(id = 1, sentAt = at(1), read = true)
+        val full = inbound(id = 1, sentAt = at(1), read = false).copy(contentHtml = "<p>Hello</p>")
+
+        val message = groupIntoThreads(listOf(bodyless, full), me).single().messages.single()
+
+        assertEquals("<p>Hello</p>", message.contentHtml)
+        assertTrue(message.readMessage)
+    }
+
+    @Test
+    fun `a blank body loses to a real body in a later copy`() {
+        val blank = inbound(id = 1, sentAt = at(1)).copy(contentHtml = "")
+        val real = blank.copy(contentHtml = "<p>Real</p>")
+
+        val threads = groupIntoThreads(listOf(blank, real), me)
+
+        assertEquals("<p>Real</p>", threads.single().messages.single().contentHtml)
+    }
+
+    @Test
     fun `two separate conversations stay separate`() {
         val first = inbound(id = 1, subject = "Yarn swap", sentAt = at(1))
         val second = inbound(

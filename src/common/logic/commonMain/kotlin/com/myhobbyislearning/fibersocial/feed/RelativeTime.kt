@@ -15,9 +15,9 @@ private val RAVELRY_DATE_REGEX =
  * that shape.
  *
  * Note the format is Ravelry's own, NOT ISO-8601, so these strings must never be compared
- * lexicographically or handed to an ISO parser — go through here instead. Shared by
- * [relativeTime] (card timestamps) and the drawer's per-group activity check
- * ([FeedRepository.getDrawerUnread]).
+ * lexicographically or handed to an ISO parser — go through here instead. Used by
+ * [RavelryTimestampSerializer], which decodes the wire strings into [Instant]s for the
+ * models, and by [relativeTime].
  */
 fun parseRavelryTimestamp(dateString: String?): Instant? {
     if (dateString == null) return null
@@ -41,16 +41,19 @@ fun parseRavelryTimestamp(dateString: String?): Instant? {
 }
 
 /**
- * Renders how long ago a Ravelry API timestamp (`"yyyy/MM/dd HH:mm:ss Z"`, e.g.
+ * Renders how long ago a Ravelry API timestamp string (`"yyyy/MM/dd HH:mm:ss Z"`, e.g.
  * `"2026/07/03 10:00:00 +0000"`) was, relative to [now]. Empty string when the timestamp
  * is absent or unparseable.
+ *
+ * Only tests call this. The models now hold [Instant]s, so production code uses
+ * [relativeTimeOf].
  */
 fun relativeTime(dateString: String?, now: Instant = Clock.System.now()): String {
     val then = parseRavelryTimestamp(dateString) ?: return ""
     return relativeTimeSince(then.toEpochMilliseconds(), now)
 }
 
-/** [relativeTime] for an already-parsed timestamp. Empty string when it is `null`. */
+/** Same wording as [relativeTime], for a parsed [Instant]. Empty string when it is `null`. */
 fun relativeTimeOf(instant: Instant?, now: Instant = Clock.System.now()): String =
     if (instant == null) "" else relativeTimeSince(instant.toEpochMilliseconds(), now)
 

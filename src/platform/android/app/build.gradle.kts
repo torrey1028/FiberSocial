@@ -87,7 +87,7 @@ android {
             // Play Store build instead of replacing it. Android scopes every
             // per-app store to the applicationId, so this alone isolates all of
             // the debug build's data — its own /data/data directory (both the
-            // plain and the EncryptedSharedPreferences files, the Tink keyset
+            // plain and the Keystore-encrypted prefs files, the Android Keystore key
             // behind them, WorkManager's database), its own notification
             // channels, its own permission grants. Nothing is shared with the
             // store build; the two are unrelated apps as far as the OS cares,

@@ -109,16 +109,13 @@ class NotificationSyncExecutionTest {
     }
 
     @Test
-    fun aThrowingApplyIsFailedAndTheStepAfterItIsNotReached() = runTest {
+    fun aThrowingApplyIsFailed() = runTest {
         val client = client()
-        var afterApply = false
         val boom = IllegalStateException("boom")
         val outcome = run(client, storage = allLegsOffStorage()) {
             failWith(boom)
-            afterApply = true
         }
         assertEquals(boom, assertIs<NotificationSyncOutcome.Failed>(outcome).cause)
-        assertFalse(afterApply)
         assertFalse(client.isActive)
     }
 

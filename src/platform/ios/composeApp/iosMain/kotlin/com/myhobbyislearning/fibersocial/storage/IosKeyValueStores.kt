@@ -32,7 +32,7 @@ import platform.Security.errSecDuplicateItem
 import platform.Security.errSecItemNotFound
 import platform.Security.errSecSuccess
 import platform.Security.kSecAttrAccessible
-import platform.Security.kSecAttrAccessibleAfterFirstUnlock
+import platform.Security.kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 import platform.Security.kSecAttrAccount
 import platform.Security.kSecAttrService
 import platform.Security.kSecClass
@@ -76,15 +76,49 @@ class NsUserDefaultsKeyValueStore(private val name: String) : KeyValueStore {
 
 /**
  * Keychain-backed [KeyValueStore] for the OAuth token — the iOS analog of Android's
- * `EncryptedSharedPreferences` store. One generic-password item per key, namespaced by
- * [service]. `AfterFirstUnlock` accessibility so background refresh (#118) can read the
- * token while the device is locked (post-first-unlock), matching what the Android
- * WorkManager sync can do.
+ * Keystore-encrypted store. One generic-password item per key, namespaced by
+ * [service]. `AfterFirstUnlockThisDeviceOnly` accessibility: background refresh (#118) can
+ * read the token while the device is locked (post-first-unlock), and the item is neither
+ * synced to iCloud Keychain nor restored from a backup onto another device.
+ *
+ * Items written by older builds used `AfterFirstUnlock`. The first read or write on each
+ * instance runs [migrateAccessibility], which updates them in place with `SecItemUpdate`
+ * (no delete, so a failure cannot lose a token).
  */
 @OptIn(ExperimentalForeignApi::class)
 class KeychainKeyValueStore(private val service: String) : KeyValueStore {
 
+    private var accessibilityMigrated = false
+
+    /**
+     * One `SecItemUpdate` over every item of [service]: sets the accessibility to
+     * `AfterFirstUnlockThisDeviceOnly`. It is idempotent and a no-op when nothing matches.
+     * If it fails, the items keep their old accessibility, which still works; the failure is
+     * logged and the update runs again on the next start (this flag is per instance).
+     */
+    private fun migrateAccessibility() {
+        if (accessibilityMigrated) return
+        accessibilityMigrated = true
+        val serviceRef = CFBridgingRetain(service as NSString)
+        try {
+            val status = withDictionary({
+                CFDictionaryAddValue(it, kSecClass, kSecClassGenericPassword)
+                CFDictionaryAddValue(it, kSecAttrService, serviceRef)
+            }) { query ->
+                withDictionary({
+                    CFDictionaryAddValue(it, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+                }) { update -> SecItemUpdate(query, update) }
+            }
+            if (status != errSecSuccess && status != errSecItemNotFound) {
+                DebugLog.log("Keychain accessibility update for $service failed: $status")
+            }
+        } finally {
+            CFRelease(serviceRef)
+        }
+    }
+
     override suspend fun getString(key: String): String? = memScoped {
+        migrateAccessibility()
         val result = alloc<CFTypeRefVar>()
         val status = withQuery(key, extra = {
             CFDictionaryAddValue(it, kSecReturnData, kCFBooleanTrue)
@@ -101,18 +135,21 @@ class KeychainKeyValueStore(private val service: String) : KeyValueStore {
     }
 
     override suspend fun putString(key: String, value: String) {
+        migrateAccessibility()
         @Suppress("CAST_NEVER_SUCCEEDS")
         val data = (value as NSString).dataUsingEncoding(NSUTF8StringEncoding)!!
         val dataRef = CFBridgingRetain(data)
         try {
             val addStatus = withQuery(key, extra = {
                 CFDictionaryAddValue(it, kSecValueData, dataRef)
-                CFDictionaryAddValue(it, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlock)
+                CFDictionaryAddValue(it, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
             }) { query -> SecItemAdd(query, null) }
             if (addStatus == errSecDuplicateItem) {
                 val updateStatus = withQuery(key) { query ->
                     withDictionary({
                         CFDictionaryAddValue(it, kSecValueData, dataRef)
+                        // An overwrite also fixes an item that still has the old accessibility.
+                        CFDictionaryAddValue(it, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
                     }) { update -> SecItemUpdate(query, update) }
                 }
                 if (updateStatus != errSecSuccess) {

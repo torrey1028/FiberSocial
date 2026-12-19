@@ -294,8 +294,8 @@ class FeedRepositoryTest {
             }
         }
         val ids = repo.singlePageItems().map { it.id }
-        assertEquals(listOf(103L, 101L), ids.take(2))
-        assertEquals(setOf(100L, 102L), ids.drop(2).toSet())
+        // The two unknown times tie, and the sort is stable, so they keep the API order.
+        assertEquals(listOf(103L, 101L, 100L, 102L), ids)
     }
 
     @Test
@@ -483,6 +483,29 @@ class FeedRepositoryTest {
         }
         val page = repo.getMyPostsPage(twoGroups, page = 1)
         assertEquals(listOf(200L, 100L), page.items.map { it.id })
+    }
+
+    @Test
+    fun `getMyPostsPage sorts missing and unparseable times last`() = runTest {
+        val repo = repoWithRoute { path ->
+            when {
+                path.contains("filtered_topics") -> """{"topics":[
+                    {"id":100,"title":"Topic 100","forum_id":42},
+                    {"id":101,"title":"Topic 101","forum_id":42},
+                    {"id":102,"title":"Topic 102","forum_id":42},
+                    {"id":103,"title":"Topic 103","forum_id":42}
+                ]}"""
+                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = null)
+                path.contains("/topics/101") -> topicDetailJson(101L, repliedAt = "2024/01/10 00:00:00 +0000")
+                // Deliberately unparseable: ISO-8601 is not the Ravelry wire format.
+                path.contains("/topics/102") -> topicDetailJson(102L, repliedAt = "2024-01-30T00:00:00Z")
+                path.contains("/topics/103") -> topicDetailJson(103L, repliedAt = "2024/01/20 00:00:00 +0000")
+                else -> error("Unexpected: $path")
+            }
+        }
+        val page = repo.getMyPostsPage(twoGroups, page = 1)
+        // The two unknown times tie, and the sort is stable, so they keep the API order.
+        assertEquals(listOf(103L, 101L, 100L, 102L), page.items.map { it.id })
     }
 
     @Test
@@ -904,6 +927,77 @@ class FeedRepositoryTest {
         assertFalse(result.unread.messagesHaveUnread)
         assertTrue(result.unread.yourPostsHasUnread)
         assertEquals(setOf(42L), result.unread.unreadGroupForumIds)
+    }
+
+    /** A repo whose `/messages/list` answers [status] with [body]; every other leg is empty. */
+    private fun repoWithMessagesRefusal(status: HttpStatusCode, body: String): FeedRepository {
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath.contains("/messages/list")) {
+                respond(
+                    body,
+                    status,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            } else {
+                respond(
+                    """{"topics":[]}""",
+                    HttpStatusCode.OK,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            }
+        }
+        val client = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        return FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
+    }
+
+    @Test
+    fun `getDrawerUnread reports that messages need a new sign-in on a message-read 403`() =
+        runTest {
+            val repo = repoWithMessagesRefusal(
+                HttpStatusCode.Forbidden,
+                """{"error":"message-read scope is required for this action"}""",
+            )
+
+            val result = repo.getDrawerUnread(dotGroups, emptyMap(), now = 0L)
+
+            assertTrue(result.unread.messagesNeedSignIn)
+            // Unknown, not empty: the dot stays dark, and the flag is what says why.
+            assertFalse(result.unread.messagesHaveUnread)
+        }
+
+    @Test
+    fun `getDrawerUnread does not ask for a new sign-in on a 403 for another reason`() =
+        runTest {
+            val repo = repoWithMessagesRefusal(
+                HttpStatusCode.Forbidden,
+                """{"error":"not your message"}""",
+            )
+
+            val result = repo.getDrawerUnread(dotGroups, emptyMap(), now = 0L)
+
+            assertFalse(result.unread.messagesNeedSignIn)
+            assertFalse(result.unread.messagesHaveUnread)
+        }
+
+    @Test
+    fun `getDrawerUnread does not ask for a new sign-in on a server error`() = runTest {
+        val repo = repoWithMessagesRefusal(HttpStatusCode.InternalServerError, "boom")
+
+        val result = repo.getDrawerUnread(dotGroups, emptyMap(), now = 0L)
+
+        assertFalse(result.unread.messagesNeedSignIn)
+    }
+
+    @Test
+    fun `getDrawerUnread does not ask for a new sign-in when the inbox answers`() = runTest {
+        val repo = drawerRepo(
+            topicsByForumId = mapOf(42L to """{"topics":[]}""", 77L to """{"topics":[]}"""),
+            messagesJson = unreadMessageJson(),
+        )
+
+        assertFalse(repo.getDrawerUnread(dotGroups, emptyMap(), now = 0L).unread.messagesNeedSignIn)
     }
 
     @Test

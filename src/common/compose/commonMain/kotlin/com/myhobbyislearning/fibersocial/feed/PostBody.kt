@@ -2,7 +2,6 @@ package com.myhobbyislearning.fibersocial.feed
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.HorizontalDivider
@@ -27,16 +25,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalUriHandler
@@ -44,7 +38,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -53,6 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -67,9 +63,6 @@ import com.myhobbyislearning.fibersocial.feed.html.PostDocument
 import com.myhobbyislearning.fibersocial.feed.html.TableCell
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
 import com.myhobbyislearning.fibersocial.projects.parseProjectLink
-
-/** String-annotation tag carrying a resolved link target inside built [AnnotatedString]s. */
-internal const val URL_ANNOTATION = "URL"
 
 /**
  * Handler for tapped links that resolve to a Ravelry project (issue #103). When set,
@@ -99,7 +92,7 @@ private val MAX_TABLE_CELL_WIDTH = 360.dp
 /**
  * Whether links and images inside a [PostBody] respond to taps. Off for feed cards
  * (issue #216): a card is one big tap target that opens the topic, so its summary must
- * let taps fall through to the card instead of a `ClickableText`/image swallowing them.
+ * let taps fall through to the card instead of a link/image swallowing them.
  */
 val LocalPostBodyInteractive = staticCompositionLocalOf { true }
 
@@ -188,18 +181,16 @@ private fun InlineText(
 ) {
     val linkColor = MaterialTheme.colorScheme.primary
     val codeBackground = MaterialTheme.colorScheme.surfaceVariant
-    val text = remember(content, linkColor, codeBackground) {
-        buildInlineText(content, linkColor, codeBackground)
-    }
     val uriHandler = LocalUriHandler.current
     val projectOpener = LocalProjectLinkOpener.current
-    val resolvedStyle = style.copy(color = MaterialTheme.colorScheme.onSurface, textAlign = textAlign)
-
-    fun openLink(offset: Int) {
-        text.getStringAnnotations(URL_ANNOTATION, offset, offset)
-            .firstOrNull()
-            ?.let { annotation ->
-                routeLinkTap(annotation.item, projectOpener) { url ->
+    // Non-interactive (feed card, issue #216): links are styled but carry no tap handler,
+    // so the card gets the tap and opens the topic like a tap anywhere else.
+    val interactive = LocalPostBodyInteractive.current
+    val text = remember(content, linkColor, codeBackground, interactive, uriHandler, projectOpener) {
+        buildInlineText(
+            content, linkColor, codeBackground,
+            onLinkTap = if (!interactive) null else { target ->
+                routeLinkTap(target, projectOpener) { url ->
                     // User-generated target: no activity may handle it; don't crash on tap.
                     try {
                         uriHandler.openUri(url)
@@ -207,26 +198,19 @@ private fun InlineText(
                         AppLog.error("couldn't open link", e)
                     }
                 }
-            }
+            },
+        )
     }
+    val resolvedStyle = style.copy(color = MaterialTheme.colorScheme.onSurface, textAlign = textAlign)
 
     val emoji = remember(content) { collectInlineEmoji(content) }
-    val interactive = LocalPostBodyInteractive.current
     if (emoji.isEmpty()) {
-        if (!interactive) {
-            // Feed card (issue #216): render the text but let taps fall through to the
-            // card, so tapping the summary opens the topic like tapping anywhere else.
-            Text(text = text, style = resolvedStyle)
-        } else {
-            // No inline emoji: keep the exact original rendering path.
-            ClickableText(text = text, style = resolvedStyle, onClick = ::openLink)
-        }
+        Text(text = text, style = resolvedStyle)
         return
     }
 
     // Emoji glyphs are embedded in `text` as inline-content placeholders (see
-    // `appendInlines`), sized to roughly the surrounding line height; ClickableText has
-    // no inline-content support, so link taps are handled manually here instead.
+    // `appendInlines`), sized to roughly the surrounding line height.
     val inlineContent = remember(emoji) {
         emoji.associate { image ->
             image.url to InlineTextContent(
@@ -248,19 +232,7 @@ private fun InlineText(
             }
         }
     }
-    var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
-    Text(
-        text = text,
-        style = resolvedStyle,
-        inlineContent = inlineContent,
-        onTextLayout = { layoutResult = it },
-        // Non-interactive (feed card, issue #216): no tap handler, so the card gets the tap.
-        modifier = if (!interactive) Modifier else Modifier.pointerInput(text) {
-            detectTapGestures { tapOffset ->
-                layoutResult?.getOffsetForPosition(tapOffset)?.let(::openLink)
-            }
-        },
-    )
+    Text(text = text, style = resolvedStyle, inlineContent = inlineContent)
 }
 
 @Composable
@@ -546,19 +518,24 @@ internal fun resolveRavelryHref(href: String): String? {
 }
 
 /**
- * Builds the [AnnotatedString] for a run of inline content. Links are colored and carry
- * a [URL_ANNOTATION] with the resolved target; inline code gets a monospace chip look.
+ * Builds the [AnnotatedString] for a run of inline content. Links are colored and
+ * underlined. When [onLinkTap] is set, a link with a safe target is a [LinkAnnotation.Clickable]
+ * whose tag is the resolved target, so `Text` handles the tap and exposes it to
+ * accessibility services as a link; without it (or without a safe target) the link is styled
+ * but inert. Inline code gets a monospace chip look.
  */
 internal fun buildInlineText(
     content: List<Inline>,
     linkColor: Color,
     codeBackground: Color,
-): AnnotatedString = buildAnnotatedString { appendInlines(content, linkColor, codeBackground) }
+    onLinkTap: ((String) -> Unit)? = null,
+): AnnotatedString = buildAnnotatedString { appendInlines(content, linkColor, codeBackground, onLinkTap) }
 
 private fun androidx.compose.ui.text.AnnotatedString.Builder.appendInlines(
     content: List<Inline>,
     linkColor: Color,
     codeBackground: Color,
+    onLinkTap: ((String) -> Unit)?,
 ) {
     content.forEach { inline ->
         when (inline) {
@@ -568,15 +545,22 @@ private fun androidx.compose.ui.text.AnnotatedString.Builder.appendInlines(
                 SpanStyle(fontFamily = FontFamily.Monospace, background = codeBackground, fontSize = 0.9.em),
             ) { append(inline.text) }
             is Inline.Styled -> withStyle(spanStyleFor(inline.style)) {
-                appendInlines(inline.children, linkColor, codeBackground)
+                appendInlines(inline.children, linkColor, codeBackground, onLinkTap)
             }
             is Inline.Link -> {
                 val target = resolveRavelryHref(inline.href)
-                if (target != null) pushStringAnnotation(URL_ANNOTATION, target)
-                withStyle(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)) {
-                    appendInlines(inline.children, linkColor, codeBackground)
+                val linkStyle = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)
+                if (target != null && onLinkTap != null) {
+                    withLink(
+                        LinkAnnotation.Clickable(
+                            tag = target,
+                            styles = TextLinkStyles(style = linkStyle),
+                            linkInteractionListener = { onLinkTap(target) },
+                        ),
+                    ) { appendInlines(inline.children, linkColor, codeBackground, onLinkTap) }
+                } else {
+                    withStyle(linkStyle) { appendInlines(inline.children, linkColor, codeBackground, onLinkTap) }
                 }
-                if (target != null) pop()
             }
             // Inline emoji are rendered in place via an inline-content placeholder (see
             // `collectInlineEmoji`/`InlineText`). Full content photos are lifted out at
