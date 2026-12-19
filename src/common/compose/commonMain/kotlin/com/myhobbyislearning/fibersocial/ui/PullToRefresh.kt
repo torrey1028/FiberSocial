@@ -2,33 +2,30 @@ package com.myhobbyislearning.fibersocial.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.material.ExperimentalMaterialApi
-import androidx.compose.material.pullrefresh.PullRefreshIndicator
-import androidx.compose.material.pullrefresh.pullRefresh
-import androidx.compose.material.pullrefresh.rememberPullRefreshState
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 
 /**
- * Wraps [content] with standard Android pull-to-refresh behavior: dragging down from
+ * Wraps [content] with standard pull-to-refresh behavior: dragging down from
  * the top of a scrollable child inside [content] invokes [onRefresh], and a compact
  * spinner appears above the content while [refreshing] is `true` — the content itself
  * stays visible and interactive the whole time, unlike a full-screen loading state.
  *
- * Built on the older `pullRefresh` modifier (`androidx.compose.material`, marked
- * [ExperimentalMaterialApi]) rather than Material3's `PullToRefreshBox`: this project
- * pins `compose-bom` to `2024.06.00`, which resolves Material3 to 1.2.1 — `PullToRefreshBox`
- * wasn't added until Material3 1.3. Centralizing the `@OptIn` here keeps it out of every
- * call site.
+ * Built on the Material 3 `pullToRefresh` modifier and `PullToRefreshDefaults.Indicator`
+ * rather than Material 3's `PullToRefreshBox`, because that box has no way to switch the
+ * gesture off. Centralizing the `@OptIn` here keeps it out of every call site.
  *
  * @param enabled Set `false` to suppress the pull gesture entirely (the gesture is simply
  *   not detected — [onRefresh] is never invoked) — e.g. while some other in-progress
  *   interaction with [content] would be corrupted by a concurrent refresh (issue #246's
  *   group-drawer reorder mode).
  */
-@OptIn(ExperimentalMaterialApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PullToRefreshBox(
     refreshing: Boolean,
@@ -37,19 +34,20 @@ fun PullToRefreshBox(
     enabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val pullRefreshState = rememberPullRefreshState(refreshing = refreshing, onRefresh = onRefresh)
-    Box(modifier = modifier.pullRefresh(pullRefreshState, enabled = enabled)) {
+    val state = rememberPullToRefreshState()
+    Box(
+        modifier = modifier.pullToRefresh(
+            state = state,
+            isRefreshing = refreshing,
+            enabled = enabled,
+            onRefresh = onRefresh,
+        ),
+    ) {
         content()
-        PullRefreshIndicator(
-            refreshing = refreshing,
-            state = pullRefreshState,
+        PullToRefreshDefaults.Indicator(
+            state = state,
+            isRefreshing = refreshing,
             modifier = Modifier.align(Alignment.TopCenter),
-            // PullRefreshIndicator is Material2 (androidx.compose.material) and defaults to
-            // MaterialTheme.colors (M2) — this app only sets up M3 theming, so left at its
-            // defaults the indicator renders with unrelated, off-brand colors. Pass the M3
-            // scheme explicitly instead.
-            backgroundColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.primary,
         )
     }
 }
