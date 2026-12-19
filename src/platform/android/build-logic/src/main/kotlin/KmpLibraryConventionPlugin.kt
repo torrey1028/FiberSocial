@@ -109,6 +109,8 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
         with(target) {
             pluginManager.apply("org.jetbrains.kotlin.multiplatform")
             pluginManager.apply("com.android.kotlin.multiplatform.library")
+            // The lint tasks of the module. The library plugin creates them only if this plugin is applied.
+            pluginManager.apply("com.android.lint")
             val module = name
             if (file("src").exists()) {
                 throw GradleException(
@@ -126,6 +128,8 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
                         minSdk = catalogVersion("minSdk").toInt()
                         // The Android host test source set (androidHostTest) is the unit test of the module.
                         withHostTest { isIncludeAndroidResources = true }
+                        // Same settings as :app. The known issues stay in the baseline of :app.
+                        lint.configureFiberSocialLint(null)
                     }
                 targets.withType(KotlinMultiplatformAndroidLibraryTarget::class.java).configureEach {
                     compilerOptions.jvmTarget.set(JvmTarget.JVM_17)

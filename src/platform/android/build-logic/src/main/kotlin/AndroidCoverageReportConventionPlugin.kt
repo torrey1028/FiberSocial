@@ -35,6 +35,12 @@ class AndroidCoverageReportConventionPlugin : Plugin<Project> {
             pluginManager.apply("jacoco")
             val isApp = pluginManager.hasPlugin("com.android.application")
             val testTask = if (isApp) "testDebugUnitTest" else "testAndroidHostTest"
+            // This :app path is an AGP internal (verified on AGP 9.5.3, where built-in Kotlin writes
+            // its classes here). The variant API (ScopedArtifact.CLASSES) is public, but it needs a
+            // task that merges the classes, wired from onVariants. That is more build code than this
+            // report needs. If an AGP update moves the directory, the report shows 0 of 0
+            // instructions and the coverage floor fails, so the change cannot go unseen.
+            // After an AGP update, check this path first.
             val classesDir = if (isApp) "intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes" else "classes/kotlin/android/main"
             // The same version as :common (see jacoco in src/common/logic/build.gradle.kts).
             extensions.configure<JacocoPluginExtension> { toolVersion = "0.8.16" }

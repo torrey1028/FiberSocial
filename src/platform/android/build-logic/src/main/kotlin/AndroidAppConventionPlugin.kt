@@ -20,12 +20,13 @@ class AndroidAppConventionPlugin : Plugin<Project> {
                 // into (no android:enableOnBackInvokedCallback, no custom OnBackPressedCallback to
                 // migrate) - this bump only affects edge-to-edge.
                 defaultConfig.targetSdk = catalogVersion("targetSdk").toInt()
-                // Lint runs on :app. The Kotlin source of :common and :composeApp is linted by the
-                // :lint-shared module (see AndroidLintOnlyConventionPlugin), because the Android
-                // multiplatform library plugin has no lint task. Known issues are recorded in
-                // lint-baseline.xml. Regenerate the baseline with `./gradlew :app:updateLintBaselineDebug`
-                // only to drop fixed entries.
+                // Lint runs on :app and, through checkDependencies, on the main source of :common and
+                // :composeApp (they apply com.android.lint, see KmpLibraryConventionPlugin).
+                // checkDependencies also applies to lintVitalRelease, so a new fatal issue in those
+                // modules blocks a release build. Known issues are in lint-baseline.xml. Regenerate it
+                // with `./gradlew :app:updateLintBaselineDebug` only to drop fixed entries.
                 configureFiberSocialLint(project.file("lint-baseline.xml"))
+                lint.checkDependencies = true
             }
             // Kotlin is built into AGP 9: no kotlin-android plugin. The extension is `kotlin`.
             extensions.getByType<KotlinAndroidProjectExtension>().compilerOptions.jvmTarget.set(JvmTarget.JVM_17)

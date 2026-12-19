@@ -215,12 +215,11 @@ jobs:
 
       # A new error-severity issue fails the build; known ones live in app/lint-baseline.xml.
       # Warnings fail it too, unless baselined (#613).
-      # Runs on :app and on :lint-shared. :lint-shared is a module that only lints the commonMain and
-      # androidMain source of :common and :composeApp (their Android multiplatform library plugin has
-      # no lint task). Its known issues are in lint-shared/lint-baseline.xml.
+      # :app lints the main source of :common and :composeApp too (checkDependencies; they apply
+      # com.android.lint). Their known issues are in app/lint-baseline.xml.
       - name: Run Android Lint
         working-directory: src/platform/android
-        run: ./gradlew :app:lintDebug :lint-shared:lintDebug --continue
+        run: ./gradlew :app:lintDebug --continue
 
       - name: Upload lint report
         if: ${{ !cancelled() }}
@@ -230,8 +229,6 @@ jobs:
           path: |
             src/platform/android/app/build/reports/lint-results-debug.html
             src/platform/android/app/build/reports/lint-results-debug.xml
-            src/platform/android/lint-shared/build/reports/lint-results-debug.html
-            src/platform/android/lint-shared/build/reports/lint-results-debug.xml
           if-no-files-found: ignore
           retention-days: 3
 

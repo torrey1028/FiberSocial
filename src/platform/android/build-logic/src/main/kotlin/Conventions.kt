@@ -1,4 +1,5 @@
 import com.android.build.api.dsl.CommonExtension
+import com.android.build.api.dsl.Lint
 import java.io.File
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
@@ -20,12 +21,15 @@ internal fun Project.configureAndroidCommon(android: CommonExtension) {
 }
 
 /**
- * The lint settings of every module that runs Android lint (:app and :lint-shared): a new issue of
+ * The lint settings of every module that runs Android lint (:app, :common and :composeApp): a new issue of
  * any severity fails the build (warningsAsErrors, #613), and known issues are recorded in [baseline].
  */
-internal fun CommonExtension.configureFiberSocialLint(baseline: File) {
-    lint.apply {
-        this.baseline = baseline
+internal fun CommonExtension.configureFiberSocialLint(baseline: File?) = lint.configureFiberSocialLint(baseline)
+
+/** The same settings for an extension that has its own [Lint] block (the Android multiplatform library). */
+internal fun Lint.configureFiberSocialLint(baseline: File?) {
+    apply {
+        if (baseline != null) this.baseline = baseline
         abortOnError = true
         warningsAsErrors = true
         // These report "a newer version exists". The text changes with each upstream
