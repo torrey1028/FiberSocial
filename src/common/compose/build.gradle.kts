@@ -68,7 +68,7 @@ kotlin {
                 implementation(libs.ktor.client.mock)
                 implementation(libs.ktor.client.content.negotiation)
                 implementation(libs.ktor.serialization.kotlinx.json)
-                // androidx version matching the Compose version CMP 1.11.1 pins.
+                // androidx version matching the Compose version CMP 1.13.0 pins.
                 implementation(libs.compose.ui.test.junit4)
                 // Registers the test ComponentActivity that createAndroidComposeRule launches.
                 implementation(libs.compose.ui.test.manifest)

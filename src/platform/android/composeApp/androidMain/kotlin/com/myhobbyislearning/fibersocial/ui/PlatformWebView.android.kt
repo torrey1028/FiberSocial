@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.ui
 
 import android.annotation.SuppressLint
@@ -12,7 +10,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import com.myhobbyislearning.fibersocial.debug.DebugLog
@@ -33,7 +30,7 @@ actual fun PlatformWebView(
     @Suppress("UNUSED_PARAMETER") sessionCookie: String?,
 ) {
     // Same shape as the login web view: AndroidView's factory is where the view exists,
-    // and BackHandler re-evaluates every composition, so the reference is held here.
+    // and AppBackHandler re-evaluates every composition, so the reference is held here.
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     AppBackHandler {
         val webView = webViewRef

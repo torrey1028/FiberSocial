@@ -46,7 +46,7 @@ If you use `git worktree` that's fine, but nothing here requires it.
 You need:
 
 - **JDK 17** (the build targets Java 17).
-- **Android SDK** with platform **36** (`compileSdk` is 36 for every module, set once in
+- **Android SDK** with platform **37.1** (`compileSdk` is 37 and `compileSdkMinor` is 1 for every module, set once in
   `gradle/libs.versions.toml`; `minSdk` is 26). Point Gradle at it
   with `ANDROID_HOME` or `sdk.dir=` in `local.properties`. Android Studio
   installs all of this for you.

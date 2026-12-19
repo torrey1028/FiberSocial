@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.feed
 
 import androidx.compose.ui.semantics.Role
@@ -9,7 +7,6 @@ import androidx.compose.ui.semantics.semantics
 import com.myhobbyislearning.fibersocial.ui.AppBackHandler
 import com.myhobbyislearning.fibersocial.ui.LoadMoreEffect
 import com.myhobbyislearning.fibersocial.ui.AuthorRow
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement

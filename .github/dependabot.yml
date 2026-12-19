@@ -58,6 +58,13 @@ updates:
         update-types: ["version-update:semver-major"]
       # `composeAndroidx`: must match the version that Compose Multiplatform pins.
       - dependency-name: "androidx.compose.ui:*"
+      # `composeMaterial3`: stays at 1.9.0 until the move to 1.13.0 gets its own visual check.
+      # A minor bump needs the newer `menuAnchor` API and new Material defaults.
+      - dependency-name: "org.jetbrains.compose.material3:material3"
+        update-types: ["version-update:semver-minor"]
+      # `navigationEvent`: must match the version that Compose Multiplatform pins.
+      - dependency-name: "org.jetbrains.androidx.navigationevent:navigationevent-compose"
+        update-types: ["version-update:semver-minor"]
       # `composeMultiplatform`: tied to the Kotlin version.
       - dependency-name: "org.jetbrains.compose*"
         update-types: ["version-update:semver-major"]
