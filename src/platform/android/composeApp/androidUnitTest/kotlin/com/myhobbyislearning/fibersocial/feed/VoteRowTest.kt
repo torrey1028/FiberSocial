@@ -30,11 +30,12 @@ class VoteRowTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun post(votes: Map<String, Int>) = Post(
+    private fun post(votes: Map<String, Int>, userVotes: List<String> = emptyList()) = Post(
         id = 1L,
         bodyHtml = "<p>hi</p>",
         user = RavelryUser(username = "a"),
         voteTotals = votes,
+        userVotes = userVotes,
     )
 
     @Test
@@ -80,12 +81,19 @@ class VoteRowTest {
 
     @Test
     fun `a vote button is a button named for its reaction and count`() {
-        compose.setContent { ReplyItem(post = post(mapOf("love" to 3)), onVote = {}) }
+        compose.setContent {
+            ReplyItem(post = post(mapOf("love" to 3), userVotes = listOf("love")), onVote = {})
+        }
 
         val config = compose.onNodeWithContentDescription("Love, 3").fetchSemanticsNode().config
         assertEquals(Role.Button, config.getOrNull(SemanticsProperties.Role))
-        // An unused reaction in the expanded picker has no count to read.
+        // The user voted for love, so the button reports selected.
+        assertEquals(true, config.getOrNull(SemanticsProperties.Selected))
+        // An unused reaction in the expanded picker has no count: its label is the name only,
+        // and it is not selected.
         compose.onNodeWithContentDescription("Add a reaction").performClick()
-        compose.onNodeWithContentDescription("Funny").assertIsDisplayed()
+        val funny = compose.onNodeWithContentDescription("Funny").fetchSemanticsNode().config
+        assertEquals(false, funny.getOrNull(SemanticsProperties.Selected))
+        compose.onNodeWithContentDescription("Funny, 0").assertDoesNotExist()
     }
 }

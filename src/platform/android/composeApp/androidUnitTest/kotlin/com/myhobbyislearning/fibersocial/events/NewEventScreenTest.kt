@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -123,16 +124,19 @@ class NewEventScreenTest {
         compose.onNodeWithContentDescription("$minute minutes").performClick()
     }
 
+    /** Button label of the time picker at [pickerIcon]: 0 is the start time and 1 the end time. */
+    private fun pickerLabel(pickerIcon: Int) = if (pickerIcon == 0) "Pick start time" else "Pick end time"
+
     /** Opens the time picker at [pickerIcon], runs [choose] inside it, then confirms. */
     private fun pickTime(pickerIcon: Int, choose: () -> Unit) {
-        compose.onAllNodesWithContentDescription("Pick time")[pickerIcon].performScrollTo().performClick()
+        compose.onNodeWithContentDescription(pickerLabel(pickerIcon)).performScrollTo().performClick()
         choose()
         compose.onNodeWithText("OK").performClick()
     }
 
     /** Confirms the time picker as it opens: 00:00, which the code shows as "12:00 AM". */
     private fun pickTimeDefault(pickerIcon: Int) {
-        compose.onAllNodesWithContentDescription("Pick time")[pickerIcon].performScrollTo().performClick()
+        compose.onNodeWithContentDescription(pickerLabel(pickerIcon)).performScrollTo().performClick()
         compose.onNodeWithText("OK").performClick()
     }
 
@@ -427,7 +431,7 @@ class NewEventScreenTest {
     /** Opens the start time picker, runs [pick] inside it, then confirms. */
     private fun startTimeAfter(pick: () -> Unit) {
         setScreen()
-        compose.onAllNodesWithContentDescription("Pick time")[0].performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Pick start time").performScrollTo().performClick()
         pick()
         compose.onNodeWithText("OK").performClick()
     }
@@ -682,11 +686,11 @@ class NewEventScreenTest {
     }
 
     @Test
-    fun `the time picker buttons are buttons named Pick time`() {
+    fun `the start and end time pickers are buttons with their own names`() {
         setScreen()
-        val pickers = compose.onAllNodesWithContentDescription("Pick time")
-        for (i in 0 until pickers.fetchSemanticsNodes().size) {
-            val config = pickers[i].fetchSemanticsNode().config
+        for (label in listOf("Pick start time", "Pick end time")) {
+            compose.onAllNodesWithContentDescription(label).assertCountEquals(1)
+            val config = compose.onNodeWithContentDescription(label).fetchSemanticsNode().config
             assertEquals(Role.Button, config.getOrNull(SemanticsProperties.Role))
             assertTrue(config.contains(SemanticsActions.OnClick))
         }

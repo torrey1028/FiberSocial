@@ -260,6 +260,11 @@ class ProjectPageScreenTest {
         val patternLink = compose.onNodeWithText("Vanilla Socks").fetchSemanticsNode().config
         assertEquals(Role.Button, patternLink.getOrNull(SemanticsProperties.Role))
         assertTrue(patternLink.contains(SemanticsActions.OnClick))
+        // The text is already the pattern name, so the action label must not repeat it.
+        assertEquals(
+            "Open on Ravelry",
+            patternLink.getOrNull(SemanticsActions.OnClick)?.label,
+        )
     }
 
     @Test

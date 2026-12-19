@@ -307,7 +307,7 @@ private fun PatternRow(project: ProjectDetail, pattern: PatternInfo?, onOpenPatt
                     text = styled,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.clickable(
-                        onClickLabel = "Open pattern $name on Ravelry",
+                        onClickLabel = "Open on Ravelry",
                         role = Role.Button,
                     ) { onOpenPattern(pattern.webUrl) },
                 )

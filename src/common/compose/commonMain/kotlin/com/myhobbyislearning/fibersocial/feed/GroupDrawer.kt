@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -398,9 +399,14 @@ internal fun GroupDrawer(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
+                    .testTag("GroupsHeader")
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .padding(start = 64.dp, end = 28.dp),
+                    // At least the 56dp of the item this row replaces; it grows with a
+                    // large font so the Edit/Done button is not clipped.
+                    .heightIn(min = 56.dp)
+                    // The Edit/Done button ends where the badge slot of a group row ends (40dp from the edge,
+                    // measured by a test), so it lines up with the reorder trash icon.
+                    .padding(start = 64.dp, end = 40.dp),
             ) {
                 Text(
                     text = "Groups",
@@ -698,7 +704,7 @@ private fun IconWithUnreadDot(hasUnread: Boolean, content: @Composable () -> Uni
  */
 @Composable
 internal fun GroupEventsBadge(count: Int, groupName: String, onClick: () -> Unit) {
-    val label = if (count == 1) "1 event in $groupName" else "$count events in $groupName"
+    val label = if (count == 1) "1 upcoming event in $groupName" else "$count upcoming events in $groupName"
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier

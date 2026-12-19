@@ -278,6 +278,26 @@ class GroupDrawerTest {
     }
 
     @Test
+    fun `Edit and Done end where the reorder trash icon ends`() {
+        compose.setContent {
+            GroupDrawer(
+                groups = twoGroups,
+                selectedGroup = twoGroups.first(),
+                eventCounts = emptyMap(),
+                user = user,
+                onGroupSelected = {},
+                onGroupEventsClick = {},
+                onSettingsClick = {},
+            )
+        }
+        compose.onNodeWithText("Edit").performClick()
+        // Same right edge as the trash IconButton in the group rows below the header.
+        val trash = compose.onNodeWithContentDescription("Leave KAL Hub").fetchSemanticsNode().boundsInRoot.right
+        val done = compose.onNodeWithText("Done").fetchSemanticsNode().boundsInRoot.right
+        assertEquals(trash, done)
+    }
+
+    @Test
     fun `events badge is a button that names the count and the group`() {
         compose.setContent {
             GroupDrawer(
@@ -290,10 +310,10 @@ class GroupDrawerTest {
                 onSettingsClick = {},
             )
         }
-        val many = compose.onNodeWithContentDescription("3 events in KAL Hub").fetchSemanticsNode().config
+        val many = compose.onNodeWithContentDescription("3 upcoming events in KAL Hub").fetchSemanticsNode().config
         assertEquals(Role.Button, many.getOrNull(SemanticsProperties.Role))
         assertTrue(many.contains(SemanticsActions.OnClick))
-        compose.onNodeWithContentDescription("1 event in Sock Society").assertExists()
+        compose.onNodeWithContentDescription("1 upcoming event in Sock Society").assertExists()
     }
 
     @Test
@@ -593,11 +613,11 @@ class GroupDrawerTest {
         }
         // In edit mode the events badge yields the trailing slot to the leave control (#231).
         compose.onNodeWithText("Edit").performClick()
-        compose.onNodeWithContentDescription("3 events in KAL Hub").assertDoesNotExist()
+        compose.onNodeWithContentDescription("3 upcoming events in KAL Hub").assertDoesNotExist()
 
         // Done restores the events badge, clickable again.
         compose.onNodeWithText("Done").performClick()
-        compose.onNodeWithContentDescription("3 events in KAL Hub").performClick()
+        compose.onNodeWithContentDescription("3 upcoming events in KAL Hub").performClick()
         compose.runOnIdle { assertEquals(1L, clicked?.id) }
     }
 
