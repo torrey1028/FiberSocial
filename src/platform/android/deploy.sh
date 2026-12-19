@@ -78,9 +78,9 @@ echo "Found $DEVICES device(s). Installing..."
 # that the two build types have their own applicationIds.
 #
 # No post-install `pm clear` needed for the reinstall's stale-keyset crash any
-# more: the app self-heals a corrupted EncryptedSharedPreferences keyset on
-# launch (see AndroidKeyValueStore.encryptedKeyValueStore), so a restored stale
-# keyset is wiped and recreated rather than crashing.
+# more: a value in the Keystore-backed store that cannot be decrypted reads as
+# missing and is removed, and a corrupt old EncryptedSharedPreferences file is
+# wiped once during migration (see AndroidKeyValueStore.encryptedKeyValueStore).
 if ! install_out=$(adb install -r -d "$APK_PATH" 2>&1); then
     echo "$install_out" >&2
     case "$install_out" in

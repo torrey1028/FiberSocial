@@ -20,8 +20,10 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * An in-memory `AndroidKeyStore` for Robolectric, which has none. It lets the real
- * `EncryptedSharedPreferences` and Tink run in a unit test, so the code under test keeps
+ * `KeystoreCipher` and the old `EncryptedSharedPreferences` (for the migration test) run in a unit test, so the code under test keeps
  * its production path (`encryptedKeyValueStore`) instead of a test seam.
+ *
+ * Cipher key caches are process-wide too, so use [loseKey] (not `keys.remove`) to drop a key.
  *
  * Keys live in one process-wide map, like the real key store lives outside any one app run.
  * The provider is also process-wide: [install] adds it to `java.security.Security` once and
@@ -31,6 +33,19 @@ import javax.crypto.spec.SecretKeySpec
 object FakeAndroidKeyStore {
     private const val NAME = "AndroidKeyStore"
     internal val keys = ConcurrentHashMap<String, SecretKey>()
+
+    /** How many keys the fake generated per alias. */
+    internal val generated = ConcurrentHashMap<String, Int>()
+
+    /** While true, deleting an entry throws, like a Keystore that is busy. */
+    @Volatile
+    internal var failDeletes = false
+
+    /** Removes a key and drops the cipher's cached copy, like a key lost on a real device. */
+    internal fun loseKey(alias: String) {
+        keys.remove(alias)
+        com.myhobbyislearning.fibersocial.storage.KeystoreCipher.forgetAllKeys()
+    }
 
     @Synchronized
     fun install() {
@@ -61,7 +76,10 @@ object FakeAndroidKeyStore {
 
         override fun engineGenerateKey(): SecretKey {
             val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
-            return SecretKeySpec(bytes, "AES").also { keys[checkNotNull(alias)] = it }
+            return SecretKeySpec(bytes, "AES").also {
+                keys[checkNotNull(alias)] = it
+                generated.merge(alias!!, 1, Int::plus)
+            }
         }
     }
 
@@ -73,6 +91,7 @@ object FakeAndroidKeyStore {
         override fun engineAliases() = Collections.enumeration(keys.keys.toList())
         override fun engineSize(): Int = keys.size
         override fun engineDeleteEntry(alias: String) {
+            if (failDeletes) throw java.security.KeyStoreException("delete failed (test)")
             keys.remove(alias)
         }
         override fun engineSetKeyEntry(alias: String, key: Key, password: CharArray?, chain: Array<out Certificate>?) {
