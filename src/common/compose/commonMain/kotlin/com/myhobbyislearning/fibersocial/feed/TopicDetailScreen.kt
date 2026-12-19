@@ -2,6 +2,10 @@
 
 package com.myhobbyislearning.fibersocial.feed
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import com.myhobbyislearning.fibersocial.ui.LoadMoreEffect
 import com.myhobbyislearning.fibersocial.ui.AuthorRow
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -759,6 +763,7 @@ private fun VoteRow(post: Post, onVote: (VoteType) -> Unit) {
             if (count > 0 || expanded) {
                 VoteButton(
                     emoji = VOTE_TYPE_EMOJI.getValue(type),
+                    name = voteTypeLabel(type),
                     count = count,
                     voted = post.hasVoted(type),
                     onClick = {
@@ -796,8 +801,12 @@ private fun AddReactionButton(expanded: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** Reaction name for screen readers, e.g. "Love" for [VoteType.LOVE]. */
+internal fun voteTypeLabel(type: VoteType): String =
+    type.name.lowercase().replaceFirstChar { it.uppercase() }
+
 @Composable
-private fun VoteButton(emoji: String, count: Int, voted: Boolean, onClick: () -> Unit) {
+private fun VoteButton(emoji: String, name: String, count: Int, voted: Boolean, onClick: () -> Unit) {
     val background = if (voted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
     val contentColor = if (voted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
@@ -805,7 +814,12 @@ private fun VoteButton(emoji: String, count: Int, voted: Boolean, onClick: () ->
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
             .background(background)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
+            // The emoji alone says nothing to a screen reader: name the reaction and give the count.
+            .semantics {
+                contentDescription = if (count > 0) "$name, $count" else name
+                selected = voted
+            }
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Text(text = emoji, style = MaterialTheme.typography.labelMedium)

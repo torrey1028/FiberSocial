@@ -9,7 +9,10 @@ plugins {
 
 kotlin {
     jvm()
-    androidTarget()
+
+    android {
+        namespace = "com.myhobbyislearning.fibersocial.common"
+    }
 
     // Exported as an XCFramework for the Xcode project (#117). Static linking:
     // a single consumer, no dynamic-framework embedding needed.
@@ -64,14 +67,6 @@ kotlin {
     }
 }
 
-android {
-    namespace = "com.myhobbyislearning.fibersocial.common"
-    buildTypes {
-        debug {
-            enableUnitTestCoverage = true
-        }
-    }
-}
 
 // Jacoco 0.8.13 (the Gradle 8.14 default) misreads the suspend-lambda bytecode of Kotlin 2.5
 // and counts its state-machine branches as missed. A newer Jacoco knows that bytecode.

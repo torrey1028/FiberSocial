@@ -35,8 +35,8 @@ What each script does:
 
 | Script | Runs (cd's into `src/platform/android/`) |
 |---|---|
-| `platform/android/test.sh` | `./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest` (Robolectric), then the Python coverage gate for `composeApp` and `app` |
-| `common/test.sh` | `./gradlew :common:jvmCoverageReport :common:testDebugUnitTest`, then the Python coverage gate |
+| `platform/android/test.sh` | `./gradlew :composeApp:testAndroidHostTest :app:testDebugUnitTest` (Robolectric), then the Python coverage gate for `composeApp` and `app` |
+| `common/test.sh` | `./gradlew :common:jvmCoverageReport :common:testAndroidHostTest`, then the Python coverage gate |
 
 Targeted, from `src/platform/android/`:
 
@@ -112,7 +112,7 @@ Cover the invariants that matter for this client: the exact endpoint/params hit,
 
 ## Writing a real test — Robolectric Compose UI tests
 
-Compose UI is tested under `src/platform/android/composeApp/androidUnitTest/` with Robolectric (run by `:composeApp:testDebugUnitTest`). Pattern (see `feed/FeedTopBarTest.kt`):
+Compose UI is tested under `src/platform/android/composeApp/androidUnitTest/` with Robolectric (run by `:composeApp:testAndroidHostTest`). Pattern (see `feed/FeedTopBarTest.kt`):
 
 ```kotlin
 @RunWith(RobolectricTestRunner::class)

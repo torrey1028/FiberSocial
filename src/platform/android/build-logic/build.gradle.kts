@@ -16,10 +16,6 @@ dependencies {
 
 gradlePlugin {
     plugins {
-        register("androidLibrary") {
-            id = "fibersocial.android-library"
-            implementationClass = "AndroidLibraryConventionPlugin"
-        }
         register("kmpLibrary") {
             id = "fibersocial.kmp-library"
             implementationClass = "KmpLibraryConventionPlugin"

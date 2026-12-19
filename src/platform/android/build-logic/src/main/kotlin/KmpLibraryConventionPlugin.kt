@@ -1,4 +1,4 @@
-import com.android.build.api.variant.LibraryAndroidComponentsExtension
+import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryExtension
 import java.io.File
 import java.util.Properties
 import org.gradle.api.GradleException
@@ -6,6 +6,7 @@ import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.getByType
+import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.mpp.Framework
@@ -107,7 +108,9 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {
         with(target) {
             pluginManager.apply("org.jetbrains.kotlin.multiplatform")
-            pluginManager.apply("fibersocial.android-library")
+            pluginManager.apply("com.android.kotlin.multiplatform.library")
+            // The lint tasks of the module. The library plugin creates them only if this plugin is applied.
+            pluginManager.apply("com.android.lint")
             val module = name
             if (file("src").exists()) {
                 throw GradleException(
@@ -118,17 +121,19 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
             val sourceRoots = SourceRoots.load(this)
             val roots = sourceRoots.forModule(module)
             extensions.create("fiberSocial", FiberSocialExtension::class.java, this, roots)
-            // Android Lint reads only the source directories of the Android variant, so it would
-            // never see commonMain (#612). Add the commonMain root to the variant's Kotlin sources.
-            // The variant API is the way to do it: a directory added to the Android DSL source set
-            // makes the Kotlin compiler read each commonMain file twice, and the build fails.
-            roots["commonMain"]?.let { dir ->
-                extensions.configure<LibraryAndroidComponentsExtension> {
-                    onVariants { it.sources.kotlin?.addStaticSourceDirectory(dir.path) }
-                }
-            }
             extensions.getByType<KotlinMultiplatformExtension>().apply {
-                androidTarget { compilerOptions.jvmTarget.set(JvmTarget.JVM_17) }
+                (this as org.gradle.api.plugins.ExtensionAware).extensions
+                    .configure<KotlinMultiplatformAndroidLibraryExtension>("android") {
+                        compileSdk = catalogVersion("compileSdk").toInt()
+                        minSdk = catalogVersion("minSdk").toInt()
+                        // The Android host test source set (androidHostTest) is the unit test of the module.
+                        withHostTest { isIncludeAndroidResources = true }
+                        // Same settings as :app. The known issues stay in the baseline of :app.
+                        lint.configureFiberSocialLint(null)
+                    }
+                targets.withType(KotlinMultiplatformAndroidLibraryTarget::class.java).configureEach {
+                    compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
+                }
                 sourceSets.configureEach {
                     roots[name]?.let { dir -> kotlin.srcDir(dir) }
                 }

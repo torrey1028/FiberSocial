@@ -26,8 +26,8 @@ notification, then tail the log once.
 
 | Script | Runs | Working dir it cd's into |
 |---|---|---|
-| `platform/android/test.sh` | `./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest` (Robolectric), then the Python coverage gate for `composeApp` and `app` | `src/platform/android/` |
-| `common/test.sh` | `./gradlew :common:jvmCoverageReport :common:testDebugUnitTest` then the Python coverage gate (JVM report only) | `src/platform/android/` |
+| `platform/android/test.sh` | `./gradlew :composeApp:testAndroidHostTest :app:testDebugUnitTest` (Robolectric), then the Python coverage gate for `composeApp` and `app` | `src/platform/android/` |
+| `common/test.sh` | `./gradlew :common:jvmCoverageReport :common:testAndroidHostTest` then the Python coverage gate (JVM report only) | `src/platform/android/` |
 
 `src/test.sh` just chains both (via `./`, so it hits the permission trap — use the
 two-command form above instead).

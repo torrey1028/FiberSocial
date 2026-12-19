@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -71,8 +72,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -306,6 +310,17 @@ internal fun GroupDrawer(
         if (localGroups != latestGroups) latestOnReorder(localGroups)
     }
 
+    // Move up/down for screen readers: the same working-copy move the drag makes, then
+    // the same upstream commit endDrag makes at drop (which persists the order).
+    fun moveRowBy(id: Long, delta: Int): Boolean {
+        val from = localGroups.indexOfFirst { it.id == id }
+        val to = from + delta
+        if (from < 0 || to !in localGroups.indices) return false
+        localGroups = moveItem(localGroups, from, to)
+        latestOnReorder(localGroups)
+        return true
+    }
+
     fun cancelDrag() {
         draggingId = null
         dragOffset = 0f
@@ -374,25 +389,35 @@ internal fun GroupDrawer(
             Spacer(Modifier.height(8.dp))
             HorizontalDivider(Modifier.testTag("DrawerNavDividerAboveGroups"))
             Spacer(Modifier.height(8.dp))
-            // The section header is a NavigationDrawerItem so its pill matches the "Posts"
-            // row above. It is a plain label — the collapse toggle it used to carry was
-            // removed as visual clutter (issue #364), so the group list is always visible.
-            // The badge slot holds the reorder Edit/Done button. The invisible icon-slot
-            // spacer keeps the label's start aligned with every other row: M3 omits the
-            // icon slot AND its spacing entirely when icon is null, which would outdent
-            // "Groups" ~36dp left of "Posts"/"Messages" and the group rows below.
-            NavigationDrawerItem(
-                label = { Text("Groups") },
-                selected = false,
-                onClick = {},
-                icon = { Spacer(Modifier.size(24.dp)) },
-                badge = {
-                    TextButton(onClick = { reorderMode = !reorderMode }) {
-                        Text(if (reorderMode) "Done" else "Edit")
-                    }
-                },
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
+            // The section header is a plain Row with a heading label, not a
+            // NavigationDrawerItem (issue #451): the item announced as a dead "tab" with a
+            // ripple and a focus stop that did nothing. The collapse toggle it once carried
+            // was removed as visual clutter (issue #364), so the group list is always
+            // visible. The Edit/Done button keeps its own button semantics. The label
+            // starts 64dp in (12dp margin + 16dp item padding + 24dp icon + 12dp gap) so it
+            // lines up with "Posts", "Messages" and the group rows below.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .testTag("GroupsHeader")
+                    .fillMaxWidth()
+                    // At least the 56dp of the item this row replaces; it grows with a
+                    // large font so the Edit/Done button is not clipped.
+                    .heightIn(min = 56.dp)
+                    // 12dp margin + 24dp item end padding: the Edit/Done button ends where it ended
+                    // in the badge slot of the item this row replaces.
+                    .padding(start = 64.dp, end = 36.dp),
+            ) {
+                Text(
+                    text = "Groups",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                TextButton(onClick = { reorderMode = !reorderMode }) {
+                    Text(if (reorderMode) "Done" else "Edit")
+                }
+            }
             Spacer(Modifier.height(8.dp))
             // Issue #246: joining a group elsewhere in the app left no way to refresh the
             // drawer's list short of leaving and re-entering the app. Pull-to-refresh over
@@ -481,6 +506,7 @@ internal fun GroupDrawer(
                                     {
                                         GroupEventsBadge(
                                             count = eventCount,
+                                            groupName = group.name,
                                             // Same reasoning as the row's own onClick above: a
                                             // rearrange can't be allowed to navigate away.
                                             onClick = { if (!reorderMode) onGroupEventsClick(group) },
@@ -491,6 +517,23 @@ internal fun GroupDrawer(
                             },
                             modifier = Modifier
                                 .padding(horizontal = 12.dp)
+                                .then(
+                                    if (!reorderMode) Modifier
+                                    else Modifier.semantics(mergeDescendants = true) {
+                                        // Drag is not operable with a screen reader, so offer
+                                        // the same move as actions. An action at the list edge
+                                        // would do nothing, so it is left out.
+                                        val index = localGroups.indexOfFirst { it.id == group.id }
+                                        customActions = buildList {
+                                            if (index > 0) {
+                                                add(CustomAccessibilityAction("Move up") { moveRowBy(group.id, -1) })
+                                            }
+                                            if (index in 0 until localGroups.lastIndex) {
+                                                add(CustomAccessibilityAction("Move down") { moveRowBy(group.id, 1) })
+                                            }
+                                        }
+                                    },
+                                )
                                 // Displaced rows slide to their new slot so the reorder is
                                 // visible; the dragged row itself must not animate — it is
                                 // positioned by the finger (translationY below), and a
@@ -660,20 +703,22 @@ private fun IconWithUnreadDot(hasUnread: Boolean, content: @Composable () -> Uni
  * Tapping it opens that group's events (the row itself still selects the feed filter).
  */
 @Composable
-internal fun GroupEventsBadge(count: Int, onClick: () -> Unit) {
+internal fun GroupEventsBadge(count: Int, groupName: String, onClick: () -> Unit) {
+    val label = if (count == 1) "1 upcoming event in $groupName" else "$count upcoming events in $groupName"
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label }
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Icon(
             Icons.Default.DateRange,
-            contentDescription = "Upcoming events",
+            contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             // 18sp: the icon grows with the count beside it, same size at scale 1.0.
-            modifier = Modifier.size(with(LocalDensity.current) { 18.sp.toDp() }),
+            modifier = Modifier.size(with(LocalDensity.current) { 18.sp.toDp() }).testTag("EventsBadgeIcon"),
         )
         Spacer(Modifier.width(4.dp))
         Text(

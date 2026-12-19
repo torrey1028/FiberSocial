@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.projects
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.border
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
@@ -37,7 +39,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -198,7 +199,10 @@ private fun ProjectContent(
                         modifier = Modifier
                             .size(220.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { fullScreenPhoto = index },
+                            .clickable(
+                                onClickLabel = "Open photo",
+                                role = Role.Button,
+                            ) { fullScreenPhoto = index },
                     )
                 }
             }
@@ -220,7 +224,15 @@ private fun ProjectContent(
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 project.tagNames.take(4).forEach { tag ->
-                    AssistChip(onClick = {}, label = { Text(tag) }, enabled = false)
+                    // A tag is a label, not a control: a disabled chip announced as a
+                    // dimmed button the user can never activate.
+                    Text(
+                        text = tag,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
             }
         }
@@ -294,7 +306,10 @@ private fun PatternRow(project: ProjectDetail, pattern: PatternInfo?, onOpenPatt
                 Text(
                     text = styled,
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.clickable { onOpenPattern(pattern.webUrl) },
+                    modifier = Modifier.clickable(
+                        onClickLabel = "Open on Ravelry",
+                        role = Role.Button,
+                    ) { onOpenPattern(pattern.webUrl) },
                 )
             } else {
                 Text(text = name, style = MaterialTheme.typography.bodyMedium)

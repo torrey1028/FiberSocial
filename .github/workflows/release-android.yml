@@ -128,7 +128,7 @@ jobs:
       # the plain test tasks rather than the coverage report tasks.
       - name: Run unit test suites
         working-directory: src/platform/android
-        run: ./gradlew :common:jvmTest :common:testDebugUnitTest :composeApp:testDebugUnitTest :app:testDebugUnitTest
+        run: ./gradlew :common:jvmTest :common:testAndroidHostTest :composeApp:testAndroidHostTest :app:testDebugUnitTest
 
       # Both tasks share the same release signingConfig (see app/build.gradle.kts) and
       # most of the same compile/resource work, so building them in one Gradle
