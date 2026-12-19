@@ -21,7 +21,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.myhobbyislearning.fibersocial.events.AttendButton
+import com.myhobbyislearning.fibersocial.feed.GroupDrawer
 import com.myhobbyislearning.fibersocial.feed.GroupEventsBadge
+import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -94,8 +96,8 @@ class FontScaleFitTest {
      * merged Row that holds it. A fixed 18dp icon fails the size check at scale 2.0.
      */
     private fun badgeIconFits(scale: Float) {
-        withScale(scale) { GroupEventsBadge(count = 3, onClick = {}) }
-        val icon = compose.onNodeWithContentDescription("Upcoming events", useUnmergedTree = true)
+        withScale(scale) { GroupEventsBadge(count = 3, groupName = "KAL Hub", onClick = {}) }
+        val icon = compose.onNodeWithTag("EventsBadgeIcon", useUnmergedTree = true)
             .getBoundsInRoot()
         val row = compose.onNode(hasClickAction()).getBoundsInRoot()
         assertTrue("icon $icon outside badge $row at scale $scale", inside(icon, row))
@@ -119,5 +121,33 @@ class FontScaleFitTest {
         compose.onNodeWithText("Going").assertExists()
         val icon = compose.onNodeWithTag("GoingCheck", useUnmergedTree = true).getBoundsInRoot()
         assertTrue("check icon ${icon.height} did not grow at scale 2.0", icon.height >= minGrownIcon(2.0f))
+    }
+
+    /**
+     * The drawer's Groups header must grow with the text: a fixed 56dp row clips the Edit
+     * button once its label and padding need more. The button must fit inside the header.
+     */
+    private fun groupsHeaderFits(scale: Float) {
+        withScale(scale) {
+            GroupDrawer(
+                groups = listOf(group("KAL Hub")),
+                selectedGroup = null,
+                eventCounts = emptyMap(),
+                user = RavelryUser(username = "knitwit"),
+                onGroupSelected = {},
+                onGroupEventsClick = {},
+                onSettingsClick = {},
+            )
+        }
+        val header = compose.onNodeWithTag("GroupsHeader").getBoundsInRoot()
+        val edit = compose.onNodeWithText("Edit").getBoundsInRoot()
+        assertTrue("Edit $edit outside header $header at scale $scale", inside(edit, header))
+    }
+
+    @Test fun `Groups header holds the Edit button at 1_0`() = groupsHeaderFits(1.0f)
+    @Test fun `Groups header holds the Edit button at 2_0`() = groupsHeaderFits(2.0f)
+    @Test fun `Groups header grows past 56dp at 3_0`() {
+        groupsHeaderFits(3.0f)
+        assertTrue(compose.onNodeWithTag("GroupsHeader").getBoundsInRoot().height > 56.dp)
     }
 }

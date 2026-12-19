@@ -237,6 +237,7 @@ fun NewEventScreen(
                     Spacer(Modifier.width(8.dp))
                     TimeField(
                         label = "Start time",
+                        pickerLabel = "Pick start time",
                         value = startTime,
                         enabled = !sending,
                         modifier = Modifier.weight(1f),
@@ -255,6 +256,7 @@ fun NewEventScreen(
                     Spacer(Modifier.width(8.dp))
                     TimeField(
                         label = "End time (optional)",
+                        pickerLabel = "Pick end time",
                         value = endTime,
                         enabled = !sending,
                         modifier = Modifier.weight(1f),
@@ -465,6 +467,7 @@ private fun DateField(
 @Composable
 private fun TimeField(
     label: String,
+    pickerLabel: String,
     value: String,
     enabled: Boolean,
     modifier: Modifier = Modifier,
@@ -479,7 +482,7 @@ private fun TimeField(
         enabled = enabled,
         trailingIcon = {
             IconButton(onClick = { showPicker = true }, enabled = enabled) {
-                Icon(Icons.Default.DateRange, contentDescription = "Pick a time")
+                Icon(Icons.Default.DateRange, contentDescription = pickerLabel)
             }
         },
         modifier = modifier,
