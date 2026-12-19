@@ -2,10 +2,13 @@
 <!--
   Pre-API-31 auto-backup exclusion for the auth prefs (issue #188); see
   data_extraction_rules.xml for the full rationale. Same fibersocial_auth sharedpref.
+  fibersocial_auth_ks is the Keystore-encrypted replacement of fibersocial_auth (keystoreStoreFileName(AUTH_PREFS_NAME));
+  both stay excluded, the old one until it has been migrated away.
   notification_permission holds the "asked" flag of the notification prompt: the runtime grant is not
   restored with it, so a restored flag would stop the app from ever asking on the new device.
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="fibersocial_auth.xml"/>
+    <exclude domain="sharedpref" path="fibersocial_auth_ks.xml"/>
     <exclude domain="sharedpref" path="notification_permission.xml"/>
 </full-backup-content>
