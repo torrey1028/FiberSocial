@@ -31,7 +31,7 @@ sealed interface NotificationSyncOutcome {
     /** The cycle ran and [apply] finished. */
     data class Synced(val plan: NotificationSyncPlan) : NotificationSyncOutcome
 
-    /** The cycle threw; [cause] is the exception. The platform maps this to its own retry result. */
+    /** The cycle threw; [cause] is the exception. */
     data class Failed(val cause: Exception) : NotificationSyncOutcome
 }
 

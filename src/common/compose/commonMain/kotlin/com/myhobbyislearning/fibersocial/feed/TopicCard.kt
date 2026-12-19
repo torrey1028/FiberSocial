@@ -76,7 +76,7 @@ fun TopicCard(
                     // Issue #242: show when the topic was started alongside who started it,
                     // in addition to the last-activity time in the bottom meta row. Falls
                     // back to the plain "Started by" line when createdAt is missing or the
-                    // timestamp can't be parsed (relativeTime returns "" in both cases).
+                    // timestamp can't be parsed (relativeTimeOf returns "" in both cases).
                     val startedRelative = relativeTimeOf(item.createdAt)
                     Text(
                         text = if (startedRelative.isNotBlank()) {
