@@ -9,11 +9,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 class ScreenStackTest {
     private val group = Group(id = 10, name = "KAL Hub", permalink = "kal-hub", forumId = 42, badgeUrl = "b", shortDescription = null)
     private val item = FeedItem(
-        id = 100, groupId = 10, groupName = "KAL Hub", lastPostAt = "2026/07/08 17:30:00 -0700",
+        id = 100, groupId = 10, groupName = "KAL Hub", lastPostAt = Instant.parse("2026-07-09T00:30:00Z"),
         author = RavelryUser(username = "yarnie", avatarUrl = null, id = 42), title = "Topic 100",
         bodySummary = "s", bodySummaryHtml = "<p>s</p>", postCount = 3, unreadCount = 2,
         firstUnreadPostNumber = 2, sticky = true, createdAt = null,
@@ -41,6 +42,18 @@ class ScreenStackTest {
         stack.pushBelowHigher(Screen.Topic(item))
         assertEquals(listOf(Screen.Topic(item), Screen.Settings, Screen.About), stack.entries)
         assertEquals(Screen.About, stack.top)
+    }
+
+    @Test
+    fun `saved state restores a topic with both timestamps`() {
+        val timed = item.copy(createdAt = Instant.parse("2026-07-01T08:15:30Z"))
+        assertEquals(listOf(Screen.Topic(timed)), roundTrip(ScreenStack(listOf(Screen.Topic(timed)))).entries)
+    }
+
+    @Test
+    fun `saved state restores a topic with no timestamps`() {
+        val untimed = item.copy(lastPostAt = null, createdAt = null)
+        assertEquals(listOf(Screen.Topic(untimed)), roundTrip(ScreenStack(listOf(Screen.Topic(untimed)))).entries)
     }
 
     @Test

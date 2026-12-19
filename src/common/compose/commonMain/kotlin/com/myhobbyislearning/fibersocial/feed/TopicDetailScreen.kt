@@ -377,7 +377,7 @@ fun TopicDetailScreen(
                         username = topic.author?.username,
                         nameStyle = MaterialTheme.typography.labelMedium,
                         avatarSize = 32.dp,
-                        timestamp = parseRavelryTimestamp(topic.lastPostAt),
+                        timestamp = topic.lastPostAt,
                     )
                     Spacer(Modifier.height(16.dp))
                     HorizontalDivider()

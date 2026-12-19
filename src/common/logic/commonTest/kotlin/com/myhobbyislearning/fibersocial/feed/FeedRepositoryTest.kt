@@ -219,7 +219,7 @@ class FeedRepositoryTest {
             }
         }
         val item = repo.singlePageItems().single()
-        assertEquals("2024/01/01 00:00:00 +0000", item.createdAt)
+        assertEquals(kotlin.time.Instant.parse("2024-01-01T00:00:00Z"), item.createdAt)
     }
 
     @Test
@@ -278,6 +278,24 @@ class FeedRepositoryTest {
         }
         val items = repo.singlePageItems()
         assertEquals(listOf(101L, 100L), items.map { it.id })
+    }
+
+    @Test
+    fun `getFeedItemsPage sorts missing and unparseable times last`() = runTest {
+        val repo = repoWithRoute { path ->
+            when {
+                path.contains("/forums/") -> topicsJson(100L, 101L, 102L, 103L)
+                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = null)
+                path.contains("/topics/101") -> topicDetailJson(101L, repliedAt = "2024/01/10 00:00:00 +0000")
+                // Deliberately unparseable: ISO-8601 is not the Ravelry wire format.
+                path.contains("/topics/102") -> topicDetailJson(102L, repliedAt = "2024-01-30T00:00:00Z")
+                path.contains("/topics/103") -> topicDetailJson(103L, repliedAt = "2024/01/20 00:00:00 +0000")
+                else -> error("Unexpected: $path")
+            }
+        }
+        val ids = repo.singlePageItems().map { it.id }
+        assertEquals(listOf(103L, 101L), ids.take(2))
+        assertEquals(setOf(100L, 102L), ids.drop(2).toSet())
     }
 
     @Test
@@ -413,7 +431,7 @@ class FeedRepositoryTest {
                     {"id":100,"title":"Topic 100","forum_id":42},
                     {"id":200,"title":"Topic 200","forum_id":77}
                 ]}"""
-                path.contains("/topics/100") -> topicDetailJson(100L)
+                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = null)
                 path.contains("/topics/200") -> topicDetailJson(200L)
                 else -> error("Unexpected: $path")
             }
@@ -437,7 +455,7 @@ class FeedRepositoryTest {
             when {
                 path.contains("filtered_topics") ->
                     """{"topics":[{"id":100,"title":"Topic 100","forum_id":999}]}"""
-                path.contains("/topics/100") -> topicDetailJson(100L)
+                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = null)
                 else -> error("Unexpected: $path")
             }
         }
@@ -474,7 +492,7 @@ class FeedRepositoryTest {
                 path.contains("filtered_topics") ->
                     """{"topics":[{"id":100,"title":"Topic 100","forum_id":42}],
                         "paginator":{"page":1,"page_count":2,"results":30}}"""
-                path.contains("/topics/100") -> topicDetailJson(100L)
+                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = null)
                 else -> error("Unexpected: $path")
             }
         }

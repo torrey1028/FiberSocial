@@ -1,6 +1,5 @@
 package com.myhobbyislearning.fibersocial.feed.routes
 
-import com.myhobbyislearning.fibersocial.messages.ravelryTimestamp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,8 +53,7 @@ internal fun NewTopicRoute(
                 id = topic.id,
                 groupId = group.id,
                 groupName = group.name,
-                lastPostAt = (topic.repliedAt ?: topic.createdAt)
-                    ?.let { ravelryTimestamp(it.toEpochMilliseconds()) },
+                lastPostAt = topic.repliedAt ?: topic.createdAt,
                 // The create response includes created_by_user; the signed-in user
                 // is the same person if it ever doesn't.
                 author = topic.createdByUser ?: user ?: RavelryUser(username = "unknown"),

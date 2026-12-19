@@ -77,7 +77,7 @@ fun TopicCard(
                     // in addition to the last-activity time in the bottom meta row. Falls
                     // back to the plain "Started by" line when createdAt is missing or the
                     // timestamp can't be parsed (relativeTime returns "" in both cases).
-                    val startedRelative = relativeTime(item.createdAt)
+                    val startedRelative = relativeTimeOf(item.createdAt)
                     Text(
                         text = if (startedRelative.isNotBlank()) {
                             "Started $startedRelative by @${item.author.username}"
@@ -131,7 +131,7 @@ fun TopicCard(
                 // there, regardless of what Ravelry's replied_at happens to report for an
                 // un-replied-to topic (its exact null-vs-populated behavior in that case
                 // isn't relied on here).
-                val lastPostRelative = relativeTime(
+                val lastPostRelative = relativeTimeOf(
                     if (item.postCount <= 1) item.createdAt else item.lastPostAt,
                 )
                 Text(
