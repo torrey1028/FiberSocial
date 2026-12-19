@@ -47,7 +47,19 @@ class SessionResetter(
     private val platform: SessionPlatform,
     private val clearApiCache: suspend () -> Unit,
 ) {
-    suspend fun resetSession() {
+    suspend fun resetSession() = run(full = true)
+
+    /**
+     * The lighter sign-out for the one-time forced re-login (issue #392): stops the sync,
+     * clears the token, the API cache (CSRF) and the web session (cookies). The user settings
+     * stay: group order, subscribed groups, muted topics, last-viewed times, notification
+     * baselines and reminders. The account-scoped stores (blocked users) only forget which
+     * account is logged in ([AccountScopedStore.detachAccount]): a different account that logs
+     * in next does not see them, and the same account gets them back.
+     */
+    suspend fun signOutKeepingSettings() = run(full = false)
+
+    private suspend fun run(full: Boolean) {
         var failure: Exception? = null
         suspend fun step(name: String, action: suspend () -> Unit) {
             try {
@@ -62,6 +74,16 @@ class SessionResetter(
 
         // Stop background work first, so a running sync cannot write state of the old account.
         step("cancel background sync") { platform.cancelBackgroundSync() }
+        if (!full) {
+            step("clear token") { authRepository.logout() }
+            accountScopedStores.forEachIndexed { index, store ->
+                step("detach account store $index") { store.detachAccount() }
+            }
+            step("clear api cache") { clearApiCache() }
+            step("clear web session") { platform.clearWebSession() }
+            failure?.let { throw it }
+            return
+        }
         // The reminders can be cancelled only while the state that lists them still exists.
         step("cancel reminders") {
             platform.cancelReminders(notificationState.load()?.scheduledReminders.orEmpty())

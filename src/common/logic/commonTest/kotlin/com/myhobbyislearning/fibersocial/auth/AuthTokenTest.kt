@@ -18,6 +18,22 @@ class AuthTokenTest {
     }
 
     @Test
+    fun `a record written before the scope was recorded decodes as predating it`() {
+        val token = Json.decodeFromString<AuthToken>(
+            """{"accessToken":"a","refreshToken":"r","expiresAt":1000,"sessionCookie":"c"}""",
+        )
+        assertEquals(true, token.predatesMessageScope)
+    }
+
+    @Test
+    fun `the recorded scope survives a round trip through JSON`() {
+        val token = AuthToken("a", "r", 1000L, requestedScope = RavelryAuthManager.SCOPE)
+        val decoded = Json.decodeFromString<AuthToken>(Json.encodeToString(AuthToken.serializer(), token))
+        assertEquals(false, decoded.predatesMessageScope)
+        assertEquals(token, decoded)
+    }
+
+    @Test
     fun `decoding JSON missing a required field fails loudly`() {
         assertFailsWith<SerializationException> {
             Json.decodeFromString<AuthToken>("""{"refreshToken":"r"}""")

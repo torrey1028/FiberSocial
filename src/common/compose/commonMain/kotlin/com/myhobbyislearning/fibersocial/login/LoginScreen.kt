@@ -23,7 +23,7 @@ import com.myhobbyislearning.fibersocial.ui.AppBranding
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LoginScreen(onLoginClick: () -> Unit, errorMessage: String? = null) {
+fun LoginScreen(onLoginClick: () -> Unit, errorMessage: String? = null, isNotice: Boolean = false) {
     // The theme sets colors but no background (FiberSocialTheme has no Surface), and this
     // screen renders before the feed's Scaffold — so it needs its own themed surface, or
     // it falls through to the raw window background (wrong in both light and dark). Mirrors
@@ -62,8 +62,8 @@ fun LoginScreen(onLoginClick: () -> Unit, errorMessage: String? = null) {
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = errorMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    style = if (isNotice) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                    color = if (isNotice) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                 )
             }
             Spacer(modifier = Modifier.height(48.dp))

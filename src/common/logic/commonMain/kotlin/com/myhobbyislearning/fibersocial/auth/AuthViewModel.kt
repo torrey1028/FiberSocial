@@ -20,6 +20,13 @@ sealed class AuthState {
     object Loading : AuthState()
 
     /**
+     * A stored login was made before the message scope existed (issue #392). It is NOT
+     * published as [Authenticated]: the host signs the user out once (token, cookies and
+     * sync only: the settings stay), then calls [AuthViewModel.noticeReloginForMessages].
+     */
+    object ReloginRequired : AuthState()
+
+    /**
      * The user is authenticated and [token] is ready for use.
      * @property token The current valid credentials.
      */
@@ -28,8 +35,10 @@ sealed class AuthState {
     /**
      * An error occurred during login or token loading.
      * @property message Human-readable description of the failure.
+     * @property isNotice True when [message] is an expected notice, not a failure: the login
+     * screen shows it in a neutral style.
      */
-    data class Error(val message: String) : AuthState()
+    data class Error(val message: String, val isNotice: Boolean = false) : AuthState()
 }
 
 /**
@@ -95,7 +104,13 @@ class AuthViewModel(
             _state.value = AuthState.Loading
             _state.value = try {
                 val token = repository.getStoredToken()
-                if (token != null) AuthState.Authenticated(token) else AuthState.Unauthenticated
+                when {
+                    token == null -> AuthState.Unauthenticated
+                    // One-time: the sign-out clears this token, and every later login records
+                    // its scope, so no later launch or update gets here again.
+                    token.predatesMessageScope -> AuthState.ReloginRequired
+                    else -> AuthState.Authenticated(token)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -116,6 +131,16 @@ class AuthViewModel(
         _state.value = AuthState.Error(message)
     }
 
+    /**
+     * Shows [RELOGIN_FOR_MESSAGES_MESSAGE] on the login screen as a notice, after the forced
+     * sign-out of issue #392. Like [logout], it clears [DebugLog]: the buffer holds the
+     * outgoing session's lines.
+     */
+    fun noticeReloginForMessages() {
+        DebugLog.clear()
+        _state.value = AuthState.Error(RELOGIN_FOR_MESSAGES_MESSAGE, isNotice = true)
+    }
+
     /** Clears stored credentials and returns to [AuthState.Unauthenticated]. */
     fun logout() {
         scope.launch {
@@ -134,3 +159,9 @@ class AuthViewModel(
  * detail, so the screen never shows it; the detail goes to [DebugLog] instead.
  */
 const val LOGIN_FAILED_MESSAGE: String = "Sign-in failed. Please try again."
+
+/**
+ * Shown on the login screen after the one-time sign-out for the message scope (issue #392).
+ * Owner decision: force a re-login on this upgrade only, and keep the user settings.
+ */
+const val RELOGIN_FOR_MESSAGES_MESSAGE: String = "Please sign in again to turn on Messages."

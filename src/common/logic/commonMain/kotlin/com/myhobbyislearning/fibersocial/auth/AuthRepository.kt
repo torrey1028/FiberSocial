@@ -49,7 +49,7 @@ class AuthRepository(
     suspend fun refreshToken(): AuthToken {
         val stored = tokenStorage.load() ?: throw SessionExpiredException("No stored token to refresh")
         val refreshed = oauthClient.refreshAccessToken(stored.refreshToken)
-            .copy(sessionCookie = stored.sessionCookie)
+            .copy(sessionCookie = stored.sessionCookie, requestedScope = stored.requestedScope)
         // Save only if the user did not log out, or log in again, while the network call ran.
         stateMutex.withLock {
             if (tokenStorage.load()?.refreshToken != stored.refreshToken) {

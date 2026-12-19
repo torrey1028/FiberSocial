@@ -133,8 +133,25 @@ fun App(host: AppHost, models: FeedScreenModels) {
                 is AuthState.Error ->
                     LoginScreen(
                         errorMessage = (authState as AuthState.Error).message,
+                        isNotice = (authState as AuthState.Error).isNotice,
                         onLoginClick = { showWebView = true },
                     )
+                AuthState.ReloginRequired -> {
+                    // A login from before the message scope (issue #392): sign out once (token,
+                    // cookies and sync; the settings stay), then say why on the login screen.
+                    // The token is cleared and every later login records its scope, so this
+                    // runs once. Nothing of the feed is shown meanwhile. When a reset is
+                    // already running, it ends the session itself: leave the spinner now.
+                    LaunchedEffect(Unit) {
+                        val started = models.sessionEnd.endKeepingSettings {
+                            host.auth.noticeReloginForMessages()
+                        }
+                        if (!started) host.auth.noticeReloginForMessages()
+                    }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
                 AuthState.Loading ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
