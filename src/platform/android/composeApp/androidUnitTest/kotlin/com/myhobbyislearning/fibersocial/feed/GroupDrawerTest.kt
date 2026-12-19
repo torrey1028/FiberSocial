@@ -6,6 +6,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
@@ -32,6 +36,12 @@ import kotlin.test.assertTrue
 
 /** Top edge of a node in root coordinates, for asserting the vertical order of drawer rows. */
 private fun SemanticsNodeInteraction.topInRoot(): Float = fetchSemanticsNode().positionInRoot.y
+
+private fun SemanticsNodeInteraction.customActionLabels(): List<String> =
+    fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label }
+
+private fun SemanticsNodeInteraction.customAction(label: String) =
+    fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty().first { it.label == label }
 
 @RunWith(RobolectricTestRunner::class)
 // The default Robolectric screen is ~320x336dp. Since #347 pinned "Posts"/"Groups"
@@ -235,6 +245,82 @@ class GroupDrawerTest {
         compose.onNodeWithText("Done").assertDoesNotExist()
         compose.onNodeWithContentDescription("Collapse your groups").assertDoesNotExist()
         compose.onNodeWithContentDescription("Expand your groups").assertDoesNotExist()
+    }
+
+    @Test
+    fun `Groups header is a heading with no tab role and no click action`() {
+        compose.setContent {
+            GroupDrawer(
+                groups = twoGroups,
+                selectedGroup = twoGroups.first(),
+                eventCounts = emptyMap(),
+                user = user,
+                onGroupSelected = {},
+                onGroupEventsClick = {},
+                onSettingsClick = {},
+            )
+        }
+
+        val header = compose.onNodeWithText("Groups").fetchSemanticsNode().config
+        assertTrue(header.contains(SemanticsProperties.Heading), "Groups must be marked as a heading")
+        // The old NavigationDrawerItem(onClick = {}) announced as a tab and was a dead focus stop.
+        assertEquals(null, header.getOrNull(SemanticsProperties.Role))
+        assertEquals(null, header.getOrNull(SemanticsActions.OnClick))
+        // The label starts where the Posts and Messages labels start.
+        assertEquals(
+            compose.onNodeWithText("Posts", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left,
+            compose.onNodeWithText("Groups", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left,
+        )
+        // The Edit button beside it is still a reachable button.
+        val edit = compose.onNodeWithText("Edit").fetchSemanticsNode().config
+        assertEquals(Role.Button, edit.getOrNull(SemanticsProperties.Role))
+        assertTrue(edit.contains(SemanticsActions.OnClick))
+    }
+
+    @Test
+    fun `events badge is a button that names the count and the group`() {
+        compose.setContent {
+            GroupDrawer(
+                groups = twoGroups,
+                selectedGroup = twoGroups.first(),
+                eventCounts = mapOf(1L to 3, 2L to 1),
+                user = user,
+                onGroupSelected = {},
+                onGroupEventsClick = {},
+                onSettingsClick = {},
+            )
+        }
+        val many = compose.onNodeWithContentDescription("3 events in KAL Hub").fetchSemanticsNode().config
+        assertEquals(Role.Button, many.getOrNull(SemanticsProperties.Role))
+        assertTrue(many.contains(SemanticsActions.OnClick))
+        compose.onNodeWithContentDescription("1 event in Sock Society").assertExists()
+    }
+
+    @Test
+    fun `reorder rows offer move up and move down except at the edges`() {
+        setReorderableDrawer {}
+        // Outside edit mode the list is locked, so no actions.
+        assertEquals(emptyList(), compose.onNodeWithText("KAL Hub").customActionLabels())
+        compose.onNodeWithText("Edit").performClick()
+        assertEquals(listOf("Move down"), compose.onNodeWithText("KAL Hub").customActionLabels())
+        assertEquals(listOf("Move up"), compose.onNodeWithText("Sock Society").customActionLabels())
+    }
+
+    @Test
+    fun `move down action reorders the rows and persists like a drag`() {
+        val committed = mutableListOf<List<Long>>()
+        setReorderableDrawer { committed += it.map { g -> g.id } }
+        compose.onNodeWithText("Edit").performClick()
+        compose.runOnIdle { compose.onNodeWithText("KAL Hub").customAction("Move down").action() }
+        compose.waitForIdle()
+        // The same single commit a drag makes at drop.
+        assertEquals(listOf(listOf(2L, 1L)), committed)
+        assertTrue(compose.onNodeWithText("Sock Society").topInRoot() < compose.onNodeWithText("KAL Hub").topInRoot())
+        // The moved row now sits at the bottom: its Move down is gone and Move up appears.
+        assertEquals(listOf("Move up"), compose.onNodeWithText("KAL Hub").customActionLabels())
+        compose.runOnIdle { compose.onNodeWithText("KAL Hub").customAction("Move up").action() }
+        compose.waitForIdle()
+        assertEquals(listOf(listOf(2L, 1L), listOf(1L, 2L)), committed)
     }
 
     @Test
@@ -507,11 +593,11 @@ class GroupDrawerTest {
         }
         // In edit mode the events badge yields the trailing slot to the leave control (#231).
         compose.onNodeWithText("Edit").performClick()
-        compose.onNodeWithContentDescription("Upcoming events", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("3 events in KAL Hub").assertDoesNotExist()
 
         // Done restores the events badge, clickable again.
         compose.onNodeWithText("Done").performClick()
-        compose.onNodeWithContentDescription("Upcoming events", useUnmergedTree = true).performClick()
+        compose.onNodeWithContentDescription("3 events in KAL Hub").performClick()
         compose.runOnIdle { assertEquals(1L, clicked?.id) }
     }
 

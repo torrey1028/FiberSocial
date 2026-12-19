@@ -1,5 +1,10 @@
 package com.myhobbyislearning.fibersocial.projects
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import kotlin.test.assertTrue
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -242,5 +247,30 @@ class ProjectPageScreenTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.runOnIdle { assertEquals(2, backs) }
+    }
+
+    @Test
+    fun `the project photo and the pattern link are buttons`() {
+        val pattern = PatternInfo(id = 1L, name = "Vanilla Socks", permalink = "vanilla-socks")
+        compose.setContent { screen(ProjectPageState.Loaded(link, project), pattern = pattern)() }
+
+        val photo = compose.onNodeWithContentDescription("Project photo").fetchSemanticsNode().config
+        assertEquals(Role.Button, photo.getOrNull(SemanticsProperties.Role))
+        assertTrue(photo.contains(SemanticsActions.OnClick))
+        val patternLink = compose.onNodeWithText("Vanilla Socks").fetchSemanticsNode().config
+        assertEquals(Role.Button, patternLink.getOrNull(SemanticsProperties.Role))
+        assertTrue(patternLink.contains(SemanticsActions.OnClick))
+    }
+
+    @Test
+    fun `a tag is a plain label with no click action or role`() {
+        compose.setContent {
+            screen(ProjectPageState.Loaded(link, project.copy(tagNames = listOf("socks"))))()
+        }
+
+        val tag = compose.onNodeWithText("socks").fetchSemanticsNode().config
+        assertEquals(null, tag.getOrNull(SemanticsProperties.Role))
+        assertTrue(!tag.contains(SemanticsActions.OnClick))
+        assertTrue(!tag.contains(SemanticsProperties.Disabled))
     }
 }

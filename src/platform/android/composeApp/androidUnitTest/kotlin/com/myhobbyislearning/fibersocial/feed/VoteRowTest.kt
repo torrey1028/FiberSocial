@@ -1,6 +1,9 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -73,5 +76,16 @@ class VoteRowTest {
         compose.setContent { ReplyItem(post = post(allVoted), onVote = {}) }
 
         compose.onNodeWithContentDescription("Add a reaction").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a vote button is a button named for its reaction and count`() {
+        compose.setContent { ReplyItem(post = post(mapOf("love" to 3)), onVote = {}) }
+
+        val config = compose.onNodeWithContentDescription("Love, 3").fetchSemanticsNode().config
+        assertEquals(Role.Button, config.getOrNull(SemanticsProperties.Role))
+        // An unused reaction in the expanded picker has no count to read.
+        compose.onNodeWithContentDescription("Add a reaction").performClick()
+        compose.onNodeWithContentDescription("Funny").assertIsDisplayed()
     }
 }

@@ -479,7 +479,7 @@ private fun TimeField(
         enabled = enabled,
         trailingIcon = {
             IconButton(onClick = { showPicker = true }, enabled = enabled) {
-                Icon(Icons.Default.DateRange, contentDescription = "Pick a time")
+                Icon(Icons.Default.DateRange, contentDescription = "Pick time")
             }
         },
         modifier = modifier,

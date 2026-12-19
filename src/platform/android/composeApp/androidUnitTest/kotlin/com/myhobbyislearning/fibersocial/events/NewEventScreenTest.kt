@@ -1,5 +1,8 @@
 package com.myhobbyislearning.fibersocial.events
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -122,14 +125,14 @@ class NewEventScreenTest {
 
     /** Opens the time picker at [pickerIcon], runs [choose] inside it, then confirms. */
     private fun pickTime(pickerIcon: Int, choose: () -> Unit) {
-        compose.onAllNodesWithContentDescription("Pick a time")[pickerIcon].performScrollTo().performClick()
+        compose.onAllNodesWithContentDescription("Pick time")[pickerIcon].performScrollTo().performClick()
         choose()
         compose.onNodeWithText("OK").performClick()
     }
 
     /** Confirms the time picker as it opens: 00:00, which the code shows as "12:00 AM". */
     private fun pickTimeDefault(pickerIcon: Int) {
-        compose.onAllNodesWithContentDescription("Pick a time")[pickerIcon].performScrollTo().performClick()
+        compose.onAllNodesWithContentDescription("Pick time")[pickerIcon].performScrollTo().performClick()
         compose.onNodeWithText("OK").performClick()
     }
 
@@ -424,7 +427,7 @@ class NewEventScreenTest {
     /** Opens the start time picker, runs [pick] inside it, then confirms. */
     private fun startTimeAfter(pick: () -> Unit) {
         setScreen()
-        compose.onAllNodesWithContentDescription("Pick a time")[0].performScrollTo().performClick()
+        compose.onAllNodesWithContentDescription("Pick time")[0].performScrollTo().performClick()
         pick()
         compose.onNodeWithText("OK").performClick()
     }
@@ -676,5 +679,16 @@ class NewEventScreenTest {
     fun `a load error shows its message`() {
         setScreen(state = NewEventState.LoadError("Could not load"))
         compose.onNodeWithText("Could not load").assertExists()
+    }
+
+    @Test
+    fun `the time picker buttons are buttons named Pick time`() {
+        setScreen()
+        val pickers = compose.onAllNodesWithContentDescription("Pick time")
+        for (i in 0 until pickers.fetchSemanticsNodes().size) {
+            val config = pickers[i].fetchSemanticsNode().config
+            assertEquals(Role.Button, config.getOrNull(SemanticsProperties.Role))
+            assertTrue(config.contains(SemanticsActions.OnClick))
+        }
     }
 }

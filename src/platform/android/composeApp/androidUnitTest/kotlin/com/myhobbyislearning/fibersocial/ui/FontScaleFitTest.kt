@@ -94,8 +94,8 @@ class FontScaleFitTest {
      * merged Row that holds it. A fixed 18dp icon fails the size check at scale 2.0.
      */
     private fun badgeIconFits(scale: Float) {
-        withScale(scale) { GroupEventsBadge(count = 3, onClick = {}) }
-        val icon = compose.onNodeWithContentDescription("Upcoming events", useUnmergedTree = true)
+        withScale(scale) { GroupEventsBadge(count = 3, groupName = "KAL Hub", onClick = {}) }
+        val icon = compose.onNodeWithTag("EventsBadgeIcon", useUnmergedTree = true)
             .getBoundsInRoot()
         val row = compose.onNode(hasClickAction()).getBoundsInRoot()
         assertTrue("icon $icon outside badge $row at scale $scale", inside(icon, row))

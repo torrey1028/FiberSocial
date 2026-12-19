@@ -66,7 +66,7 @@ class FontScaleRenderTest {
                         Spacer(Modifier.width(4.dp))
                     }
                 }
-                GroupEventsBadge(count = 3, onClick = {})
+                GroupEventsBadge(count = 3, groupName = "KAL Hub", onClick = {})
                 AttendButton(attending = true, onClick = {})
                 Box(Modifier.height(300.dp)) {
                     EventDetailContent(
