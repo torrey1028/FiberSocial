@@ -31,7 +31,8 @@ class SessionEnd(
     /**
      * The one-time forced sign-out (issue #392): [SessionResetter.signOutKeepingSettings],
      * then [afterReset]. Returns false when a reset is already running: nothing was started
-     * and [afterReset] will NOT run, so the caller must leave its waiting screen itself.
+     * and [afterReset] will NOT run, so the caller must leave its waiting screen itself. The reset that is running may
+     * then end with its own [afterReset], which can replace what the caller showed.
      */
     fun endKeepingSettings(afterReset: () -> Unit): Boolean =
         launchReset(afterReset) { resetter.signOutKeepingSettings() }

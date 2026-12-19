@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
 import com.myhobbyislearning.fibersocial.notifications.ScheduledReminder
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
@@ -16,7 +17,11 @@ import kotlinx.coroutines.test.runTest
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SessionEndTest {
 
-    private class Fixture(failReset: Boolean = false, withStore: Boolean = false) {
+    private class Fixture(
+        failReset: Boolean = false,
+        withStore: Boolean = false,
+        scopedStores: List<AccountScopedStore> = emptyList(),
+    ) {
         val calls = mutableListOf<String>()
         val tokenStorage = FakeTokenStorage().apply {
             seedToken(AuthToken("access", "refresh", Long.MAX_VALUE, "sess=1"))
@@ -43,6 +48,7 @@ class SessionEndTest {
             } else {
                 emptyList()
             },
+            accountScopedStores = scopedStores,
             notificationState = stateStore,
             platform = platform,
             clearApiCache = { calls += "apiCache" },
@@ -81,11 +87,28 @@ class SessionEndTest {
 
             assertEquals(true, lightDone)
             assertNull(light.tokenStorage.load())
-            assertEquals(listOf("cancelBackgroundSync", "apiCache", "clearWebSession"), light.calls.filter { it != "accountStore" })
+            assertEquals(listOf("cancelBackgroundSync", "apiCache", "clearWebSession"), light.calls)
             // A normal log out still does the full reset, group order and the rest.
             assertEquals(true, "accountStore" in full.calls)
             assertEquals(false, "accountStore" in light.calls)
             assertEquals(false, "viewModel" in light.calls)
+        }
+
+    @Test
+    fun `after the forced sign out another account does not see the blocked users and the same account gets them back`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val blocked = KeyValueBlockedUsersStore(FakeKeyValueStore())
+            blocked.selectAccount("alice")
+            blocked.block("spammer")
+            val f = Fixture(scopedStores = listOf(blocked))
+
+            assertEquals(true, SessionEnd(f.resetter, this).endKeepingSettings {})
+
+            assertEquals(emptySet(), blocked.blockedUsernames.value)
+            blocked.selectAccount("bob")
+            assertEquals(emptySet(), blocked.blockedUsernames.value)
+            blocked.selectAccount("alice")
+            assertEquals(setOf("spammer"), blocked.blockedUsernames.value)
         }
 
     @Test
