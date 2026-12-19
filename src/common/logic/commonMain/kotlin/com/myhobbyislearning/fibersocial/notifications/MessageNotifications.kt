@@ -2,8 +2,8 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.messages.Message
 import com.myhobbyislearning.fibersocial.messages.MessageDirection
-import com.myhobbyislearning.fibersocial.messages.messageDirection
 import com.myhobbyislearning.fibersocial.messages.groupIntoThreads
+import com.myhobbyislearning.fibersocial.messages.messageDirection
 import com.myhobbyislearning.fibersocial.messages.messagePreviewText
 import kotlinx.serialization.Serializable
 
@@ -107,9 +107,9 @@ object MessageNotificationPlanner {
      * Plans the messages leg of one sync cycle.
      *
      * A message notifies only when ALL of these hold: its id is above the previous mark,
-     * it is still unread, it did not travel OUTBOUND (a message with no sender still notifies; the poll asks for the inbox, but a
-     * self-addressed message would otherwise announce itself), and its thread is not
-     * muted.
+     * it is still unread, it did not travel OUTBOUND, and its thread is not
+     * muted. A message with no sender still notifies. The poll asks for the inbox, but a
+     * self-addressed message would otherwise announce itself.
      *
      * @param knownMessages Mark persisted by the previous sync; null before the first one.
      * @param inboxMessages One page of `folder=inbox&unread_only=1`, newest first.
@@ -138,7 +138,11 @@ object MessageNotificationPlanner {
         } else {
             val rootIds = threadRootIdsByMessageId(inboxMessages, currentUsername)
             inboxMessages
-                .filter { it.id > mark && !it.readMessage && messageDirection(it, currentUsername) != MessageDirection.OUTBOUND }
+                .filter {
+                    it.id > mark &&
+                        !it.readMessage &&
+                        messageDirection(it, currentUsername) != MessageDirection.OUTBOUND
+                }
                 .sortedBy { it.id }
                 .mapNotNull { message ->
                     val rootId = rootIds[message.id] ?: message.id
