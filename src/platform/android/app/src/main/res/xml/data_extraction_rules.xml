@@ -7,16 +7,21 @@
   and never leaves the device, so a restored keyset is undecryptable on the new device/install
   (the root cause of the keyset-corruption crash #182 self-heals). Excluding it makes the
   always-required re-login explicit and keeps the secrets on-device.
+  fibersocial_auth_ks is the Keystore-encrypted replacement of fibersocial_auth (keystoreStoreFileName(AUTH_PREFS_NAME));
+  its AES key lives in the Android Keystore too, so it must stay on the device. The old file stays
+  excluded until it has been migrated away.
   notification_permission (the "asked" flag of the notification prompt) is excluded too: the runtime
   grant is not restored with it, so a restored flag would stop the app from ever asking again.
 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="fibersocial_auth.xml"/>
+        <exclude domain="sharedpref" path="fibersocial_auth_ks.xml"/>
         <exclude domain="sharedpref" path="notification_permission.xml"/>
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="fibersocial_auth.xml"/>
+        <exclude domain="sharedpref" path="fibersocial_auth_ks.xml"/>
         <exclude domain="sharedpref" path="notification_permission.xml"/>
     </device-transfer>
 </data-extraction-rules>
