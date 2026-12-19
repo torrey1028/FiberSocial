@@ -83,9 +83,10 @@ class PostBodyLinkTapTest {
 
     @Test
     fun `a failing uri handler does not crash the tap`() {
-        show(linkDoc("https://example.com/a"), openUri = { error("no activity") })
+        var attempts = 0
+        show(linkDoc("https://example.com/a"), openUri = { attempts++; error("no activity") })
         compose.onNodeWithText("LINKLINKLINKLINKLINK", substring = true).performTouchInput { click(Offset(3f, centerY)) }
-        compose.runOnIdle { assertTrue(opened.isEmpty()) }
+        compose.runOnIdle { assertEquals(1, attempts) }
     }
 
     @Test
@@ -153,13 +154,40 @@ class PostBodyLinkTapTest {
         assertEquals(1, linkNodes.size, compose.onRoot(useUnmergedTree = true).printToString())
     }
 
+    private fun clickableNodeCount() = compose.onAllNodes(
+        SemanticsMatcher("is a link node") { it.config.contains(SemanticsActions.OnClick) },
+        useUnmergedTree = true,
+    ).fetchSemanticsNodes().size
+
     @Test
-    fun `a footnote link and a non-interactive link expose no link node`() {
+    fun `a footnote link exposes no link node`() {
         show(linkDoc("#fn1"))
-        val linkNodes = compose.onAllNodes(
+        assertEquals(0, clickableNodeCount())
+    }
+
+    @Test
+    fun `a link in a non-interactive body exposes no link node`() {
+        show(linkDoc("https://example.com/a"), interactive = false)
+        assertEquals(0, clickableNodeCount())
+    }
+
+    @Test
+    fun `activating two adjacent links reaches their own targets`() {
+        // Robolectric gives link nodes empty bounds, so a coordinate tap cannot tell adjacent links apart there.
+        // Activating each link node (as TalkBack does) checks each link carries its own target.
+        show(
+            PostDocument(listOf(PostBlock.Paragraph(listOf(
+                Inline.Link("https://example.com/first", listOf(Inline.Text("AAAAAA"))),
+                Inline.Link("https://example.com/second", listOf(Inline.Text("BBBBBB"))),
+            )))),
+        )
+        val links = compose.onAllNodes(
             SemanticsMatcher("is a link node") { it.config.contains(SemanticsActions.OnClick) },
             useUnmergedTree = true,
-        ).fetchSemanticsNodes()
-        assertTrue(linkNodes.isEmpty())
+        )
+        assertEquals(2, links.fetchSemanticsNodes().size)
+        compose.runOnUiThread { links[1].fetchSemanticsNode().config[SemanticsActions.OnClick].action?.invoke() }
+        compose.runOnUiThread { links[0].fetchSemanticsNode().config[SemanticsActions.OnClick].action?.invoke() }
+        compose.runOnIdle { assertEquals(listOf("https://example.com/second", "https://example.com/first"), opened) }
     }
 }
