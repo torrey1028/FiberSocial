@@ -14,7 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.viewinterop.AndroidView
 import com.myhobbyislearning.fibersocial.debug.DebugLog
 import com.myhobbyislearning.fibersocial.debug.describeUrlForLog
@@ -36,7 +35,7 @@ actual fun PlatformWebView(
     // Same shape as the login web view: AndroidView's factory is where the view exists,
     // and BackHandler re-evaluates every composition, so the reference is held here.
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    BackHandler {
+    AppBackHandler {
         val webView = webViewRef
         if (webView != null && webView.canGoBack()) webView.goBack() else onBackExhausted()
     }

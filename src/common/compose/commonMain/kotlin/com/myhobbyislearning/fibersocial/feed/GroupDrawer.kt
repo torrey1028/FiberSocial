@@ -3,7 +3,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -81,6 +80,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.myhobbyislearning.fibersocial.ui.AppBackHandler
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
@@ -743,7 +743,7 @@ internal fun GroupEventsBadge(count: Int, groupName: String, onClick: () -> Unit
 @Composable
 internal fun CloseDrawerOnBack(drawerState: DrawerState) {
     val scope = rememberCoroutineScope()
-    BackHandler(enabled = drawerState.isOpen || drawerState.isAnimationRunning) {
+    AppBackHandler(enabled = drawerState.isOpen || drawerState.isAnimationRunning) {
         scope.launch { drawerState.close() }
     }
 }

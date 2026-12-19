@@ -30,8 +30,8 @@ kotlin {
                 implementation(compose.material)
                 api(compose.ui)
                 implementation(compose.components.resources)
-                // Multiplatform BackHandler (replaces androidx.activity.compose.BackHandler).
-                implementation(libs.compose.ui.backhandler)
+                // The shared back handler (ui/AppBackHandler.kt).
+                implementation(libs.navigationevent.compose)
                 // Final release of the KMP icons artifact (discontinued upstream; the icons
                 // are plain ImageVectors, independent of the Compose version). Newer
                 // material3 no longer pulls icons in transitively. api: the app module's
