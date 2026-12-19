@@ -1,4 +1,5 @@
-import com.android.build.api.variant.LibraryAndroidComponentsExtension
+import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryExtension
+import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
 import java.io.File
 import java.util.Properties
 import org.gradle.api.GradleException
@@ -6,6 +7,7 @@ import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.getByType
+import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.mpp.Framework
@@ -107,7 +109,7 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {
         with(target) {
             pluginManager.apply("org.jetbrains.kotlin.multiplatform")
-            pluginManager.apply("fibersocial.android-library")
+            pluginManager.apply("com.android.kotlin.multiplatform.library")
             val module = name
             if (file("src").exists()) {
                 throw GradleException(
@@ -123,12 +125,21 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
             // The variant API is the way to do it: a directory added to the Android DSL source set
             // makes the Kotlin compiler read each commonMain file twice, and the build fails.
             roots["commonMain"]?.let { dir ->
-                extensions.configure<LibraryAndroidComponentsExtension> {
+                extensions.configure<KotlinMultiplatformAndroidComponentsExtension> {
                     onVariants { it.sources.kotlin?.addStaticSourceDirectory(dir.path) }
                 }
             }
             extensions.getByType<KotlinMultiplatformExtension>().apply {
-                androidTarget { compilerOptions.jvmTarget.set(JvmTarget.JVM_17) }
+                (this as org.gradle.api.plugins.ExtensionAware).extensions
+                    .configure<KotlinMultiplatformAndroidLibraryExtension>("android") {
+                        compileSdk = catalogVersion("compileSdk").toInt()
+                        minSdk = catalogVersion("minSdk").toInt()
+                        // The Android host test source set (androidHostTest) is the unit test of the module.
+                        withHostTest { isIncludeAndroidResources = true }
+                    }
+                targets.withType(KotlinMultiplatformAndroidLibraryTarget::class.java).configureEach {
+                    compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
+                }
                 sourceSets.configureEach {
                     roots[name]?.let { dir -> kotlin.srcDir(dir) }
                 }

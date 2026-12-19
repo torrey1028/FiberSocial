@@ -64,7 +64,7 @@ From `src/` (not here), run `./common/test.sh` and `./platform/android/test.sh`;
 see [`../../README.md`](../../README.md#tests). Directly:
 
 ```bash
-./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest   # UI + app tests
+./gradlew :composeApp:testAndroidHostTest :app:testDebugUnitTest   # UI + app tests
 ./gradlew :common:jvmTest                                         # shared logic, JVM only
 ```
 

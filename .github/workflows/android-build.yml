@@ -162,7 +162,7 @@ jobs:
 
       - name: Run app unit tests
         working-directory: src/platform/android
-        run: ./gradlew :composeApp:testDebugUnitTest :app:testDebugUnitTest
+        run: ./gradlew :composeApp:testAndroidHostTest :app:testDebugUnitTest
 
       # Jacoco reports for :composeApp and :app, gated like :common (TST-F4): a floor on
       # every run and, on pull requests, a ratchet against the baseline of the latest
@@ -178,7 +178,7 @@ jobs:
         run: >
           ./gradlew --continue
           :composeApp:debugUnitTestCoverageReport :app:debugUnitTestCoverageReport
-          -x :composeApp:testDebugUnitTest -x :app:testDebugUnitTest
+          -x :composeApp:testAndroidHostTest -x :app:testDebugUnitTest
 
       - name: Coverage totals in the job summary
         if: ${{ !cancelled() }}

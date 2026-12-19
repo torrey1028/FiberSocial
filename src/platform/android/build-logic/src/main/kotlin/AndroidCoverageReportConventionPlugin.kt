@@ -24,17 +24,23 @@ import org.gradle.testing.jacoco.tasks.JacocoReport
  *   `tmp/kotlin-classes/debug`. They stay, so that adding a Java class directory later
  *   does not put them in the report.
  *
- * Only `testDebugUnitTest` has the Jacoco agent. It is off for the other test tasks.
+ * Only the unit test task of the debug build has the Jacoco agent: `testDebugUnitTest` of an
+ * application module, `testAndroidHostTest` of a module with the Android multiplatform library
+ * plugin (it has one variant and no build types). It is off for the other test tasks. The report
+ * task has the same name in both cases, so CI and `test.sh` run the same command for each module.
  */
 class AndroidCoverageReportConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {
         with(target) {
             pluginManager.apply("jacoco")
+            val isApp = pluginManager.hasPlugin("com.android.application")
+            val testTask = if (isApp) "testDebugUnitTest" else "testAndroidHostTest"
+            val classesDir = if (isApp) "tmp/kotlin-classes/debug" else "classes/kotlin/android/main"
             // The same version as :common (see jacoco in src/common/logic/build.gradle.kts).
             extensions.configure<JacocoPluginExtension> { toolVersion = "0.8.16" }
             tasks.withType(Test::class.java).configureEach {
                 extensions.configure<JacocoTaskExtension> {
-                    if (name == "testDebugUnitTest") {
+                    if (name == testTask) {
                         // Robolectric loads the app classes through its own class loader.
                         isIncludeNoLocationClasses = true
                         excludes = listOf("jdk.internal.*")
@@ -49,11 +55,11 @@ class AndroidCoverageReportConventionPlugin : Plugin<Project> {
             tasks.register<JacocoReport>("debugUnitTestCoverageReport") {
                 group = "verification"
                 description = "Jacoco report (HTML and XML) of the debug unit tests."
-                dependsOn("testDebugUnitTest")
-                executionData.setFrom(layout.buildDirectory.file("jacoco/testDebugUnitTest.exec"))
+                dependsOn(testTask)
+                executionData.setFrom(layout.buildDirectory.file("jacoco/$testTask.exec"))
                 sourceDirectories.setFrom(sourceDirs)
                 classDirectories.setFrom(
-                    fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/debug")) {
+                    fileTree(layout.buildDirectory.dir(classesDir)) {
                         exclude(
                             "**/BuildConfig.class",
                             "**/R.class",

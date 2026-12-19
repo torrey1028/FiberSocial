@@ -134,7 +134,7 @@ jobs:
 
       - name: Run Android unit tests
         working-directory: src/platform/android
-        run: ./gradlew :common:testDebugUnitTest
+        run: ./gradlew :common:testAndroidHostTest
 
   common-ios-tests:
     name: Common module iOS (Kotlin/Native) tests
