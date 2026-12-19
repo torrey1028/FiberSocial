@@ -1,0 +1,165 @@
+package com.myhobbyislearning.fibersocial.feed
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.click
+import androidx.compose.ui.geometry.Offset
+import com.myhobbyislearning.fibersocial.feed.html.Inline
+import com.myhobbyislearning.fibersocial.feed.html.PostBlock
+import com.myhobbyislearning.fibersocial.feed.html.PostDocument
+import com.myhobbyislearning.fibersocial.projects.ProjectLink
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Pins which handler a tap on a post-body link reaches, and that other taps reach none. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class PostBodyLinkTapTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val opened = mutableListOf<String>()
+    private val projects = mutableListOf<ProjectLink>()
+
+    private fun linkDoc(href: String, label: String = "LINKLINKLINKLINKLINK") = PostDocument(
+        listOf(PostBlock.Paragraph(listOf(Inline.Link(href, listOf(Inline.Text(label))), Inline.Text(" tail words")))),
+    )
+
+    private fun show(
+        document: PostDocument,
+        interactive: Boolean = true,
+        projectOpener: ((ProjectLink) -> Unit)? = null,
+        openUri: (String) -> Unit = { opened += it },
+    ) {
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalUriHandler provides object : UriHandler {
+                    override fun openUri(uri: String) = openUri(uri)
+                },
+                LocalProjectLinkOpener provides projectOpener,
+            ) { PostBody(document, interactive = interactive) }
+        }
+    }
+
+    @Test
+    fun `tapping a web link opens it through the uri handler`() {
+        show(linkDoc("https://example.com/a"))
+        compose.onNodeWithText("LINKLINKLINKLINKLINK", substring = true).performTouchInput { click(Offset(3f, centerY)) }
+        compose.runOnIdle { assertEquals(listOf("https://example.com/a"), opened) }
+    }
+
+    @Test
+    fun `tapping a site-relative link opens the ravelry url`() {
+        show(linkDoc("/groups/ravelry-api"))
+        compose.onNodeWithText("LINKLINKLINKLINKLINK", substring = true).performTouchInput { click(Offset(3f, centerY)) }
+        compose.runOnIdle { assertEquals(listOf("https://www.ravelry.com/groups/ravelry-api"), opened) }
+    }
+
+    @Test
+    fun `tapping a project link opens it in-app and not in the browser`() {
+        show(linkDoc("https://www.ravelry.com/projects/yarnie/autumn-socks"), projectOpener = { projects += it })
+        compose.onNodeWithText("LINKLINKLINKLINKLINK", substring = true).performTouchInput { click(Offset(3f, centerY)) }
+        compose.runOnIdle {
+            assertEquals(listOf(ProjectLink("yarnie", "autumn-socks")), projects)
+            assertTrue(opened.isEmpty())
+        }
+    }
+
+    @Test
+    fun `a failing uri handler does not crash the tap`() {
+        show(linkDoc("https://example.com/a"), openUri = { error("no activity") })
+        compose.onNodeWithText("LINKLINKLINKLINKLINK", substring = true).performTouchInput { click(Offset(3f, centerY)) }
+        compose.runOnIdle { assertTrue(opened.isEmpty()) }
+    }
+
+    @Test
+    fun `tapping plain text after a link fires nothing`() {
+        show(linkDoc("https://example.com/a"))
+        compose.onNodeWithText("LINKLINKLINKLINKLINK", substring = true)
+            .performTouchInput { click(Offset(width - 3f, centerY)) }
+        compose.runOnIdle { assertTrue(opened.isEmpty() && projects.isEmpty()) }
+    }
+
+    @Test
+    fun `a footnote link is inert`() {
+        show(linkDoc("#fn1"))
+        compose.onNodeWithText("LINKLINKLINKLINKLINK", substring = true).performTouchInput { click(Offset(3f, centerY)) }
+        compose.runOnIdle { assertTrue(opened.isEmpty()) }
+    }
+
+    @Test
+    fun `a javascript link is inert`() {
+        show(linkDoc("javascript:alert(1)"))
+        compose.onNodeWithText("LINKLINKLINKLINKLINK", substring = true).performTouchInput { click(Offset(3f, centerY)) }
+        compose.runOnIdle { assertTrue(opened.isEmpty()) }
+    }
+
+    @Test
+    fun `a non-interactive body fires nothing`() {
+        show(linkDoc("https://example.com/a"), interactive = false)
+        compose.onNodeWithText("LINKLINKLINKLINKLINK", substring = true).performTouchInput { click(Offset(3f, centerY)) }
+        compose.runOnIdle { assertTrue(opened.isEmpty()) }
+    }
+
+    @Test
+    fun `a link beside inline emoji still opens`() {
+        val emoji = Inline.Image("https://img.example/smile.png", "smile", "emo", 20, 20)
+        show(
+            PostDocument(listOf(PostBlock.Paragraph(listOf(
+                Inline.Link("https://example.com/e", listOf(Inline.Text("LINKLINKLINKLINKLINK"))),
+                Inline.Text(" "), emoji,
+            )))),
+        )
+        compose.onNodeWithText("LINKLINKLINKLINKLINK", substring = true).performTouchInput { click(Offset(3f, centerY)) }
+        compose.runOnIdle { assertEquals(listOf("https://example.com/e"), opened) }
+    }
+
+    @Test
+    fun `a link in a heading opens`() {
+        show(PostDocument(listOf(PostBlock.Heading(2, listOf(
+            Inline.Link("https://example.com/h", listOf(Inline.Text("LINKLINKLINKLINKLINK"))), Inline.Text(" tail"),
+        )))))
+        compose.onNodeWithText("LINKLINKLINKLINKLINK", substring = true).performTouchInput { click(Offset(3f, centerY)) }
+        compose.runOnIdle { assertEquals(listOf("https://example.com/h"), opened) }
+    }
+
+    @Test
+    fun `a link is exposed as its own focusable clickable node`() {
+        show(linkDoc("https://example.com/a"))
+        val linkNodes = compose.onAllNodes(
+            SemanticsMatcher("is a link node") {
+                it.config.contains(SemanticsActions.OnClick) &&
+                    it.config.contains(SemanticsActions.RequestFocus) &&
+                    !it.config.contains(SemanticsProperties.Text)
+            },
+            useUnmergedTree = true,
+        ).fetchSemanticsNodes()
+        assertEquals(1, linkNodes.size, compose.onRoot(useUnmergedTree = true).printToString())
+    }
+
+    @Test
+    fun `a footnote link and a non-interactive link expose no link node`() {
+        show(linkDoc("#fn1"))
+        val linkNodes = compose.onAllNodes(
+            SemanticsMatcher("is a link node") { it.config.contains(SemanticsActions.OnClick) },
+            useUnmergedTree = true,
+        ).fetchSemanticsNodes()
+        assertTrue(linkNodes.isEmpty())
+    }
+}
