@@ -71,8 +71,6 @@ data class DrawerUnreadResult(
     val groupLastViewed: Map<Long, Long>,
 )
 
-// One page of most-recently-active posted-in topics is enough for a yes/no unread signal;
-// 100 is Ravelry's cap for the filtered_topics endpoint.
 /**
  * The username of the stand-in author a topic gets when Ravelry sends no `created_by_user`.
  * It is data, not a label: a screen that shows an author checks for it and shows
@@ -80,6 +78,8 @@ data class DrawerUnreadResult(
  */
 const val UNKNOWN_AUTHOR_USERNAME = "unknown"
 
+// One page of most-recently-active posted-in topics is enough for a yes/no unread signal;
+// 100 is Ravelry's cap for the filtered_topics endpoint.
 private const val UNREAD_SCAN_PAGE_SIZE = 100
 
 // Topics fetched per group when looking for its latest activity. Small on purpose: this

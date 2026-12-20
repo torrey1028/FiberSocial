@@ -374,8 +374,8 @@ fun TopicDetailScreen(
                     }
                     Spacer(Modifier.height(12.dp))
                     AuthorRow(
-                        avatarUrl = topic.author?.avatarUrl,
-                        username = topic.author?.username,
+                        avatarUrl = topic.author.avatarUrl,
+                        username = topic.author.username.takeUnless { it == UNKNOWN_AUTHOR_USERNAME },
                         nameStyle = MaterialTheme.typography.labelMedium,
                         avatarSize = 32.dp,
                         timestamp = topic.lastPostAt,

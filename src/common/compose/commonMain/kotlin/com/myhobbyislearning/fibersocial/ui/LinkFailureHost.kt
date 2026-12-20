@@ -1,6 +1,9 @@
 package com.myhobbyislearning.fibersocial.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -21,14 +24,19 @@ import kotlinx.coroutines.launch
 fun LinkFailureHost(content: @Composable () -> Unit) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    CompositionLocalProvider(
-        LocalLinkFailureNotifier provides { message ->
+    val notifier = remember(scope, snackbarHostState) {
+        { message: String ->
             scope.launch { snackbarHostState.showSnackbar(message) }
-        },
-    ) {
+            Unit
+        }
+    }
+    CompositionLocalProvider(LocalLinkFailureNotifier provides notifier) {
         Box(Modifier.fillMaxSize()) {
             content()
-            SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
+            SnackbarHost(
+                snackbarHostState,
+                Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing),
+            )
         }
     }
 }
