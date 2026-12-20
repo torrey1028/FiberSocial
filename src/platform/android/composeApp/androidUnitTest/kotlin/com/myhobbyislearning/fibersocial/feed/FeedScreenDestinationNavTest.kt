@@ -1018,6 +1018,167 @@ class FeedScreenDestinationNavTest {
         compose.awaitText("Topic 100")
     }
 
+    // ---- Group screen opened from a profile (issue #538) -------------------------------
+
+    private fun openProfileOf(username: String) {
+        compose.runOnIdle { model.userProfile.open(username) }
+        compose.awaitText("@$username")
+    }
+
+    /** Taps the group's row on the open profile and waits for the group screen. */
+    private fun openGroupFromProfile(name: String) {
+        compose.awaitText(name)
+        compose.onNodeWithText(name).performClick()
+        compose.awaitGroupScreen()
+    }
+
+    private fun assertOnGroupScreen() {
+        compose.awaitGroupScreen()
+        compose.awaitNoText("@sam")
+    }
+
+    private fun assertFeedGroupUnchanged() {
+        compose.runOnIdle {
+            assertEquals(10L, (model.feed.state.value as FeedState.Loaded).selectedGroup?.id)
+        }
+    }
+
+    @Test
+    fun `a group tapped on a profile opens on its own screen and Back returns to the profile then the feed`() {
+        start()
+        openProfile()
+        openGroupFromProfile("Support")
+        assertOnGroupScreen()
+        // The feed's group is untouched, and the profile is still open under the group screen.
+        assertFeedGroupUnchanged()
+        compose.runOnIdle { assertTrue(model.userProfile.state.value is UserProfileState.Loaded) }
+        back()
+        compose.awaitText("@sam")
+        compose.awaitNoGroupScreen()
+        compose.runOnIdle { assertTrue(model.groupPreview.state.value is GroupPreviewState.Hidden) }
+        back()
+        assertOnFeed()
+        assertFeedGroupUnchanged()
+    }
+
+    @Test
+    fun `system Back from a group opened from a profile returns to the profile`() {
+        start()
+        openProfile()
+        openGroupFromProfile("Support")
+        systemBack()
+        compose.awaitText("@sam")
+        compose.awaitNoGroupScreen()
+    }
+
+    @Test
+    fun `a group opened from a profile over a topic returns to the profile then the topic then the feed`() {
+        start()
+        openTopic()
+        openProfileOf("sam")
+        openGroupFromProfile("Support")
+        back()
+        compose.awaitText("@sam")
+        back()
+        compose.awaitNoText("@sam")
+        compose.awaitText("Topic 100")
+        assertPushed()
+        back()
+        assertOnFeed()
+        assertFeedGroupUnchanged()
+    }
+
+    @Test
+    fun `a group opened from a profile over an event returns to the profile then the event`() {
+        start()
+        eventDetail.open()
+        openProfileOf("sam")
+        openGroupFromProfile("Support")
+        back()
+        compose.awaitText("@sam")
+        back()
+        compose.awaitNoText("@sam")
+        compose.awaitText("Event")
+        assertPushed()
+        back()
+        assertOnEventsList()
+    }
+
+    @Test
+    fun `a group opened from a profile over a message thread returns to the profile then the thread`() {
+        start()
+        openThread()
+        openProfileOf("sam")
+        openGroupFromProfile("Support")
+        // The thread is a higher layer than a plain group screen, but the group screen is over the profile.
+        compose.awaitGroupScreen()
+        back()
+        compose.awaitText("@sam")
+        back()
+        compose.awaitNoText("@sam")
+        compose.awaitTag("ReplyFab")
+        compose.runOnIdle { assertNotNull(model.messages.openThread.value) }
+    }
+
+    @Test
+    fun `a topic opened from a group opened from a profile returns to the group then the profile`() {
+        start()
+        openProfile()
+        openGroupFromProfile("Support")
+        compose.awaitText("Topic 100")
+        compose.onNodeWithText("Topic 100").performClick()
+        compose.awaitNoGroupScreen()
+        compose.awaitDescription("Back")
+        back()
+        compose.awaitGroupScreen()
+        back()
+        compose.awaitText("@sam")
+        back()
+        assertOnFeed()
+    }
+
+    @Test
+    fun `a member group shows Joined and no Join button`() {
+        start()
+        openProfile()
+        compose.awaitText("Support")
+        compose.onNodeWithText("Support").performClick()
+        compose.awaitText("Joined")
+        compose.onAllNodesWithTag("PreviewJoin").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a group the user has not joined shows Join and tapping it sends the join request`() {
+        val log = mutableListOf<String>()
+        start(requestLog = log)
+        openProfileOf("pat")
+        openGroupFromProfile("Moss Club")
+        compose.onNodeWithTag("PreviewJoin").performClick()
+        compose.awaitState { log.any { it == "POST /groups/moss-club/join" } }
+        compose.awaitText("Joined")
+        assertFeedGroupUnchanged()
+    }
+
+    @Test
+    fun `recreation keeps the group screen over the profile`() {
+        start()
+        openProfile()
+        openGroupFromProfile("Support")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.awaitGroupScreen()
+        back()
+        compose.awaitText("@sam")
+    }
+
+    @Test
+    fun `a profile opened again from the group screen shows the profile`() {
+        start()
+        openProfile()
+        openGroupFromProfile("Support")
+        openProfileOf("pat")
+        compose.awaitNoGroupScreen()
+    }
+
     // ---- Message composer opened from a profile (issue #393) ---------------------------
 
     private fun openComposerFromProfile() {
