@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.auth.AccountSelection
 import com.myhobbyislearning.fibersocial.auth.AccountPin
 import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
@@ -88,9 +89,15 @@ suspend fun runNotificationSync(
             accountPin = stores.pin,
             messagesEnabled = messagesEnabled,
         )
+        val cycleGeneration = AccountSelection.generation
         val plan = runner.sync(now, timeZone)
-        apply(plan)
-        NotificationSyncOutcome.Synced(plan)
+        // A sign-out after the runner saved its state: post nothing for the account that signed out.
+        if (AccountSelection.generation != cycleGeneration) {
+            NotificationSyncOutcome.NotLoggedIn
+        } else {
+            apply(plan)
+            NotificationSyncOutcome.Synced(plan)
+        }
     }
 } catch (e: CancellationException) {
     throw e

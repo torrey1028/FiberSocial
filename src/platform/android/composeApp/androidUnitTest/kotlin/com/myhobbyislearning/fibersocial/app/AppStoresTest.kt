@@ -49,7 +49,7 @@ class AppStoresTest {
             val blockedFile = files.getValue(StoreNames.BLOCKED_USERS) as MemoryStore
 
             // The first feed load selects the account and stops inside the account settings.
-            val select = launch { stores.selectAccount("alice") }
+            val select = launch { stores.selectAccount("alice", AccountSelection.generation) }
             reached.await()
             // The sign-out resets the stores in the order of the session reset.
             val reset = launch { stores.accountScopedStores().forEach { it.detachAccount() } }
@@ -78,7 +78,7 @@ class AppStoresTest {
         assertNull(stores.accountSettings.active())
         assertNull(blockedFile.values["blocked_active_account"])
         // A select that starts after the sign-out is a new login and goes through.
-        assertTrue(stores.selectAccount("bob"))
+        assertTrue(stores.selectAccount("bob", AccountSelection.generation))
         assertEquals("bob", stores.accountSettings.active())
     }
 }

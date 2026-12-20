@@ -52,7 +52,7 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
      */
     suspend fun selectAccount(
         accountKey: String,
-        expectedGeneration: Long = AccountSelection.generation,
+        expectedGeneration: Long,
     ): Boolean = AccountSelection.selectIf(expectedGeneration) {
         accountSettings.select(accountKey)
         blockedUsers.selectAccount(accountKey)

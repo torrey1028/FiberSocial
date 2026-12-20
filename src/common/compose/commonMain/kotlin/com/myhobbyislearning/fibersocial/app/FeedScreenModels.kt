@@ -71,7 +71,7 @@ class FeedScreenModels(
         // Last viewed feed destination (issue #381): the same store the host hands FeedScreen
         // for the Messages leg; both wrap the same prefs file or defaults namespace.
         stores.newLastDestination(),
-        onUserKnown = { stores.selectAccount(it.accountKey) },
+        onUserKnown = { user, generation -> stores.selectAccount(user.accountKey, generation) },
     )
 
     // Joining from the group browser changes membership, so the feed re-scrapes it and

@@ -22,6 +22,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
@@ -1175,10 +1176,53 @@ class NotificationSyncRunnerTest {
 
         device.scopedStores.forEach { it.detachAccount() }
         release.complete(Unit)
-        cycle.await()
-
+        // The cycle ends with no plan, and not with a cancellation nobody asked for.
+        val plan = cycle.await().getOrThrow()
+        assertEquals(setOf(SyncLeg.CURRENT_USER), plan.failedLegs)
+        assertNull(device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:42:state"))
         assertNull(device.raw(StoreNames.BLOCKED_USERS).getString("blocked_active_account"))
         assertNull(syncDevice.accounts.active())
+    }
+
+    @Test
+    fun `a sign out during a cycle that needed no select saves no state and returns no plan`() = runTest {
+        // The token's user is already the active account, so the cycle selects nothing. The
+        // sign-out comes after the user lookup, while the inbox leg runs.
+        val device = TestDevice()
+        device.logIn("42")
+        device.state.save(NotificationState(knownTopics = mapOf(3L to KnownTopicActivity(4, 5L))))
+        val stateBefore = device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:42:state")
+        assertNotNull(stateBefore)
+        val syncDevice = TestDevice(device.files)
+        val pin = AccountPin()
+        val pinned = syncDevice.accounts.keyed(StoreNames.NOTIFICATION_STATE, pin)
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val cycle = async {
+            NotificationSyncRunner(
+                twoGroupClient(
+                    onRequest = { path ->
+                        if (path.contains("messages/list")) {
+                            reached.complete(Unit)
+                            release.await()
+                        }
+                    },
+                ),
+                KeyValueNotificationStateStore(pinned),
+                InMemorySettingsStore(),
+                accountSettings = syncDevice.accounts,
+                accountPin = pin,
+                messagesEnabled = true,
+            ).sync(NOW, ZONE)
+        }
+        reached.await()
+
+        device.scopedStores.forEach { it.detachAccount() }
+        release.complete(Unit)
+        val plan = cycle.await()
+
+        assertEquals(setOf(SyncLeg.CURRENT_USER), plan.failedLegs)
+        assertEquals(stateBefore, device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:42:state"))
     }
 
     @Test

@@ -118,6 +118,7 @@ class KeyValueBlockedUsersStore(private val store: KeyValueStore) : BlockedUsers
         }
     }
 
+    /** Call it through [AccountSelection.selectIf]: a direct call is not refused after a sign-out. */
     override suspend fun selectAccount(accountKey: String) {
         val account = accountKey.lowercase()
         mutex.withLock {

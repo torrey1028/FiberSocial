@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.AccountSelection
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
@@ -97,7 +98,7 @@ class FeedViewModelTest {
         lateinit var vm: FeedViewModel
         vm = FeedViewModel(
             successRepo(), this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
-            onUserKnown = { seen += it.accountKey to vm.state.value },
+            onUserKnown = { user, _ -> seen += user.accountKey to vm.state.value },
         )
         vm.load()
         awaitChildren(coroutineContext[Job]!!)
@@ -3047,10 +3048,47 @@ class FeedViewModelTest {
 
     private val bobJson = """{"user":{"id":77,"username":"bob"}}"""
 
+    @Test
+    fun `a sign out while the current user is requested leaves no account selected`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val reached = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val repo = FeedRepository(
+                suspendableRoutingApiClient { url ->
+                    if (url.encodedPath.contains("/current_user")) {
+                        reached.complete(Unit)
+                        release.await()
+                        CURRENT_USER_JSON
+                    } else {
+                        error("stop after the user")
+                    }
+                },
+                messagesEnabled = true,
+            )
+            val selectedResults = mutableListOf<Boolean>()
+            val vm = FeedViewModel(
+                repo, this, FakeGroupOrderStore(), device.lastViewed, device.lastDestination,
+                onUserKnown = { user, generation ->
+                    selectedResults += AccountSelection.selectIf(generation) { device.logIn(user.accountKey) }
+                },
+            )
+            vm.load()
+            reached.await()
+            // The sign-out detaches the stores while the request is in flight. The view model
+            // is not reset here, so only the select guard can stop the old account.
+            device.scopedStores.forEach { it.detachAccount() }
+            release.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(listOf(false), selectedResults)
+            assertNull(device.accounts.active())
+        }
+
     // The stores of one phone and a feed that selects the account like the app does.
     private fun kotlinx.coroutines.CoroutineScope.accountFeed(device: TestDevice, repo: FeedRepository) = FeedViewModel(
         repo, this, FakeGroupOrderStore(), device.lastViewed, device.lastDestination,
-        onUserKnown = { device.logIn(it.accountKey) },
+        onUserKnown = { user, _ -> device.logIn(user.accountKey) },
     )
 
     @Test
@@ -3197,12 +3235,12 @@ class FeedViewModelTest {
             val vm = FeedViewModel(
                 accountRepo(CURRENT_USER_JSON, currentUserFailing = { failing }), this, FakeGroupOrderStore(),
                 device.lastViewed, device.lastDestination,
-                onUserKnown = {
+                onUserKnown = { user, _ ->
                     if (announced++ == 0) {
                         entered.complete(Unit)
                         gate.await()
                     }
-                    device.logIn(it.accountKey)
+                    device.logIn(user.accountKey)
                 },
             )
             // The first load is inside the account select when the user signs out.

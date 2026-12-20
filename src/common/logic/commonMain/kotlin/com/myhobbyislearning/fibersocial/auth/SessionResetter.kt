@@ -136,6 +136,12 @@ class SessionResetter(
             step("detach account store $index") { store.detachAccount() }
         }
         step("clear token") { authRepository.logout() }
+        // Again, after the token is cleared: a sync cycle that read the sign-out count between the
+        // first detach and the clear would otherwise still select its account. Detach is idempotent.
+        // This pass also bumps the count, so such a cycle is refused.
+        accountScopedStores.forEachIndexed { index, store ->
+            step("detach account store $index again") { store.detachAccount() }
+        }
         step("clear api cache") { clearApiCache() }
         step("clear web session") { platform.clearWebSession() }
         failure?.let { throw it }

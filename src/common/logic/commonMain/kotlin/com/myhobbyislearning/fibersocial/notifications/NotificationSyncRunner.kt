@@ -373,7 +373,8 @@ class NotificationSyncRunner(
                     val selected = AccountSelection.selectIf(cycleGeneration) {
                         blockedUsersStore.selectAccount(currentUser.accountKey)
                     }
-                    if (!selected) throw CancellationException("the session ended during the sync")
+                    // The session ended during the cycle: end it with no plan, like resolveAccount does.
+                    if (!selected) return@coroutineScope NO_ACCOUNT_PLAN
                 }
             } else {
                 blockedUsersStore?.load()
@@ -432,6 +433,9 @@ class NotificationSyncRunner(
                 knownGroups = groupPostsPlan.newKnownGroups,
             ),
         )
+        // A sign-out since the cycle began ends it here, also when no select ran: nothing is
+        // saved for, and nothing is posted for, the account that signed out.
+        if (AccountSelection.generation != cycleGeneration) return@coroutineScope NO_ACCOUNT_PLAN
         stateStore.save(plan.newState)
         AppLog.d(
             "NotificationSyncRunner -> ${plan.newEventNotifications.size} new events, " +
