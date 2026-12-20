@@ -4,6 +4,7 @@ import android.app.Application
 import com.myhobbyislearning.fibersocial.auth.AccountDataStore
 import com.myhobbyislearning.fibersocial.auth.AccountScopedStore
 import com.myhobbyislearning.fibersocial.app.AppStores
+import com.myhobbyislearning.fibersocial.app.SerializedAccountStore
 import com.myhobbyislearning.fibersocial.storage.plainKeyValueStore
 import java.io.File
 import java.lang.reflect.Modifier
@@ -29,7 +30,8 @@ class SessionWiringTest {
     @Test
     fun `every account store class is in the Android account store lists`() {
         val stores = AppStores { name -> plainKeyValueStore(app, name) }
-        val wired = (stores.newAccountStores() + stores.accountScopedStores()).map { it.javaClass.name }.toSet()
+        val wired = (stores.newAccountStores() + stores.accountScopedStores())
+            .map { (if (it is SerializedAccountStore) it.store else it).javaClass.name }.toSet()
         val existing = concreteClassesOf(AccountDataStore::class.java, AccountScopedStore::class.java)
 
         assertEquals(existing, wired, "store classes that are not in AppStores.newAccountStores/accountScopedStores")

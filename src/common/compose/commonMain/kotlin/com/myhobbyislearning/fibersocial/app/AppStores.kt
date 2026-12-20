@@ -17,6 +17,8 @@ import com.myhobbyislearning.fibersocial.settings.KeyValueTermsAcceptanceStore
 import com.myhobbyislearning.fibersocial.settings.KeyValueThemeSettingsStore
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import com.myhobbyislearning.fibersocial.storage.StoreNames
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Builds the stores of the app from one [factory] that opens a [KeyValueStore] by name.
@@ -43,9 +45,18 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
      * store. Call it before any setting of the account is read.
      */
     suspend fun selectAccount(accountKey: String) {
-        accountSettings.select(accountKey)
-        blockedUsers.selectAccount(accountKey)
+        selection.withLock {
+            accountSettings.select(accountKey)
+            blockedUsers.selectAccount(accountKey)
+        }
     }
+
+    // One lock for the whole select and for the detach and erase of the session reset. Each store
+    // has its own lock, but a sign-out between the two selects would run the detach of the blocked
+    // users first, and the late select would then leave the old account selected there.
+    private val selection = Mutex()
+
+    private fun AccountScopedStore.serialized() = SerializedAccountStore(this, selection)
 
     // The settings of the signed-in account: stored once for each account.
     fun newNotificationState() = KeyValueNotificationStateStore(accountSettings.keyed(StoreNames.NOTIFICATION_STATE))
@@ -83,5 +94,11 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
      * The stores that know which account is active. Every sign-out detaches them, and keeps
      * their data. "Sign out and erase settings" erases the active account's blocked users.
      */
-    fun accountScopedStores(): List<AccountScopedStore> = listOf(blockedUsers, accountSettings)
+    fun accountScopedStores(): List<AccountScopedStore> = listOf(blockedUsers.serialized(), accountSettings.serialized())
+}
+
+/** [store] with its detach and erase run under [lock], the lock of [AppStores.selectAccount]. */
+class SerializedAccountStore(val store: AccountScopedStore, private val lock: Mutex) : AccountScopedStore {
+    override suspend fun detachAccount() = lock.withLock { store.detachAccount() }
+    override suspend fun eraseActiveAccount() = lock.withLock { store.eraseActiveAccount() }
 }

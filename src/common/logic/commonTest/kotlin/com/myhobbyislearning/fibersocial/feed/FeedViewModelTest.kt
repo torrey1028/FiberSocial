@@ -3191,8 +3191,8 @@ class FeedViewModelTest {
             val device = TestDevice()
             device.seedAliceLastViewed()
             var failing = false
-            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-            val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<Unit>()
+            val entered = CompletableDeferred<Unit>()
             var announced = 0
             val vm = FeedViewModel(
                 accountRepo(CURRENT_USER_JSON, currentUserFailing = { failing }), this, FakeGroupOrderStore(),
