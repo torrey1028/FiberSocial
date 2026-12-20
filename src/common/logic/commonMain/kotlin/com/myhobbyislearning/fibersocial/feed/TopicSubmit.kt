@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
  *
  * Every outcome except cancellation is dropped when [isCurrent] is false, that is when an
  * account reset came after the send started. For a [SessionExpiredException] this also
- * drops the [expirySignal] signal, not only [onSessionExpired].
+ * drops the signal to [expirySignal], not only [onSessionExpired].
  */
 internal fun <T> CoroutineScope.launchSubmit(
     expirySignal: SessionExpirySignal,

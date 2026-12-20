@@ -20,8 +20,12 @@ import kotlinx.serialization.Serializable
  *   Deliberately unused for feed classification (issue #77: branching on it silently
  *   hid topics); retained as scrape-contract documentation and for a future
  *   image-preview feature.
- * @property repliedAt Time of the most recent reply: the decoded instant (wire format `yyyy/MM/dd HH:mm:ss Z`, read by [RavelryTimestampSerializer]); null when missing or unparseable.
- * @property createdAt When the topic was first posted: the decoded instant (wire format `yyyy/MM/dd HH:mm:ss Z`, read by [RavelryTimestampSerializer]); null when missing or unparseable.
+ * @property repliedAt Time of the most recent reply: the decoded instant
+ *   (wire format `yyyy/MM/dd HH:mm:ss Z`, read by [RavelryTimestampSerializer]);
+ *   null when missing or unparseable.
+ * @property createdAt When the topic was first posted: the decoded instant
+ *   (wire format `yyyy/MM/dd HH:mm:ss Z`, read by [RavelryTimestampSerializer]);
+ *   null when missing or unparseable.
  * @property sticky Whether a moderator has pinned this topic to the top of the forum.
  * @property archived Whether the topic is closed for new replies.
  * @property createdByUser Author of the opening post. Only present in detail responses.

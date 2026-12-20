@@ -6,15 +6,8 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import com.myhobbyislearning.fibersocial.testing.awaitChildrenExcept
-import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respond
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.headersOf
-import io.ktor.serialization.kotlinx.json.json
-import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -1713,6 +1706,9 @@ class FeedViewModelTest {
      * therefore marks viewed); Sock Society stays unvisited, which is what lets a test
      * observe a dot at all.
      *
+     * [messagesStatus] is the HTTP status of the `/messages/list` route; a non-OK status
+     * is served with [messagesPayload] as its body.
+     *
      * `filtered_topics` is routed BEFORE the generic `/forums/` branch: it lives under
      * `/forums/` too, so the order is load-bearing.
      */
@@ -1992,18 +1988,26 @@ class FeedViewModelTest {
         payload: MutableStateFlow<String>,
         postsCount: Int = 10,
         messagesPayload: MutableStateFlow<String> = MutableStateFlow(NO_UNREAD_MESSAGES_JSON),
-    ): FeedRepository = FeedRepository(routingApiClient { path ->
-        when {
-            path.contains("/messages/list") -> messagesPayload.value
-            path.contains("/current_user") -> CURRENT_USER_JSON
-            path.contains("memberships") -> MEMBERSHIPS_HTML
-            path.contains("/groups/search") -> GROUPS_JSON
-            path.contains("filtered_topics") -> payload.value
-            path.contains("/forums/") -> topicsJson(100L)
-            path.contains("/topics/") -> topicDetailJson(100L, postsCount = postsCount)
-            else -> error("Unexpected: $path")
+        messagesStatus: MutableStateFlow<HttpStatusCode> = MutableStateFlow(HttpStatusCode.OK),
+    ): FeedRepository {
+        val api = routingApiClient(
+            status = { path ->
+                if (path.contains("/messages/list")) messagesStatus.value else HttpStatusCode.OK
+            },
+        ) { path ->
+            when {
+                path.contains("/messages/list") -> messagesPayload.value
+                path.contains("/current_user") -> CURRENT_USER_JSON
+                path.contains("memberships") -> MEMBERSHIPS_HTML
+                path.contains("/groups/search") -> GROUPS_JSON
+                path.contains("filtered_topics") -> payload.value
+                path.contains("/forums/") -> topicsJson(100L)
+                path.contains("/topics/") -> topicDetailJson(100L, postsCount = postsCount)
+                else -> error("Unexpected: $path")
+            }
         }
-    }, messagesEnabled = true)
+        return FeedRepository(api, messagesEnabled = true)
+    }
 
     /** One topic with unread replies in [forumId] — lights the "Your Posts" dot. */
     private fun unreadTopicJson(forumId: Long) =
@@ -2054,34 +2058,15 @@ class FeedViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             // Issue #392. The flag is a property of the latest probe, not a latch: once the
             // user signs in again the next full probe must report it gone.
-            val refused = MutableStateFlow(true)
-            val engine = MockEngine { request ->
-                val path = request.url.encodedPath
-                when {
-                    path.contains("/messages/list") && refused.value -> respond(
-                        """{"error":"message-read scope is required for this action"}""",
-                        HttpStatusCode.Forbidden,
-                        headersOf("Content-Type", ContentType.Application.Json.toString()),
-                    )
-                    else -> respond(
-                        when {
-                            path.contains("/messages/list") -> NO_UNREAD_MESSAGES_JSON
-                            path.contains("/current_user") -> CURRENT_USER_JSON
-                            path.contains("memberships") -> MEMBERSHIPS_HTML
-                            path.contains("/groups/search") -> GROUPS_JSON
-                            path.contains("filtered_topics") -> readTopicJson
-                            else -> error("Unexpected: $path")
-                        },
-                        HttpStatusCode.OK,
-                        headersOf("Content-Type", ContentType.Application.Json.toString()),
-                    )
-                }
-            }
-            val client = HttpClient(engine) {
-                install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
-            }
+            val messagesStatus = MutableStateFlow(HttpStatusCode.Forbidden)
+            val messagesBody =
+                MutableStateFlow("""{"error":"message-read scope is required for this action"}""")
             val vm = FeedViewModel(
-                FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true),
+                drawerDotRepo(
+                    MutableStateFlow(readTopicJson),
+                    messagesPayload = messagesBody,
+                    messagesStatus = messagesStatus,
+                ),
                 this,
                 FakeGroupOrderStore(),
                 FakeGroupLastViewedStore(),
@@ -2091,7 +2076,8 @@ class FeedViewModelTest {
             awaitChildren(coroutineContext[Job]!!)
             assertTrue(vm.drawerUnread.value.messagesNeedSignIn)
 
-            refused.value = false
+            messagesStatus.value = HttpStatusCode.OK
+            messagesBody.value = NO_UNREAD_MESSAGES_JSON
             vm.refreshDrawerUnread()
             awaitChildren(coroutineContext[Job]!!)
 
