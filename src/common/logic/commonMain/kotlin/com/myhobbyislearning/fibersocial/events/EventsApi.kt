@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.feed.ActivityPage
 import com.myhobbyislearning.fibersocial.feed.GroupActivityParser
 import com.myhobbyislearning.fibersocial.feed.models.ActivityType
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.unescapeRjsPayload
 import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
@@ -86,7 +87,7 @@ internal class EventsApi(
         return saved
     }
 
-    suspend fun getNewEventForm(groupId: Long): NewEventForm {
+    suspend fun getNewEventForm(groupId: GroupId): NewEventForm {
         val html = web.scrapeHtml(RavelryEndpoints.eventsNewForGroup(groupId), RavelryEndpoints.EVENTS_NEW_GUARD,
             "New event form for group $groupId")
         return NewEventFormParser.parse(html)

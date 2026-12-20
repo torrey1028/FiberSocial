@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 
 /**
  * Persists the user's chosen group display order (issue #97).
@@ -10,9 +11,9 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
  */
 interface GroupOrderStore {
     /** Stored group IDs in display order, or `null` when no order was ever saved. */
-    suspend fun load(): List<Long>?
+    suspend fun load(): List<GroupId>?
 
-    suspend fun save(order: List<Long>)
+    suspend fun save(order: List<GroupId>)
 }
 
 /**
@@ -27,7 +28,7 @@ interface GroupOrderStore {
  * persists the result either way, which seeds the initial order on first run and keeps
  * the default group stable afterwards instead of drifting with fetch order.
  */
-fun reconcileGroupOrder(groups: List<Group>, storedOrder: List<Long>?): List<Group> {
+fun reconcileGroupOrder(groups: List<Group>, storedOrder: List<GroupId>?): List<Group> {
     if (storedOrder == null) return groups
     val byId = groups.associateBy { it.id }
     // distinct() guards against corrupted prefs or a future reorder-persistence bug

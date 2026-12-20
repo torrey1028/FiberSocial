@@ -7,7 +7,9 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
 import kotlin.time.Instant
@@ -185,13 +187,13 @@ private fun decode(saved: List<Any?>): Screen? = runCatching {
 }.getOrNull()
 
 private fun encodeGroup(g: Group): List<Any?> =
-    listOf(g.id, g.name, g.permalink, g.forumId, g.badgeUrl, g.shortDescription)
+    listOf(g.id.value, g.name, g.permalink, g.forumId.value, g.badgeUrl, g.shortDescription)
 
 private fun decodeGroup(s: List<Any?>) = Group(
-    id = (s[0] as Number).toLong(),
+    id = GroupId((s[0] as Number).toLong()),
     name = s[1] as String,
     permalink = s[2] as String,
-    forumId = (s[3] as Number).toLong(),
+    forumId = ForumId((s[3] as Number).toLong()),
     badgeUrl = s[4] as String?,
     shortDescription = s[5] as String?,
 )
@@ -206,7 +208,7 @@ private fun decodeRecipient(s: List<Any?>) = UserSearchResult(
 )
 
 private fun encodeItem(i: FeedItem): List<Any?> = listOf(
-    i.id, i.groupId, i.groupName, i.lastPostAt?.toEpochMilliseconds(),
+    i.id, i.groupId.value, i.groupName, i.lastPostAt?.toEpochMilliseconds(),
     listOf(i.author.username, i.author.avatarUrl, i.author.id),
     i.title, i.bodySummary, i.bodySummaryHtml, i.postCount, i.unreadCount,
     i.firstUnreadPostNumber, i.sticky, i.createdAt?.toEpochMilliseconds(),
@@ -217,7 +219,7 @@ private fun decodeItem(s: List<Any?>): FeedItem {
     val author = s[4] as List<Any?>
     return FeedItem(
         id = (s[0] as Number).toLong(),
-        groupId = (s[1] as Number).toLong(),
+        groupId = GroupId((s[1] as Number).toLong()),
         groupName = s[2] as String,
         lastPostAt = (s[3] as Number?)?.let { Instant.fromEpochMilliseconds(it.toLong()) },
         author = RavelryUser(

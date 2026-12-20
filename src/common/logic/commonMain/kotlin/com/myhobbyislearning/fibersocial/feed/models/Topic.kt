@@ -46,7 +46,7 @@ import kotlinx.serialization.Serializable
 data class Topic(
     val id: Long,
     val title: String,
-    @SerialName("forum_id") val forumId: Long = 0,
+    @SerialName("forum_id") val forumId: ForumId = ForumId(0),
     @SerialName("forum_posts_count") val postsCount: Int = 0,
     @SerialName("forum_images_count") val imagesCount: Int = 0,
     @Serializable(with = RavelryTimestampSerializer::class)

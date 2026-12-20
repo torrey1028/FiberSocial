@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
+
 /**
  * The keys a notification carries to say where a tap should go, shared by Android
  * (intent extras) and iOS (`userInfo`). One set of strings, so the two producers and the
@@ -69,11 +71,11 @@ object NotificationPayload {
      */
     fun toDeepLink(payload: Map<*, *>): DeepLink? = resolveNotificationDeepLink(
         eventPermalink = payload[NotificationPayloadKeys.EVENT_PERMALINK] as? String,
-        eventGroupId = payload.long(NotificationPayloadKeys.EVENT_GROUP_ID),
+        eventGroupId = payload.long(NotificationPayloadKeys.EVENT_GROUP_ID)?.let(::GroupId),
         topicId = payload.long(NotificationPayloadKeys.TOPIC_ID),
         messageThreadId = payload.long(NotificationPayloadKeys.MESSAGE_THREAD_ID),
         messageId = payload.long(NotificationPayloadKeys.MESSAGE_ID),
-        groupId = payload.long(NotificationPayloadKeys.GROUP_ID),
+        groupId = payload.long(NotificationPayloadKeys.GROUP_ID)?.let(::GroupId),
         openMessages = false,
         openMyPosts = payload[NotificationPayloadKeys.OPEN_MY_POSTS] != null,
     )

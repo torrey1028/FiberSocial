@@ -1,6 +1,8 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 
 /**
  * Persists when the user last looked at each group (issue #350 part 3).
@@ -13,9 +15,9 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 interface GroupLastViewedStore {
     /** Group id → epoch millis when its feed was last opened, or `null` when nothing was
      *  ever saved. */
-    suspend fun load(): Map<Long, Long>?
+    suspend fun load(): Map<GroupId, Long>?
 
-    suspend fun save(lastViewed: Map<Long, Long>)
+    suspend fun save(lastViewed: Map<GroupId, Long>)
 }
 
 /**
@@ -27,8 +29,8 @@ interface GroupLastViewedStore {
  *   groups seeded with "now", and entries for groups the user no longer belongs to pruned.
  */
 data class GroupActivityDots(
-    val unreadGroupForumIds: Set<Long> = emptySet(),
-    val lastViewed: Map<Long, Long> = emptyMap(),
+    val unreadGroupForumIds: Set<ForumId> = emptySet(),
+    val lastViewed: Map<GroupId, Long> = emptyMap(),
 )
 
 /**
@@ -52,12 +54,12 @@ data class GroupActivityDots(
  */
 fun resolveGroupDots(
     groups: List<Group>,
-    activity: Map<Long, Long>,
-    lastViewed: Map<Long, Long>,
+    activity: Map<GroupId, Long>,
+    lastViewed: Map<GroupId, Long>,
     now: Long,
 ): GroupActivityDots {
-    val updated = mutableMapOf<Long, Long>()
-    val dots = mutableSetOf<Long>()
+    val updated = mutableMapOf<GroupId, Long>()
+    val dots = mutableSetOf<ForumId>()
     for (group in groups) {
         val seen = lastViewed[group.id]
         if (seen == null) {

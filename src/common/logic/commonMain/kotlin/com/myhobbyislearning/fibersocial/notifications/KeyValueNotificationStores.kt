@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.auth.AccountDataStore
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.storage.JsonKeyValueEntry
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,9 +77,9 @@ class KeyValueMutedTopicsStore(store: KeyValueStore) : MutedTopicsStore, Account
  * (a distinct [KEY] within it), same as [KeyValueMutedTopicsStore].
  */
 class KeyValueSubscribedGroupsStore(store: KeyValueStore) : SubscribedGroupsStore, AccountDataStore {
-    private val entry = JsonKeyValueEntry(store, KEY, SetSerializer(Long.serializer()))
-    private val _subscribedGroupIds = MutableStateFlow<Set<Long>>(emptySet())
-    override val subscribedGroupIds: StateFlow<Set<Long>> = _subscribedGroupIds.asStateFlow()
+    private val entry = JsonKeyValueEntry(store, KEY, SetSerializer(GroupId.serializer()))
+    private val _subscribedGroupIds = MutableStateFlow<Set<GroupId>>(emptySet())
+    override val subscribedGroupIds: StateFlow<Set<GroupId>> = _subscribedGroupIds.asStateFlow()
 
     override suspend fun load() {
         mutex.withLock { _subscribedGroupIds.value = entry.load() ?: emptySet() }
@@ -91,17 +92,17 @@ class KeyValueSubscribedGroupsStore(store: KeyValueStore) : SubscribedGroupsStor
         }
     }
 
-    override suspend fun setSubscribed(groupId: Long, subscribed: Boolean) = mutate { current ->
+    override suspend fun setSubscribed(groupId: GroupId, subscribed: Boolean) = mutate { current ->
         if (subscribed) current + groupId else current - groupId
     }
 
-    override suspend fun retainAll(groupIds: Set<Long>) = mutate { it.intersect(groupIds) }
+    override suspend fun retainAll(groupIds: Set<GroupId>) = mutate { it.intersect(groupIds) }
 
     // Process-wide (not per-instance), for the same reason KeyValueMutedTopicsStore.mutate
     // documents: the UI and the background sync each construct their own store, so an
     // instance lock wouldn't serialize between them. Re-reads from the backing store rather
     // than transforming the in-memory flow, so a concurrent instance's write isn't lost.
-    private suspend fun mutate(transform: (Set<Long>) -> Set<Long>) {
+    private suspend fun mutate(transform: (Set<GroupId>) -> Set<GroupId>) {
         mutex.withLock {
             val current = entry.load() ?: emptySet()
             val updated = transform(current)

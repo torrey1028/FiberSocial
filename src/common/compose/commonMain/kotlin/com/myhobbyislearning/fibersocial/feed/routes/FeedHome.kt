@@ -42,6 +42,7 @@ import com.myhobbyislearning.fibersocial.feed.filterBlockedThreads
 import com.myhobbyislearning.fibersocial.feed.filterUnread
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feedback.SupportGroup
 import com.myhobbyislearning.fibersocial.messages.MessagesScreen
 import com.myhobbyislearning.fibersocial.messages.MessagesState
@@ -95,7 +96,7 @@ internal fun FeedHome(
     val user = loaded?.user
     val blockedUsernames by collectBlockedUsernames(blockedUsersStore)
     val subscribedGroupIds by subscribedGroupsStore?.subscribedGroupIds?.collectAsState()
-        ?: remember { mutableStateOf(emptySet<Long>()) }
+        ?: remember { mutableStateOf(emptySet<GroupId>()) }
     val messagesState by viewModel.messages.state.collectAsState()
     val eventsState by viewModel.events.state.collectAsState()
     val joinState by viewModel.feed.joinState.collectAsState()
@@ -105,7 +106,7 @@ internal fun FeedHome(
 
     // Per-group upcoming-event counts for the drawer badges. Events listed by several
     // groups are attributed to the first group that listed them (see EventsViewModel).
-    val eventCounts: Map<Long, Int> = when (val s = eventsState) {
+    val eventCounts: Map<GroupId, Int> = when (val s = eventsState) {
         is EventsState.Loaded -> s.events.groupingBy { it.group.id }.eachCount()
         else -> emptyMap()
     }

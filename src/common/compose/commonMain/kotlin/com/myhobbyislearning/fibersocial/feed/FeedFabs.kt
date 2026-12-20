@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.ui.AppIcons
 
 /**
@@ -38,7 +39,7 @@ internal fun FeedFabs(
     selectedGroup: Group?,
     onGroupEventsClick: (Group) -> Unit,
     onNewTopicClick: () -> Unit,
-    subscribedGroupIds: Set<Long>? = null,
+    subscribedGroupIds: Set<GroupId>? = null,
     onToggleSubscribe: (Group, Boolean) -> Unit = { _, _ -> },
 ) {
     Column(horizontalAlignment = Alignment.End) {

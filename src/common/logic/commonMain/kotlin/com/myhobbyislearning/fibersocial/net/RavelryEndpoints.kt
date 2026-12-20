@@ -1,5 +1,8 @@
 package com.myhobbyislearning.fibersocial.net
 
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
+
 /**
  * Every Ravelry path the domain `*Api` classes request, in one place, so a path appears
  * once. Names mirror the Ravelry route, not the caller.
@@ -28,7 +31,7 @@ internal object RavelryEndpoints {
 
     const val GROUPS_SEARCH = "/groups/search.json"
 
-    fun forumTopics(forumId: Long) = "/forums/$forumId/topics.json"
+    fun forumTopics(forumId: ForumId) = "/forums/$forumId/topics.json"
     const val FORUMS_FILTERED_TOPICS = "/forums/filtered_topics.json"
     fun topic(topicId: Long) = "/topics/$topicId.json"
     fun topicPosts(topicId: Long) = "/topics/$topicId/posts.json"
@@ -70,7 +73,7 @@ internal object RavelryEndpoints {
     const val EVENTS = "$RAVELRY_WWW_URL/events"
     const val EVENTS_SAVED = "$RAVELRY_WWW_URL/events/saved"
     const val EVENTS_NEW = "$RAVELRY_WWW_URL/events/new"
-    fun eventsNewForGroup(groupId: Long) = "$RAVELRY_WWW_URL/events/new?group=$groupId"
+    fun eventsNewForGroup(groupId: GroupId) = "$RAVELRY_WWW_URL/events/new?group=$groupId"
     fun eventPage(eventPermalink: String) = "$RAVELRY_WWW_URL/events/$eventPermalink"
     fun eventPeople(eventPermalink: String) = "$RAVELRY_WWW_URL/events/$eventPermalink/people"
     fun eventAttend(eventPermalink: String) = "$RAVELRY_WWW_URL/events/$eventPermalink/attend?attending=1"

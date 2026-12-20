@@ -15,10 +15,10 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class Group(
-    val id: Long,
+    val id: GroupId,
     val name: String,
     val permalink: String,
-    @SerialName("forum_id") val forumId: Long,
+    @SerialName("forum_id") val forumId: ForumId,
     @SerialName("badge_url") val badgeUrl: String? = null,
     @SerialName("short_description") val shortDescription: String? = null,
 )
