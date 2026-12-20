@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.NewTopicScreen
 import com.myhobbyislearning.fibersocial.feed.ProjectPhotoPickerHost
+import com.myhobbyislearning.fibersocial.feed.UNKNOWN_AUTHOR_USERNAME
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
@@ -56,7 +57,7 @@ internal fun NewTopicRoute(
                 lastPostAt = topic.repliedAt ?: topic.createdAt,
                 // The create response includes created_by_user; the signed-in user
                 // is the same person if it ever doesn't.
-                author = topic.createdByUser ?: user ?: RavelryUser(username = "unknown"),
+                author = topic.createdByUser ?: user ?: RavelryUser(username = UNKNOWN_AUTHOR_USERNAME),
                 title = topic.title,
                 bodySummary = topic.summary.orEmpty(),
                 bodySummaryHtml = topic.summaryHtml.orEmpty(),

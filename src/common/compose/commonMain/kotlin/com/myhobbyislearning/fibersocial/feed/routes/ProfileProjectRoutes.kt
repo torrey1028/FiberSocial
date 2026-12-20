@@ -3,7 +3,6 @@ package com.myhobbyislearning.fibersocial.feed.routes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalUriHandler
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
@@ -14,6 +13,7 @@ import com.myhobbyislearning.fibersocial.profile.UserProfileScreen
 import com.myhobbyislearning.fibersocial.profile.UserProfileState
 import com.myhobbyislearning.fibersocial.projects.ProjectPageScreen
 import com.myhobbyislearning.fibersocial.projects.ProjectPageState
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 
 /**
  * A project page, shown over whichever screen opened it — backing out returns there
@@ -62,7 +62,7 @@ internal fun ProfileRoute(
     onSendMessage: (UserSearchResult) -> Unit,
 ) {
     val blockedUsernames by collectBlockedUsernames(blockedUsersStore)
-    val profileUriHandler = LocalUriHandler.current
+    val profileUriHandler = rememberLinkOpener()
     val profileUsername = (state as? UserProfileState.Loaded)?.profile?.username
     UserProfileScreen(
         state = state,
@@ -81,7 +81,7 @@ internal fun ProfileRoute(
             if (profileUsername != null) {
                 moderation.block(profileUsername)
                 if (notifyDeveloper) {
-                    profileUriHandler.openUri(blockUserEmailUri(profileUsername))
+                    profileUriHandler.openSafely(blockUserEmailUri(profileUsername))
                 }
             }
         },

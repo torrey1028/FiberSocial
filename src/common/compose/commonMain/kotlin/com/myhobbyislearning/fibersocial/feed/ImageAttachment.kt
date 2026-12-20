@@ -3,8 +3,6 @@ package com.myhobbyislearning.fibersocial.feed
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.materialIcon
-import androidx.compose.material.icons.materialPath
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -19,8 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.myhobbyislearning.fibersocial.ui.AppIcons
 
 /**
  * Launches the platform photo picker; [onImagePicked] receives an opaque platform URI
@@ -79,7 +77,7 @@ internal fun AttachImageButton(
             onClick = { if (onPickFromProjects == null) launchPicker() else menuOpen = true },
             enabled = enabled,
         ) {
-            Icon(AttachImageIcon, contentDescription = "Attach image")
+            Icon(AppIcons.AttachImage, contentDescription = "Attach image")
         }
         if (onPickFromProjects != null) {
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -102,29 +100,3 @@ internal fun AttachImageButton(
     }
 }
 
-/**
- * Material's "Image" glyph, defined inline because the app only ships
- * material-icons-core, which has no photo/image icon.
- */
-internal val AttachImageIcon: ImageVector by lazy {
-    materialIcon(name = "Filled.Image") {
-        materialPath {
-            moveTo(21.0f, 19.0f)
-            verticalLineTo(5.0f)
-            curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
-            horizontalLineTo(5.0f)
-            curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
-            verticalLineToRelative(14.0f)
-            curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
-            horizontalLineToRelative(14.0f)
-            curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
-            close()
-            moveTo(8.5f, 13.5f)
-            lineToRelative(2.5f, 3.01f)
-            lineTo(14.5f, 12.0f)
-            lineToRelative(4.5f, 6.0f)
-            horizontalLineTo(5.0f)
-            close()
-        }
-    }
-}

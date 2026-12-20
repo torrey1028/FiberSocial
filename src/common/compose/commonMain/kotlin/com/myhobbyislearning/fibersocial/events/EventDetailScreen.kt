@@ -1,6 +1,5 @@
 package com.myhobbyislearning.fibersocial.events
 
-import com.myhobbyislearning.fibersocial.ui.AuthorRow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
@@ -31,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import com.myhobbyislearning.fibersocial.debug.AppLog
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,17 +37,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.myhobbyislearning.fibersocial.ui.AuthorRow
 import com.myhobbyislearning.fibersocial.ui.ErrorState
 import com.myhobbyislearning.fibersocial.ui.LoadingBox
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
 import com.myhobbyislearning.fibersocial.feed.PostBody
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
 import com.myhobbyislearning.fibersocial.ui.BackScaffold
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 
 /**
  * Full details of one event: when, where, the description (rendered like a forum post
@@ -234,7 +233,7 @@ internal fun AttendButton(attending: Boolean, onClick: () -> Unit) {
 @Composable
 private fun VenueCard(venue: EventVenue) {
     val mapsUrl = venue.mapsUrl()
-    val uriHandler = LocalUriHandler.current
+    val uriHandler = rememberLinkOpener()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -248,8 +247,7 @@ private fun VenueCard(venue: EventVenue) {
                     ) {
                         // A device with no browser/Maps handler throws instead of
                         // opening; a dead tap beats a crash.
-                        runCatching { uriHandler.openUri(mapsUrl) }
-                            .onFailure { AppLog.error("openUri failed", it) }
+                        uriHandler.openSafely(mapsUrl)
                     }
                 } else {
                     base

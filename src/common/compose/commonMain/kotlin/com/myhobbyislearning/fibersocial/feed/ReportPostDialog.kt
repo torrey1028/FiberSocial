@@ -25,11 +25,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.ui.ErrorText
 import com.myhobbyislearning.fibersocial.ui.SendingSpinner
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 
 /**
  * Ravelry's own public "report a violation of the community guidelines" contact form —
@@ -68,7 +67,7 @@ internal fun ReportPostDialog(
     onReportToDeveloper: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val uriHandler = LocalUriHandler.current
+    val uriHandler = rememberLinkOpener()
     if (state !is ReportState.LoadingForm && state !is ReportState.Ready && state !is ReportState.LoadError) {
         return
     }
@@ -163,8 +162,7 @@ internal fun ReportPostDialog(
                         ErrorText(text = state.message.ifBlank { "Couldn't load the report form." })
                         TextButton(
                             onClick = {
-                                runCatching { uriHandler.openUri(RAVELRY_REPORT_VIOLATION_URL) }
-                                    .onFailure { AppLog.error("openUri failed", it) }
+                                uriHandler.openSafely(RAVELRY_REPORT_VIOLATION_URL)
                             },
                             contentPadding = PaddingValues(0.dp),
                         ) {

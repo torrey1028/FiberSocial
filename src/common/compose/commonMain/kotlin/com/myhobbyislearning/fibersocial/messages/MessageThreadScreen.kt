@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.ui.UNKNOWN_USER_LABEL
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
@@ -53,9 +54,6 @@ import com.myhobbyislearning.fibersocial.ui.BackScaffold
 
 /** Label an outbound message is attributed to, in place of the signed-in user's own name. */
 private const val SELF_LABEL = "You"
-
-/** Attribution for a message whose sender Ravelry did not name — see `MessageThreads.kt`. */
-private const val UNKNOWN_SENDER = "(unknown)"
 
 /** Shown in place of a relative timestamp when a message has no parseable `sent_at`. */
 private const val UNKNOWN_TIME = "—"
@@ -145,7 +143,7 @@ fun MessageThreadScreen(
     val fabClearance = with(LocalDensity.current) { fabHeightPx.toDp() }
     BackScaffold(
         modifier = modifier.testTag("MessageThreadScreen"),
-        title = thread.subject.takeIf { it.isNotBlank() } ?: "(no subject)",
+        title = thread.subject.takeIf { it.isNotBlank() } ?: NO_SUBJECT_LABEL,
         onBack = onBack,
         singleLineTitle = true,
         actions = { ThreadOverflowMenu(isMuted = isMuted, onToggleMute = onToggleMute) },
@@ -319,7 +317,7 @@ private fun MessageBubble(
                         }
                     } else {
                         Text(
-                            text = if (outbound) SELF_LABEL else UNKNOWN_SENDER,
+                            text = if (outbound) SELF_LABEL else UNKNOWN_USER_LABEL,
                             style = senderStyle,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import com.myhobbyislearning.fibersocial.about.AboutScreen
 import com.myhobbyislearning.fibersocial.auth.isAllowedAccountDeletionNavigation
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
@@ -26,6 +25,7 @@ import com.myhobbyislearning.fibersocial.notifications.PollCadence
 import com.myhobbyislearning.fibersocial.settings.SettingsScreen
 import com.myhobbyislearning.fibersocial.settings.ThemeMode
 import com.myhobbyislearning.fibersocial.ui.WebPageScreen
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 
 /** "Send feedback" (opened from Settings or the drawer). Shows over Settings. */
 @Composable
@@ -36,7 +36,7 @@ internal fun FeedbackRoute(
 ) {
     val feedbackState by viewModel.feedback.state.collectAsState()
     val feedbackAttachment by viewModel.feedbackImage.state.collectAsState()
-    val uriHandler = LocalUriHandler.current
+    val uriHandler = rememberLinkOpener()
     FeedbackScreen(
         state = feedbackState,
         deviceInfo = deviceInfo,
@@ -52,7 +52,7 @@ internal fun FeedbackRoute(
             viewModel.feedbackImage.reset()
         },
         onOpenSupportGroup = {
-            uriHandler.openUri("https://www.ravelry.com/groups/${SupportGroup.PERMALINK}")
+            uriHandler.openSafely("https://www.ravelry.com/groups/${SupportGroup.PERMALINK}")
         },
         attachment = feedbackAttachment,
         onImagePicked = { uri -> viewModel.attachFeedbackImage(uri) },
@@ -108,17 +108,17 @@ internal fun DeleteAccountRoute(
 /** "About FiberSocial" (opened from Settings, issue #289). */
 @Composable
 internal fun AboutRoute(onBack: () -> Unit) {
-    val uriHandler = LocalUriHandler.current
+    val uriHandler = rememberLinkOpener()
     AboutScreen(
         onBack = onBack,
-        onOpenRepo = { uriHandler.openUri("https://github.com/torrey1028/FiberSocial") },
-        onOpenPrivacyPolicy = { uriHandler.openUri("https://torrey1028.github.io/FiberSocial/") },
-        onOpenTermsOfUse = { uriHandler.openUri("https://torrey1028.github.io/FiberSocial/terms-of-use.html") },
+        onOpenRepo = { uriHandler.openSafely("https://github.com/torrey1028/FiberSocial") },
+        onOpenPrivacyPolicy = { uriHandler.openSafely("https://torrey1028.github.io/FiberSocial/") },
+        onOpenTermsOfUse = { uriHandler.openSafely("https://torrey1028.github.io/FiberSocial/terms-of-use.html") },
         // Private mailto, deliberately not the public "Send feedback" flow — see the
         // param KDoc on AboutScreen. Also reported to NCMEC/Ravelry per
         // legal/child-safety-standards.html; this is just the in-app entry point.
         onReportChildSafetyConcern = {
-            uriHandler.openUri(CHILD_SAFETY_REPORT_EMAIL_URI)
+            uriHandler.openSafely(CHILD_SAFETY_REPORT_EMAIL_URI)
         },
     )
 }

@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.ui.UNKNOWN_USER_LABEL
 import com.myhobbyislearning.fibersocial.ui.UnreadDot
 import com.myhobbyislearning.fibersocial.ui.ListFooter
 import com.myhobbyislearning.fibersocial.ui.LoadMoreEffect
@@ -41,17 +42,6 @@ import com.myhobbyislearning.fibersocial.feed.relativeTimeSince
 import com.myhobbyislearning.fibersocial.profile.UsernameLink
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
 import com.myhobbyislearning.fibersocial.ui.UserAvatar
-
-/**
- * Shown for a thread whose [MessageThread.counterpart] is `null`.
- *
- * That is a real, expected state rather than a defect: both parties can be absent on a
- * system notice or where an account has been deleted, and `RavelryUser` carries no id and
- * no display name to synthesize a placeholder from (see `MessageThreads.kt`). Naming the
- * unknown is the only honest rendering — the alternative, a blank name, reads as a
- * layout bug and gives the row nothing to identify itself by.
- */
-private const val UNKNOWN_COUNTERPART = "(unknown)"
 
 /** Shown in place of a relative timestamp when a thread has no parseable `sent_at`. */
 private const val UNKNOWN_TIME = "—"
@@ -199,7 +189,7 @@ internal fun MessageThreadRow(
                 if (counterpartUsername != null) {
                     contentDescription = buildList {
                         add("Conversation with $counterpartUsername")
-                        add(thread.subject.takeIf { it.isNotBlank() } ?: "(no subject)")
+                        add(thread.subject.takeIf { it.isNotBlank() } ?: NO_SUBJECT_LABEL)
                         if (preview.isNotEmpty()) add(preview)
                         add(timestamp)
                         if (thread.hasUnread) add("Unread messages")
@@ -236,7 +226,7 @@ internal fun MessageThreadRow(
                     } else {
                         // No counterpart: plain text, not a link to nothing.
                         Text(
-                            text = UNKNOWN_COUNTERPART,
+                            text = UNKNOWN_USER_LABEL,
                             style = nameStyle,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -257,7 +247,7 @@ internal fun MessageThreadRow(
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = thread.subject.takeIf { it.isNotBlank() } ?: "(no subject)",
+                    text = thread.subject.takeIf { it.isNotBlank() } ?: NO_SUBJECT_LABEL,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (thread.hasUnread) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,

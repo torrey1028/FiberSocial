@@ -24,8 +24,11 @@ const val MIN_RECIPIENT_QUERY_LENGTH = 2
  */
 const val RECIPIENT_SEARCH_DEBOUNCE_MS = 300L
 
-/** Subject used when a conversation genuinely has none, so a reply never sends a blank one. */
-private const val NO_SUBJECT = "(no subject)"
+/**
+ * Shown for a conversation whose subject is blank. It is also the subject a reply uses, so a
+ * reply never sends a blank one. One constant, so the list row and the reply cannot drift apart.
+ */
+const val NO_SUBJECT_LABEL = "(no subject)"
 
 /**
  * The recipient picker's state.
@@ -109,7 +112,7 @@ sealed class SendMessageState {
  *    from the root — matched case-insensitively, since other clients write `RE:` and `re:`.
  */
 fun replySubject(rootSubject: String): String {
-    val base = rootSubject.trim().ifEmpty { NO_SUBJECT }
+    val base = rootSubject.trim().ifEmpty { NO_SUBJECT_LABEL }
     return if (base.startsWith("Re:", ignoreCase = true)) base else "Re: $base"
 }
 

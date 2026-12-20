@@ -61,7 +61,6 @@ import com.myhobbyislearning.fibersocial.ui.ErrorState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
@@ -80,6 +79,8 @@ import com.myhobbyislearning.fibersocial.ui.Avatar
 import com.myhobbyislearning.fibersocial.ui.DeleteConfirmDialog
 import com.myhobbyislearning.fibersocial.ui.MessageComposer
 import com.myhobbyislearning.fibersocial.ui.BackScaffold
+import com.myhobbyislearning.fibersocial.ui.UNKNOWN_USER_LABEL
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 
 /**
  * In-app page for a Ravelry project (issue #103): opened when a
@@ -111,7 +112,7 @@ fun ProjectPageScreen(
         is ProjectPageState.Error -> state.link
         is ProjectPageState.Hidden -> return
     }
-    val uriHandler = LocalUriHandler.current
+    val uriHandler = rememberLinkOpener()
 
     BackScaffold(
         title = (state as? ProjectPageState.Loaded)?.project?.name ?: "Project",
@@ -125,7 +126,7 @@ fun ProjectPageScreen(
                 onRetry = onRetry,
                 modifier = Modifier.padding(padding),
                 secondaryAction = {
-                    TextButton(onClick = { uriHandler.openUri(link.webUrl) }) { Text("Open on Ravelry") }
+                    TextButton(onClick = { uriHandler.openSafely(link.webUrl) }) { Text("Open on Ravelry") }
                 },
             )
 
@@ -138,7 +139,7 @@ fun ProjectPageScreen(
                 commentsState = commentsState,
                 postState = postState,
                 currentUsername = currentUsername,
-                onOpenOnRavelry = { uriHandler.openUri(link.webUrl) },
+                onOpenOnRavelry = { uriHandler.openSafely(link.webUrl) },
                 onPostComment = onPostComment,
                 onPostErrorShown = onPostErrorShown,
                 onDeleteComment = onDeleteComment,
@@ -175,7 +176,7 @@ private fun ProjectContent(
     // loaded.scroll when Back returns here.
     val scrollState = rememberScrollState(loaded.scroll)
     LaunchedEffect(scrollState) { snapshotFlow { scrollState.value }.collect(onScrollChanged) }
-    val uriHandler = LocalUriHandler.current
+    val uriHandler = rememberLinkOpener()
     // rememberSaveable so an open full-screen photo survives rotation, matching the
     // composer text below (which is also saveable).
     var fullScreenPhoto by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -212,7 +213,7 @@ private fun ProjectContent(
         Text("by ${loaded.link.username}", style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.height(8.dp))
 
-        PatternRow(project = project, pattern = pattern, onOpenPattern = { uriHandler.openUri(it) })
+        PatternRow(project = project, pattern = pattern, onOpenPattern = { uriHandler.openSafely(it) })
         FactRow("Status", listOfNotNull(project.statusName, project.progress?.let { "$it%" }).joinToString(" · ").ifBlank { null })
         FactRow("Craft", project.craftName)
         FactRow("Started", project.started)
@@ -412,7 +413,7 @@ private fun CommentRow(comment: ProjectComment, onDelete: (() -> Unit)?) {
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "@${comment.user?.username ?: "unknown"}",
+                    text = comment.user?.username?.let { "@$it" } ?: UNKNOWN_USER_LABEL,
                     style = MaterialTheme.typography.labelMedium,
                 )
                 comment.createdAt?.let {
