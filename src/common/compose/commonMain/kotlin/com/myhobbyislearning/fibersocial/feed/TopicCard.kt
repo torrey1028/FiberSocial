@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.html.parseSummaryDocument
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.ui.Avatar
+import com.myhobbyislearning.fibersocial.ui.UNKNOWN_USER_LABEL
 
 /**
  * A forum-style feed card (issue #185): the topic title, who started it and when (issue
@@ -78,11 +79,18 @@ fun TopicCard(
                     // back to the plain "Started by" line when createdAt is missing or the
                     // timestamp can't be parsed (relativeTimeOf returns "" in both cases).
                     val startedRelative = relativeTimeOf(item.createdAt)
+                    // A topic Ravelry sent with no creator carries a stand-in author. It is
+                    // not a username, so it gets the unknown-user label and no "@".
+                    val authorText = if (item.author.username == UNKNOWN_AUTHOR_USERNAME) {
+                        UNKNOWN_USER_LABEL
+                    } else {
+                        "@${item.author.username}"
+                    }
                     Text(
                         text = if (startedRelative.isNotBlank()) {
-                            "Started $startedRelative by @${item.author.username}"
+                            "Started $startedRelative by $authorText"
                         } else {
-                            "Started by @${item.author.username}"
+                            "Started by $authorText"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

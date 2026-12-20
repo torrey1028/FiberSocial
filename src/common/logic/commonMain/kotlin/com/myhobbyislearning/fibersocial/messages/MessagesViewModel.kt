@@ -841,7 +841,7 @@ class MessagesViewModel(
      *    which the detail screen renders as *received* — attributing the user's own words to
      *    the other party.
      *  - A null `recipient` on a new conversation would leave the thread with no counterpart,
-     *    so the list row would render "(unknown)" for someone the user just picked by name.
+     *    so the list row would render "(unknown user)" for someone the user just picked by name.
      *  - An absent or unparseable `sent_at` sorts the thread LAST (see [ravelryTimestamp]).
      *  - A null `parent_message_id` on a reply would root it as its own thread locally, which
      *    is the fragmented-conversation symptom [sendReply] exists to prevent — here it

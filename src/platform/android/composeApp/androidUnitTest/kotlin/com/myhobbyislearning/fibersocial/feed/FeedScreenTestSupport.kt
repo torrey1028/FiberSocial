@@ -117,6 +117,8 @@ fun navTestApiClient(
     messagesGate: CompletableDeferred<Unit>? = null,
     // While it returns true, every group join request answers 500.
     joinFailing: () -> Boolean = { false },
+    // The body of the topic posts request. Null answers the plain topic body, with no posts.
+    topicPostsBody: String? = null,
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
@@ -171,6 +173,7 @@ fun navTestApiClient(
                     """{"groups":[{"id":10,"name":"KAL Hub","permalink":"kal-hub","forum_id":42}]}"""
                 }
             path.contains("/messages/list") -> messagesBody()
+            topicPostsBody != null && path.endsWith("/posts.json") -> topicPostsBody
             path.contains("/forums/") ->
                 """{"topics":[{"id":100,"title":"Topic 100"}]}"""
             path.contains("/topics/") ->
