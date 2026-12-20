@@ -8,7 +8,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
 import com.myhobbyislearning.fibersocial.projects.ProjectPhoto
 import com.myhobbyislearning.fibersocial.projects.ProjectSummary
@@ -39,7 +41,7 @@ class UserProfileScreenTest {
         id = 9, username = "yarnie", firstName = "Yarnie", location = "Seattle",
         aboutHtml = "<p>I knit socks</p>",
     )
-    private val kalHub = Group(id = 10, name = "KAL Hub", permalink = "kal-hub", forumId = 42)
+    private val kalHub = Group(id = GroupId(10), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42))
     private val withPhoto = ProjectSummary(
         id = 1, name = "Autumn Socks", permalink = "autumn-socks",
         firstPhoto = ProjectPhoto(id = 901, mediumUrl = "https://img/m.jpg"),
@@ -117,7 +119,7 @@ class UserProfileScreenTest {
             )
         }
         compose.onNodeWithText("private profile").assertIsDisplayed()
-        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithText("Retry").performClick()
         compose.runOnIdle { assertEquals(1, retries) }
     }
 

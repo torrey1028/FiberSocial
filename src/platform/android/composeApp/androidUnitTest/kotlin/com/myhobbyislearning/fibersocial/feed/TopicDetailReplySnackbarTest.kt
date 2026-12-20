@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import org.junit.Rule
@@ -26,7 +27,7 @@ class TopicDetailReplySnackbarTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val topic = FeedItem(
-        id = 1L, groupId = 2L, groupName = "Example Group", lastPostAt = null,
+        id = 1L, groupId = GroupId(2L), groupName = "Example Group", lastPostAt = null,
         author = RavelryUser(username = "tester"), title = "A topic", bodySummary = "",
         postCount = 40, unreadCount = 0, firstUnreadPostNumber = null,
     )

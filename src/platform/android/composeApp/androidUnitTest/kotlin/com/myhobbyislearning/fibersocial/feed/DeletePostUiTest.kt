@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import org.junit.Rule
@@ -34,7 +35,7 @@ class DeletePostUiTest {
     private val otherPost = Post(id = 2L, bodyHtml = "<p>theirs</p>", user = RavelryUser(username = "someone"))
 
     private val topic = FeedItem(
-        id = 10L, groupId = 1L, groupName = "G", lastPostAt = null,
+        id = 10L, groupId = GroupId(1L), groupName = "G", lastPostAt = null,
         author = RavelryUser(username = "someone"), title = "T",
         bodySummary = "", postCount = 2,
     )

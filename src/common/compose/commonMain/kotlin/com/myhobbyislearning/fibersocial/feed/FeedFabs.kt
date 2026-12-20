@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -17,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.ui.AppIcons
 
 /**
@@ -38,7 +40,7 @@ internal fun FeedFabs(
     selectedGroup: Group?,
     onGroupEventsClick: (Group) -> Unit,
     onNewTopicClick: () -> Unit,
-    subscribedGroupIds: Set<Long>? = null,
+    subscribedGroupIds: Set<GroupId>? = null,
     onToggleSubscribe: (Group, Boolean) -> Unit = { _, _ -> },
 ) {
     Column(horizontalAlignment = Alignment.End) {
@@ -70,7 +72,7 @@ internal fun FeedFabs(
             Spacer(Modifier.height(16.dp))
         }
         FloatingActionButton(onClick = onNewTopicClick) {
-            Icon(Icons.Default.Edit, contentDescription = "New topic")
+            Icon(Icons.Default.Edit, contentDescription = UiStrings.NEW_TOPIC)
         }
     }
 }

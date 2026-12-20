@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -36,8 +37,8 @@ sealed class EventsState {
      */
     data class Loaded(
         val events: List<GroupEvent>,
-        val moderatedGroupIds: Set<Long> = emptySet(),
-        val failedGroupIds: Set<Long> = emptySet(),
+        val moderatedGroupIds: Set<GroupId> = emptySet(),
+        val failedGroupIds: Set<GroupId> = emptySet(),
     ) : EventsState()
 
     /**

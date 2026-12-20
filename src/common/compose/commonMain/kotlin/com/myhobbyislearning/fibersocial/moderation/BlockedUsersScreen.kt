@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.moderation
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,7 +39,7 @@ fun BlockedUsersScreen(
     onBack: () -> Unit,
     onUnblock: (String) -> Unit,
 ) {
-    BackScaffold(title = "Blocked users", onBack = onBack) { padding ->
+    BackScaffold(title = UiStrings.BLOCKED_USERS, onBack = onBack) { padding ->
         if (blockedUsernames.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize().padding(padding).testTag("BlockedUsersEmpty"),
@@ -72,7 +73,7 @@ fun BlockedUsersScreen(
                         TextButton(
                             onClick = { onUnblock(username) },
                             modifier = Modifier.testTag("Unblock-$username"),
-                        ) { Text("Unblock") }
+                        ) { Text(UiStrings.UNBLOCK) }
                     }
                     HorizontalDivider()
                 }

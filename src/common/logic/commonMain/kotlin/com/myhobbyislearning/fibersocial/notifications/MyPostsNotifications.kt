@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import kotlinx.serialization.Serializable
 
@@ -74,7 +75,7 @@ object MyPostsNotificationPlanner {
     fun plan(
         knownTopics: Map<Long, KnownTopicActivity>?,
         myTopics: List<Topic>,
-        groupNamesByForumId: Map<Long, String>,
+        groupNamesByForumId: Map<ForumId, String>,
         nowMs: Long,
         mutedTopics: Set<Long> = emptySet(),
     ): MyPostsPlan {

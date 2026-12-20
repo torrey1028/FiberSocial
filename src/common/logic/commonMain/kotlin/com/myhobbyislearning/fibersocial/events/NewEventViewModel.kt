@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.notifications.NotificationStateStore
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
@@ -96,7 +97,7 @@ class NewEventViewModel(
     val states: StateFlow<List<EventState>> = _states.asStateFlow()
 
     /** Loads the form context for [groupId]'s "New Event" form, replacing any previous state. */
-    fun loadForm(groupId: Long) {
+    fun loadForm(groupId: GroupId) {
         _state.value = NewEventState.Loading
         _states.value = emptyList()
         val generation = sessionGeneration

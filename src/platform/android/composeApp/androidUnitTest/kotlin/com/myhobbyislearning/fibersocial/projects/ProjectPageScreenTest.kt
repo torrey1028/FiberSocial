@@ -96,7 +96,7 @@ class ProjectPageScreenTest {
         var retries = 0
         compose.setContent { screen(ProjectPageState.Error(link, "private project"), onRetry = { retries++ })() }
         compose.onNodeWithText("private project").assertIsDisplayed()
-        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithText("Retry").performClick()
         compose.runOnIdle { assertEquals(1, retries) }
     }
 

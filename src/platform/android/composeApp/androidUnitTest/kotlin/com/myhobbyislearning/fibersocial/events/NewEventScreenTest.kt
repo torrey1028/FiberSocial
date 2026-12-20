@@ -19,7 +19,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -68,7 +70,7 @@ class NewEventScreenTest {
         states: List<EventState> = emptyList(),
     ): @Composable () -> Unit = {
         NewEventScreen(
-            group = Group(id = 10, name = "KAL Hub", permalink = "kal-hub", forumId = 42),
+            group = Group(id = GroupId(10), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42)),
             state = state,
             statesForCountry = states,
             onBack = { backs++ },
@@ -278,7 +280,7 @@ class NewEventScreenTest {
 
         assertEquals(
             NewEventInput(
-                groupId = 10,
+                groupId = GroupId(10),
                 name = "Spin night",
                 online = false,
                 categoryId = 11,

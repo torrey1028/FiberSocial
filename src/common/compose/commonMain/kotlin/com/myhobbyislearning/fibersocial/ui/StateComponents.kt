@@ -29,7 +29,7 @@ fun LoadingBox(modifier: Modifier = Modifier) {
 }
 
 /**
- * The error state of a screen: [message] in the error color, a "Try again" button that
+ * The error state of a screen: [message] in the error color, a "Retry" button that
  * calls [onRetry], and an optional [secondaryAction] below it (for example an
  * "Open on Ravelry" button).
  *
@@ -54,7 +54,7 @@ fun ErrorState(
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(16.dp))
-        TextButton(onClick = onRetry) { Text("Try again") }
+        TextButton(onClick = onRetry) { Text(UiStrings.RETRY) }
         secondaryAction?.invoke()
     }
 }

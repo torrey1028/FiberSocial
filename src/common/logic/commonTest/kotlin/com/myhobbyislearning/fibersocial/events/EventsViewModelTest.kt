@@ -3,7 +3,9 @@ package com.myhobbyislearning.fibersocial.events
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.nullMessageApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
@@ -26,7 +28,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDateTime
 
 private fun group(permalink: String, name: String = permalink) =
-    Group(id = permalink.hashCode().toLong(), name = name, permalink = permalink, forumId = 1L)
+    Group(id = GroupId(permalink.hashCode().toLong()), name = name, permalink = permalink, forumId = ForumId(1L))
 
 private fun eventBox(vararg events: Triple<String, String, String>) = buildString {
     append("""<div id="upcoming_events"><div id="events">""")

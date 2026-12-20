@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.messages.Message
 import com.myhobbyislearning.fibersocial.messages.MessageThread
@@ -17,7 +18,7 @@ class FeedBlockedFilterTest {
 
     private fun item(id: Long, authorUsername: String) = FeedItem(
         id = id,
-        groupId = 1L,
+        groupId = GroupId(1L),
         groupName = "Group",
         lastPostAt = null,
         author = RavelryUser(username = authorUsername),

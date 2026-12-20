@@ -35,7 +35,7 @@ import kotlin.time.Instant
  */
 data class FeedItem(
     val id: Long,
-    val groupId: Long,
+    val groupId: GroupId,
     val groupName: String,
     val lastPostAt: Instant?,
     val author: RavelryUser,

@@ -1,6 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
-import com.myhobbyislearning.fibersocial.ui.UNKNOWN_USER_LABEL
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import com.myhobbyislearning.fibersocial.ui.UnreadDot
 import com.myhobbyislearning.fibersocial.ui.ListFooter
 import com.myhobbyislearning.fibersocial.ui.LoadMoreEffect
@@ -192,7 +192,7 @@ internal fun MessageThreadRow(
                         add(thread.subject.takeIf { it.isNotBlank() } ?: NO_SUBJECT_LABEL)
                         if (preview.isNotEmpty()) add(preview)
                         add(timestamp)
-                        if (thread.hasUnread) add("Unread messages")
+                        if (thread.hasUnread) add(UiStrings.UNREAD_MESSAGES)
                     }.joinToString(", ")
                 }
             },
@@ -226,7 +226,7 @@ internal fun MessageThreadRow(
                     } else {
                         // No counterpart: plain text, not a link to nothing.
                         Text(
-                            text = UNKNOWN_USER_LABEL,
+                            text = UiStrings.UNKNOWN_USER_LABEL,
                             style = nameStyle,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -235,7 +235,7 @@ internal fun MessageThreadRow(
                     }
                     if (thread.hasUnread) {
                         Spacer(modifier = Modifier.width(6.dp))
-                        UnreadDot(description = "Unread messages")
+                        UnreadDot(description = UiStrings.UNREAD_MESSAGES)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -305,7 +305,7 @@ internal fun MessagesErrorState(
         // A stale token scope (#396): the text names the one fix, a new sign-in.
         rawMessage
     } else if (rawMessage.contains("403") || rawMessage.contains("401")) {
-        "Session expired. Please log out and sign in again."
+        UiStrings.SESSION_EXPIRED
     } else {
         "Couldn't load your messages. Check your connection and try again."
     }
@@ -317,6 +317,6 @@ internal fun MessagesErrorState(
             modifier = Modifier.padding(horizontal = 32.dp),
         )
         Spacer(Modifier.height(16.dp))
-        Button(onClick = onRetry) { Text("Retry") }
+        Button(onClick = onRetry) { Text(UiStrings.RETRY) }
     }
 }

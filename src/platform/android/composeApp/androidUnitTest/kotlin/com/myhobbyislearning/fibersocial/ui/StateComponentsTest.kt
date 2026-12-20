@@ -21,11 +21,11 @@ class StateComponentsTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun `error state shows the message and Try again calls back`() {
+    fun `error state shows the message and Retry calls back`() {
         var retries = 0
         compose.setContent { ErrorState(message = "Something broke", onRetry = { retries++ }) }
         compose.onNodeWithText("Something broke").assertIsDisplayed()
-        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithText("Retry").performClick()
         compose.runOnIdle { assertEquals(1, retries) }
     }
 

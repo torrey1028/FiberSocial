@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
@@ -242,7 +243,7 @@ private fun VenueCard(venue: EventVenue) {
             .let { base ->
                 if (mapsUrl != null) {
                     base.clickable(
-                        onClickLabel = "Open in Maps",
+                        onClickLabel = UiStrings.OPEN_IN_MAPS,
                         role = Role.Button,
                     ) {
                         // A device with no browser/Maps handler throws instead of
@@ -276,7 +277,7 @@ private fun VenueCard(venue: EventVenue) {
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    text = "Open in Maps",
+                    text = UiStrings.OPEN_IN_MAPS,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )

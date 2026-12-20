@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 
 /**
@@ -13,8 +14,8 @@ import com.myhobbyislearning.fibersocial.notifications.DeepLink
 data class DeepLinkFeedSnapshot(
     val isLoaded: Boolean,
     val myPostsShowing: Boolean,
-    val selectedGroupId: Long?,
-    val groupIds: Set<Long>,
+    val selectedGroupId: GroupId?,
+    val groupIds: Set<GroupId>,
 )
 
 /** What the feed view model must do for a deep link. */
@@ -29,7 +30,7 @@ sealed interface DeepLinkFeedAction {
     data object RefreshMyPosts : DeepLinkFeedAction
 
     /** Switch to a group. Persists [LastDestination.Group]. */
-    data class SelectGroup(val groupId: Long) : DeepLinkFeedAction
+    data class SelectGroup(val groupId: GroupId) : DeepLinkFeedAction
 
     /** The group is already the filter: refresh it. Persists nothing. */
     data object RefreshGroup : DeepLinkFeedAction
@@ -65,8 +66,8 @@ data class DeepLinkPlan(
     val refreshDrawerUnread: Boolean = false,
     val parkTopicId: Long? = null,
     val openEventPermalink: String? = null,
-    val eventsGroupId: Long? = null,
-    val parkEventGroup: Pair<String, Long>? = null,
+    val eventsGroupId: GroupId? = null,
+    val parkEventGroup: Pair<String, GroupId>? = null,
     val showMessages: Boolean = false,
     val openMessage: Pair<Long, Long>? = null,
     val groupNotJoined: Boolean = false,

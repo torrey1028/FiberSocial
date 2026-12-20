@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
@@ -38,8 +39,8 @@ data class NotificationState(
     val scheduledReminders: List<ScheduledReminder> = emptyList(),
     val knownTopics: Map<Long, KnownTopicActivity> = emptyMap(),
     val knownMessages: KnownMessages? = null,
-    val knownGroups: Map<Long, KnownGroupPosts> = emptyMap(),
-    val unseededEventGroups: Set<Long> = emptySet(),
+    val knownGroups: Map<GroupId, KnownGroupPosts> = emptyMap(),
+    val unseededEventGroups: Set<GroupId> = emptySet(),
 )
 
 /**
@@ -234,13 +235,13 @@ interface MutedTopicsStore {
  */
 interface SubscribedGroupsStore {
     /** The subscribed group ids. Empty until [load] completes — call [load] once, early. */
-    val subscribedGroupIds: StateFlow<Set<Long>>
+    val subscribedGroupIds: StateFlow<Set<GroupId>>
 
     /** Loads the persisted set into [subscribedGroupIds]. Safe to call more than once. */
     suspend fun load()
 
     /** Adds or removes [groupId], publishing the change immediately, then persists. */
-    suspend fun setSubscribed(groupId: Long, subscribed: Boolean)
+    suspend fun setSubscribed(groupId: GroupId, subscribed: Boolean)
 
     /**
      * Atomically drops every id outside [groupIds] — used by the sync to forget groups the
@@ -248,7 +249,7 @@ interface SubscribedGroupsStore {
      * as [setSubscribed] so a subscribe landing mid-prune isn't clobbered by a stale
      * snapshot (see [MutedTopicsStore.mutate], whose reasoning this mirrors).
      */
-    suspend fun retainAll(groupIds: Set<Long>)
+    suspend fun retainAll(groupIds: Set<GroupId>)
 
     companion object {
         /**
@@ -258,10 +259,10 @@ interface SubscribedGroupsStore {
          * [KeyValueSubscribedGroupsStore].
          */
         val EMPTY: SubscribedGroupsStore = object : SubscribedGroupsStore {
-            override val subscribedGroupIds: StateFlow<Set<Long>> = MutableStateFlow(emptySet())
+            override val subscribedGroupIds: StateFlow<Set<GroupId>> = MutableStateFlow(emptySet())
             override suspend fun load() = Unit
-            override suspend fun setSubscribed(groupId: Long, subscribed: Boolean) = Unit
-            override suspend fun retainAll(groupIds: Set<Long>) = Unit
+            override suspend fun setSubscribed(groupId: GroupId, subscribed: Boolean) = Unit
+            override suspend fun retainAll(groupIds: Set<GroupId>) = Unit
         }
     }
 }

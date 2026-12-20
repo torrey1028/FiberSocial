@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import com.myhobbyislearning.fibersocial.MainActivity
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -88,7 +89,7 @@ class SyncNotifierPinTest {
 
     @Test
     fun `new event tap intent keeps id request code uri and group`() {
-        notifier.showNewEvent(NewEventNotification("cozy-meetup", "Cozy", "Circle", 42L, "July 10"))
+        notifier.showNewEvent(NewEventNotification("cozy-meetup", "Cozy", "Circle", GroupId(42L), "July 10"))
         val active = manager.activeNotifications.single()
         val id = EventNotificationContent.newEventNotificationId("cozy-meetup")
         assertEquals(id, active.id)
@@ -145,9 +146,9 @@ class SyncNotifierPinTest {
 
     @Test
     fun `group posts banner keeps id request code and uri and has no group`() {
-        notifier.showGroupPosts(listOf(NewGroupPostsNotification(5L, "Group 5", listOf("Yarn"))))
+        notifier.showGroupPosts(listOf(NewGroupPostsNotification(GroupId(5L), "Group 5", listOf("Yarn"))))
         val active = manager.activeNotifications.single()
-        val id = GroupPostsNotificationContent.groupPostsNotificationId(5L)
+        val id = GroupPostsNotificationContent.groupPostsNotificationId(GroupId(5L))
         assertEquals(id, active.id)
         assertEquals("group-5", active.tag)
         assertEquals("group_posts", active.notification.channelId)

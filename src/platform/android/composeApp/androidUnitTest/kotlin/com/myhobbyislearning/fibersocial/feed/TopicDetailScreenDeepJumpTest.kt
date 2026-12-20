@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import org.junit.Rule
@@ -30,7 +31,7 @@ class TopicDetailScreenDeepJumpTest {
 
     private val topic = FeedItem(
         id = 1L,
-        groupId = 2L,
+        groupId = GroupId(2L),
         groupName = "Test Group",
         lastPostAt = null,
         author = RavelryUser(username = "tester"),

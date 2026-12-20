@@ -10,7 +10,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,10 +26,10 @@ class EventsStateRetryTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val group = Group(id = 1L, name = "Example Knitters", permalink = "example-knitters", forumId = 1L)
+    private val group = Group(id = GroupId(1L), name = "Example Knitters", permalink = "example-knitters", forumId = ForumId(1L))
 
     @Test
-    fun `Try again on the events error reloads`() {
+    fun `Retry on the events error reloads`() {
         var reloads = 0
         compose.setContent {
             EventsScreen(
@@ -39,12 +41,12 @@ class EventsStateRetryTest {
             )
         }
         compose.onNodeWithText("Couldn't load events. Check your connection and try again.").assertIsDisplayed()
-        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithText("Retry").performClick()
         compose.runOnIdle { assertEquals(1, reloads) }
     }
 
     @Test
-    fun `Try again on the event detail error reloads`() {
+    fun `Retry on the event detail error reloads`() {
         var reloads = 0
         compose.setContent {
             EventDetailScreen(
@@ -57,14 +59,14 @@ class EventsStateRetryTest {
             )
         }
         compose.onNodeWithText("Couldn't load this event. Check your connection and try again.").assertIsDisplayed()
-        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithText("Retry").performClick()
         compose.runOnIdle { assertEquals(1, reloads) }
     }
 
     private val spinner = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
 
     @Test
-    fun `Try again after a failed refresh shows the refresh spinner on the events list`() {
+    fun `Retry after a failed refresh shows the refresh spinner on the events list`() {
         var state by mutableStateOf<EventsState>(EventsState.Loaded(events = emptyList()))
         compose.setContent {
             EventsScreen(
@@ -76,14 +78,14 @@ class EventsStateRetryTest {
             )
         }
         compose.runOnIdle { state = EventsState.Error("boom") }
-        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithText("Retry").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("No upcoming events in this group.").assertIsDisplayed()
         compose.onNode(spinner).assertExists()
     }
 
     @Test
-    fun `Try again after a failed refresh shows the refresh spinner on the event detail`() {
+    fun `Retry after a failed refresh shows the refresh spinner on the event detail`() {
         val loaded = EventDetailState.Loaded(
             detail = EventDetail(
                 title = "Stitch n Bitch",
@@ -107,7 +109,7 @@ class EventsStateRetryTest {
             )
         }
         compose.runOnIdle { state = EventDetailState.Error("Couldn't load this event. Check your connection and try again.") }
-        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithText("Retry").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Stitch n Bitch").assertIsDisplayed()
         compose.onNode(spinner).assertExists()
@@ -126,9 +128,9 @@ class EventsStateRetryTest {
             )
         }
         compose.runOnIdle { state = EventsState.Error("boom") }
-        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithText("Retry").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Try again").assertIsDisplayed()
+        compose.onNodeWithText("Retry").assertIsDisplayed()
         compose.onNode(spinner).assertDoesNotExist()
     }
 
@@ -158,9 +160,9 @@ class EventsStateRetryTest {
             )
         }
         compose.runOnIdle { state = EventDetailState.Error(message) }
-        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithText("Retry").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Try again").assertIsDisplayed()
+        compose.onNodeWithText("Retry").assertIsDisplayed()
         compose.onNode(spinner).assertDoesNotExist()
     }
 }

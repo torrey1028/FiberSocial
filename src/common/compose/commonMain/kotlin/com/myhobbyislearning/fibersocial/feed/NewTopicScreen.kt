@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import com.myhobbyislearning.fibersocial.ui.DiscardDraftDialog
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -101,7 +102,7 @@ fun NewTopicScreen(
     }
 
     BackScaffold(
-        title = "New topic",
+        title = UiStrings.NEW_TOPIC,
         onBack = attemptBack,
         backEnabled = !sending,
         actions = {
@@ -179,7 +180,7 @@ fun NewTopicScreen(
                 value = title,
                 // Hard clamp rather than error state: Ravelry rejects longer titles anyway.
                 onValueChange = { title = it.take(NewTopicViewModel.MAX_TITLE_LENGTH) },
-                label = { Text("Title") },
+                label = { Text(UiStrings.TITLE) },
                 singleLine = true,
                 enabled = !sending,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -233,7 +234,7 @@ fun NewTopicScreen(
     if (showDiscardConfirm) {
         DiscardDraftDialog(
             title = "Discard this topic?",
-            message = "What you've written will be lost.",
+            message = UiStrings.DRAFT_WILL_BE_LOST,
             onDiscard = { showDiscardConfirm = false; onBack() },
             onKeepEditing = { showDiscardConfirm = false },
             modifier = Modifier.testTag("TopicDiscardConfirm"),

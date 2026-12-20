@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -78,7 +79,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.ui.AppBackHandler
 import com.myhobbyislearning.fibersocial.ui.GroupBadge
@@ -174,13 +177,13 @@ internal fun GroupDrawer(
     onMessagesSelected: () -> Unit = {},
     // Unread indicators (unread dots): forum ids of groups with unread posts, and whether
     // the user's own posts have unread replies. A dot appears on the matching rows.
-    unreadGroupForumIds: Set<Long> = emptySet(),
+    unreadGroupForumIds: Set<ForumId> = emptySet(),
     myPostsHasUnread: Boolean = false,
     // Whether the message inbox holds anything unread (#372). Unlike the group dots this is
     // a straight server answer — Ravelry has a real per-message read flag — so there is no
     // local last-viewed state behind it.
     messagesHasUnread: Boolean = false,
-    eventCounts: Map<Long, Int>,
+    eventCounts: Map<GroupId, Int>,
     user: RavelryUser?,
     isFeedbackGroupMember: Boolean = false,
     joinState: JoinState = JoinState.Idle,
@@ -192,7 +195,7 @@ internal fun GroupDrawer(
     onReorder: (List<Group>) -> Unit = {},
     onFindGroups: () -> Unit = {},
     onLeaveGroup: (Group) -> Unit = {},
-    leavingGroupId: Long? = null,
+    leavingGroupId: GroupId? = null,
     leaveError: String? = null,
     onAcknowledgeLeaveError: () -> Unit = {},
     isRefreshing: Boolean = false,
@@ -235,13 +238,13 @@ internal fun GroupDrawer(
             confirmButton = {
                 if (!leaving) {
                     TextButton(onClick = { started = true; onLeaveGroup(group) }) {
-                        Text(if (leaveError != null) "Retry" else "Leave")
+                        Text(if (leaveError != null) UiStrings.RETRY else "Leave")
                     }
                 }
             },
             dismissButton = {
                 if (!leaving) {
-                    TextButton(onClick = { pendingLeave = null; onAcknowledgeLeaveError() }) { Text("Cancel") }
+                    TextButton(onClick = { pendingLeave = null; onAcknowledgeLeaveError() }) { Text(UiStrings.CANCEL) }
                 }
             },
         )
@@ -263,20 +266,20 @@ internal fun GroupDrawer(
     val latestOnReorder by rememberUpdatedState(onReorder)
     LaunchedEffect(groups) { localGroups = groups }
     val listState = rememberLazyListState()
-    var draggingId by remember { mutableStateOf<Long?>(null) }
+    var draggingId by remember { mutableStateOf<GroupId?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val haptics = LocalHapticFeedback.current
 
-    fun startDrag(id: Long) {
+    fun startDrag(id: GroupId) {
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         draggingId = id
         dragOffset = 0f
     }
 
-    fun dragBy(id: Long, deltaY: Float) {
+    fun dragBy(id: GroupId, deltaY: Float) {
         dragOffset += deltaY
         val visible = listState.layoutInfo.visibleItemsInfo
-        val current = visible.firstOrNull { it.key == id } ?: return
+        val current = visible.firstOrNull { it.key == id.value } ?: return
         val from = localGroups.indexOfFirst { it.id == id }
         // Drag events can outpace layout: right after a swap the offsets in layoutInfo
         // still describe the pre-swap order, and acting on them re-applies the same
@@ -287,10 +290,10 @@ internal fun GroupDrawer(
         val top = current.offset + dragOffset
         val bottom = top + current.size
         val target = visible.firstOrNull { info ->
-            info.key != id &&
-                localGroups.any { it.id == info.key } &&
+            info.key != id.value &&
+                localGroups.any { it.id.value == info.key } &&
                 (info.offset + info.size / 2f) in top..bottom &&
-                info.index == localGroups.indexOfFirst { it.id == info.key }
+                info.index == localGroups.indexOfFirst { it.id.value == info.key }
         } ?: return
         val to = target.index
         if (from != to) {
@@ -309,7 +312,7 @@ internal fun GroupDrawer(
 
     // Move up/down for screen readers: the same working-copy move the drag makes, then
     // the same upstream commit endDrag makes at drop (which persists the order).
-    fun moveRowBy(id: Long, delta: Int): Boolean {
+    fun moveRowBy(id: GroupId, delta: Int): Boolean {
         val from = localGroups.indexOfFirst { it.id == id }
         val to = from + delta
         if (from < 0 || to !in localGroups.indices) return false
@@ -351,7 +354,7 @@ internal fun GroupDrawer(
             HorizontalDivider(Modifier.testTag("DrawerNavDividerAbovePosts"))
             Spacer(Modifier.height(8.dp))
             NavigationDrawerItem(
-                label = { Text("Posts") },
+                label = { Text(UiStrings.POSTS) },
                 selected = myPostsSelected,
                 onClick = { if (!reorderMode) onMyPostsSelected() },
                 icon = {
@@ -372,7 +375,7 @@ internal fun GroupDrawer(
                 // Direct messages (#369). A peer of "Posts" rather than a group-list entry, so
                 // it gets the same row treatment, including the unread-dot slot.
                 NavigationDrawerItem(
-                    label = { Text("Messages") },
+                    label = { Text(UiStrings.MESSAGES) },
                     selected = messagesSelected,
                     onClick = { if (!reorderMode) onMessagesSelected() },
                     icon = {
@@ -406,7 +409,7 @@ internal fun GroupDrawer(
                     .padding(start = 64.dp, end = 36.dp),
             ) {
                 Text(
-                    text = "Groups",
+                    text = UiStrings.GROUPS,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f).semantics { heading() },
@@ -438,7 +441,7 @@ internal fun GroupDrawer(
                     state = listState,
                     modifier = Modifier.fillMaxSize().testTag("GroupList"),
                 ) {
-                    items(localGroups, key = { it.id }) { group ->
+                    items(localGroups, key = { it.id.value }) { group ->
                         val eventCount = eventCounts[group.id] ?: 0
                         val dragging = draggingId == group.id
                         NavigationDrawerItem(
@@ -564,7 +567,7 @@ internal fun GroupDrawer(
                     // Ravelry's own search page in a real browser.
                     item(key = "find-groups") {
                         NavigationDrawerItem(
-                            label = { Text("Find groups") },
+                            label = { Text(UiStrings.FIND_GROUPS) },
                             selected = false,
                             onClick = onFindGroups,
                             icon = { Icon(Icons.Default.Search, contentDescription = null) },
@@ -602,7 +605,7 @@ private fun FeedbackDrawerAction(
 ) {
     val joining = joinState is JoinState.Joining
     val label = when {
-        isMember -> "Send feedback"
+        isMember -> UiStrings.SEND_FEEDBACK
         joining -> "Joining…"
         else -> "Join feedback group"
     }
@@ -668,7 +671,7 @@ private fun ProfileFooter(user: RavelryUser?, onClick: () -> Unit) {
                 style = MaterialTheme.typography.titleSmall,
             )
             Text(
-                text = "Settings",
+                text = UiStrings.SETTINGS,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

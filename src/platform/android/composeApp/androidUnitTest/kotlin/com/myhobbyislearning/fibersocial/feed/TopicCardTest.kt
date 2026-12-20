@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import org.junit.Rule
 import org.junit.Test
@@ -40,7 +41,7 @@ class TopicCardTest {
         createdAt: Instant? = null,
     ) = FeedItem(
         id = 1L,
-        groupId = 10L,
+        groupId = GroupId(10L),
         groupName = "KAL Hub",
         lastPostAt = lastPostAt,
         author = RavelryUser(username = author),

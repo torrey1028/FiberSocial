@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
 import com.myhobbyislearning.fibersocial.auth.AccountPin
@@ -81,14 +82,14 @@ private class InMemoryBlockedUsersStore(
     override suspend fun unblock(username: String) = Unit
 }
 
-private class InMemorySubscribedGroupsStore(initial: Set<Long> = emptySet()) : SubscribedGroupsStore {
+private class InMemorySubscribedGroupsStore(initial: Set<GroupId> = emptySet()) : SubscribedGroupsStore {
     private val ids = MutableStateFlow(initial)
-    override val subscribedGroupIds: StateFlow<Set<Long>> = ids
+    override val subscribedGroupIds: StateFlow<Set<GroupId>> = ids
     override suspend fun load() = Unit
-    override suspend fun setSubscribed(groupId: Long, subscribed: Boolean) {
+    override suspend fun setSubscribed(groupId: GroupId, subscribed: Boolean) {
         ids.value = if (subscribed) ids.value + groupId else ids.value - groupId
     }
-    override suspend fun retainAll(groupIds: Set<Long>) {
+    override suspend fun retainAll(groupIds: Set<GroupId>) {
         ids.value = ids.value.intersect(groupIds)
     }
 }
@@ -735,19 +736,19 @@ class NotificationSyncRunnerTest {
             syncApiClientWithGroupTopic({ repliedAt }),
             store,
             InMemorySettingsStore(),
-            subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L)),
+            subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L).map(::GroupId).toSet()),
             messagesEnabled = true,
         )
 
         val first = runner.sync(NOW, ZONE)
         assertTrue(first.newGroupPostsNotifications.isEmpty())
-        assertTrue(first.newState.knownGroups.containsKey(1L))
+        assertTrue(first.newState.knownGroups.containsKey(GroupId(1L)))
 
         repliedAt = "2026/07/03 06:00:00 +0000"
         val second = runner.sync(NOW, ZONE)
 
         val notification = second.newGroupPostsNotifications.single()
-        assertEquals(1L, notification.groupId)
+        assertEquals(GroupId(1L), notification.groupId)
         assertEquals("Kirkland Fiber Arts Circle", notification.groupName)
         assertEquals(listOf("Yarn swap"), notification.topicTitles)
     }
@@ -756,7 +757,7 @@ class NotificationSyncRunnerTest {
     fun `a sync after sign out never uses the subscriptions of the previous account`() = runTest {
         val device = TestDevice()
         device.logIn("alice")
-        device.subscribed.setSubscribed(1L, true)
+        device.subscribed.setSubscribed(GroupId(1L), true)
         device.accounts.detachAccount()
         // The token now belongs to yarnie, whose own subscriptions are empty.
         val runner = NotificationSyncRunner(
@@ -784,8 +785,8 @@ class NotificationSyncRunnerTest {
         // (a restored backup, or a sign-out that died before it detached the account).
         val device = TestDevice()
         device.logIn("alice")
-        device.subscribed.setSubscribed(1L, true)
-        device.state.save(NotificationState(knownGroups = mapOf(1L to KnownGroupPosts(1L, 1L))))
+        device.subscribed.setSubscribed(GroupId(1L), true)
+        device.state.save(NotificationState(knownGroups = mapOf(GroupId(1L) to KnownGroupPosts(1L, 1L))))
         val aliceStateBefore = device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:alice:state")
         val aliceSubscribedBefore = device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:alice:subscribed_groups")
         val syncDevice = TestDevice(device.files)
@@ -851,7 +852,7 @@ class NotificationSyncRunnerTest {
     fun `a sync with no account and no known user does nothing`() = runTest {
         val device = TestDevice()
         device.logIn("alice")
-        device.subscribed.setSubscribed(1L, true)
+        device.subscribed.setSubscribed(GroupId(1L), true)
         device.accounts.detachAccount()
         val engine = MockEngine { respondError(HttpStatusCode.InternalServerError) }
         val failing = RavelryApiClient(
@@ -877,7 +878,7 @@ class NotificationSyncRunnerTest {
     fun `a sync of the active account uses its own subscriptions and saves to its own state`() = runTest {
         val device = TestDevice()
         device.logIn("yarnie")
-        device.subscribed.setSubscribed(1L, true)
+        device.subscribed.setSubscribed(GroupId(1L), true)
 
         val plan = NotificationSyncRunner(
             syncApiClientWithGroupTopic({ "2026/07/02 06:00:00 +0000" }),
@@ -888,7 +889,7 @@ class NotificationSyncRunnerTest {
             messagesEnabled = true,
         ).sync(NOW, ZONE)
 
-        assertTrue(plan.newState.knownGroups.containsKey(1L))
+        assertTrue(plan.newState.knownGroups.containsKey(GroupId(1L)))
     }
 
     @Test
@@ -914,7 +915,7 @@ class NotificationSyncRunnerTest {
             syncApiClient(),
             InMemoryStateStore(),
             InMemorySettingsStore(NotificationSettings(groupPostsEnabled = false)),
-            subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L)),
+            subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L).map(::GroupId).toSet()),
             messagesEnabled = true,
         ).sync(NOW, ZONE)
 
@@ -925,7 +926,7 @@ class NotificationSyncRunnerTest {
     fun `re-enabling group posts seeds silently rather than firing the backlog`() = runTest {
         var repliedAt = "2026/07/02 06:00:00 +0000"
         val store = InMemoryStateStore()
-        val subscribed = InMemorySubscribedGroupsStore(setOf(1L))
+        val subscribed = InMemorySubscribedGroupsStore(setOf(1L).map(::GroupId).toSet())
         val enabled = InMemorySettingsStore()
         val disabled = InMemorySettingsStore(NotificationSettings(groupPostsEnabled = false))
 
@@ -947,13 +948,13 @@ class NotificationSyncRunnerTest {
         ).sync(NOW, ZONE)
 
         assertTrue(reenabled.newGroupPostsNotifications.isEmpty())
-        assertTrue(reenabled.newState.knownGroups.containsKey(1L))
+        assertTrue(reenabled.newState.knownGroups.containsKey(GroupId(1L)))
     }
 
     @Test
     fun `a subscription to a group the user has left is dropped`() = runTest {
         // The fixture's membership list holds only group 1, so 77 is a group they left.
-        val subscribed = InMemorySubscribedGroupsStore(setOf(1L, 77L))
+        val subscribed = InMemorySubscribedGroupsStore(setOf(1L, 77L).map(::GroupId).toSet())
         NotificationSyncRunner(
             syncApiClientWithGroupTopic({ "2026/07/02 06:00:00 +0000" }),
             InMemoryStateStore(),
@@ -962,7 +963,7 @@ class NotificationSyncRunnerTest {
             messagesEnabled = true,
         ).sync(NOW, ZONE)
 
-        assertEquals(setOf(1L), subscribed.subscribedGroupIds.value)
+        assertEquals(setOf(GroupId(1L)), subscribed.subscribedGroupIds.value)
     }
 
     @Test
@@ -974,7 +975,7 @@ class NotificationSyncRunnerTest {
             store,
             InMemorySettingsStore(),
             InMemoryMutedTopicsStore(setOf(800L)),
-            InMemorySubscribedGroupsStore(setOf(1L)),
+            InMemorySubscribedGroupsStore(setOf(1L).map(::GroupId).toSet()),
             messagesEnabled = true,
         )
         runner.sync(NOW, ZONE)
@@ -1020,7 +1021,7 @@ class NotificationSyncRunnerTest {
             RavelryApiClient(client, FakeFeedTokenStorage()),
             store,
             InMemorySettingsStore(),
-            subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L)),
+            subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L).map(::GroupId).toSet()),
             messagesEnabled = true,
         ).sync(NOW, ZONE)
 
@@ -1042,7 +1043,7 @@ class NotificationSyncRunnerTest {
             InMemoryStateStore(),
             InMemorySettingsStore(),
             muted,
-            InMemorySubscribedGroupsStore(setOf(1L)),
+            InMemorySubscribedGroupsStore(setOf(1L).map(::GroupId).toSet()),
             messagesEnabled = true,
         ).sync(NOW, ZONE)
 
@@ -1104,7 +1105,7 @@ class NotificationSyncRunnerTest {
     fun `a transient group lookup failure does not delete a live subscription`() = runTest {
         // Group 2's search 429s, so it is missing from the resolved groups exactly as a
         // left group would be. Pruning against that list used to delete the subscription.
-        val subscribed = InMemorySubscribedGroupsStore(setOf(1L, 2L))
+        val subscribed = InMemorySubscribedGroupsStore(setOf(1L, 2L).map(::GroupId).toSet())
         NotificationSyncRunner(
             twoGroupClient(searchFails = { "second" in it }),
             InMemoryStateStore(),
@@ -1113,12 +1114,12 @@ class NotificationSyncRunnerTest {
             messagesEnabled = true,
         ).sync(NOW, ZONE)
 
-        assertEquals(setOf(1L, 2L), subscribed.subscribedGroupIds.value)
+        assertEquals(setOf(GroupId(1L), GroupId(2L)), subscribed.subscribedGroupIds.value)
     }
 
     @Test
     fun `a subscription to a left group is still dropped when every lookup succeeds`() = runTest {
-        val subscribed = InMemorySubscribedGroupsStore(setOf(1L, 2L, 77L))
+        val subscribed = InMemorySubscribedGroupsStore(setOf(1L, 2L, 77L).map(::GroupId).toSet())
         NotificationSyncRunner(
             twoGroupClient(),
             InMemoryStateStore(),
@@ -1127,7 +1128,7 @@ class NotificationSyncRunnerTest {
             messagesEnabled = true,
         ).sync(NOW, ZONE)
 
-        assertEquals(setOf(1L, 2L), subscribed.subscribedGroupIds.value)
+        assertEquals(setOf(GroupId(1L), GroupId(2L)), subscribed.subscribedGroupIds.value)
     }
 
     @Test
@@ -1142,7 +1143,7 @@ class NotificationSyncRunnerTest {
             InMemoryStateStore(),
             InMemorySettingsStore(),
             muted,
-            InMemorySubscribedGroupsStore(setOf(1L)),
+            InMemorySubscribedGroupsStore(setOf(1L).map(::GroupId).toSet()),
             messagesEnabled = true,
         ).sync(NOW, ZONE)
 
@@ -1156,25 +1157,25 @@ class NotificationSyncRunnerTest {
             """{"topics":[{"id":800,"title":"Yarn swap","forum_id":9,"forum_posts_count":12,
                 "replied_at":"$repliedAt"}]}"""
         }
-        val subscribed = InMemorySubscribedGroupsStore(setOf(1L))
+        val subscribed = InMemorySubscribedGroupsStore(setOf(1L).map(::GroupId).toSet())
         val store = InMemoryStateStore()
         val runner = NotificationSyncRunner(
             twoGroupClient(topics = topics), store, InMemorySettingsStore(), subscribedGroupsStore = subscribed,
             messagesEnabled = true,
         )
         runner.sync(NOW, ZONE)
-        assertTrue(1L in store.load()!!.knownGroups)
+        assertTrue(GroupId(1L) in store.load()!!.knownGroups)
 
-        subscribed.setSubscribed(1L, false)
+        subscribed.setSubscribed(GroupId(1L), false)
         val whileOff = runner.sync(NOW, ZONE)
         assertTrue(whileOff.newState.knownGroups.isEmpty())
 
         // Weeks of posts later, the user subscribes again.
         repliedAt = "2026/07/03 06:00:00 +0000"
-        subscribed.setSubscribed(1L, true)
+        subscribed.setSubscribed(GroupId(1L), true)
         val resubscribed = runner.sync(NOW, ZONE)
         assertTrue(resubscribed.newGroupPostsNotifications.isEmpty())
-        assertTrue(1L in resubscribed.newState.knownGroups)
+        assertTrue(GroupId(1L) in resubscribed.newState.knownGroups)
     }
 
     // The real list endpoint omits created_by_user (only /topics/{id}.json carries it), so
@@ -1193,7 +1194,7 @@ class NotificationSyncRunnerTest {
             twoGroupClient(topics = topics, detail = detail, detailRequests = requests),
             InMemoryStateStore(),
             InMemorySettingsStore(),
-            subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L)),
+            subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L).map(::GroupId).toSet()),
             blockedUsersStore = InMemoryBlockedUsersStore(blocked),
             messagesEnabled = true,
         )
@@ -1233,7 +1234,7 @@ class NotificationSyncRunnerTest {
             ),
             InMemoryStateStore(),
             InMemorySettingsStore(),
-            subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L)),
+            subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L).map(::GroupId).toSet()),
             blockedUsersStore = store,
             messagesEnabled = true,
         )

@@ -2,6 +2,7 @@
 
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import com.myhobbyislearning.fibersocial.ui.DiscardDraftDialog
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -372,7 +373,7 @@ fun NewEventScreen(
             title = { Text("Event created") },
             text = { Text(venueWarning) },
             confirmButton = {
-                TextButton(onClick = { onCreated(created.permalink) }) { Text("OK") }
+                TextButton(onClick = { onCreated(created.permalink) }) { Text(UiStrings.OK) }
             },
         )
     }
@@ -457,9 +458,9 @@ private fun DateField(
                         onSelected(date)
                     }
                     showPicker = false
-                }) { Text("OK") }
+                }) { Text(UiStrings.OK) }
             },
-            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showPicker = false }) { Text(UiStrings.CANCEL) } },
         ) { DatePicker(state = pickerState) }
     }
 }
@@ -496,9 +497,9 @@ private fun TimeField(
                 TextButton(onClick = {
                     onSelected(pickerState.hour, pickerState.minute)
                     showPicker = false
-                }) { Text("OK") }
+                }) { Text(UiStrings.OK) }
             },
-            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showPicker = false }) { Text(UiStrings.CANCEL) } },
             text = { TimePicker(state = pickerState) },
         )
     }

@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,7 +73,7 @@ fun GroupSearchScreen(
     onOpenGroup: (Group) -> Unit = {},
 ) {
 
-    BackScaffold(title = "Find groups", onBack = onBack) { padding ->
+    BackScaffold(title = UiStrings.FIND_GROUPS, onBack = onBack) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             OutlinedTextField(
                 value = query,
@@ -96,7 +97,7 @@ fun GroupSearchScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = onDismissJoinError) { Text("Dismiss") }
+                    TextButton(onClick = onDismissJoinError) { Text(UiStrings.DISMISS) }
                 }
             }
             when (val s = state) {
@@ -115,7 +116,7 @@ fun GroupSearchScreen(
                     }
                 } else {
                     LazyColumn(Modifier.fillMaxSize()) {
-                        items(s.groups, key = { it.id }) { group ->
+                        items(s.groups, key = { it.id.value }) { group ->
                             GroupResultRow(
                                 group = group,
                                 isJoining = joiningPermalink == group.permalink,
@@ -135,7 +136,7 @@ fun GroupSearchScreen(
                                         CircularProgressIndicator(Modifier.size(24.dp))
                                     } else {
                                         TextButton(onClick = onLoadMore) {
-                                            Text("Load more")
+                                            Text(UiStrings.LOAD_MORE)
                                         }
                                     }
                                 }
@@ -195,7 +196,7 @@ private fun GroupResultRow(
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Spacer(Modifier.width(4.dp))
-                Text("Joined", style = MaterialTheme.typography.labelLarge)
+                Text(UiStrings.JOINED, style = MaterialTheme.typography.labelLarge)
             }
 
             isJoining -> CircularProgressIndicator(Modifier.size(20.dp))
@@ -203,7 +204,7 @@ private fun GroupResultRow(
             else -> Button(
                 onClick = onJoin,
                 modifier = Modifier.testTag("Join-${group.permalink}"),
-            ) { Text("Join") }
+            ) { Text(UiStrings.JOIN) }
         }
     }
 }

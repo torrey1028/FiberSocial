@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed.routes
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -42,6 +43,7 @@ import com.myhobbyislearning.fibersocial.feed.filterBlockedThreads
 import com.myhobbyislearning.fibersocial.feed.filterUnread
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feedback.SupportGroup
 import com.myhobbyislearning.fibersocial.messages.MessagesScreen
 import com.myhobbyislearning.fibersocial.messages.MessagesState
@@ -95,7 +97,7 @@ internal fun FeedHome(
     val user = loaded?.user
     val blockedUsernames by collectBlockedUsernames(blockedUsersStore)
     val subscribedGroupIds by subscribedGroupsStore?.subscribedGroupIds?.collectAsState()
-        ?: remember { mutableStateOf(emptySet<Long>()) }
+        ?: remember { mutableStateOf(emptySet<GroupId>()) }
     val messagesState by viewModel.messages.state.collectAsState()
     val eventsState by viewModel.events.state.collectAsState()
     val joinState by viewModel.feed.joinState.collectAsState()
@@ -105,7 +107,7 @@ internal fun FeedHome(
 
     // Per-group upcoming-event counts for the drawer badges. Events listed by several
     // groups are attributed to the first group that listed them (see EventsViewModel).
-    val eventCounts: Map<Long, Int> = when (val s = eventsState) {
+    val eventCounts: Map<GroupId, Int> = when (val s = eventsState) {
         is EventsState.Loaded -> s.events.groupingBy { it.group.id }.eachCount()
         else -> emptyMap()
     }
@@ -138,8 +140,8 @@ internal fun FeedHome(
     CloseDrawerOnBack(drawerState)
 
     val title = when {
-        showingMessages -> "Messages"
-        showingMyPosts -> "Posts"
+        showingMessages -> UiStrings.MESSAGES
+        showingMyPosts -> UiStrings.POSTS
         else -> loaded?.selectedGroup?.name ?: "FiberSocial"
     }
     val selectedGroup = loaded?.selectedGroup
@@ -238,7 +240,7 @@ internal fun FeedHome(
                         onClick = onNewMessage,
                         modifier = Modifier.testTag("NewMessageFab"),
                     ) {
-                        Icon(Icons.Default.Edit, contentDescription = "New message")
+                        Icon(Icons.Default.Edit, contentDescription = UiStrings.NEW_MESSAGE)
                     }
                 } else if (loaded != null && groups.isNotEmpty()) {
                     FeedFabs(

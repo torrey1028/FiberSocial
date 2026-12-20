@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.LastDestination
 import com.myhobbyislearning.fibersocial.feed.LastDestinationStore
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.storage.launchDurable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +58,7 @@ class SettingsViewModel(
     }
 
     /** Subscribes to or unsubscribes from the notifications of group [groupId]. */
-    fun setSubscribed(groupId: Long, subscribe: Boolean) {
+    fun setSubscribed(groupId: GroupId, subscribe: Boolean) {
         val store = subscribedGroupsStore ?: return
         scope.launchDurable { store.setSubscribed(groupId, subscribe) }
     }
