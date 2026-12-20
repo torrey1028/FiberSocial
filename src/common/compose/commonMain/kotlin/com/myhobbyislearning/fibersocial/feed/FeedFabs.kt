@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -70,7 +71,7 @@ internal fun FeedFabs(
             Spacer(Modifier.height(16.dp))
         }
         FloatingActionButton(onClick = onNewTopicClick) {
-            Icon(Icons.Default.Edit, contentDescription = "New topic")
+            Icon(Icons.Default.Edit, contentDescription = UiStrings.NEW_TOPIC)
         }
     }
 }

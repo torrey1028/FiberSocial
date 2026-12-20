@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.projects
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,7 +55,7 @@ fun ProjectPhotoPickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {},
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(UiStrings.CANCEL) }
         },
         title = {
             when (state) {

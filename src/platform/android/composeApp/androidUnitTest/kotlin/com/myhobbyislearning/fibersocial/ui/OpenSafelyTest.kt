@@ -56,7 +56,7 @@ class OpenSafelyTest {
         val told = mutableListOf<String>()
         val opener = LinkOpener(ThrowingUriHandler()) { told += it }
         assertFalse(opener.openSafely("https://example.com"))
-        assertEquals(listOf(NO_APP_FOR_LINK_MESSAGE), told)
+        assertEquals(listOf(UiStrings.NO_APP_FOR_LINK_MESSAGE), told)
     }
 
     @Test
@@ -80,7 +80,7 @@ class OpenSafelyTest {
         compose.onNodeWithText("Open on Ravelry").assertIsDisplayed().performClick()
         compose.waitForIdle()
         assertEquals(listOf("https://www.ravelry.com/people/yarnie"), handler.opened)
-        assertEquals(listOf(NO_APP_FOR_LINK_MESSAGE), told)
+        assertEquals(listOf(UiStrings.NO_APP_FOR_LINK_MESSAGE), told)
         compose.onNodeWithText("Open on Ravelry").assertIsDisplayed()
     }
 }

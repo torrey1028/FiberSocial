@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,7 +97,7 @@ fun GroupPreviewScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = onDismissJoinError) { Text("Dismiss") }
+                    TextButton(onClick = onDismissJoinError) { Text(UiStrings.DISMISS) }
                 }
             }
             HorizontalDivider()
@@ -136,7 +137,7 @@ fun GroupPreviewScreen(
                                     if (state.loadingMore) {
                                         CircularProgressIndicator(Modifier.size(24.dp))
                                     } else {
-                                        TextButton(onClick = onLoadMore) { Text("Load more") }
+                                        TextButton(onClick = onLoadMore) { Text(UiStrings.LOAD_MORE) }
                                     }
                                 }
                             }
@@ -182,7 +183,7 @@ private fun JoinBar(
                         tint = MaterialTheme.colorScheme.primary,
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("Joined", style = MaterialTheme.typography.labelLarge)
+                    Text(UiStrings.JOINED, style = MaterialTheme.typography.labelLarge)
                 }
 
                 isJoining -> CircularProgressIndicator(Modifier.size(20.dp))
@@ -190,7 +191,7 @@ private fun JoinBar(
                 else -> Button(
                     onClick = { onJoin(group) },
                     modifier = Modifier.testTag("PreviewJoin"),
-                ) { Text("Join") }
+                ) { Text(UiStrings.JOIN) }
             }
         }
     }

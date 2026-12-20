@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.profile
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -125,7 +126,7 @@ fun UserProfileScreen(
                 modifier = Modifier.padding(padding),
                 secondaryAction = {
                     TextButton(onClick = { uriHandler.openSafely("https://www.ravelry.com/people/$username") }) {
-                        Text("Open on Ravelry")
+                        Text(UiStrings.OPEN_ON_RAVELRY)
                     }
                 },
             )
@@ -250,7 +251,7 @@ private fun ProfileContent(
                     ) {
                         BlockGlyph(modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (isBlocked) "Unblock" else "Block")
+                        Text(if (isBlocked) UiStrings.UNBLOCK else UiStrings.BLOCK)
                     }
                 }
             }
@@ -292,7 +293,7 @@ private fun ProfileContent(
             Spacer(Modifier.height(16.dp))
             HorizontalDivider()
             Spacer(Modifier.height(12.dp))
-            Text("Groups", style = MaterialTheme.typography.titleSmall)
+            Text(UiStrings.GROUPS, style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(8.dp))
             state.groups.forEach { group ->
                 Row(

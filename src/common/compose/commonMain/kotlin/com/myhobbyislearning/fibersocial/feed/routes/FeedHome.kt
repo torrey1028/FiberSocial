@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed.routes
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -138,8 +139,8 @@ internal fun FeedHome(
     CloseDrawerOnBack(drawerState)
 
     val title = when {
-        showingMessages -> "Messages"
-        showingMyPosts -> "Posts"
+        showingMessages -> UiStrings.MESSAGES
+        showingMyPosts -> UiStrings.POSTS
         else -> loaded?.selectedGroup?.name ?: "FiberSocial"
     }
     val selectedGroup = loaded?.selectedGroup
@@ -238,7 +239,7 @@ internal fun FeedHome(
                         onClick = onNewMessage,
                         modifier = Modifier.testTag("NewMessageFab"),
                     ) {
-                        Icon(Icons.Default.Edit, contentDescription = "New message")
+                        Icon(Icons.Default.Edit, contentDescription = UiStrings.NEW_MESSAGE)
                     }
                 } else if (loaded != null && groups.isNotEmpty()) {
                     FeedFabs(

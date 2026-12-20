@@ -59,7 +59,7 @@ fun BackScaffold(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack, enabled = backEnabled) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = UiStrings.BACK)
                     }
                 },
                 actions = actions,

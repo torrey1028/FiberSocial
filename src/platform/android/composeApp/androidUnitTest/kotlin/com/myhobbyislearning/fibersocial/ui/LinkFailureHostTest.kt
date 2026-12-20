@@ -41,12 +41,12 @@ class LinkFailureHostTest {
                 }
             }
         }
-        compose.onNodeWithText(NO_APP_FOR_LINK_MESSAGE).assertDoesNotExist()
+        compose.onNodeWithText(UiStrings.NO_APP_FOR_LINK_MESSAGE).assertDoesNotExist()
         compose.onNodeWithText("Open link").performClick()
         compose.waitUntil(timeoutMillis = 10_000) {
-            compose.onAllNodesWithText(NO_APP_FOR_LINK_MESSAGE).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText(UiStrings.NO_APP_FOR_LINK_MESSAGE).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText(NO_APP_FOR_LINK_MESSAGE).assertIsDisplayed()
+        compose.onNodeWithText(UiStrings.NO_APP_FOR_LINK_MESSAGE).assertIsDisplayed()
     }
 
     @Test
@@ -72,9 +72,9 @@ class LinkFailureHostTest {
         }
         compose.onNodeWithText("Open link").performClick()
         compose.waitUntil(timeoutMillis = 10_000) {
-            compose.onAllNodesWithText(NO_APP_FOR_LINK_MESSAGE).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText(UiStrings.NO_APP_FOR_LINK_MESSAGE).fetchSemanticsNodes().isNotEmpty()
         }
-        val bottom = compose.onNodeWithText(NO_APP_FOR_LINK_MESSAGE).fetchSemanticsNode().boundsInRoot.bottom
+        val bottom = compose.onNodeWithText(UiStrings.NO_APP_FOR_LINK_MESSAGE).fetchSemanticsNode().boundsInRoot.bottom
         val rootHeight = compose.onRoot().fetchSemanticsNode().boundsInRoot.height
         assertTrue(bottom <= rootHeight - barHeightPx, "snackbar bottom $bottom is under the bar (root $rootHeight)")
     }
