@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.auth
 
 import com.myhobbyislearning.fibersocial.feed.LastDestination
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationSettingsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettings
@@ -87,13 +88,13 @@ class SessionResetterTest {
             NotificationState(
                 knownTopics = mapOf(3L to KnownTopicActivity(4, 5L)),
                 scheduledReminders = listOf(reminder),
-                unseededEventGroups = setOf(2L),
+                unseededEventGroups = setOf(2L).map(::GroupId).toSet(),
             ),
         )
         device.muted.save(setOf(5L))
-        device.subscribed.setSubscribed(7L, true)
-        device.groupOrder.save(listOf(2L, 1L))
-        device.lastViewed.save(mapOf(1L to 3L))
+        device.subscribed.setSubscribed(GroupId(7L), true)
+        device.groupOrder.save(listOf(2L, 1L).map(::GroupId))
+        device.lastViewed.save(mapOf(1L to 3L).mapKeys { GroupId(it.key) })
         device.lastDestination.save(LastDestination.MyPosts)
         device.throttle.recordSuccess()
         device.blocked.block("someone")
@@ -119,10 +120,10 @@ class SessionResetterTest {
         assertEquals(emptySet(), f.device.blocked.blockedUsernames.value)
         // ... and she gets all of them back.
         f.device.logIn("alice")
-        assertEquals(listOf(2L, 1L), f.device.groupOrder.load())
+        assertEquals(listOf(GroupId(2L), GroupId(1L)), f.device.groupOrder.load())
         assertEquals(setOf(5L), f.device.muted.load())
-        assertEquals(setOf(7L), f.device.subscribed.subscribedGroupIds.value)
-        assertEquals(mapOf(1L to 3L), f.device.lastViewed.load())
+        assertEquals(setOf(GroupId(7L)), f.device.subscribed.subscribedGroupIds.value)
+        assertEquals(mapOf(GroupId(1L) to 3L), f.device.lastViewed.load())
         assertEquals(LastDestination.MyPosts, f.device.lastDestination.load())
         assertEquals(setOf("someone"), f.device.blocked.blockedUsernames.value)
         assertEquals(false, f.device.throttle.isDue())
@@ -131,7 +132,7 @@ class SessionResetterTest {
         val state = f.device.state.load()
         assertEquals(setOf(3L), state?.knownTopics?.keys)
         assertEquals(emptyList(), state?.scheduledReminders)
-        assertEquals(setOf(2L), state?.unseededEventGroups)
+        assertEquals(setOf(GroupId(2L)), state?.unseededEventGroups)
         assertEquals(listOf(reminder), f.platform.cancelledReminders)
     }
 
@@ -139,7 +140,7 @@ class SessionResetterTest {
     fun `sign out and erase deletes the settings of the account and no one else's`() = runTest {
         val f = Fixture()
         f.device.logIn("bob")
-        f.device.groupOrder.save(listOf(9L))
+        f.device.groupOrder.save(listOf(9L).map(::GroupId))
         f.device.blocked.block("bobsblock")
         f.device.accounts.detachAccount()
         f.device.blocked.detachAccount()
@@ -161,7 +162,7 @@ class SessionResetterTest {
         f.device.accounts.detachAccount()
         f.device.blocked.detachAccount()
         f.device.logIn("bob")
-        assertEquals(listOf(9L), f.device.groupOrder.load())
+        assertEquals(listOf(GroupId(9L)), f.device.groupOrder.load())
         assertEquals(setOf("bobsblock"), f.device.blocked.blockedUsernames.value)
     }
 
@@ -220,7 +221,7 @@ class SessionResetterTest {
         assertEquals(2, f.viewModel.resets)
         assertNull(f.tokenStorage.load())
         f.device.logIn("alice")
-        assertEquals(listOf(2L, 1L), f.device.groupOrder.load())
+        assertEquals(listOf(GroupId(2L), GroupId(1L)), f.device.groupOrder.load())
     }
 
     private fun Fixture.resetterWith(
@@ -295,7 +296,7 @@ class SessionResetterTest {
         f.device.logIn("bob")
         assertNull(f.device.groupOrder.load())
         f.device.logIn("alice")
-        assertEquals(listOf(2L, 1L), f.device.groupOrder.load())
+        assertEquals(listOf(GroupId(2L), GroupId(1L)), f.device.groupOrder.load())
     }
 
     @Test

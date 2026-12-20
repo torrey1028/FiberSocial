@@ -1,12 +1,14 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class GroupOrderTest {
 
-    private fun group(id: Long) = Group(id = id, name = "G$id", permalink = "g$id", forumId = id * 10)
+    private fun group(id: Long) = Group(id = GroupId(id), name = "G$id", permalink = "g$id", forumId = ForumId(id * 10))
 
     @Test
     fun `no stored order keeps the fetched order`() {
@@ -18,8 +20,8 @@ class GroupOrderTest {
     fun `groups follow the stored order`() {
         val groups = listOf(group(1), group(2), group(3))
         assertEquals(
-            listOf(2L, 3L, 1L),
-            reconcileGroupOrder(groups, storedOrder = listOf(2L, 3L, 1L)).map { it.id },
+            listOf(GroupId(2L), GroupId(3L), GroupId(1L)),
+            reconcileGroupOrder(groups, storedOrder = listOf(2L, 3L, 1L).map(::GroupId)).map { it.id },
         )
     }
 
@@ -27,8 +29,8 @@ class GroupOrderTest {
     fun `newly joined groups append at the bottom in fetched order`() {
         val groups = listOf(group(4), group(1), group(5))
         assertEquals(
-            listOf(1L, 4L, 5L),
-            reconcileGroupOrder(groups, storedOrder = listOf(1L)).map { it.id },
+            listOf(GroupId(1L), GroupId(4L), GroupId(5L)),
+            reconcileGroupOrder(groups, storedOrder = listOf(1L).map(::GroupId)).map { it.id },
         )
     }
 
@@ -36,8 +38,8 @@ class GroupOrderTest {
     fun `stored ids for departed groups drop out`() {
         val groups = listOf(group(1), group(2))
         assertEquals(
-            listOf(2L, 1L),
-            reconcileGroupOrder(groups, storedOrder = listOf(99L, 2L, 1L)).map { it.id },
+            listOf(GroupId(2L), GroupId(1L)),
+            reconcileGroupOrder(groups, storedOrder = listOf(99L, 2L, 1L).map(::GroupId)).map { it.id },
         )
     }
 
@@ -46,14 +48,14 @@ class GroupOrderTest {
         // Stored: [3, 99, 1]; group 99 was left, group 2 was joined.
         val groups = listOf(group(1), group(2), group(3))
         assertEquals(
-            listOf(3L, 1L, 2L),
-            reconcileGroupOrder(groups, storedOrder = listOf(3L, 99L, 1L)).map { it.id },
+            listOf(GroupId(3L), GroupId(1L), GroupId(2L)),
+            reconcileGroupOrder(groups, storedOrder = listOf(3L, 99L, 1L).map(::GroupId)).map { it.id },
         )
     }
 
     @Test
     fun `empty group list reconciles to empty`() {
-        assertEquals(emptyList(), reconcileGroupOrder(emptyList(), storedOrder = listOf(1L, 2L)))
+        assertEquals(emptyList(), reconcileGroupOrder(emptyList(), storedOrder = listOf(1L, 2L).map(::GroupId)))
     }
 
     @Test
@@ -62,8 +64,8 @@ class GroupOrderTest {
         // duplicate id. It must not make the group appear twice.
         val groups = listOf(group(1), group(2))
         assertEquals(
-            listOf(1L, 2L),
-            reconcileGroupOrder(groups, storedOrder = listOf(1L, 1L, 2L)).map { it.id },
+            listOf(GroupId(1L), GroupId(2L)),
+            reconcileGroupOrder(groups, storedOrder = listOf(1L, 1L, 2L).map(::GroupId)).map { it.id },
         )
     }
 }

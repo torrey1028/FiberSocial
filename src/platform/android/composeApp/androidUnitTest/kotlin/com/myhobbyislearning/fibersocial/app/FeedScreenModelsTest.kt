@@ -11,6 +11,8 @@ import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.feed.FeedRepository
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.GroupPreviewState
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.navTestApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
@@ -26,6 +28,12 @@ import io.ktor.client.engine.mock.respondOk
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -35,7 +43,7 @@ import kotlinx.coroutines.withTimeout
  * The shared session wiring of [FeedScreenModels]. A view model that is left out of the one
  * list would keep the data of the old account, or end its session without the app noticing.
  */
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class FeedScreenModelsTest {
 
     private class MemoryStore : KeyValueStore {
@@ -68,7 +76,7 @@ class FeedScreenModelsTest {
     }
 
     private fun models(
-        scope: kotlinx.coroutines.CoroutineScope,
+        scope: CoroutineScope,
         tokens: MemoryTokens = MemoryTokens(),
         stores: MutableMap<String, KeyValueStore> = mutableMapOf(),
         platform: SessionPlatform = NoopPlatform,
@@ -131,11 +139,11 @@ class FeedScreenModelsTest {
     fun `sign out resets the view models and clears the token`() = runTest(UnconfinedTestDispatcher()) {
         val tokens = MemoryTokens()
         val models = models(backgroundScope, tokens)
-        models.groupPreview.open(Group(id = 1L, name = "Lace Knitters", permalink = "lace-knitters", forumId = 11L))
+        models.groupPreview.open(Group(id = GroupId(1L), name = "Lace Knitters", permalink = "lace-knitters", forumId = ForumId(11L)))
         models.userProfile.open("friend")
 
         // The reset asks Ravelry who is signed in (no account is selected), so it finishes later.
-        val finished = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val finished = CompletableDeferred<Unit>()
         models.sessionEnd.end { finished.complete(Unit) }
         finished.await()
 
@@ -152,21 +160,24 @@ class FeedScreenModelsTest {
             val platform = RecordingPlatform()
             // A real dispatcher: the 5 s limit of the account lookup runs on virtual time in a
             // test scope, and the mock network answers on another thread.
-            val realScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default + kotlinx.coroutines.SupervisorJob())
-            val models = models(realScope, stores = files, platform = platform)
-            // The state of the app before the settings were kept for each account: plain keys.
-            val plain = files.getOrPut(StoreNames.NOTIFICATION_STATE) { MemoryStore() }
-            KeyValueNotificationStateStore(plain).save(NotificationState(scheduledReminders = listOf(reminder)))
-            assertEquals(null, models.stores.accountSettings.active())
+            val realScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+            try {
+                val models = models(realScope, stores = files, platform = platform)
+                // The state of the app before the settings were kept for each account: plain keys.
+                val plain = files.getOrPut(StoreNames.NOTIFICATION_STATE) { MemoryStore() }
+                KeyValueNotificationStateStore(plain).save(NotificationState(scheduledReminders = listOf(reminder)))
+                assertEquals(null, models.stores.accountSettings.active())
 
-            val finished = kotlinx.coroutines.CompletableDeferred<Unit>()
-            models.sessionEnd.end { finished.complete(Unit) }
-            finished.await()
-            realScope.coroutineContext[kotlinx.coroutines.Job]!!.cancel()
+                val finished = CompletableDeferred<Unit>()
+                models.sessionEnd.end { finished.complete(Unit) }
+                finished.await()
+            } finally {
+                realScope.cancel()
+            }
 
             // The test API answers /current_user with id 42, so the legacy keys moved to "42".
             assertEquals(listOf(reminder), platform.cancelled)
-            assertEquals(null, plain.getString("state"))
+            assertEquals(null, files.getValue(StoreNames.NOTIFICATION_STATE).getString("state"))
             val accounts = AccountSettings { name -> files.getOrPut(name) { MemoryStore() } }
             accounts.select("42")
             assertTrue(KeyValueNotificationStateStore(accounts.keyed(StoreNames.NOTIFICATION_STATE)).load() != null)

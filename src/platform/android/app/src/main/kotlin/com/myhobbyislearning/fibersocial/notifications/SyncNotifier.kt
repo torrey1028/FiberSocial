@@ -12,6 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.myhobbyislearning.fibersocial.MainActivity
 import com.myhobbyislearning.fibersocial.R
 import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 
 /** Intent extra carrying an event permalink; MainActivity deep-links to its detail. */
 const val EXTRA_EVENT_PERMALINK = NotificationPayloadKeys.EVENT_PERMALINK
@@ -325,7 +326,7 @@ class SyncNotifier(private val context: Context) {
         }
     }
 
-    private fun groupTag(groupId: Long): String = "group-$groupId"
+    private fun groupTag(groupId: GroupId): String = "group-$groupId"
 
     private fun messageTag(threadRootId: Long): String = "message-$threadRootId"
 
@@ -349,8 +350,8 @@ class SyncNotifier(private val context: Context) {
         )
     }
 
-    private fun groupTapIntent(requestCode: Int, groupId: Long) =
-        tapIntent(requestCode, "fibersocial://group/$groupId") { putExtra(EXTRA_GROUP_ID, groupId) }
+    private fun groupTapIntent(requestCode: Int, groupId: GroupId) =
+        tapIntent(requestCode, "fibersocial://group/$groupId") { putExtra(EXTRA_GROUP_ID, groupId.value) }
 
     // Shared URIs below are fine: the only caller of each is its group summary, and there
     // is exactly one of those. Distinct from each other so the summaries' PendingIntents
@@ -370,10 +371,10 @@ class SyncNotifier(private val context: Context) {
     private fun topicTapIntent(requestCode: Int, topicId: Long) =
         tapIntent(requestCode, "fibersocial://topic/$topicId") { putExtra(EXTRA_TOPIC_ID, topicId) }
 
-    private fun eventTapIntent(requestCode: Int, eventPermalink: String, eventGroupId: Long?) =
+    private fun eventTapIntent(requestCode: Int, eventPermalink: String, eventGroupId: GroupId?) =
         tapIntent(requestCode, "fibersocial://event/$eventPermalink") {
             putExtra(EXTRA_EVENT_PERMALINK, eventPermalink)
-            eventGroupId?.let { putExtra(EXTRA_EVENT_GROUP_ID, it) }
+            eventGroupId?.let { putExtra(EXTRA_EVENT_GROUP_ID, it.value) }
         }
 
     private fun post(
@@ -382,7 +383,7 @@ class SyncNotifier(private val context: Context) {
         title: String,
         text: String,
         eventPermalink: String,
-        eventGroupId: Long?,
+        eventGroupId: GroupId?,
     ) {
         if (!canNotify()) {
             AppLog.d("SyncNotifier skipping \"$title\" — notifications not permitted")

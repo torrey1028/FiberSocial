@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import kotlin.test.Test
 import kotlin.test.assertFalse
@@ -29,7 +30,7 @@ class ShouldRestoreMessagesTest {
     fun `only the Messages destination restores at the screen level`() {
         // Group and My Posts restore inside FeedViewModel.load(); null covers both
         // nothing-persisted and corrupt data (the store loads those as null).
-        assertFalse(shouldRestoreMessages(LastDestination.Group(10L), deepLink = null, messagesEnabled = true))
+        assertFalse(shouldRestoreMessages(LastDestination.Group(GroupId(10L)), deepLink = null, messagesEnabled = true))
         assertFalse(shouldRestoreMessages(LastDestination.MyPosts, deepLink = null, messagesEnabled = true))
         assertFalse(shouldRestoreMessages(destination = null, deepLink = null, messagesEnabled = true))
     }

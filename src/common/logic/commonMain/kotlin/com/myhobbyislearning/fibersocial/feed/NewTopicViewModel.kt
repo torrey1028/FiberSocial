@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.feed
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -64,7 +65,7 @@ class NewTopicViewModel(
      * clamped to [MAX_TITLE_LENGTH] (Ravelry's limit) as a backstop; the UI enforces it
      * while typing. On failure the state carries the error and the composer keeps its fields.
      */
-    fun create(forumId: Long, title: String, body: String, summary: String? = null) {
+    fun create(forumId: ForumId, title: String, body: String, summary: String? = null) {
         val trimmedTitle = title.trim().take(MAX_TITLE_LENGTH)
         val trimmedBody = body.trim()
         val trimmedSummary = summary?.trim()?.takeIf { it.isNotEmpty() }

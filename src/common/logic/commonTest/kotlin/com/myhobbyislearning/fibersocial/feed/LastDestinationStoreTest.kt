@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,8 +13,8 @@ class LastDestinationStoreTest {
     fun `round-trips each destination variant`() = runTest {
         val store = KeyValueLastDestinationStore(FakeKeyValueStore())
 
-        store.save(LastDestination.Group(42L))
-        assertEquals(LastDestination.Group(42L), store.load())
+        store.save(LastDestination.Group(GroupId(42L)))
+        assertEquals(LastDestination.Group(GroupId(42L)), store.load())
 
         store.save(LastDestination.MyPosts)
         assertEquals(LastDestination.MyPosts, store.load())

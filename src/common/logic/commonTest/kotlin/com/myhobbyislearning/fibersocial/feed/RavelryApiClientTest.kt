@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import kotlin.time.Instant
 import com.myhobbyislearning.fibersocial.net.redactedPath
 import com.myhobbyislearning.fibersocial.testing.requestMap
@@ -134,7 +136,7 @@ class RavelryApiClientTest {
         val groups = client.getUserGroups("yarnie")
         assertEquals(1, groups.size)
         assertEquals("KAL Hub", groups[0].name)
-        assertEquals(42L, groups[0].forumId)
+        assertEquals(ForumId(42L), groups[0].forumId)
     }
 
     @Test
@@ -240,7 +242,7 @@ class RavelryApiClientTest {
         val groups = client.getUserGroups("yarnie")
 
         assertEquals(1, groups.size)
-        assertEquals(77L, groups[0].forumId)
+        assertEquals(ForumId(77L), groups[0].forumId)
         assertEquals(listOf("example fiber circle 2", "example fiber circle"), queriesSeen)
     }
 
@@ -329,7 +331,7 @@ class RavelryApiClientTest {
     @Test
     fun `getGroupTopics returns topics list`() = runTest {
         val client = routingApiClient { topicsJson(100L, 101L) }
-        val page = client.getGroupTopics(42L)
+        val page = client.getGroupTopics(ForumId(42L))
         assertEquals(2, page.topics.size)
         assertEquals(100L, page.topics[0].id)
         assertEquals(101L, page.topics[1].id)
@@ -338,13 +340,13 @@ class RavelryApiClientTest {
     @Test
     fun `getGroupTopics defaults to empty when the response omits the topics field`() = runTest {
         val client = routingApiClient { "{}" }
-        assertEquals(emptyList(), client.getGroupTopics(42L).topics)
+        assertEquals(emptyList(), client.getGroupTopics(ForumId(42L)).topics)
     }
 
     @Test
     fun `getGroupTopics tolerates a partial paginator object`() = runTest {
         val client = routingApiClient { """{"topics":[{"id":100,"title":"Topic 100"}],"paginator":{"page":2}}""" }
-        val page = client.getGroupTopics(42L)
+        val page = client.getGroupTopics(ForumId(42L))
         assertEquals(1, page.topics.size)
         assertEquals(100L, page.topics[0].id)
     }
@@ -352,7 +354,7 @@ class RavelryApiClientTest {
     @Test
     fun `getGroupTopics returns empty list when forum has no topics`() = runTest {
         val client = routingApiClient { """{"topics":[]}""" }
-        assertEquals(emptyList(), client.getGroupTopics(42L).topics)
+        assertEquals(emptyList(), client.getGroupTopics(ForumId(42L)).topics)
     }
 
     @Test
@@ -360,7 +362,7 @@ class RavelryApiClientTest {
         val client = routingApiClient {
             """{"topics":[{"id":100,"title":"Topic 100"}],"paginator":{"page":1,"page_count":3,"results":60}}"""
         }
-        val page = client.getGroupTopics(42L)
+        val page = client.getGroupTopics(ForumId(42L))
         assertTrue(page.hasMore)
         assertEquals(1, page.page)
     }
@@ -370,7 +372,7 @@ class RavelryApiClientTest {
         val client = routingApiClient {
             """{"topics":[{"id":100,"title":"Topic 100"}],"paginator":{"page":3,"page_count":3,"results":60}}"""
         }
-        val page = client.getGroupTopics(42L)
+        val page = client.getGroupTopics(ForumId(42L))
         assertFalse(page.hasMore)
         assertEquals(3, page.page)
     }
@@ -378,14 +380,14 @@ class RavelryApiClientTest {
     @Test
     fun `getGroupTopics reports hasMore false when the paginator is absent`() = runTest {
         val client = routingApiClient { topicsJson(100L) }
-        assertFalse(client.getGroupTopics(42L).hasMore)
+        assertFalse(client.getGroupTopics(ForumId(42L)).hasMore)
     }
 
     @Test
     fun `getGroupTopics sends the requested page and page size`() = runTest {
         var capturedUrl: io.ktor.http.Url? = null
         val client = routingApiClientCapturing(onRequest = { capturedUrl = it }) { topicsJson(100L) }
-        client.getGroupTopics(42L, page = 2, pageSize = 50)
+        client.getGroupTopics(ForumId(42L), page = 2, pageSize = 50)
         assertEquals("2", capturedUrl?.parameters?.get("page"))
         assertEquals("50", capturedUrl?.parameters?.get("page_size"))
     }
@@ -416,7 +418,7 @@ class RavelryApiClientTest {
             ],"paginator":{"page":1,"page_count":2,"results":30}}"""
         }
         val page = client.getMyTopics()
-        assertEquals(listOf(42L, 77L), page.topics.map { it.forumId })
+        assertEquals(listOf(ForumId(42L), ForumId(77L)), page.topics.map { it.forumId })
         assertTrue(page.hasMore)
     }
 
@@ -1560,7 +1562,7 @@ class RavelryApiClientTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val topic = RavelryApiClient(httpClient, FakeFeedTokenStorage())
-            .createTopic(123L, "Show us your WIPs", "Post a photo of what's on your needles!")
+            .createTopic(ForumId(123L), "Show us your WIPs", "Post a photo of what's on your needles!")
         assertEquals("/topics/create.json", capturedPath)
         assertEquals("POST", capturedMethod)
         assertEquals("123", capturedForm!!["forum_id"])
@@ -1588,7 +1590,7 @@ class RavelryApiClientTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         RavelryApiClient(httpClient, FakeFeedTokenStorage())
-            .createTopic(123L, "Show us your WIPs", "Photos please!", "A weekly photo thread")
+            .createTopic(ForumId(123L), "Show us your WIPs", "Photos please!", "A weekly photo thread")
         assertEquals("A weekly photo thread", capturedForm!!["summary"])
     }
 
@@ -1607,7 +1609,7 @@ class RavelryApiClientTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         RavelryApiClient(httpClient, FakeFeedTokenStorage())
-            .createTopic(123L, "Show us your WIPs", "Photos please!", "   ")
+            .createTopic(ForumId(123L), "Show us your WIPs", "Photos please!", "   ")
         assertEquals(null, capturedForm!!["summary"])
     }
 
@@ -1618,14 +1620,14 @@ class RavelryApiClientTest {
         val client = routingApiClient { path ->
             if (path.contains("/topics/create.json")) "<html>down for maintenance</html>" else postsJson(1L)
         }
-        val failure = runCatching { client.createTopic(123L, "title", "body") }.exceptionOrNull()
+        val failure = runCatching { client.createTopic(ForumId(123L), "title", "body") }.exceptionOrNull()
         assertTrue(failure!!.message!!.contains("the topic may have been created"))
     }
 
     @Test
     fun `createTopic raises a cautious error when valid JSON is missing the topic field`() = runTest {
         val client = routingApiClient { path -> if (path.contains("/topics/create.json")) "{}" else postsJson(1L) }
-        val failure = runCatching { client.createTopic(123L, "title", "body") }.exceptionOrNull()
+        val failure = runCatching { client.createTopic(ForumId(123L), "title", "body") }.exceptionOrNull()
         assertTrue(failure!!.message!!.contains("the topic may have been created"))
     }
 
@@ -2959,7 +2961,7 @@ class RavelryApiClientTest {
         val permalink = htmlApiClient(engine).createEvent(
             NEW_EVENT_FORM,
             NewEventInput(
-                groupId = 50697L,
+                groupId = GroupId(50697L),
                 name = "Online Test",
                 online = true,
                 categoryId = 16L,
@@ -3278,7 +3280,7 @@ class RavelryApiClientTest {
     @Test
     fun `getNewEventForm fails loudly when the page lacks the form`() = runTest {
         val client = routingApiClient { "<html><body>not the form</body></html>" }
-        assertFailsWith<IllegalStateException> { client.getNewEventForm(1L) }
+        assertFailsWith<IllegalStateException> { client.getNewEventForm(GroupId(1L)) }
     }
 
     @Test
@@ -3292,7 +3294,7 @@ class RavelryApiClientTest {
             </form>
             """
         }
-        val form = client.getNewEventForm(1L)
+        val form = client.getNewEventForm(GroupId(1L))
         assertEquals("TOK", form.authenticityToken)
         assertEquals("42", form.creationId)
         assertEquals(listOf(229L), form.countries.map { it.id })
@@ -4101,7 +4103,7 @@ private val NEW_EVENT_FORM = NewEventForm(
 )
 
 private fun inPersonEventInput() = NewEventInput(
-    groupId = 50697L,
+    groupId = GroupId(50697L),
     name = "Another Test event!",
     online = false,
     categoryId = 16L,

@@ -2,7 +2,9 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.events.EventSummary
 import com.myhobbyislearning.fibersocial.events.GroupEvent
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -19,7 +21,7 @@ private val ZONE = TimeZone.of("America/Los_Angeles")
 private val NOW = Instant.parse("2026-07-03T12:00:00Z")
 
 private fun group(name: String) =
-    Group(id = name.hashCode().toLong(), name = name, permalink = name, forumId = 1L)
+    Group(id = GroupId(name.hashCode().toLong()), name = name, permalink = name, forumId = ForumId(1L))
 
 private fun upcoming(slug: String, groupName: String = "Springfield") = GroupEvent(
     group = group(groupName),

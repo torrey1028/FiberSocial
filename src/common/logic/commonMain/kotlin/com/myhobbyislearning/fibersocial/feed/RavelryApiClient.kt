@@ -5,6 +5,8 @@ import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
 import com.myhobbyislearning.fibersocial.net.resolveFormAction
@@ -308,7 +310,7 @@ class RavelryApiClient(
      * @throws IllegalStateException on any other non-2xx response, or when the page
      *   loaded but didn't contain the expected form.
      */
-    suspend fun getNewEventForm(groupId: Long): NewEventForm = events.getNewEventForm(groupId)
+    suspend fun getNewEventForm(groupId: GroupId): NewEventForm = events.getNewEventForm(groupId)
 
     /**
      * Creates a new event, moderator-only. There is no events API, so this replays the
@@ -439,7 +441,7 @@ class RavelryApiClient(
      *   whether any further pages remain.
      */
     suspend fun getGroupTopics(
-        forumId: Long,
+        forumId: ForumId,
         page: Int = 1,
         pageSize: Int = DEFAULT_FEED_PAGE_SIZE,
     ): TopicsPage =
@@ -530,7 +532,7 @@ class RavelryApiClient(
      *   Omitted from the request when null or blank.
      * @return The newly created topic as returned by Ravelry.
      */
-    suspend fun createTopic(forumId: Long, title: String, body: String, summary: String? = null): Topic =
+    suspend fun createTopic(forumId: ForumId, title: String, body: String, summary: String? = null): Topic =
         forum.createTopic(forumId, title, body, summary)
 
     /**

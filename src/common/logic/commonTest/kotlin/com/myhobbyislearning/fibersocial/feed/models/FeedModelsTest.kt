@@ -19,10 +19,10 @@ class GroupTest {
                "badge_url":"https://example.com/badge.png",
                "short_description":"Knit-alongs and fun"}"""
         )
-        assertEquals(1L, g.id)
+        assertEquals(GroupId(1L), g.id)
         assertEquals("KAL Hub", g.name)
         assertEquals("kal-hub", g.permalink)
-        assertEquals(42L, g.forumId)
+        assertEquals(ForumId(42L), g.forumId)
         assertEquals("https://example.com/badge.png", g.badgeUrl)
         assertEquals("Knit-alongs and fun", g.shortDescription)
     }
@@ -42,12 +42,12 @@ class GroupTest {
             """{"id":3,"name":"Lace Guild","permalink":"lace","forum_id":99,
                "unexpected_field":"ignored"}"""
         )
-        assertEquals(3L, g.id)
+        assertEquals(GroupId(3L), g.id)
     }
 
     @Test
     fun `direct construction with only some optional fields set`() {
-        val g = Group(id = 4L, name = "Fiber Circle", permalink = "fiber-circle", forumId = 5L, badgeUrl = "https://example.com/b.png")
+        val g = Group(id = GroupId(4L), name = "Fiber Circle", permalink = "fiber-circle", forumId = ForumId(5L), badgeUrl = "https://example.com/b.png")
         assertEquals("https://example.com/b.png", g.badgeUrl)
         assertNull(g.shortDescription)
     }
@@ -75,7 +75,7 @@ class TopicTest {
     @Test
     fun `value semantics hold across copy and equals and toString`() {
         val t = Topic(
-            id = 100L, title = "My New Sweater", forumId = 42L, postsCount = 5,
+            id = 100L, title = "My New Sweater", forumId = ForumId(42L), postsCount = 5,
             imagesCount = 3, repliedAt = Instant.parse("2024-01-15T10:00:00Z"),
             createdAt = Instant.parse("2024-01-10T08:00:00Z"), sticky = true, archived = false,
             createdByUser = RavelryUser(username = "yarnie"),
@@ -104,7 +104,7 @@ class TopicTest {
         )
         assertEquals(100L, t.id)
         assertEquals("My New Sweater", t.title)
-        assertEquals(42L, t.forumId)
+        assertEquals(ForumId(42L), t.forumId)
         assertEquals(5, t.postsCount)
         assertEquals(3, t.imagesCount)
         assertEquals(Instant.parse("2024-01-15T10:00:00Z"), t.repliedAt)
@@ -120,7 +120,7 @@ class TopicTest {
         val t = json.decodeFromString<Topic>("""{"id":200,"title":"Quick question"}""")
         assertEquals(200L, t.id)
         assertEquals("Quick question", t.title)
-        assertEquals(0L, t.forumId)
+        assertEquals(ForumId(0L), t.forumId)
         assertEquals(0, t.postsCount)
         assertEquals(0, t.imagesCount)
         assertNull(t.repliedAt)
@@ -146,7 +146,7 @@ class TopicTest {
         // Unlike the JSON-deserialization tests above, this constructs a Topic straight
         // from Kotlin, omitting every optional param.
         val t = Topic(id = 300L, title = "Direct construction")
-        assertEquals(0L, t.forumId)
+        assertEquals(ForumId(0L), t.forumId)
         assertEquals(0, t.postsCount)
         assertEquals(0, t.imagesCount)
         assertNull(t.repliedAt)
@@ -160,7 +160,7 @@ class TopicTest {
     @Test
     fun `direct construction with only some optional params set`() {
         val t = Topic(id = 301L, title = "Partial construction", sticky = true, summary = "Pinned")
-        assertEquals(0L, t.forumId)
+        assertEquals(ForumId(0L), t.forumId)
         assertEquals(true, t.sticky)
         assertEquals("Pinned", t.summary)
         assertNull(t.repliedAt)
@@ -178,7 +178,7 @@ class FeedItemTest {
         bodySummary: String = "Can I sub DK for worsted? I have this beautiful skein...",
         bodySummaryHtml: String = "",
     ) = FeedItem(
-        id = 3L, groupId = 10L, groupName = "KAL Hub", lastPostAt = Instant.parse("2024-01-13T00:00:00Z"),
+        id = 3L, groupId = GroupId(10L), groupName = "KAL Hub", lastPostAt = Instant.parse("2024-01-13T00:00:00Z"),
         author = author, title = "Yarn substitution help?",
         bodySummary = bodySummary,
         bodySummaryHtml = bodySummaryHtml,

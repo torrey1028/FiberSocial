@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.moderation.reportPostEmailUri
@@ -17,7 +18,7 @@ import kotlin.test.assertTrue
 class ReportPostEmailUriTest {
 
     private val topic = FeedItem(
-        id = 10L, groupId = 1L, groupName = "Fiber Fans", lastPostAt = null,
+        id = 10L, groupId = GroupId(1L), groupName = "Fiber Fans", lastPostAt = null,
         author = RavelryUser(username = "starter"), title = "Anyone else finish the sock?",
         bodySummary = "", postCount = 3,
     )

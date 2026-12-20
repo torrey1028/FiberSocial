@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.notifications
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,7 +66,7 @@ class SyncNotifierTest {
                 eventPermalink = "cozy-meetup",
                 eventTitle = "Cozy Meetup",
                 groupName = "Example Fiber Circle",
-                groupId = 4242L,
+                groupId = GroupId(4242L),
                 whenText = "July 10, 2026 @ 5:30 PM",
             ),
         )
@@ -91,7 +92,7 @@ class SyncNotifierTest {
                 eventPermalink = "cozy-meetup",
                 eventTitle = "Cozy Meetup",
                 groupName = "Example Fiber Circle",
-                groupId = 4242L,
+                groupId = GroupId(4242L),
                 whenText = "July 10, 2026 @ 5:30 PM",
             ),
         )
@@ -113,7 +114,7 @@ class SyncNotifierTest {
             .first { it.hashCode() and SyncNotifier.NEW_EVENT_ID_MASK != 0 }
         notifier.showReminder(trickyPermalink, "T", ReminderKind.SOON)
         notifier.showNewEvent(
-            NewEventNotification("plain-event", "T", "Group", 1L, "July 10"),
+            NewEventNotification("plain-event", "T", "Group", GroupId(1L), "July 10"),
         )
 
         val ids = manager.activeNotifications.map { it.id }
@@ -335,7 +336,7 @@ class SyncNotifierTest {
             .map { "event-$it" }
             .first { it.hashCode() and SyncNotifier.NEW_EVENT_ID_MASK != 0 }
         notifier.showReminder(trickyPermalink, "T", ReminderKind.SOON)
-        notifier.showNewEvent(NewEventNotification("plain-event", "T", "Group", 1L, "July 10"))
+        notifier.showNewEvent(NewEventNotification("plain-event", "T", "Group", GroupId(1L), "July 10"))
         notifier.showNewMessages(listOf(newMessage(1L)))
 
         val childIds = manager.activeNotifications.filter { it.tag != MESSAGES_SUMMARY_TAG }.map { it.id }
@@ -351,7 +352,7 @@ class SyncNotifierTest {
     // --- Group posts (issue #510) ---
 
     private fun groupPosts(groupId: Long, vararg titles: String) = NewGroupPostsNotification(
-        groupId = groupId,
+        groupId = GroupId(groupId),
         groupName = "Group $groupId",
         topicTitles = titles.toList(),
     )

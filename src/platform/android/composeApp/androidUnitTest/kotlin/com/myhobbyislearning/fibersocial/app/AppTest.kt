@@ -15,6 +15,7 @@ import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.feed.FeedRepository
 import com.myhobbyislearning.fibersocial.feed.awaitDescription
 import com.myhobbyislearning.fibersocial.feed.awaitText
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.navTestApiClient
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
@@ -199,7 +200,7 @@ class AppTest {
         // The settings of the signed-in account (the test user has id 42).
         runBlocking {
             f.stores.selectAccount("42")
-            f.stores.newGroupOrder().save(listOf(3L, 1L, 2L))
+            f.stores.newGroupOrder().save(listOf(3L, 1L, 2L).map(::GroupId))
         }
         compose.setContent { App(f.host, f.models) }
 
@@ -211,7 +212,7 @@ class AppTest {
         // in, so nothing reads them; the account gets them back at its next login.
         assertEquals(null, runBlocking { f.stores.newGroupOrder().load() })
         assertEquals(
-            listOf(3L, 1L, 2L),
+            listOf(GroupId(3L), GroupId(1L), GroupId(2L)),
             runBlocking {
                 f.stores.selectAccount("42")
                 f.stores.newGroupOrder().load()

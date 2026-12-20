@@ -9,6 +9,7 @@ import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.events.EventDetailViewModel
 import com.myhobbyislearning.fibersocial.events.EventsViewModel
 import com.myhobbyislearning.fibersocial.events.NewEventViewModel
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feedback.FeedbackViewModel
 import com.myhobbyislearning.fibersocial.feedback.SupportGroup
 import com.myhobbyislearning.fibersocial.messages.MessagesViewModel
@@ -37,15 +38,15 @@ class MemoryTokens : TokenStorage {
 }
 
 class MemoryOrder : GroupOrderStore {
-    private var order: List<Long>? = null
+    private var order: List<GroupId>? = null
     override suspend fun load() = order
-    override suspend fun save(order: List<Long>) { this.order = order }
+    override suspend fun save(order: List<GroupId>) { this.order = order }
 }
 
 class MemoryLastViewed : GroupLastViewedStore {
-    private var map: Map<Long, Long>? = null
+    private var map: Map<GroupId, Long>? = null
     override suspend fun load() = map
-    override suspend fun save(lastViewed: Map<Long, Long>) { map = lastViewed }
+    override suspend fun save(lastViewed: Map<GroupId, Long>) { map = lastViewed }
 }
 
 class FakeFeedScreenModel(

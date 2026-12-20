@@ -4,6 +4,7 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.LastDestination
 import com.myhobbyislearning.fibersocial.feed.LastDestinationStore
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -35,14 +36,14 @@ private class GatedSettingsStore(
 }
 
 private class GatedSubscribedStore(private val gate: CompletableDeferred<Unit>? = null) : SubscribedGroupsStore {
-    private val ids = MutableStateFlow<Set<Long>>(emptySet())
-    override val subscribedGroupIds: StateFlow<Set<Long>> = ids
+    private val ids = MutableStateFlow<Set<GroupId>>(emptySet())
+    override val subscribedGroupIds: StateFlow<Set<GroupId>> = ids
     override suspend fun load() = Unit
-    override suspend fun setSubscribed(groupId: Long, subscribed: Boolean) {
+    override suspend fun setSubscribed(groupId: GroupId, subscribed: Boolean) {
         gate?.await()
         ids.value = if (subscribed) ids.value + groupId else ids.value - groupId
     }
-    override suspend fun retainAll(groupIds: Set<Long>) = Unit
+    override suspend fun retainAll(groupIds: Set<GroupId>) = Unit
 }
 
 private class GatedDestinationStore(private val gate: CompletableDeferred<Unit>? = null) : LastDestinationStore {
@@ -135,10 +136,10 @@ class SettingsViewModelTest {
     fun `setSubscribed subscribes and unsubscribes`() = runTest {
         val store = GatedSubscribedStore()
         val vm = SettingsViewModel(appScope(), subscribedGroupsStore = store)
-        vm.setSubscribed(3L, true)
+        vm.setSubscribed(GroupId(3L), true)
         advanceUntilIdle()
-        assertEquals(setOf(3L), store.subscribedGroupIds.value)
-        vm.setSubscribed(3L, false)
+        assertEquals(setOf(GroupId(3L)), store.subscribedGroupIds.value)
+        vm.setSubscribed(GroupId(3L), false)
         advanceUntilIdle()
         assertEquals(emptySet(), store.subscribedGroupIds.value)
     }
@@ -150,13 +151,13 @@ class SettingsViewModelTest {
         val scope = appScope()
         val vm = SettingsViewModel(scope, subscribedGroupsStore = store)
 
-        vm.setSubscribed(3L, true)
+        vm.setSubscribed(GroupId(3L), true)
         runCurrent()
         scope.cancel()
         gate.complete(Unit)
         advanceUntilIdle()
 
-        assertEquals(setOf(3L), store.subscribedGroupIds.value)
+        assertEquals(setOf(GroupId(3L)), store.subscribedGroupIds.value)
     }
 
     @Test
@@ -188,7 +189,7 @@ class SettingsViewModelTest {
     fun `writes without stores do nothing`() = runTest {
         val vm = SettingsViewModel(appScope())
         vm.load()
-        vm.setSubscribed(1L, true)
+        vm.setSubscribed(GroupId(1L), true)
         vm.saveLastDestination(LastDestination.Messages)
         advanceUntilIdle()
         assertNull(vm.settings.value)
@@ -219,7 +220,7 @@ class SettingsViewModelTest {
         val errors = mutableListOf<Throwable>()
         val vm = SettingsViewModel(appScope(errors), subscribedGroupsStore = store)
 
-        vm.setSubscribed(3L, true)
+        vm.setSubscribed(GroupId(3L), true)
         runCurrent()
         gate.completeExceptionally(IllegalStateException("disk full"))
         advanceUntilIdle()

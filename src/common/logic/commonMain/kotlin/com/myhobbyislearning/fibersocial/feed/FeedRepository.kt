@@ -4,7 +4,9 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
@@ -56,7 +58,7 @@ data class FeedItemsPage(
  *   "Sign in again to use Messages".
  */
 data class DrawerUnread(
-    val unreadGroupForumIds: Set<Long> = emptySet(),
+    val unreadGroupForumIds: Set<ForumId> = emptySet(),
     val yourPostsHasUnread: Boolean = false,
     val messagesHaveUnread: Boolean = false,
     val messagesNeedSignIn: Boolean = false,
@@ -68,7 +70,7 @@ data class DrawerUnread(
  */
 data class DrawerUnreadResult(
     val unread: DrawerUnread,
-    val groupLastViewed: Map<Long, Long>,
+    val groupLastViewed: Map<GroupId, Long>,
 )
 
 /**
@@ -162,7 +164,7 @@ class FeedRepository(
      */
     suspend fun getDrawerUnread(
         groups: List<Group>,
-        groupLastViewed: Map<Long, Long>,
+        groupLastViewed: Map<GroupId, Long>,
         now: Long,
     ): DrawerUnreadResult = coroutineScope {
         val posting = async { getYourPostsUnread() }
@@ -267,7 +269,7 @@ class FeedRepository(
      * cancellation are the two exceptions and DO propagate; see the catch blocks for why
      * softening them would hide an expired session behind an innocent-looking empty drawer.
      */
-    private suspend fun getGroupActivity(groups: List<Group>): Map<Long, Long> = coroutineScope {
+    private suspend fun getGroupActivity(groups: List<Group>): Map<GroupId, Long> = coroutineScope {
         groups
             .map { group ->
                 async {
@@ -357,7 +359,7 @@ class FeedRepository(
                         val group = groupsByForumId[topic.forumId]
                         runCatching {
                             apiClient.getTopicDetail(topic.id)
-                                .toFeedItem(group?.id ?: 0L, group?.name.orEmpty())
+                                .toFeedItem(group?.id ?: GroupId(0L), group?.name.orEmpty())
                         }.onFailure {
                             AppLog.error("getMyPostsPage: skipping topic ${topic.id}", it)
                         }.getOrNull()
@@ -395,7 +397,7 @@ class FeedRepository(
         return FeedItemsPage(items = items, hasMore = topicsPage.hasMore)
     }
 
-    private fun Topic.toFeedItem(groupId: Long, groupName: String): FeedItem {
+    private fun Topic.toFeedItem(groupId: GroupId, groupName: String): FeedItem {
         // The card attributes to the topic's starter (issue #185), not the latest replier.
         val author = createdByUser ?: RavelryUser(username = UNKNOWN_AUTHOR_USERNAME)
         // Unread from Ravelry's own read marker: posts numbered (lastRead, postsCount]

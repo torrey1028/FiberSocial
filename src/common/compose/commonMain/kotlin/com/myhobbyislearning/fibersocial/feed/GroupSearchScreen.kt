@@ -116,7 +116,7 @@ fun GroupSearchScreen(
                     }
                 } else {
                     LazyColumn(Modifier.fillMaxSize()) {
-                        items(s.groups, key = { it.id }) { group ->
+                        items(s.groups, key = { it.id.value }) { group ->
                             GroupResultRow(
                                 group = group,
                                 isJoining = joiningPermalink == group.permalink,

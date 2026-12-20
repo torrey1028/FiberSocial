@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.events.GroupEvent
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import kotlin.time.Instant
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -17,7 +18,7 @@ data class NewEventNotification(
     val eventPermalink: String,
     val eventTitle: String,
     val groupName: String,
-    val groupId: Long,
+    val groupId: GroupId,
     val whenText: String,
 )
 

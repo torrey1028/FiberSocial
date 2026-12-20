@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.auth.AccountDataStore
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -14,12 +15,12 @@ private val json = Json { ignoreUnknownKeys = true }
  */
 class KeyValueGroupOrderStore(private val store: KeyValueStore) : GroupOrderStore, AccountDataStore {
 
-    override suspend fun load(): List<Long>? {
+    override suspend fun load(): List<GroupId>? {
         val raw = store.getString(KEY) ?: return null
-        return runCatching { json.decodeFromString<List<Long>>(raw) }.getOrNull()
+        return runCatching { json.decodeFromString<List<GroupId>>(raw) }.getOrNull()
     }
 
-    override suspend fun save(order: List<Long>) {
+    override suspend fun save(order: List<GroupId>) {
         store.putString(KEY, json.encodeToString(order))
     }
 

@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -14,13 +15,13 @@ class NotificationDeepLinkTest {
         groupId: Long? = null,
         messages: Boolean = false,
         myPosts: Boolean = false,
-    ) = resolveNotificationDeepLink(permalink, eventGroupId, topicId, threadId, messageId, groupId, messages, myPosts)
+    ) = resolveNotificationDeepLink(permalink, eventGroupId?.let(::GroupId), topicId, threadId, messageId, groupId?.let(::GroupId), messages, myPosts)
 
     @Test
     fun `nothing present gives no link`() = assertNull(resolve())
 
     @Test
-    fun `event with group`() = assertEquals(DeepLink.Event("e", 5L), resolve(permalink = "e", eventGroupId = 5L))
+    fun `event with group`() = assertEquals(DeepLink.Event("e", GroupId(5L)), resolve(permalink = "e", eventGroupId = 5L))
 
     @Test
     fun `event without group`() = assertEquals(DeepLink.Event("e", null), resolve(permalink = "e"))
@@ -35,7 +36,7 @@ class NotificationDeepLinkTest {
     fun `message without id uses zero`() = assertEquals(DeepLink.Message(3L, 0L), resolve(threadId = 3L))
 
     @Test
-    fun `group alone`() = assertEquals(DeepLink.Group(1L), resolve(groupId = 1L))
+    fun `group alone`() = assertEquals(DeepLink.Group(GroupId(1L)), resolve(groupId = 1L))
 
     @Test
     fun `messages flag alone`() = assertEquals(DeepLink.Messages, resolve(messages = true))
@@ -53,11 +54,11 @@ class NotificationDeepLinkTest {
     fun `message beats group`() = assertEquals(DeepLink.Message(3L, 0L), resolve(threadId = 3L, groupId = 1L))
 
     @Test
-    fun `group beats messages flag`() = assertEquals(DeepLink.Group(1L), resolve(groupId = 1L, messages = true))
+    fun `group beats messages flag`() = assertEquals(DeepLink.Group(GroupId(1L)), resolve(groupId = 1L, messages = true))
 
     @Test
     fun `messages flag beats my posts flag`() = assertEquals(DeepLink.Messages, resolve(messages = true, myPosts = true))
 
     @Test
-    fun `group beats my posts flag`() = assertEquals(DeepLink.Group(1L), resolve(groupId = 1L, myPosts = true))
+    fun `group beats my posts flag`() = assertEquals(DeepLink.Group(GroupId(1L)), resolve(groupId = 1L, myPosts = true))
 }

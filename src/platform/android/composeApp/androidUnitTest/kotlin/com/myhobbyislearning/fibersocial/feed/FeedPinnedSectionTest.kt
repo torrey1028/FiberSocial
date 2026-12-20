@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import org.junit.Rule
 import org.junit.Test
@@ -35,7 +36,7 @@ class FeedPinnedSectionTest {
 
     private fun item(id: Long, title: String, sticky: Boolean, unreadCount: Int = 0) = FeedItem(
         id = id,
-        groupId = 10L,
+        groupId = GroupId(10L),
         groupName = "KAL Hub",
         lastPostAt = null,
         author = RavelryUser(username = "yarnie"),

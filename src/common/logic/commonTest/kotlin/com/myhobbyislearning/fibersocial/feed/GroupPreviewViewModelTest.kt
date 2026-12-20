@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
@@ -18,7 +20,7 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class GroupPreviewViewModelTest {
-    private val lace = Group(id = 1L, name = "Lace Knitters", permalink = "lace-knitters", forumId = 11L)
+    private val lace = Group(id = GroupId(1L), name = "Lace Knitters", permalink = "lace-knitters", forumId = ForumId(11L))
 
     /** Topic list + per-topic detail, the two calls getFeedItemsPage makes. */
     private fun previewClient(topicIds: List<Long>, pageCount: Int = 1) = routingApiClient { path ->
@@ -171,7 +173,7 @@ class GroupPreviewViewModelTest {
     @Test
     fun `a late failure for one group does not overwrite another group's preview`() = runTest(UnconfinedTestDispatcher()) {
         val release = CompletableDeferred<Unit>()
-        val other = Group(id = 2L, name = "Sock Knitters", permalink = "sock-knitters", forumId = 12L)
+        val other = Group(id = GroupId(2L), name = "Sock Knitters", permalink = "sock-knitters", forumId = ForumId(12L))
         val vm = GroupPreviewViewModel(
             FeedRepository(
                 suspendableRoutingApiClient { url ->
@@ -296,7 +298,7 @@ class GroupPreviewViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             // Opening a second group while the first is still loading must not let the
             // first one's topics land on top of the second.
-            val socks = Group(id = 2L, name = "Sock Knitters", permalink = "socks", forumId = 22L)
+            val socks = Group(id = GroupId(2L), name = "Sock Knitters", permalink = "socks", forumId = ForumId(22L))
             val gate = CompletableDeferred<Unit>()
             val vm = GroupPreviewViewModel(
                 FeedRepository(

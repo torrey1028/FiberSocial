@@ -5,7 +5,9 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -128,11 +130,11 @@ class FeedViewModel(
     /** Observable state of a "join the support group" action (see [joinSupportGroup]). */
     val joinState: StateFlow<JoinState> = _joinState.asStateFlow()
 
-    private val _leavingGroupId = MutableStateFlow<Long?>(null)
+    private val _leavingGroupId = MutableStateFlow<GroupId?>(null)
 
     /** Id of the group currently being left (see [leaveGroup]), or null — drives the
      *  leave confirmation's spinner (issue #231). */
-    val leavingGroupId: StateFlow<Long?> = _leavingGroupId.asStateFlow()
+    val leavingGroupId: StateFlow<GroupId?> = _leavingGroupId.asStateFlow()
 
     private val _leaveError = MutableStateFlow<String?>(null)
 
@@ -162,13 +164,13 @@ class FeedViewModel(
     // In-memory mirror of groupLastViewedStore, loaded on first use. Held here (rather
     // than re-read per call) so markGroupViewed and refreshDrawerUnread work off one
     // authoritative value instead of racing each other through the store.
-    private var groupLastViewed: Map<Long, Long>? = null
+    private var groupLastViewed: Map<GroupId, Long>? = null
 
     // Forum ids marked viewed since the in-flight refresh started. That refresh computed
     // its dots from the snapshot it began with, so when it lands it must not re-light a
     // group the user opened in the meantime — the persist-side equivalent is the merge in
     // persistGroupLastViewed.
-    private var forumsViewedDuringRefresh = emptySet<Long>()
+    private var forumsViewedDuringRefresh = emptySet<ForumId>()
 
     // One-shot latch for the issue #381 restore. load() is also the error-retry and
     // error-pull-to-refresh path, and those must keep today's behaviour (fall back to the
@@ -184,7 +186,7 @@ class FeedViewModel(
      */
     val drawerUnread: StateFlow<DrawerUnread> = _drawerUnread.asStateFlow()
 
-    private suspend fun loadGroupLastViewed(generation: Int): Map<Long, Long> {
+    private suspend fun loadGroupLastViewed(generation: Int): Map<GroupId, Long> {
         groupLastViewed?.let { return it }
         // Read before the suspending load: an account that becomes known during the read
         // does not make this (possibly empty) result the account's map.
@@ -285,7 +287,7 @@ class FeedViewModel(
      * Timestamps only ever move forward, so taking the max is exactly the right reconcile.
      * Keys come from [updated] alone, so pruning of departed groups still applies.
      */
-    private suspend fun persistGroupLastViewed(updated: Map<Long, Long>, generation: Int) {
+    private suspend fun persistGroupLastViewed(updated: Map<GroupId, Long>, generation: Int) {
         if (generation != sessionGeneration) return
         val current = groupLastViewed ?: emptyMap()
         val merged = updated.mapValues { (id, timestamp) ->
@@ -1008,7 +1010,7 @@ class FeedViewModel(
      *   (a refresh while it's selected, or a restored My Posts destination).
      */
     private suspend fun fetchFeed(
-        selectedGroupId: Long?,
+        selectedGroupId: GroupId?,
         myPosts: Boolean = false,
         // Restore-only (issue #456): fall back to the group feed when My Posts was
         // requested but the user has no groups. Never set on in-session paths — a

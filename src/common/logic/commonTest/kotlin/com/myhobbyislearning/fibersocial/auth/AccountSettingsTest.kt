@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.notifications.KnownTopicActivity
 import com.myhobbyislearning.fibersocial.notifications.NotificationState
@@ -15,7 +16,7 @@ class AccountSettingsTest {
     fun `with no account every store reads nothing and drops writes`() = runTest {
         val device = TestDevice()
 
-        device.groupOrder.save(listOf(1L, 2L))
+        device.groupOrder.save(listOf(1L, 2L).map(::GroupId))
         device.muted.save(setOf(9L))
 
         assertNull(device.groupOrder.load())
@@ -28,10 +29,10 @@ class AccountSettingsTest {
         val device = TestDevice()
 
         device.logIn("1")
-        device.groupOrder.save(listOf(3L, 1L))
-        device.subscribed.setSubscribed(10L, true)
+        device.groupOrder.save(listOf(3L, 1L).map(::GroupId))
+        device.subscribed.setSubscribed(GroupId(10L), true)
         device.muted.save(setOf(100L))
-        device.lastViewed.save(mapOf(3L to 5L))
+        device.lastViewed.save(mapOf(3L to 5L).mapKeys { GroupId(it.key) })
         device.lastDestination.save(com.myhobbyislearning.fibersocial.feed.LastDestination.MyPosts)
 
         device.accounts.detachAccount()
@@ -41,21 +42,21 @@ class AccountSettingsTest {
         assertEquals(emptySet(), device.muted.load())
         assertNull(device.lastViewed.load())
         assertNull(device.lastDestination.load())
-        device.groupOrder.save(listOf(7L))
-        device.subscribed.setSubscribed(20L, true)
+        device.groupOrder.save(listOf(7L).map(::GroupId))
+        device.subscribed.setSubscribed(GroupId(20L), true)
         device.muted.save(setOf(200L))
 
         device.accounts.detachAccount()
         device.logIn("1")
-        assertEquals(listOf(3L, 1L), device.groupOrder.load())
-        assertEquals(setOf(10L), device.subscribed.subscribedGroupIds.value)
+        assertEquals(listOf(GroupId(3L), GroupId(1L)), device.groupOrder.load())
+        assertEquals(setOf(GroupId(10L)), device.subscribed.subscribedGroupIds.value)
         assertEquals(setOf(100L), device.muted.load())
-        assertEquals(mapOf(3L to 5L), device.lastViewed.load())
+        assertEquals(mapOf(GroupId(3L) to 5L), device.lastViewed.load())
 
         device.accounts.detachAccount()
         device.logIn("2")
-        assertEquals(listOf(7L), device.groupOrder.load())
-        assertEquals(setOf(20L), device.subscribed.subscribedGroupIds.value)
+        assertEquals(listOf(GroupId(7L)), device.groupOrder.load())
+        assertEquals(setOf(GroupId(20L)), device.subscribed.subscribedGroupIds.value)
         assertEquals(setOf(200L), device.muted.load())
     }
 
@@ -63,24 +64,24 @@ class AccountSettingsTest {
     fun `the account key is case insensitive`() = runTest {
         val device = TestDevice()
         device.logIn("Alice")
-        device.groupOrder.save(listOf(1L))
+        device.groupOrder.save(listOf(1L).map(::GroupId))
         device.accounts.detachAccount()
 
         device.logIn("alice")
 
-        assertEquals(listOf(1L), device.groupOrder.load())
+        assertEquals(listOf(GroupId(1L)), device.groupOrder.load())
     }
 
     @Test
     fun `a second device object over the same files sees the active account`() = runTest {
         val app = TestDevice()
         app.logIn("1")
-        app.groupOrder.save(listOf(4L))
+        app.groupOrder.save(listOf(4L).map(::GroupId))
 
         val sync = TestDevice(app.files)
 
         assertEquals("1", sync.accounts.active())
-        assertEquals(listOf(4L), sync.groupOrder.load())
+        assertEquals(listOf(GroupId(4L)), sync.groupOrder.load())
         app.accounts.detachAccount()
         assertNull(sync.groupOrder.load())
     }
@@ -107,10 +108,10 @@ class AccountSettingsTest {
 
         device.logIn("1")
 
-        assertEquals(listOf(5L, 6L), device.groupOrder.load())
-        assertEquals(mapOf(5L to 9L), device.lastViewed.load())
+        assertEquals(listOf(GroupId(5L), GroupId(6L)), device.groupOrder.load())
+        assertEquals(mapOf(GroupId(5L) to 9L), device.lastViewed.load())
         assertEquals(setOf(11L), device.muted.load())
-        assertEquals(setOf(5L), device.subscribed.subscribedGroupIds.value)
+        assertEquals(setOf(GroupId(5L)), device.subscribed.subscribedGroupIds.value)
         assertEquals(com.myhobbyislearning.fibersocial.feed.LastDestination.MyPosts, device.lastDestination.load())
         assertEquals(setOf(1L), device.state.load()?.knownTopics?.keys)
         // The plain keys are gone.
@@ -146,7 +147,7 @@ class AccountSettingsTest {
         assertNull(device.groupOrder.load())
         device.logIn("9")
 
-        assertEquals(listOf(5L, 6L), device.groupOrder.load())
+        assertEquals(listOf(GroupId(5L), GroupId(6L)), device.groupOrder.load())
     }
 
     @Test
@@ -163,7 +164,7 @@ class AccountSettingsTest {
         assertNull(device.raw(StoreNames.GROUP_ORDER).getString("order"))
         device.accounts.detachAccount()
         device.logIn("1")
-        assertEquals(listOf(5L, 6L), device.groupOrder.load())
+        assertEquals(listOf(GroupId(5L), GroupId(6L)), device.groupOrder.load())
         assertEquals(setOf(11L), device.muted.load())
     }
 
@@ -176,7 +177,7 @@ class AccountSettingsTest {
 
         device.logIn("1")
 
-        assertEquals(listOf(2L), device.groupOrder.load())
+        assertEquals(listOf(GroupId(2L)), device.groupOrder.load())
     }
 
     @Test
@@ -199,12 +200,12 @@ class AccountSettingsTest {
             .save(NotificationState(knownTopics = mapOf(1L to KnownTopicActivity(1, 0))))
         com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore(open(StoreNames.NOTIFICATION_STATE)).save(setOf(1L))
         com.myhobbyislearning.fibersocial.notifications.KeyValueSubscribedGroupsStore(open(StoreNames.NOTIFICATION_STATE))
-            .setSubscribed(1L, true)
+            .setSubscribed(GroupId(1L), true)
         com.myhobbyislearning.fibersocial.notifications.ForegroundSyncThrottle(open(StoreNames.NOTIFICATION_STATE)).recordSuccess()
         com.myhobbyislearning.fibersocial.feed.KeyValueLastDestinationStore(open(StoreNames.LAST_DESTINATION))
             .save(com.myhobbyislearning.fibersocial.feed.LastDestination.MyPosts)
-        com.myhobbyislearning.fibersocial.feed.KeyValueGroupOrderStore(open(StoreNames.GROUP_ORDER)).save(listOf(1L))
-        com.myhobbyislearning.fibersocial.feed.KeyValueGroupLastViewedStore(open(StoreNames.GROUP_LAST_VIEWED)).save(mapOf(1L to 1L))
+        com.myhobbyislearning.fibersocial.feed.KeyValueGroupOrderStore(open(StoreNames.GROUP_ORDER)).save(listOf(1L).map(::GroupId))
+        com.myhobbyislearning.fibersocial.feed.KeyValueGroupLastViewedStore(open(StoreNames.GROUP_LAST_VIEWED)).save(mapOf(1L to 1L).mapKeys { GroupId(it.key) })
 
         val written = plain.flatMap { (name, store) -> store.keysOrEmpty().map { name to it } }.toSet()
 
@@ -215,12 +216,12 @@ class AccountSettingsTest {
     fun `the account key is the user id when the response has one so a rename keeps the settings`() = runTest {
         val device = TestDevice()
         device.logIn(RavelryUser(username = "Alice", id = 7L).accountKey)
-        device.groupOrder.save(listOf(3L))
+        device.groupOrder.save(listOf(3L).map(::GroupId))
         device.accounts.detachAccount()
 
         device.logIn(RavelryUser(username = "AliceRenamed", id = 7L).accountKey)
 
         assertEquals("7", device.accounts.active())
-        assertEquals(listOf(3L), device.groupOrder.load())
+        assertEquals(listOf(GroupId(3L)), device.groupOrder.load())
     }
 }

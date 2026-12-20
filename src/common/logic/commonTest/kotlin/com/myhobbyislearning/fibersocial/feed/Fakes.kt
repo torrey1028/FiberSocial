@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.feed
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -16,21 +17,21 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
 /** In-memory [GroupOrderStore]; [stored] exposes what the code under test persisted. */
-class FakeGroupOrderStore(initial: List<Long>? = null) : GroupOrderStore {
-    var stored: List<Long>? = initial
+class FakeGroupOrderStore(initial: List<GroupId>? = null) : GroupOrderStore {
+    var stored: List<GroupId>? = initial
         private set
 
-    override suspend fun load(): List<Long>? = stored
-    override suspend fun save(order: List<Long>) { stored = order }
+    override suspend fun load(): List<GroupId>? = stored
+    override suspend fun save(order: List<GroupId>) { stored = order }
 }
 
 /** In-memory [GroupLastViewedStore]; [stored] exposes what the code under test persisted. */
-class FakeGroupLastViewedStore(initial: Map<Long, Long>? = null) : GroupLastViewedStore {
-    var stored: Map<Long, Long>? = initial
+class FakeGroupLastViewedStore(initial: Map<GroupId, Long>? = null) : GroupLastViewedStore {
+    var stored: Map<GroupId, Long>? = initial
         private set
 
-    override suspend fun load(): Map<Long, Long>? = stored
-    override suspend fun save(lastViewed: Map<Long, Long>) { stored = lastViewed }
+    override suspend fun load(): Map<GroupId, Long>? = stored
+    override suspend fun save(lastViewed: Map<GroupId, Long>) { stored = lastViewed }
 }
 
 /** In-memory [LastDestinationStore]; [stored] exposes what the code under test persisted. */

@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
+
 /**
  * Where a tapped notification should land the user (issue #351).
  *
@@ -24,7 +26,7 @@ sealed interface DeepLink {
      *   [NotificationState] shape. A null group is not an error: it just means back from
      *   the event goes straight to the feed, the pre-#351 behaviour.
      */
-    data class Event(val permalink: String, val groupId: Long?) : DeepLink
+    data class Event(val permalink: String, val groupId: GroupId?) : DeepLink
 
     /**
      * Opens a topic's thread, over the cross-group "My Posts" feed so back lands there.
@@ -66,7 +68,7 @@ sealed interface DeepLink {
      * selecting a `Group` the drawer no longer lists would strand the feed on a filter
      * with no row to navigate back out of.
      */
-    data class Group(val groupId: Long) : DeepLink
+    data class Group(val groupId: GroupId) : DeepLink
 
     /**
      * Opens the Messages destination with no conversation selected. Used by Android's

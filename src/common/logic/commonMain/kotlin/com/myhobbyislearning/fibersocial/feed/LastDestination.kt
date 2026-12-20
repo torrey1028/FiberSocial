@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.auth.AccountDataStore
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.storage.JsonKeyValueEntry
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import kotlinx.serialization.SerialName
@@ -22,7 +23,7 @@ sealed class LastDestination {
      *  default group via `fetchFeed`'s existing fallback. */
     @Serializable
     @SerialName("group")
-    data class Group(val id: Long) : LastDestination()
+    data class Group(val id: GroupId) : LastDestination()
 
     /** The cross-group "My Posts" feed. */
     @Serializable

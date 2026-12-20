@@ -15,7 +15,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import org.junit.Rule
 import org.junit.Test
@@ -31,8 +33,8 @@ class NewTopicScreenTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val kalHub = Group(id = 10, name = "KAL Hub", permalink = "kal-hub", forumId = 42)
-    private val circle = Group(id = 11, name = "Fiber Circle", permalink = "fiber-circle", forumId = 43)
+    private val kalHub = Group(id = GroupId(10), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42))
+    private val circle = Group(id = GroupId(11), name = "Fiber Circle", permalink = "fiber-circle", forumId = ForumId(43))
 
     @Test
     fun `post is disabled until group, title, and body are all present`() {

@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,7 +12,7 @@ private val GROUPS = mapOf(9L to "Example Fiber Circle")
 private fun topic(id: Long, postsCount: Int, lastRead: Int = 0, forumId: Long = 9L) = Topic(
     id = id,
     title = "Topic $id",
-    forumId = forumId,
+    forumId = ForumId(forumId),
     postsCount = postsCount,
     lastRead = lastRead,
 )
@@ -23,7 +24,7 @@ class MyPostsNotificationPlannerTest {
         val plan = MyPostsNotificationPlanner.plan(
             knownTopics = null,
             myTopics = listOf(topic(1L, postsCount = 7)),
-            groupNamesByForumId = GROUPS,
+            groupNamesByForumId = GROUPS.mapKeys { ForumId(it.key) },
             nowMs = NOW_MS,
         )
         assertTrue(plan.notifications.isEmpty())
@@ -37,7 +38,7 @@ class MyPostsNotificationPlannerTest {
         val plan = MyPostsNotificationPlanner.plan(
             knownTopics = emptyMap(),
             myTopics = listOf(topic(1L, postsCount = 7)),
-            groupNamesByForumId = GROUPS,
+            groupNamesByForumId = GROUPS.mapKeys { ForumId(it.key) },
             nowMs = NOW_MS,
         )
         assertTrue(plan.notifications.isEmpty())
@@ -48,7 +49,7 @@ class MyPostsNotificationPlannerTest {
         val plan = MyPostsNotificationPlanner.plan(
             knownTopics = mapOf(1L to KnownTopicActivity(postCount = 3, lastSeenMs = NOW_MS - 1)),
             myTopics = listOf(topic(1L, postsCount = 6, lastRead = 3)),
-            groupNamesByForumId = GROUPS,
+            groupNamesByForumId = GROUPS.mapKeys { ForumId(it.key) },
             nowMs = NOW_MS,
         )
         val n = plan.notifications.single()
@@ -62,7 +63,7 @@ class MyPostsNotificationPlannerTest {
         val plan = MyPostsNotificationPlanner.plan(
             knownTopics = mapOf(1L to KnownTopicActivity(postCount = 3, lastSeenMs = NOW_MS - 1)),
             myTopics = listOf(topic(1L, postsCount = 4, lastRead = 4)),
-            groupNamesByForumId = GROUPS,
+            groupNamesByForumId = GROUPS.mapKeys { ForumId(it.key) },
             nowMs = NOW_MS,
         )
         assertTrue(plan.notifications.isEmpty())
@@ -77,7 +78,7 @@ class MyPostsNotificationPlannerTest {
         val plan = MyPostsNotificationPlanner.plan(
             knownTopics = mapOf(1L to KnownTopicActivity(postCount = 3, lastSeenMs = NOW_MS - 1)),
             myTopics = listOf(topic(1L, postsCount = 8, lastRead = 6)),
-            groupNamesByForumId = GROUPS,
+            groupNamesByForumId = GROUPS.mapKeys { ForumId(it.key) },
             nowMs = NOW_MS,
         )
         assertEquals(2, plan.notifications.single().newReplyCount)
@@ -91,7 +92,7 @@ class MyPostsNotificationPlannerTest {
                 topic(1L, postsCount = 5),
                 topic(2L, postsCount = 9), // never seen before: no prior count to diff
             ),
-            groupNamesByForumId = GROUPS,
+            groupNamesByForumId = GROUPS.mapKeys { ForumId(it.key) },
             nowMs = NOW_MS,
         )
         assertEquals(listOf(1L), plan.notifications.map { it.topicId })
@@ -103,7 +104,7 @@ class MyPostsNotificationPlannerTest {
         val plan = MyPostsNotificationPlanner.plan(
             knownTopics = mapOf(1L to KnownTopicActivity(postCount = 3, lastSeenMs = NOW_MS - 1)),
             myTopics = listOf(topic(1L, postsCount = 5, forumId = 999L)),
-            groupNamesByForumId = GROUPS,
+            groupNamesByForumId = GROUPS.mapKeys { ForumId(it.key) },
             nowMs = NOW_MS,
         )
         assertEquals("", plan.notifications.single().groupName)
@@ -119,7 +120,7 @@ class MyPostsNotificationPlannerTest {
                 2L to KnownTopicActivity(postCount = 4, lastSeenMs = freshMs),
             ),
             myTopics = emptyList(),
-            groupNamesByForumId = GROUPS,
+            groupNamesByForumId = GROUPS.mapKeys { ForumId(it.key) },
             nowMs = NOW_MS,
         )
         assertEquals(setOf(2L), plan.newKnownTopics.keys)
@@ -131,7 +132,7 @@ class MyPostsNotificationPlannerTest {
         val plan = MyPostsNotificationPlanner.plan(
             knownTopics = mapOf(1L to KnownTopicActivity(postCount = 3, lastSeenMs = staleMs)),
             myTopics = listOf(topic(1L, postsCount = 3)),
-            groupNamesByForumId = GROUPS,
+            groupNamesByForumId = GROUPS.mapKeys { ForumId(it.key) },
             nowMs = NOW_MS,
         )
         // Pruned for staleness but re-seeded by being visible — with a fresh stamp.
@@ -143,7 +144,7 @@ class MyPostsNotificationPlannerTest {
         val plan = MyPostsNotificationPlanner.plan(
             knownTopics = mapOf(1L to KnownTopicActivity(postCount = 3, lastSeenMs = NOW_MS - 1)),
             myTopics = listOf(topic(1L, postsCount = 20, lastRead = 3)),
-            groupNamesByForumId = GROUPS,
+            groupNamesByForumId = GROUPS.mapKeys { ForumId(it.key) },
             nowMs = NOW_MS,
             mutedTopics = setOf(1L),
         )
@@ -163,7 +164,7 @@ class MyPostsNotificationPlannerTest {
                 topic(1L, postsCount = 9, lastRead = 3),
                 topic(2L, postsCount = 6, lastRead = 4),
             ),
-            groupNamesByForumId = GROUPS,
+            groupNamesByForumId = GROUPS.mapKeys { ForumId(it.key) },
             nowMs = NOW_MS,
             mutedTopics = setOf(1L),
         )

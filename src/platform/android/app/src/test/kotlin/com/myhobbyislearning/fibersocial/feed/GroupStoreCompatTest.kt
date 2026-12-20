@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.feed
 import android.app.Application
 import android.content.Context
 import com.myhobbyislearning.fibersocial.app.AppStores
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.storage.plainKeyValueStore
 import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
@@ -30,7 +31,7 @@ class GroupStoreCompatTest {
 
         // The first account that logs in gets the settings of the former, per-device store.
         stores.selectAccount("1")
-        assertEquals(listOf(3L, 1L, 2L), stores.newGroupOrder().load())
+        assertEquals(listOf(GroupId(3L), GroupId(1L), GroupId(2L)), stores.newGroupOrder().load())
     }
 
     @Test
@@ -39,6 +40,6 @@ class GroupStoreCompatTest {
             .edit().putString("last_viewed", """{"7":1000}""").commit()
 
         stores.selectAccount("1")
-        assertEquals(mapOf(7L to 1000L), stores.newGroupLastViewed().load())
+        assertEquals(mapOf(GroupId(7L) to 1000L), stores.newGroupLastViewed().load())
     }
 }

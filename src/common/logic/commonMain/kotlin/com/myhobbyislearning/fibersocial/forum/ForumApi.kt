@@ -10,6 +10,7 @@ import com.myhobbyislearning.fibersocial.feed.FlagPostResult
 import com.myhobbyislearning.fibersocial.feed.PostsPage
 import com.myhobbyislearning.fibersocial.feed.TopicsPage
 import com.myhobbyislearning.fibersocial.feed.VoteResult
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.feed.models.VoteType
@@ -39,7 +40,7 @@ internal class ForumApi(
 ) {
 
     suspend fun getGroupTopics(
-        forumId: Long,
+        forumId: ForumId,
         page: Int = 1,
         pageSize: Int = DEFAULT_FEED_PAGE_SIZE,
     ): TopicsPage {
@@ -125,7 +126,7 @@ internal class ForumApi(
         }
     }
 
-    suspend fun createTopic(forumId: Long, title: String, body: String, summary: String? = null): Topic {
+    suspend fun createTopic(forumId: ForumId, title: String, body: String, summary: String? = null): Topic {
         // Form body, not query parameters — same reasoning as postReply.
         val raw = json.post(
             RavelryEndpoints.TOPICS_CREATE,
