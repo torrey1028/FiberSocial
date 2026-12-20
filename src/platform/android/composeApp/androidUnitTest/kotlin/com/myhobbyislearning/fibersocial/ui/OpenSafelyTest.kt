@@ -51,18 +51,36 @@ class OpenSafelyTest {
         assertEquals(listOf("https://www.ravelry.com"), opened)
     }
 
+    @Test
+    fun `a link opener tells the notifier when the handler throws`() {
+        val told = mutableListOf<String>()
+        val opener = LinkOpener(ThrowingUriHandler()) { told += it }
+        assertFalse(opener.openSafely("https://example.com"))
+        assertEquals(listOf(NO_APP_FOR_LINK_MESSAGE), told)
+    }
+
+    @Test
+    fun `a link opener stays quiet when the handler accepts the uri`() {
+        val told = mutableListOf<String>()
+        val opener = LinkOpener(object : UriHandler { override fun openUri(uri: String) = Unit }) { told += it }
+        assertTrue(opener.openSafely("https://example.com"))
+        assertEquals(emptyList(), told)
+    }
+
     // Open on Ravelry in the profile error state was an unguarded openUri before.
     @Test
-    fun `tapping a formerly unguarded link with no handler app does not crash`() {
+    fun `tapping a formerly unguarded link with no handler app does not crash and tells the person`() {
         val handler = ThrowingUriHandler()
+        val told = mutableListOf<String>()
         compose.setContent {
-            CompositionLocalProvider(LocalUriHandler provides handler) {
+            CompositionLocalProvider(LocalUriHandler provides handler, LocalLinkFailureNotifier provides { told += it }) {
                 UserProfileScreen(UserProfileState.Error("yarnie", "boom"), onBack = {}, onRetry = {})
             }
         }
         compose.onNodeWithText("Open on Ravelry").assertIsDisplayed().performClick()
         compose.waitForIdle()
         assertEquals(listOf("https://www.ravelry.com/people/yarnie"), handler.opened)
+        assertEquals(listOf(NO_APP_FOR_LINK_MESSAGE), told)
         compose.onNodeWithText("Open on Ravelry").assertIsDisplayed()
     }
 }

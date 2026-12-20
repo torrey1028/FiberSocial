@@ -1,6 +1,5 @@
 package com.myhobbyislearning.fibersocial.feed
 
-import com.myhobbyislearning.fibersocial.ui.openSafely
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -34,7 +33,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
@@ -63,11 +61,12 @@ import com.myhobbyislearning.fibersocial.feed.html.PostDocument
 import com.myhobbyislearning.fibersocial.feed.html.TableCell
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
 import com.myhobbyislearning.fibersocial.projects.parseProjectLink
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 
 /**
  * Handler for tapped links that resolve to a Ravelry project (issue #103). When set,
  * project links open in-app through it; everything else (and every link when it's
- * null, e.g. in previews or tests) falls back to the browser via [LocalUriHandler].
+ * null, e.g. in previews or tests) falls back to the browser via the current URI handler.
  */
 val LocalProjectLinkOpener = staticCompositionLocalOf<((ProjectLink) -> Unit)?> { null }
 
@@ -137,7 +136,7 @@ private fun BlockView(block: PostBlock) {
  */
 @Composable
 private fun ParagraphView(content: List<Inline>) {
-    val uriHandler = LocalUriHandler.current
+    val uriHandler = rememberLinkOpener()
     val projectOpener = LocalProjectLinkOpener.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         splitOnImages(content).forEach { segment ->
@@ -177,7 +176,7 @@ private fun InlineText(
 ) {
     val linkColor = MaterialTheme.colorScheme.primary
     val codeBackground = MaterialTheme.colorScheme.surfaceVariant
-    val uriHandler = LocalUriHandler.current
+    val uriHandler = rememberLinkOpener()
     val projectOpener = LocalProjectLinkOpener.current
     // Non-interactive (feed card, issue #216): links are styled but carry no tap handler,
     // so the card gets the tap and opens the topic like a tap anywhere else.

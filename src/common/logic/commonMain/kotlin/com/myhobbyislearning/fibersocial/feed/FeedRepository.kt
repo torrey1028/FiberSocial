@@ -73,6 +73,13 @@ data class DrawerUnreadResult(
 
 // One page of most-recently-active posted-in topics is enough for a yes/no unread signal;
 // 100 is Ravelry's cap for the filtered_topics endpoint.
+/**
+ * The username of the stand-in author a topic gets when Ravelry sends no `created_by_user`.
+ * It is data, not a label: a screen that shows an author checks for it and shows
+ * the unknown-user label instead of "@unknown".
+ */
+const val UNKNOWN_AUTHOR_USERNAME = "unknown"
+
 private const val UNREAD_SCAN_PAGE_SIZE = 100
 
 // Topics fetched per group when looking for its latest activity. Small on purpose: this
@@ -390,7 +397,7 @@ class FeedRepository(
 
     private fun Topic.toFeedItem(groupId: Long, groupName: String): FeedItem {
         // The card attributes to the topic's starter (issue #185), not the latest replier.
-        val author = createdByUser ?: RavelryUser(username = "unknown")
+        val author = createdByUser ?: RavelryUser(username = UNKNOWN_AUTHOR_USERNAME)
         // Unread from Ravelry's own read marker: posts numbered (lastRead, postsCount]
         // are unread, and the first of them is where opening the topic should land. A
         // topic never read (lastRead 0) counts all posts as unread. postsCount is the

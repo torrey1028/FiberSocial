@@ -1,6 +1,5 @@
 package com.myhobbyislearning.fibersocial.profile
 
-import com.myhobbyislearning.fibersocial.ui.openSafely
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +41,6 @@ import androidx.compose.ui.Modifier
 import com.myhobbyislearning.fibersocial.ui.LoadingBox
 import com.myhobbyislearning.fibersocial.ui.ErrorState
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
@@ -60,6 +58,7 @@ import coil3.compose.AsyncImage
 import com.myhobbyislearning.fibersocial.feed.html.safeImageUrl
 import com.myhobbyislearning.fibersocial.ui.Avatar
 import com.myhobbyislearning.fibersocial.ui.GroupBadge
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 
 /**
  * In-app user profile (issue #194), opened by tapping a username: the user's header,
@@ -114,7 +113,7 @@ fun UserProfileScreen(
         is UserProfileState.Error -> state.username
         is UserProfileState.Hidden -> return
     }
-    val uriHandler = LocalUriHandler.current
+    val uriHandler = rememberLinkOpener()
 
     BackScaffold(title = "@$username", onBack = onBack) { padding ->
         when (state) {

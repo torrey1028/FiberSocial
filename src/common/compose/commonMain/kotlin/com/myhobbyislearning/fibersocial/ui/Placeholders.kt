@@ -5,6 +5,3 @@ package com.myhobbyislearning.fibersocial.ui
  * notice). One spelling for every screen, with no "@", because it is not a username.
  */
 const val UNKNOWN_USER_LABEL = "(unknown user)"
-
-/** Shown for a message thread whose subject is blank. */
-const val NO_SUBJECT_LABEL = "(no subject)"

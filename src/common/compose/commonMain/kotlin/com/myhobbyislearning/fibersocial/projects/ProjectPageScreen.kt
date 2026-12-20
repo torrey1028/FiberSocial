@@ -1,7 +1,5 @@
 package com.myhobbyislearning.fibersocial.projects
 
-import com.myhobbyislearning.fibersocial.ui.openSafely
-import com.myhobbyislearning.fibersocial.ui.UNKNOWN_USER_LABEL
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.border
 import androidx.compose.runtime.setValue
@@ -63,7 +61,6 @@ import com.myhobbyislearning.fibersocial.ui.ErrorState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
@@ -82,6 +79,8 @@ import com.myhobbyislearning.fibersocial.ui.Avatar
 import com.myhobbyislearning.fibersocial.ui.DeleteConfirmDialog
 import com.myhobbyislearning.fibersocial.ui.MessageComposer
 import com.myhobbyislearning.fibersocial.ui.BackScaffold
+import com.myhobbyislearning.fibersocial.ui.UNKNOWN_USER_LABEL
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 
 /**
  * In-app page for a Ravelry project (issue #103): opened when a
@@ -113,7 +112,7 @@ fun ProjectPageScreen(
         is ProjectPageState.Error -> state.link
         is ProjectPageState.Hidden -> return
     }
-    val uriHandler = LocalUriHandler.current
+    val uriHandler = rememberLinkOpener()
 
     BackScaffold(
         title = (state as? ProjectPageState.Loaded)?.project?.name ?: "Project",
@@ -177,7 +176,7 @@ private fun ProjectContent(
     // loaded.scroll when Back returns here.
     val scrollState = rememberScrollState(loaded.scroll)
     LaunchedEffect(scrollState) { snapshotFlow { scrollState.value }.collect(onScrollChanged) }
-    val uriHandler = LocalUriHandler.current
+    val uriHandler = rememberLinkOpener()
     // rememberSaveable so an open full-screen photo survives rotation, matching the
     // composer text below (which is also saveable).
     var fullScreenPhoto by rememberSaveable { mutableStateOf<Int?>(null) }

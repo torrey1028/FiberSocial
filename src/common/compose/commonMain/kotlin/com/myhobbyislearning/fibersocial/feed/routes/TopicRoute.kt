@@ -1,13 +1,11 @@
 package com.myhobbyislearning.fibersocial.feed.routes
 
-import com.myhobbyislearning.fibersocial.ui.openSafely
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalUriHandler
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.ProjectPhotoPickerHost
 import com.myhobbyislearning.fibersocial.feed.TopicDetailRoute
@@ -17,6 +15,7 @@ import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
 import com.myhobbyislearning.fibersocial.moderation.blockUserEmailUri
 import com.myhobbyislearning.fibersocial.moderation.reportPostEmailUri
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 
 /**
  * A topic's thread view. [groups] and [currentUsername] come from the feed's loaded state
@@ -41,7 +40,7 @@ internal fun TopicRoute(
     val reportState by viewModel.topicDetail.reportState.collectAsState()
     val replyAttachment by viewModel.replyImage.state.collectAsState()
     val blockedUsernames by collectBlockedUsernames(blockedUsersStore)
-    val uriHandler = LocalUriHandler.current
+    val uriHandler = rememberLinkOpener()
     // Best-effort group permalink for the "report to app developer" email's post
     // link (issue #409): neither FeedItem nor Post carries a Ravelry permalink of
     // its own (see reportPostEmailUri), so this resolves it from whichever groups

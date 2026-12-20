@@ -1,7 +1,5 @@
 package com.myhobbyislearning.fibersocial.events
 
-import com.myhobbyislearning.fibersocial.ui.openSafely
-import com.myhobbyislearning.fibersocial.ui.AuthorRow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
@@ -39,17 +37,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.myhobbyislearning.fibersocial.ui.AuthorRow
 import com.myhobbyislearning.fibersocial.ui.ErrorState
 import com.myhobbyislearning.fibersocial.ui.LoadingBox
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
 import com.myhobbyislearning.fibersocial.feed.PostBody
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
 import com.myhobbyislearning.fibersocial.ui.BackScaffold
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 
 /**
  * Full details of one event: when, where, the description (rendered like a forum post
@@ -234,7 +233,7 @@ internal fun AttendButton(attending: Boolean, onClick: () -> Unit) {
 @Composable
 private fun VenueCard(venue: EventVenue) {
     val mapsUrl = venue.mapsUrl()
-    val uriHandler = LocalUriHandler.current
+    val uriHandler = rememberLinkOpener()
     Column(
         modifier = Modifier
             .fillMaxWidth()

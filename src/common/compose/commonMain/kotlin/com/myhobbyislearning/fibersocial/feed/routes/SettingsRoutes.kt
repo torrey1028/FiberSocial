@@ -1,6 +1,5 @@
 package com.myhobbyislearning.fibersocial.feed.routes
 
-import com.myhobbyislearning.fibersocial.ui.openSafely
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -11,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import com.myhobbyislearning.fibersocial.about.AboutScreen
 import com.myhobbyislearning.fibersocial.auth.isAllowedAccountDeletionNavigation
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
@@ -27,6 +25,7 @@ import com.myhobbyislearning.fibersocial.notifications.PollCadence
 import com.myhobbyislearning.fibersocial.settings.SettingsScreen
 import com.myhobbyislearning.fibersocial.settings.ThemeMode
 import com.myhobbyislearning.fibersocial.ui.WebPageScreen
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 
 /** "Send feedback" (opened from Settings or the drawer). Shows over Settings. */
 @Composable
@@ -37,7 +36,7 @@ internal fun FeedbackRoute(
 ) {
     val feedbackState by viewModel.feedback.state.collectAsState()
     val feedbackAttachment by viewModel.feedbackImage.state.collectAsState()
-    val uriHandler = LocalUriHandler.current
+    val uriHandler = rememberLinkOpener()
     FeedbackScreen(
         state = feedbackState,
         deviceInfo = deviceInfo,
@@ -109,7 +108,7 @@ internal fun DeleteAccountRoute(
 /** "About FiberSocial" (opened from Settings, issue #289). */
 @Composable
 internal fun AboutRoute(onBack: () -> Unit) {
-    val uriHandler = LocalUriHandler.current
+    val uriHandler = rememberLinkOpener()
     AboutScreen(
         onBack = onBack,
         onOpenRepo = { uriHandler.openSafely("https://github.com/torrey1028/FiberSocial") },

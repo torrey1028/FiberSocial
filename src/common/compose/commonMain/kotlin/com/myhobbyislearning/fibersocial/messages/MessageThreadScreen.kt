@@ -1,6 +1,5 @@
 package com.myhobbyislearning.fibersocial.messages
 
-import com.myhobbyislearning.fibersocial.ui.NO_SUBJECT_LABEL
 import com.myhobbyislearning.fibersocial.ui.UNKNOWN_USER_LABEL
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
