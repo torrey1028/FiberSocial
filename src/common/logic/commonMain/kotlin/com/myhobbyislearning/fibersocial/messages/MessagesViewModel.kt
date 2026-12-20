@@ -276,11 +276,11 @@ class MessagesViewModel(
                 val (messages, updated) = fetchRound(freshCursors())
                 // Committed only on success, so a failed refresh leaves the previous
                 // conversations intact rather than blanking the screen.
-                accumulated = messages
+                accumulated = keepLoadedBodies(old = accumulated, fresh = messages)
                 cursors = updated
                 pagingBlocked = false
                 AppLog.d("MessagesViewModel loaded ${messages.size} messages")
-                loadedState()
+                loadedState().also { followOpenThread(it, expiry) }
             } catch (e: SessionExpiredException) {
                 // Signalled, never swallowed — the host logs the user out. A plain 403 is
                 // NOT this (issue #82); only the client's own expiry exception is.
@@ -297,6 +297,37 @@ class MessagesViewModel(
                 )
             }
         }
+    }
+
+    /**
+     * Carries bodies that were already fetched over into a fresh first page. A refresh replaces
+     * [accumulated] wholesale and the list shape often has no body, so without this every pull
+     * would fetch the bodies of the open conversation again, one request per message.
+     */
+    private fun keepLoadedBodies(old: List<Message>, fresh: List<Message>): List<Message> {
+        val bodies = old.filter { !it.contentHtml.isNullOrBlank() }.associate { it.id to it.contentHtml }
+        return fresh.map { message ->
+            val body = bodies[message.id]
+            if (message.contentHtml.isNullOrBlank() && body != null) message.copy(contentHtml = body) else message
+        }
+    }
+
+    /**
+     * After a reload, points the open conversation at its regrouped copy (found by root id), so a
+     * refresh from inside it shows the new messages. A conversation that is gone closes, which
+     * returns to the list instead of showing an empty screen. Bodies still missing are fetched.
+     */
+    private fun followOpenThread(loaded: MessagesState.Loaded, expiry: SessionExpirySignal.Token) {
+        val open = _openThread.value ?: return
+        val rootId = open.thread.rootId
+        val refreshed = loaded.threads.firstOrNull { it.rootId == rootId }
+        if (refreshed == null) {
+            _openThread.value = null
+            return
+        }
+        val missing = refreshed.messages.any { it.contentHtml.isNullOrBlank() }
+        _openThread.value = open.copy(thread = refreshed, loadingBodies = missing)
+        if (missing) scope.launch { backfillBodies(rootId, expiry) }
     }
 
     /**

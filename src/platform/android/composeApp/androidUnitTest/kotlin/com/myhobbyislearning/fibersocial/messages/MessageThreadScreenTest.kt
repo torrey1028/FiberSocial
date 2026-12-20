@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.messages
 import kotlin.time.Instant
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -80,6 +82,8 @@ class MessageThreadScreenTest {
         onReply: (() -> Unit)? = null,
         onToggleMute: (() -> Unit)? = null,
         onOpenProfile: ((String) -> Unit)? = null,
+        refreshing: Boolean = false,
+        onRefresh: (() -> Unit)? = null,
     ) = compose.setContent {
         CompositionLocalProvider(LocalProfileOpener provides onOpenProfile) {
             MessageThreadScreen(
@@ -88,6 +92,8 @@ class MessageThreadScreenTest {
                 onBack = onBack,
                 onReply = onReply,
                 onToggleMute = onToggleMute,
+                refreshing = refreshing,
+                onRefresh = onRefresh,
             )
         }
     }
@@ -339,5 +345,75 @@ class MessageThreadScreenTest {
         setScreen()
 
         compose.onNodeWithTag("ReplyFab").assertDoesNotExist()
+    }
+
+    private fun longConversation(count: Int, upTo: Int = count) = conversation(
+        (1..upTo).map { n ->
+            message(
+                n.toLong(),
+                from = if (n % 2 == 0) ME else "friend",
+                to = if (n % 2 == 0) "friend" else ME,
+                body = "Message number $n",
+            )
+        },
+    )
+
+    /** Owner decision 2026-12-15: a conversation opens at its newest message. */
+    @Test
+    fun `a long conversation opens at the newest message`() {
+        setScreen(OpenThreadState(longConversation(30)))
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("MessageReceived-29").assertIsDisplayed()
+        compose.onNodeWithTag("MessageSent-30").assertIsDisplayed()
+        compose.onNodeWithTag("MessageReceived-1").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a newer message keeps the list at the end for a reader at the newest`() {
+        val state = mutableStateOf(OpenThreadState(longConversation(30)))
+        compose.setContent { MessageThreadScreen(state = state.value, currentUsername = ME, onBack = {}) }
+        compose.waitForIdle()
+
+        state.value = OpenThreadState(longConversation(30, upTo = 31))
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("MessageReceived-31").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a newer message does not move a reader who scrolled up`() {
+        val state = mutableStateOf(OpenThreadState(longConversation(30)))
+        compose.setContent { MessageThreadScreen(state = state.value, currentUsername = ME, onBack = {}) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("MessageThreadList").performScrollToIndex(2)
+        compose.waitForIdle()
+        compose.onNodeWithTag("MessageReceived-3").assertIsDisplayed()
+
+        state.value = OpenThreadState(longConversation(30, upTo = 31))
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("MessageReceived-3").assertIsDisplayed()
+        compose.onNodeWithTag("MessageReceived-31").assertDoesNotExist()
+    }
+
+    @Test
+    fun `pulling down in a conversation asks for a refresh`() {
+        var refreshes = 0
+        setScreen(onRefresh = { refreshes++ })
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("MessageThreadList").performScrollToIndex(0)
+        compose.onNodeWithTag("MessageThreadList").performTouchInput { swipeDown() }
+        compose.waitForIdle()
+
+        assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun `the messages stay on screen while refreshing`() {
+        setScreen(refreshing = true, onRefresh = {})
+
+        compose.onNodeWithText("Third message").assertIsDisplayed()
     }
 }

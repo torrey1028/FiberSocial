@@ -456,6 +456,106 @@ class MessagesViewModelTest {
             assertEquals(1, assertIs<MessagesState.Loaded>(vm.state.value).threads.size)
         }
 
+    /** A refresh while a conversation is open re-resolves it by root id and shows the new reply. */
+    @Test
+    fun `a refresh adds a newer message to the open conversation`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var withReply = false
+            val client = suspendableRoutingApiClient { _ ->
+                listJson(
+                    buildList {
+                        add(messageJson(id = 1))
+                        if (withReply) add(messageJson(id = 2, parentId = 1))
+                    },
+                )
+            }
+            val vm = MessagesViewModel(client, this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+            vm.openThread(rootId = 1)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(listOf(1L), vm.openThread.value?.thread?.messages?.map { it.id })
+
+            withReply = true
+            vm.refresh()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(listOf(1L, 2L), vm.openThread.value?.thread?.messages?.map { it.id })
+        }
+
+    /** The refresh replaces the accumulation wholesale, so bodies already fetched must survive it. */
+    @Test
+    fun `a refresh keeps bodies already backfilled and does not fetch them again`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val singleFetches = RequestCounter()
+            val client = suspendableRoutingApiClient { url ->
+                if (messageIdIn(url) != null) {
+                    singleFetches.increment()
+                    """{"message": ${messageJson(id = 1, contentHtml = "<p>Full body</p>")}}"""
+                } else {
+                    listJson(listOf(messageJson(id = 1, contentHtml = null)))
+                }
+            }
+            val vm = MessagesViewModel(client, this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+            vm.openThread(rootId = 1)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals("<p>Full body</p>", vm.openThread.value?.thread?.messages?.single()?.contentHtml)
+
+            vm.refresh()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals("<p>Full body</p>", vm.openThread.value?.thread?.messages?.single()?.contentHtml)
+            val listed = assertIs<MessagesState.Loaded>(vm.state.value).threads.single()
+            assertEquals("<p>Full body</p>", listed.messages.single().contentHtml)
+            assertEquals(1, singleFetches.count)
+        }
+
+    /** A conversation deleted server-side must not leave an empty screen: fall back to the list. */
+    @Test
+    fun `a refresh that no longer lists the open conversation closes it`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var gone = false
+            val client = suspendableRoutingApiClient { _ ->
+                listJson(if (gone) listOf(messageJson(id = 9, subject = "Other")) else listOf(messageJson(id = 1)))
+            }
+            val vm = MessagesViewModel(client, this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+            vm.openThread(rootId = 1)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(1L, vm.openThread.value?.thread?.rootId)
+
+            gone = true
+            vm.refresh()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(null, vm.openThread.value)
+        }
+
+    /** A failed refresh must leave the open conversation readable. */
+    @Test
+    fun `a failed refresh leaves the open conversation on screen`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var fail = false
+            val client = suspendableRoutingApiClient { _ ->
+                if (fail) error("Simulated network error")
+                listJson(listOf(messageJson(id = 1)))
+            }
+            val vm = MessagesViewModel(client, this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+            vm.openThread(rootId = 1)
+            awaitChildren(coroutineContext[Job]!!)
+
+            fail = true
+            vm.refresh()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(listOf(1L), vm.openThread.value?.thread?.messages?.map { it.id })
+        }
+
     @Test
     fun `loadMore is a no-op when there are no further pages`() =
         runTest(UnconfinedTestDispatcher()) {
