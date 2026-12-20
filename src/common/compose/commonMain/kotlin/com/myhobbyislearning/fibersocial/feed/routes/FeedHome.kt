@@ -319,78 +319,57 @@ internal fun FeedHome(
                     )
                 }
 
-                is FeedState.Loaded -> PullToRefreshBox(
-                    refreshing = false,
-                    onRefresh = { viewModel.feed.refresh() },
-                    modifier = Modifier.padding(padding),
-                ) {
-                    val displayedItems = filterBlocked(filterUnread(s.items, showUnreadOnly), blockedUsernames)
-                    // A brand-new Ravelry user with no groups would otherwise land on a
-                    // blank page (issue #431) — welcome them and point at the same
-                    // in-app group browser the drawer offers. Checked before the
-                    // unread filter so toggling the filter can't replace the onboarding
-                    // with a misleading "No unread topics". Group feed only: Messages has
-                    // its own empty presentation; My Posts renders a bare empty list for
-                    // a zero-groups user — a known gap tracked as issue #456.
-                    if (s.groups.isEmpty() && !s.myPosts) {
-                        NoGroupsOnboarding(onFindGroups = onFindGroups)
-                    } else if (showUnreadOnly && displayedItems.isEmpty()) {
-                        UnreadFilterEmptyState(
-                            hasMore = s.hasMore,
-                            loadingMore = s.loadingMore,
-                            onLoadMore = { viewModel.feed.loadMore() },
-                        )
-                    } else {
-                        FeedList(
-                            items = displayedItems,
-                            hasMore = s.hasMore,
-                            loadingMore = s.loadingMore,
-                            onLoadMore = { viewModel.feed.loadMore() },
-                            listState = feedListState,
-                            pinnedCollapsed = pinnedCollapsed,
-                            onTogglePinnedCollapsed = onTogglePinnedCollapsed,
-                            pinnedSectionEnabled = !showingMyPosts,
-                            showGroupNames = showingMyPosts,
-                            onTopicClick = onOpenTopic,
-                        )
-                    }
-                }
-                // Switching groups (issue #214) empties the content while the new group
-                // loads: show a centered spinner over the blank area instead of an empty
-                // list under the pull indicator. A normal refresh keeps its stale content.
-                // (This still gates on the RAW stale list, not the filtered one below — it's
-                // asking "is there any previous content at all yet", not "did the filter
-                // match anything".)
-                is FeedState.Refreshing -> if (s.stale.items.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxSize().padding(padding),
-                        contentAlignment = Alignment.Center,
-                    ) { CircularProgressIndicator() }
-                } else PullToRefreshBox(
-                    refreshing = true,
-                    onRefresh = { viewModel.feed.refresh() },
-                    modifier = Modifier.padding(padding),
-                ) {
-                    val displayedItems = filterBlocked(filterUnread(s.stale.items, showUnreadOnly), blockedUsernames)
-                    if (showUnreadOnly && displayedItems.isEmpty()) {
-                        UnreadFilterEmptyState(
-                            hasMore = s.stale.hasMore,
-                            loadingMore = s.stale.loadingMore,
-                            onLoadMore = { viewModel.feed.loadMore() },
-                        )
-                    } else {
-                        FeedList(
-                            items = displayedItems,
-                            hasMore = s.stale.hasMore,
-                            loadingMore = s.stale.loadingMore,
-                            onLoadMore = { viewModel.feed.loadMore() },
-                            listState = feedListState,
-                            pinnedCollapsed = pinnedCollapsed,
-                            onTogglePinnedCollapsed = onTogglePinnedCollapsed,
-                            pinnedSectionEnabled = !showingMyPosts,
-                            showGroupNames = showingMyPosts,
-                            onTopicClick = onOpenTopic,
-                        )
+                // One arm for both: a Refreshing state is the stale Loaded snapshot under the pull
+                // spinner, so the list is composed once from `loaded` (the same unwrap FeedScreen
+                // passes in) with `refreshing` set.
+                is FeedState.Loaded, is FeedState.Refreshing -> if (loaded != null) {
+                    val refreshing = s is FeedState.Refreshing
+                    // Switching groups (issue #214) empties the content while the new group
+                    // loads: show a centered spinner over the blank area instead of an empty
+                    // list under the pull indicator. A normal refresh keeps its stale content.
+                    // (This still gates on the RAW item list, not the filtered one below — it's
+                    // asking "is there any previous content at all yet", not "did the filter
+                    // match anything".)
+                    if (refreshing && loaded.items.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(padding),
+                            contentAlignment = Alignment.Center,
+                        ) { CircularProgressIndicator() }
+                    } else PullToRefreshBox(
+                        refreshing = refreshing,
+                        onRefresh = { viewModel.feed.refresh() },
+                        modifier = Modifier.padding(padding),
+                    ) {
+                        val displayedItems = filterBlocked(filterUnread(loaded.items, showUnreadOnly), blockedUsernames)
+                        // A brand-new Ravelry user with no groups would otherwise land on a
+                        // blank page (issue #431) — welcome them and point at the same
+                        // in-app group browser the drawer offers. Checked before the
+                        // unread filter so toggling the filter can't replace the onboarding
+                        // with a misleading "No unread topics". Group feed only: Messages has
+                        // its own empty presentation; My Posts renders a bare empty list for
+                        // a zero-groups user — a known gap tracked as issue #456.
+                        if (loaded.groups.isEmpty() && !loaded.myPosts) {
+                            NoGroupsOnboarding(onFindGroups = onFindGroups)
+                        } else if (showUnreadOnly && displayedItems.isEmpty()) {
+                            UnreadFilterEmptyState(
+                                hasMore = loaded.hasMore,
+                                loadingMore = loaded.loadingMore,
+                                onLoadMore = { viewModel.feed.loadMore() },
+                            )
+                        } else {
+                            FeedList(
+                                items = displayedItems,
+                                hasMore = loaded.hasMore,
+                                loadingMore = loaded.loadingMore,
+                                onLoadMore = { viewModel.feed.loadMore() },
+                                listState = feedListState,
+                                pinnedCollapsed = pinnedCollapsed,
+                                onTogglePinnedCollapsed = onTogglePinnedCollapsed,
+                                pinnedSectionEnabled = !showingMyPosts,
+                                showGroupNames = showingMyPosts,
+                                onTopicClick = onOpenTopic,
+                            )
+                        }
                     }
                 }
             }

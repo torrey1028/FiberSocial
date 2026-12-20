@@ -1,6 +1,10 @@
 package com.myhobbyislearning.fibersocial.events
 
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
+import com.myhobbyislearning.fibersocial.feed.RequestGate
+import com.myhobbyislearning.fibersocial.feed.gatedApiClient
+import io.ktor.http.ContentType
+import kotlinx.coroutines.CompletableDeferred
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
@@ -24,6 +28,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDateTime
 
@@ -267,4 +272,126 @@ class EventsViewModelTest {
         assertEquals(1, countOf(vm, "meetup"))
         assertEquals(1, countOf(vm, "festival"))
     }
+
+    private fun refreshableVm(gate: RequestGate, scope: kotlinx.coroutines.CoroutineScope) = EventsViewModel(
+        gatedApiClient(gate, ContentType.Text.Html) {
+            eventBox(Triple("meetup", "Meetup", "July 3, 2026 @ 9:00 AM"))
+        },
+        scope,
+    )
+
+    @Test
+    fun `a refresh keeps the loaded events with refreshing set until the new result lands`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = refreshableVm(gate, this)
+            val groups = listOf(group("g"))
+            vm.load(groups)
+            awaitChildren(coroutineContext[Job]!!)
+            val before = assertIs<EventsState.Loaded>(vm.state.value)
+            assertEquals(false, before.refreshing)
+
+            gate.hold = CompletableDeferred()
+            vm.load(groups, refresh = true)
+            yield()
+            val during = assertIs<EventsState.Loaded>(vm.state.value)
+            assertTrue(during.refreshing)
+            assertEquals(before.events, during.events)
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            val after = assertIs<EventsState.Loaded>(vm.state.value)
+            assertEquals(false, after.refreshing)
+            assertEquals(before.events, after.events)
+        }
+
+    @Test
+    fun `a load that is not a refresh drops the loaded events for Loading`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = refreshableVm(gate, this)
+            val groups = listOf(group("g"))
+            vm.load(groups)
+            awaitChildren(coroutineContext[Job]!!)
+            assertIs<EventsState.Loaded>(vm.state.value)
+
+            gate.hold = CompletableDeferred()
+            vm.load(groups)
+            yield()
+            assertIs<EventsState.Loading>(vm.state.value)
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+        }
+
+    @Test
+    fun `a refresh with nothing loaded yet shows Loading`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = RequestGate()
+        val vm = refreshableVm(gate, this)
+        gate.hold = CompletableDeferred()
+        vm.load(listOf(group("g")), refresh = true)
+        yield()
+        assertIs<EventsState.Loading>(vm.state.value)
+
+        gate.hold!!.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+    }
+
+    @Test
+    fun `a failed refresh shows the error and a retry puts the stale events back under the spinner`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = refreshableVm(gate, this)
+            val groups = listOf(group("g"))
+            vm.load(groups)
+            awaitChildren(coroutineContext[Job]!!)
+            val loaded = assertIs<EventsState.Loaded>(vm.state.value)
+
+            gate.failing = true
+            vm.load(groups, refresh = true)
+            awaitChildren(coroutineContext[Job]!!)
+            val error = assertIs<EventsState.Error>(vm.state.value)
+            assertEquals(loaded.events, error.stale?.events)
+            assertEquals(false, error.stale?.refreshing)
+
+            gate.failing = false
+            gate.hold = CompletableDeferred()
+            vm.load(groups, refresh = true)
+            yield()
+            val retrying = assertIs<EventsState.Loaded>(vm.state.value)
+            assertTrue(retrying.refreshing)
+            assertEquals(loaded.events, retrying.events)
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(false, assertIs<EventsState.Loaded>(vm.state.value).refreshing)
+        }
+
+    @Test
+    fun `an error from a load that is not a refresh keeps no stale events`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = refreshableVm(gate, this)
+            val groups = listOf(group("g"))
+            vm.load(groups)
+            awaitChildren(coroutineContext[Job]!!)
+            gate.failing = true
+            vm.load(groups)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(null, assertIs<EventsState.Error>(vm.state.value).stale)
+        }
+
+    @Test
+    fun `the refreshing flag is set before the scrape can run`() =
+        runTest(kotlinx.coroutines.test.StandardTestDispatcher()) {
+            val vm = refreshableVm(RequestGate(), this)
+            val groups = listOf(group("g"))
+            vm.load(groups)
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.load(groups, refresh = true)
+            // The coroutine has not started: the screen must already show the spinner.
+            assertTrue(assertIs<EventsState.Loaded>(vm.state.value).refreshing)
+            awaitChildren(coroutineContext[Job]!!)
+        }
 }

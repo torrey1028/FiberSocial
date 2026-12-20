@@ -24,7 +24,7 @@ internal fun EventRoute(
         attendees = attendees,
         onBack = onBack,
         onToggleAttendance = { viewModel.eventDetail.toggleAttendance() },
-        onRefresh = { viewModel.eventDetail.load(permalink) },
+        onRefresh = { viewModel.eventDetail.load(permalink, refresh = true) },
     )
 }
 
@@ -61,7 +61,7 @@ internal fun NewEventRoute(
             // Land the moderator inside their new event, and refresh the events
             // list so it shows up once they navigate back.
             viewModel.eventDetail.load(permalink)
-            viewModel.events.load(groups)
+            viewModel.events.load(groups, refresh = true)
             onCreated(permalink)
         },
     )
@@ -86,7 +86,7 @@ internal fun EventsRoute(
             viewModel.eventDetail.load(groupEvent.event.permalink)
             onEventClick(groupEvent.event.permalink)
         },
-        onRefresh = { viewModel.events.load(groups) },
+        onRefresh = { viewModel.events.load(groups, refresh = true) },
         onAddEvent = {
             onAddEvent(group)
             viewModel.newEvent.loadForm(group.id)

@@ -99,13 +99,11 @@ class DeletePostUiTest {
 
     @Test
     fun `a pull-to-refresh mid-edit does not close the edit bar`() {
-        // Regression: editingPost used to resolve against the raw postsState instead of
-        // the pull-to-refresh fallback (displayState), so postsState briefly flipping to
-        // Loading during a refresh made the open post vanish from editingPost's lookup,
-        // silently swapping the edit bar back out for the reply composer mid-edit.
-        var postsState by mutableStateOf<TopicDetailState>(
-            TopicDetailState.Loaded(listOf(ownPost.copy(editable = true, body = "original text"))),
-        )
+        // Regression: a refresh must keep the open post in editingPost's lookup, or the edit
+        // bar is silently swapped back out for the reply composer mid-edit. A refresh keeps
+        // the loaded posts in the state with `refreshing` set.
+        val editable = listOf(ownPost.copy(editable = true, body = "original text"))
+        var postsState by mutableStateOf<TopicDetailState>(TopicDetailState.Loaded(editable))
         compose.setContent {
             TopicDetailScreen(
                 topic = topic,
@@ -118,8 +116,8 @@ class DeletePostUiTest {
         compose.onNodeWithContentDescription("Edit post").performClick()
         compose.onNodeWithContentDescription("Save edit").assertIsDisplayed()
 
-        // Pull-to-refresh: postsState briefly reports Loading again.
-        postsState = TopicDetailState.Loading
+        // Pull-to-refresh: the same posts, now flagged as refreshing.
+        postsState = TopicDetailState.Loaded(editable, refreshing = true)
 
         compose.onNodeWithContentDescription("Save edit").assertIsDisplayed()
         compose.onNode(hasText("original text") and hasSetTextAction()).assertIsDisplayed()

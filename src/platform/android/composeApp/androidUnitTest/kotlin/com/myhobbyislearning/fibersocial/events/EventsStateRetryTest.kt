@@ -74,7 +74,7 @@ class EventsStateRetryTest {
                 group = group,
                 onBack = {},
                 onEventClick = {},
-                onRefresh = { state = EventsState.Loading },
+                onRefresh = { state = EventsState.Loaded(events = emptyList(), refreshing = true) },
             )
         }
         compose.runOnIdle { state = EventsState.Error("boom") }
@@ -105,7 +105,7 @@ class EventsStateRetryTest {
                 attendees = emptyList(),
                 onBack = {},
                 onToggleAttendance = {},
-                onRefresh = { state = EventDetailState.Loading },
+                onRefresh = { state = loaded.copy(refreshing = true) },
             )
         }
         compose.runOnIdle { state = EventDetailState.Error("Couldn't load this event. Check your connection and try again.") }
@@ -124,7 +124,7 @@ class EventsStateRetryTest {
                 group = group,
                 onBack = {},
                 onEventClick = {},
-                onRefresh = { state = EventsState.Loading; state = EventsState.Error("boom") },
+                onRefresh = { state = EventsState.Loaded(events = emptyList(), refreshing = true); state = EventsState.Error("boom") },
             )
         }
         compose.runOnIdle { state = EventsState.Error("boom") }
@@ -156,7 +156,7 @@ class EventsStateRetryTest {
                 attendees = emptyList(),
                 onBack = {},
                 onToggleAttendance = {},
-                onRefresh = { state = EventDetailState.Loading; state = EventDetailState.Error(message) },
+                onRefresh = { state = loaded.copy(refreshing = true); state = EventDetailState.Error(message) },
             )
         }
         compose.runOnIdle { state = EventDetailState.Error(message) }

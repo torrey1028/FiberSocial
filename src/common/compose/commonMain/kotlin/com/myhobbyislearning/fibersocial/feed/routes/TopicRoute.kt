@@ -77,7 +77,7 @@ internal fun TopicRoute(
         // the next natural reload (issue #88). Skipped when the user merely browsed
         // and backed out, to avoid an unnecessary network call/spinner flash.
         onRefreshFeed = { viewModel.feed.refresh() },
-        onRefresh = { viewModel.topicDetail.load(topic.id) },
+        onRefresh = { viewModel.topicDetail.load(topic.id, refresh = true) },
         onLoadMore = { viewModel.topicDetail.loadMore() },
         onLoadUntil = { target -> viewModel.topicDetail.loadUntilPost(target) },
         // Leaving the thread: sync Ravelry's read marker to how far the user scrolled

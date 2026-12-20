@@ -1,8 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
 import com.myhobbyislearning.fibersocial.ui.UiStrings
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -31,8 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -70,47 +66,33 @@ fun EventDetailScreen(
     // System back must mirror the top-bar back arrow instead of exiting the app
     // (same contract as TopicDetailScreen; see issue #38 / PR #56).
 
-    // Pull-to-refresh calls onRefresh(), which re-triggers load(eventPermalink); that
-    // synchronously resets both state and attendees, briefly reporting Loading/null
-    // again. Falling back to the last good snapshots while isRefreshing is in flight
-    // keeps the event on screen under the compact pull spinner instead of replacing it
-    // with the full-screen loading indicator.
-    var isRefreshing by remember(eventPermalink) { mutableStateOf(false) }
-    var lastLoaded by remember(eventPermalink) { mutableStateOf<EventDetailState.Loaded?>(null) }
-    var lastAttendees by remember(eventPermalink) { mutableStateOf<List<EventAttendee>?>(null) }
-    LaunchedEffect(state) {
-        if (state is EventDetailState.Loaded) lastLoaded = state
-        if (state !is EventDetailState.Loading) isRefreshing = false
-    }
-    LaunchedEffect(attendees) {
-        if (attendees != null) lastAttendees = attendees
-    }
-    val displayState = if (state is EventDetailState.Loading && lastLoaded != null) lastLoaded!! else state
-    val displayAttendees = attendees ?: lastAttendees
-
+    // Pull-to-refresh calls onRefresh(); the view model keeps the loaded event in its
+    // state with `refreshing` set (and keeps its attendee list on a reload of the same
+    // event), so the event stays on screen under the compact pull spinner instead of
+    // giving way to the full-screen loading indicator.
     BackScaffold(title = "Event", onBack = onBack) { padding ->
-        when (displayState) {
+        when (state) {
             is EventDetailState.Loading -> LoadingBox(Modifier.padding(padding))
 
             is EventDetailState.Error -> PullToRefreshBox(
-                refreshing = isRefreshing,
-                onRefresh = { isRefreshing = true; onRefresh() },
+                refreshing = false,
+                onRefresh = onRefresh,
                 modifier = Modifier.padding(padding),
             ) {
                 ErrorState(
-                    message = displayState.message,
-                    onRetry = { isRefreshing = true; onRefresh() },
+                    message = state.message,
+                    onRetry = onRefresh,
                 )
             }
 
             is EventDetailState.Loaded -> PullToRefreshBox(
-                refreshing = isRefreshing,
-                onRefresh = { isRefreshing = true; onRefresh() },
+                refreshing = state.refreshing,
+                onRefresh = onRefresh,
                 modifier = Modifier.padding(padding),
             ) {
                 EventDetailContent(
-                    detail = displayState.detail,
-                    attendees = displayAttendees,
+                    detail = state.detail,
+                    attendees = attendees,
                     onToggleAttendance = onToggleAttendance,
                 )
             }
