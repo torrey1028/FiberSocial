@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.moderation
 
 import com.myhobbyislearning.fibersocial.feed.models.sameUsername
 import com.myhobbyislearning.fibersocial.auth.AccountScopedStore
+import com.myhobbyislearning.fibersocial.auth.AccountSelection
 import com.myhobbyislearning.fibersocial.storage.JsonKeyValueEntry
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -137,16 +138,20 @@ class KeyValueBlockedUsersStore(private val store: KeyValueStore) : BlockedUsers
     // Logout: nothing may show the list of this account to the next one, but the list stays
     // on disk, because Ravelry has no copy of it.
     override suspend fun detachAccount() {
-        mutex.withLock {
-            _blockedUsernames.value = emptySet()
-            activeAccountEntry.clear()
+        AccountSelection.endSession {
+            mutex.withLock {
+                _blockedUsernames.value = emptySet()
+                activeAccountEntry.clear()
+            }
         }
     }
 
     override suspend fun eraseActiveAccount() {
-        mutex.withLock {
-            activeAccountEntry.load()?.let { accountEntry(it).clear() }
-            _blockedUsernames.value = emptySet()
+        AccountSelection.endSession {
+            mutex.withLock {
+                activeAccountEntry.load()?.let { accountEntry(it).clear() }
+                _blockedUsernames.value = emptySet()
+            }
         }
     }
 

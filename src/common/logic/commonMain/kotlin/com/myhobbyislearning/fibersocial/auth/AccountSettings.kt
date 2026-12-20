@@ -81,9 +81,11 @@ class AccountSettings(private val open: (name: String) -> KeyValueStore) : Accou
 
     /** Sign-out: the settings of the account stay on disk, but nothing reads them any more. */
     override suspend fun detachAccount() {
-        mutex.withLock {
-            meta.remove(ACTIVE_KEY)
-            _selected.value = null
+        AccountSelection.endSession {
+            mutex.withLock {
+                meta.remove(ACTIVE_KEY)
+                _selected.value = null
+            }
         }
     }
 
