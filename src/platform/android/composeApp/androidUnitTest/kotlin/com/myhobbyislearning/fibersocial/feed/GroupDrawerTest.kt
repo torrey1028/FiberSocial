@@ -24,7 +24,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import org.junit.After
 import org.junit.Before
@@ -305,7 +307,7 @@ class GroupDrawerTest {
             GroupDrawer(
                 groups = twoGroups,
                 selectedGroup = twoGroups.first(),
-                eventCounts = mapOf(1L to 3, 2L to 1),
+                eventCounts = mapOf(GroupId(1L) to 3, GroupId(2L) to 1),
                 user = user,
                 onGroupSelected = {},
                 onGroupEventsClick = {},
@@ -330,7 +332,7 @@ class GroupDrawerTest {
 
     @Test
     fun `move down action reorders the rows and persists like a drag`() {
-        val committed = mutableListOf<List<Long>>()
+        val committed = mutableListOf<List<GroupId>>()
         setReorderableDrawer { committed += it.map { g -> g.id } }
         compose.onNodeWithText("Edit").performClick()
         compose.runOnIdle { compose.onNodeWithText("KAL Hub").customAction("Move down").action() }
@@ -369,8 +371,8 @@ class GroupDrawerTest {
         // Issue #97: the synthetic All Groups row is gone; the list order is the
         // caller's (stored) order, verbatim.
         val groups = listOf(
-            Group(id = 2L, name = "Sock Society", permalink = "sock", forumId = 43L),
-            Group(id = 1L, name = "KAL Hub", permalink = "kal-hub", forumId = 42L),
+            Group(id = GroupId(2L), name = "Sock Society", permalink = "sock", forumId = ForumId(43L)),
+            Group(id = GroupId(1L), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42L)),
         )
         var selected: Group? = null
         compose.setContent {
@@ -397,7 +399,7 @@ class GroupDrawerTest {
         compose.runOnIdle { assertEquals(positions, positions.sorted()) }
 
         compose.onNodeWithText("KAL Hub").performClick()
-        compose.runOnIdle { assertEquals(1L, selected?.id) }
+        compose.runOnIdle { assertEquals(GroupId(1L), selected?.id) }
     }
 
     // Unread indicators (unread dots) — the dot's semantics label; counted in the
@@ -414,7 +416,7 @@ class GroupDrawerTest {
             GroupDrawer(
                 groups = twoGroups, // KAL Hub forumId 42, Sock Society forumId 43
                 selectedGroup = twoGroups.first(),
-                unreadGroupForumIds = setOf(42L),
+                unreadGroupForumIds = setOf(42L).map(::ForumId).toSet(),
                 eventCounts = emptyMap(),
                 user = user,
                 onGroupSelected = {},
@@ -495,8 +497,8 @@ class GroupDrawerTest {
     }
 
     private val twoGroups = listOf(
-        Group(id = 1L, name = "KAL Hub", permalink = "kal-hub", forumId = 42L),
-        Group(id = 2L, name = "Sock Society", permalink = "sock", forumId = 43L),
+        Group(id = GroupId(1L), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42L)),
+        Group(id = GroupId(2L), name = "Sock Society", permalink = "sock", forumId = ForumId(43L)),
     )
 
     private fun setReorderableDrawer(onReorder: (List<Group>) -> Unit) {
@@ -529,7 +531,7 @@ class GroupDrawerTest {
             up()
         }
         compose.runOnIdle {
-            assertEquals(listOf(2L, 1L), reordered?.map { it.id })
+            assertEquals(listOf(GroupId(2L), GroupId(1L)), reordered?.map { it.id })
         }
     }
 
@@ -549,7 +551,7 @@ class GroupDrawerTest {
                 up()
             }
         compose.runOnIdle {
-            assertEquals(listOf(2L, 1L), reordered?.map { it.id })
+            assertEquals(listOf(GroupId(2L), GroupId(1L)), reordered?.map { it.id })
         }
     }
 
@@ -596,7 +598,7 @@ class GroupDrawerTest {
 
         compose.onNodeWithText("Done").performClick()
         compose.onNodeWithText("Sock Society").performClick()
-        compose.runOnIdle { assertEquals(2L, selected?.id) }
+        compose.runOnIdle { assertEquals(GroupId(2L), selected?.id) }
     }
 
     @Test
@@ -606,7 +608,7 @@ class GroupDrawerTest {
             GroupDrawer(
                 groups = twoGroups,
                 selectedGroup = twoGroups.first(),
-                eventCounts = mapOf(1L to 3),
+                eventCounts = mapOf(GroupId(1L) to 3),
                 user = user,
                 onGroupSelected = {},
                 onGroupEventsClick = { clicked = it },
@@ -620,7 +622,7 @@ class GroupDrawerTest {
         // Done restores the events badge, clickable again.
         compose.onNodeWithText("Done").performClick()
         compose.onNodeWithContentDescription("3 upcoming events in KAL Hub").performClick()
-        compose.runOnIdle { assertEquals(1L, clicked?.id) }
+        compose.runOnIdle { assertEquals(GroupId(1L), clicked?.id) }
     }
 
     @Test
@@ -642,14 +644,14 @@ class GroupDrawerTest {
         // Tap the first group's leave control, then confirm.
         compose.onNodeWithContentDescription("Leave KAL Hub", useUnmergedTree = true).performClick()
         compose.onNodeWithText("Leave").performClick()
-        compose.runOnIdle { assertEquals(1L, left?.id) }
+        compose.runOnIdle { assertEquals(GroupId(1L), left?.id) }
     }
 
     @Test
     fun `the leave dialog spins while leaving and auto-dismisses when it completes`() {
         // The VM sets leavingGroupId when the leave starts and clears it when done; drive
         // that transition to exercise the spinner + auto-dismiss (issue #231).
-        var leavingGroupId by mutableStateOf<Long?>(null)
+        var leavingGroupId by mutableStateOf<GroupId?>(null)
         compose.setContent {
             GroupDrawer(
                 groups = twoGroups,
@@ -682,7 +684,7 @@ class GroupDrawerTest {
     fun `a failed leave keeps the dialog open with the error and a Retry, instead of silently dismissing`() {
         // Issue #263: leaveError previously wasn't surfaced at all, so a non-session
         // failure looked identical to success — the dialog auto-dismissed either way.
-        var leavingGroupId by mutableStateOf<Long?>(null)
+        var leavingGroupId by mutableStateOf<GroupId?>(null)
         var leaveError by mutableStateOf<String?>(null)
         var attempts = 0
         var acknowledged = false
@@ -827,7 +829,7 @@ class GroupDrawerTest {
         compose.waitForIdle()
         compose.onNodeWithText("KAL Hub").assertIsDisplayed()
         compose.onNodeWithText("Sock Society").performClick()
-        compose.runOnIdle { assertEquals(2L, selected?.id) }
+        compose.runOnIdle { assertEquals(GroupId(2L), selected?.id) }
     }
 
     @Test

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performScrollToIndex
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import org.junit.Rule
 import org.junit.Test
@@ -36,7 +37,7 @@ class FeedScrollPositionTest {
 
     private fun feedItem(id: Long) = FeedItem(
         id = id,
-        groupId = 1L,
+        groupId = GroupId(1L),
         groupName = "KAL Hub",
         lastPostAt = null,
         author = RavelryUser(username = "yarnie"),

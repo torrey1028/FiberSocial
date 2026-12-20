@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import android.content.Intent
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -16,7 +17,7 @@ class IntentDeepLinksTest {
         val intent = Intent()
             .putExtra(EXTRA_EVENT_PERMALINK, "cozy-meetup")
             .putExtra(EXTRA_EVENT_GROUP_ID, 4242L)
-        assertEquals(DeepLink.Event("cozy-meetup", 4242L), intent.toDeepLink())
+        assertEquals(DeepLink.Event("cozy-meetup", GroupId(4242L)), intent.toDeepLink())
     }
 
     @Test
@@ -34,7 +35,7 @@ class IntentDeepLinksTest {
 
     @Test
     fun `a group-posts notification maps to its group`() {
-        assertEquals(DeepLink.Group(1L), Intent().putExtra(EXTRA_GROUP_ID, 1L).toDeepLink())
+        assertEquals(DeepLink.Group(GroupId(1L)), Intent().putExtra(EXTRA_GROUP_ID, 1L).toDeepLink())
     }
 
     @Test

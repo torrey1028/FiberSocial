@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,7 +15,7 @@ class DeepLinkRouterTest {
         myPosts: Boolean = false,
         selected: Long? = null,
         groups: Set<Long> = setOf(1L, 2L),
-    ) = DeepLinkFeedSnapshot(loaded, myPosts, selected, groups)
+    ) = DeepLinkFeedSnapshot(loaded, myPosts, selected?.let(::GroupId), groups.map(::GroupId).toSet())
 
     private fun route(link: DeepLink, feed: DeepLinkFeedSnapshot = feed(), messages: Boolean = true) =
         routeDeepLink(link, feed, messages)
@@ -79,28 +80,28 @@ class DeepLinkRouterTest {
 
     @Test
     fun `event acts at once even when the feed is not loaded`() {
-        val plan = route(DeepLink.Event("evt", 1L), feed(loaded = false, groups = emptySet()))
+        val plan = route(DeepLink.Event("evt", GroupId(1L)), feed(loaded = false, groups = emptySet()))
         assertTrue(plan.consume)
         assertTrue(plan.clearNavigation)
         assertEquals("evt", plan.openEventPermalink)
         assertNull(plan.eventsGroupId)
-        assertEquals("evt" to 1L, plan.parkEventGroup)
+        assertEquals("evt" to GroupId(1L), plan.parkEventGroup)
         assertNull(plan.persisted)
         assertEquals(DeepLinkFeedAction.None, plan.feedAction)
     }
 
     @Test
     fun `event with a loaded group sets the events list and parks nothing`() {
-        val plan = route(DeepLink.Event("evt", 2L))
-        assertEquals(2L, plan.eventsGroupId)
+        val plan = route(DeepLink.Event("evt", GroupId(2L)))
+        assertEquals(GroupId(2L), plan.eventsGroupId)
         assertNull(plan.parkEventGroup)
     }
 
     @Test
     fun `event with a group the user has left parks it for the resolver`() {
-        val plan = route(DeepLink.Event("evt", 99L))
+        val plan = route(DeepLink.Event("evt", GroupId(99L)))
         assertNull(plan.eventsGroupId)
-        assertEquals("evt" to 99L, plan.parkEventGroup)
+        assertEquals("evt" to GroupId(99L), plan.parkEventGroup)
     }
 
     @Test
@@ -115,23 +116,23 @@ class DeepLinkRouterTest {
 
     @Test
     fun `group waits while the feed is not loaded`() {
-        val plan = route(DeepLink.Group(1L), feed(loaded = false))
+        val plan = route(DeepLink.Group(GroupId(1L)), feed(loaded = false))
         assertFalse(plan.consume)
         assertFalse(plan.clearNavigation)
     }
 
     @Test
     fun `group selects a joined group and persists it`() {
-        val plan = route(DeepLink.Group(1L), feed(selected = 2L))
-        assertEquals(DeepLinkFeedAction.SelectGroup(1L), plan.feedAction)
-        assertEquals(LastDestination.Group(1L), plan.persisted)
+        val plan = route(DeepLink.Group(GroupId(1L)), feed(selected = 2L))
+        assertEquals(DeepLinkFeedAction.SelectGroup(GroupId(1L)), plan.feedAction)
+        assertEquals(LastDestination.Group(GroupId(1L)), plan.persisted)
         assertTrue(plan.refreshDrawerUnread)
         assertTrue(plan.clearNavigation)
     }
 
     @Test
     fun `group refreshes without persisting when already the filter`() {
-        val plan = route(DeepLink.Group(1L), feed(selected = 1L))
+        val plan = route(DeepLink.Group(GroupId(1L)), feed(selected = 1L))
         assertEquals(DeepLinkFeedAction.RefreshGroup, plan.feedAction)
         assertNull(plan.persisted)
         assertTrue(plan.refreshDrawerUnread)
@@ -139,7 +140,7 @@ class DeepLinkRouterTest {
 
     @Test
     fun `group the user has left clears navigation and does nothing else`() {
-        val plan = route(DeepLink.Group(99L))
+        val plan = route(DeepLink.Group(GroupId(99L)))
         assertTrue(plan.consume)
         assertTrue(plan.clearNavigation)
         assertTrue(plan.groupNotJoined)
@@ -252,7 +253,7 @@ class DeepLinkRouterTest {
         // no topic, so only the event survives.
         val first = route(DeepLink.Topic(7L), feed(loaded = true))
         assertEquals(7L, first.parkTopicId)
-        val second = route(DeepLink.Event("evt", 1L), feed(loaded = true, myPosts = true))
+        val second = route(DeepLink.Event("evt", GroupId(1L)), feed(loaded = true, myPosts = true))
         assertTrue(second.clearNavigation)
         assertNull(second.parkTopicId)
         assertEquals("evt", second.openEventPermalink)

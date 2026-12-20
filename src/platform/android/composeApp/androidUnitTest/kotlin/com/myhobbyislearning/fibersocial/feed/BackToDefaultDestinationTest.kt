@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,7 +23,7 @@ class BackToDefaultDestinationTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val groups = listOf("first", "second")
-    private val groupIds = mapOf("first" to 1L, "second" to 2L)
+    private val groupIds = mapOf("first" to GroupId(1L), "second" to GroupId(2L))
 
     /** The FeedScreen wiring: the real `backGoesToDefault` rule, this handler first, the drawer handler after it. */
     private fun show(
@@ -111,10 +112,10 @@ class BackToDefaultDestinationTest {
 
     @Test
     fun `rule is off on the default group and on when anything else shows`() {
-        assertFalse(backGoesToDefault(1L, 1L, false, false, true))
-        assertTrue(backGoesToDefault(1L, 2L, false, false, true))
-        assertTrue(backGoesToDefault(1L, 1L, true, false, true))
-        assertTrue(backGoesToDefault(1L, null, false, true, true))
+        assertFalse(backGoesToDefault(GroupId(1L), GroupId(1L), false, false, true))
+        assertTrue(backGoesToDefault(GroupId(1L), GroupId(2L), false, false, true))
+        assertTrue(backGoesToDefault(GroupId(1L), GroupId(1L), true, false, true))
+        assertTrue(backGoesToDefault(GroupId(1L), null, false, true, true))
     }
 
     @Test
@@ -124,6 +125,6 @@ class BackToDefaultDestinationTest {
 
     @Test
     fun `rule is off while the drawer is open or animating`() {
-        assertFalse(backGoesToDefault(1L, 2L, false, false, false))
+        assertFalse(backGoesToDefault(GroupId(1L), GroupId(2L), false, false, false))
     }
 }

@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
@@ -34,7 +35,7 @@ class NewTopicViewModelTest {
     @Test
     fun `create transitions to Created with the new topic`() = runTest(UnconfinedTestDispatcher()) {
         val vm = NewTopicViewModel(routingApiClient { topicCreateResponseJson(id = 7001L) }, this)
-        vm.create(42L, "My new topic", "Opening post")
+        vm.create(ForumId(42L), "My new topic", "Opening post")
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<NewTopicState.Created>(vm.state.value)
         assertEquals(7001L, state.topic.id)
@@ -56,9 +57,9 @@ class NewTopicViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = NewTopicViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
-        vm.create(42L, "title", "body", "  A short blurb  ")
+        vm.create(ForumId(42L), "title", "body", "  A short blurb  ")
         awaitChildren(coroutineContext[Job]!!)
-        vm.create(42L, "title", "body", "   ")
+        vm.create(ForumId(42L), "title", "body", "   ")
         awaitChildren(coroutineContext[Job]!!)
         assertEquals(listOf("A short blurb", null), sentSummaries)
     }
@@ -66,8 +67,8 @@ class NewTopicViewModelTest {
     @Test
     fun `create ignores blank title or body`() = runTest(UnconfinedTestDispatcher()) {
         val vm = NewTopicViewModel(errorApiClient(), this)
-        vm.create(42L, "   ", "body")
-        vm.create(42L, "title", "  \n ")
+        vm.create(ForumId(42L), "   ", "body")
+        vm.create(ForumId(42L), "title", "  \n ")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<NewTopicState.Idle>(vm.state.value)
     }
@@ -87,7 +88,7 @@ class NewTopicViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = NewTopicViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
-        vm.create(42L, "x".repeat(300), "body")
+        vm.create(ForumId(42L), "x".repeat(300), "body")
         awaitChildren(coroutineContext[Job]!!)
         assertEquals(NewTopicViewModel.MAX_TITLE_LENGTH, sentTitle!!.length)
     }
@@ -110,9 +111,9 @@ class NewTopicViewModelTest {
         }
         val vm = NewTopicViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
 
-        vm.create(42L, "title", "body")
+        vm.create(ForumId(42L), "title", "body")
         assertIs<NewTopicState.Sending>(vm.state.value)
-        vm.create(42L, "another title", "another body")
+        vm.create(ForumId(42L), "another title", "another body")
         vm.reset()
         assertIs<NewTopicState.Sending>(vm.state.value)
 
@@ -125,7 +126,7 @@ class NewTopicViewModelTest {
     @Test
     fun `create transitions to Error when api fails and stays recoverable`() = runTest(UnconfinedTestDispatcher()) {
         val vm = NewTopicViewModel(errorApiClient(), this)
-        vm.create(42L, "title", "body")
+        vm.create(ForumId(42L), "title", "body")
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<NewTopicState.Error>(vm.state.value)
         assertEquals("Simulated network error", state.message)
@@ -137,7 +138,7 @@ class NewTopicViewModelTest {
     @Test
     fun `create signals sessionExpired and returns to Idle`() = runTest(UnconfinedTestDispatcher()) {
         val vm = NewTopicViewModel(sessionExpiredApiClient(), this)
-        vm.create(42L, "title", "body")
+        vm.create(ForumId(42L), "title", "body")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<NewTopicState.Idle>(vm.state.value)
         assertEquals(Unit, vm.sessionExpired.awaitSignal())
@@ -146,7 +147,7 @@ class NewTopicViewModelTest {
     @Test
     fun `null exception messages fall back to a default`() = runTest(UnconfinedTestDispatcher()) {
         val vm = NewTopicViewModel(nullMessageApiClient(), this)
-        vm.create(42L, "title", "body")
+        vm.create(ForumId(42L), "title", "body")
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<NewTopicState.Error>(vm.state.value)
         assertEquals("Failed to create topic", state.message)
@@ -159,7 +160,7 @@ class NewTopicViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = NewTopicViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
-        vm.create(42L, "title", "body")
+        vm.create(ForumId(42L), "title", "body")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<NewTopicState.Error>(vm.state.value)
     }
@@ -179,7 +180,7 @@ class NewTopicViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = NewTopicViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
-        vm.create(42L, "title", "body")
+        vm.create(ForumId(42L), "title", "body")
         assertIs<NewTopicState.Sending>(vm.state.value)
 
         vm.resetSession()
@@ -191,7 +192,7 @@ class NewTopicViewModelTest {
     @Test
     fun `acknowledgeCreated resets Created back to Idle`() = runTest(UnconfinedTestDispatcher()) {
         val vm = NewTopicViewModel(routingApiClient { topicCreateResponseJson() }, this)
-        vm.create(42L, "title", "body")
+        vm.create(ForumId(42L), "title", "body")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<NewTopicState.Created>(vm.state.value)
         vm.acknowledgeCreated()
@@ -201,7 +202,7 @@ class NewTopicViewModelTest {
     @Test
     fun `acknowledgeCreated does not clobber an Error`() = runTest(UnconfinedTestDispatcher()) {
         val vm = NewTopicViewModel(errorApiClient(), this)
-        vm.create(42L, "title", "body")
+        vm.create(ForumId(42L), "title", "body")
         awaitChildren(coroutineContext[Job]!!)
         vm.acknowledgeCreated()
         assertIs<NewTopicState.Error>(vm.state.value)

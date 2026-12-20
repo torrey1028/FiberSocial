@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,11 +19,11 @@ class KeyValueGroupStoresTest {
     @Test
     fun `last-viewed round-trips and a later save replaces the map`() = runTest {
         val s = KeyValueGroupLastViewedStore(FakeKeyValueStore())
-        s.save(mapOf(1L to 100L, 99L to 100L))
-        assertEquals(mapOf(1L to 100L, 99L to 100L), s.load())
+        s.save(mapOf(1L to 100L, 99L to 100L).mapKeys { GroupId(it.key) })
+        assertEquals(mapOf(GroupId(1L) to 100L, GroupId(99L) to 100L), s.load())
         // Pruning a departed group must shrink what is stored, not merge into it.
-        s.save(mapOf(1L to 200L))
-        assertEquals(mapOf(1L to 200L), s.load())
+        s.save(mapOf(1L to 200L).mapKeys { GroupId(it.key) })
+        assertEquals(mapOf(GroupId(1L) to 200L), s.load())
     }
 
     @Test
@@ -37,8 +38,8 @@ class KeyValueGroupStoresTest {
     @Test
     fun `order round-trips and clearAccountData removes it`() = runTest {
         val s = KeyValueGroupOrderStore(FakeKeyValueStore())
-        s.save(listOf(3L, 1L, 2L))
-        assertEquals(listOf(3L, 1L, 2L), s.load())
+        s.save(listOf(3L, 1L, 2L).map(::GroupId))
+        assertEquals(listOf(GroupId(3L), GroupId(1L), GroupId(2L)), s.load())
         s.clearAccountData()
         assertNull(s.load())
     }

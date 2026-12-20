@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import org.junit.Rule
@@ -32,7 +33,7 @@ class TopicDetailScreenPullToRefreshTest {
 
     private val topic = FeedItem(
         id = 1L,
-        groupId = 2L,
+        groupId = GroupId(2L),
         groupName = "Test Group",
         lastPostAt = null,
         author = RavelryUser(username = "tester"),

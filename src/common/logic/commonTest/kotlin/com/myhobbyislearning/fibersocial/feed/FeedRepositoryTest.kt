@@ -1,7 +1,9 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -24,7 +26,7 @@ import kotlinx.serialization.json.Json
 
 class FeedRepositoryTest {
     private val group = com.myhobbyislearning.fibersocial.feed.models.Group(
-        id = 10L, name = "KAL Hub", permalink = "kal-hub", forumId = 42L,
+        id = GroupId(10L), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42L),
     )
 
     private fun repoWithRoute(route: (String) -> String) =
@@ -134,7 +136,7 @@ class FeedRepositoryTest {
     @Test
     fun `getFeedItemsPage populates groupId and groupName from group`() = runTest {
         val items = singleTopicRepo().singlePageItems()
-        assertEquals(10L, items.single().groupId)
+        assertEquals(GroupId(10L), items.single().groupId)
         assertEquals("KAL Hub", items.single().groupName)
     }
 
@@ -417,7 +419,7 @@ class FeedRepositoryTest {
     private val twoGroups = listOf(
         group,
         com.myhobbyislearning.fibersocial.feed.models.Group(
-            id = 20L, name = "Lace Society", permalink = "lace", forumId = 77L,
+            id = GroupId(20L), name = "Lace Society", permalink = "lace", forumId = ForumId(77L),
         ),
     )
 
@@ -442,7 +444,7 @@ class FeedRepositoryTest {
             page.items.associate { it.id to it.groupName },
         )
         assertEquals(
-            mapOf(100L to 10L, 200L to 20L),
+            mapOf(100L to GroupId(10L), 200L to GroupId(20L)),
             page.items.associate { it.id to it.groupId },
         )
     }
@@ -461,7 +463,7 @@ class FeedRepositoryTest {
         }
         val item = repo.getMyPostsPage(twoGroups, page = 1).items.single()
         assertEquals("", item.groupName)
-        assertEquals(0L, item.groupId)
+        assertEquals(GroupId(0L), item.groupId)
     }
 
     @Test
@@ -563,8 +565,8 @@ class FeedRepositoryTest {
 
     /** Group 1 sits on forum 42; group 2 on forum 77. */
     private val dotGroups = listOf(
-        Group(id = 1, name = "Alpha", permalink = "alpha", forumId = 42),
-        Group(id = 2, name = "Beta", permalink = "beta", forumId = 77),
+        Group(id = GroupId(1), name = "Alpha", permalink = "alpha", forumId = ForumId(42)),
+        Group(id = GroupId(2), name = "Beta", permalink = "beta", forumId = ForumId(77)),
     )
 
     /** A topics-list entry with a Ravelry-format `replied_at`. */
@@ -677,11 +679,11 @@ class FeedRepositoryTest {
         val result = repo.getDrawerUnread(
             groups = dotGroups,
             // Both groups viewed on the 5th: group 1's activity is after it, group 2's before.
-            groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000"), 2L to at("2026/07/05 00:00:00 +0000")),
+            groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000"), 2L to at("2026/07/05 00:00:00 +0000")).mapKeys { GroupId(it.key) },
             now = at("2026/07/19 00:00:00 +0000"),
         )
 
-        assertEquals(setOf(42L), result.unread.unreadGroupForumIds)
+        assertEquals(setOf(ForumId(42L)), result.unread.unreadGroupForumIds)
     }
 
     /**
@@ -714,7 +716,7 @@ class FeedRepositoryTest {
         assertFailsWith<SessionExpiredException> {
             repo.getDrawerUnread(
                 groups = dotGroups,
-                groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000")),
+                groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000")).mapKeys { GroupId(it.key) },
                 now = at("2026/07/19 00:00:00 +0000"),
             )
         }
@@ -735,7 +737,7 @@ class FeedRepositoryTest {
         val result = repo.getDrawerUnread(dotGroups, groupLastViewed = emptyMap(), now = now)
 
         assertTrue(result.unread.unreadGroupForumIds.isEmpty())
-        assertEquals(mapOf(1L to now, 2L to now), result.groupLastViewed)
+        assertEquals(mapOf(GroupId(1L) to now, GroupId(2L) to now), result.groupLastViewed)
     }
 
     @Test
@@ -756,11 +758,11 @@ class FeedRepositoryTest {
 
         val result = repo.getDrawerUnread(
             groups = listOf(dotGroups.first()),
-            groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000")),
+            groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000")).mapKeys { GroupId(it.key) },
             now = at("2026/07/19 00:00:00 +0000"),
         )
 
-        assertEquals(setOf(42L), result.unread.unreadGroupForumIds)
+        assertEquals(setOf(ForumId(42L)), result.unread.unreadGroupForumIds)
     }
 
     @Test
@@ -802,11 +804,11 @@ class FeedRepositoryTest {
 
         val result = repo.getDrawerUnread(
             groups = dotGroups,
-            groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000"), 2L to at("2026/07/05 00:00:00 +0000")),
+            groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000"), 2L to at("2026/07/05 00:00:00 +0000")).mapKeys { GroupId(it.key) },
             now = at("2026/07/19 00:00:00 +0000"),
         )
 
-        assertEquals(setOf(42L), result.unread.unreadGroupForumIds)
+        assertEquals(setOf(ForumId(42L)), result.unread.unreadGroupForumIds)
     }
 
     @Test
@@ -822,7 +824,7 @@ class FeedRepositoryTest {
 
         val result = repo.getDrawerUnread(
             groups = listOf(dotGroups.first()),
-            groupLastViewed = mapOf(1L to at("2026/01/01 00:00:00 +0000")),
+            groupLastViewed = mapOf(1L to at("2026/01/01 00:00:00 +0000")).mapKeys { GroupId(it.key) },
             now = at("2026/07/19 00:00:00 +0000"),
         )
 
@@ -920,13 +922,13 @@ class FeedRepositoryTest {
 
         val result = repo.getDrawerUnread(
             groups = listOf(dotGroups.first()),
-            groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000")),
+            groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000")).mapKeys { GroupId(it.key) },
             now = at("2026/07/19 00:00:00 +0000"),
         )
 
         assertFalse(result.unread.messagesHaveUnread)
         assertTrue(result.unread.yourPostsHasUnread)
-        assertEquals(setOf(42L), result.unread.unreadGroupForumIds)
+        assertEquals(setOf(ForumId(42L)), result.unread.unreadGroupForumIds)
     }
 
     /** A repo whose `/messages/list` answers [status] with [body]; every other leg is empty. */
@@ -1084,10 +1086,10 @@ class FeedRepositoryTest {
 
         val result = repo.getDrawerUnread(
             groups = listOf(dotGroups.first()),
-            groupLastViewed = mapOf(1L to viewedAt, 999L to viewedAt),
+            groupLastViewed = mapOf(1L to viewedAt, 999L to viewedAt).mapKeys { GroupId(it.key) },
             now = at("2026/07/19 00:00:00 +0000"),
         )
 
-        assertEquals(mapOf(1L to viewedAt), result.groupLastViewed)
+        assertEquals(mapOf(GroupId(1L) to viewedAt), result.groupLastViewed)
     }
 }

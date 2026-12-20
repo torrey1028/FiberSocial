@@ -8,7 +8,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import org.junit.Rule
 import org.junit.Test
@@ -23,16 +25,16 @@ class GroupPreviewScreenTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val lace = Group(
-        id = 1L,
+        id = GroupId(1L),
         name = "Lace Knitters",
         permalink = "lace-knitters",
-        forumId = 11L,
+        forumId = ForumId(11L),
         shortDescription = "For lovers of lace",
     )
 
     private val topic = FeedItem(
         id = 100L,
-        groupId = 1L,
+        groupId = GroupId(1L),
         groupName = "Lace Knitters",
         lastPostAt = null,
         author = RavelryUser(username = "knitwit"),

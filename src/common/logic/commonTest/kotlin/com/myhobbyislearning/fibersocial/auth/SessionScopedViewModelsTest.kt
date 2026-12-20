@@ -7,7 +7,9 @@ import com.myhobbyislearning.fibersocial.feed.FeedState
 import com.myhobbyislearning.fibersocial.feed.FeedViewModel
 import com.myhobbyislearning.fibersocial.feed.GroupPreviewState
 import com.myhobbyislearning.fibersocial.feed.GroupPreviewViewModel
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.messages.MessagesState
 import com.myhobbyislearning.fibersocial.messages.MessagesViewModel
@@ -26,7 +28,7 @@ import kotlinx.coroutines.test.runTest
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SessionScopedViewModelsTest {
 
-    private val group = Group(id = 1L, name = "Lace Knitters", permalink = "lace-knitters", forumId = 11L)
+    private val group = Group(id = GroupId(1L), name = "Lace Knitters", permalink = "lace-knitters", forumId = ForumId(11L))
 
     @Test
     fun `resetSession hides an open group preview and a user profile`() = runTest(UnconfinedTestDispatcher()) {
