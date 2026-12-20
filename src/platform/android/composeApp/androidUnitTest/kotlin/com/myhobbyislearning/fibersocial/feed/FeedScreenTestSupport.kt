@@ -120,6 +120,11 @@ fun navTestApiClient(
     joinFailing: () -> Boolean = { false },
     // The body of the topic posts request. Null answers the plain topic body, with no posts.
     topicPostsBody: String? = null,
+    // Holds every request for a group's topic list while it returns a gate, so a test can look
+    // at the screen while a feed refresh is in flight. Read per request: set it after the load.
+    groupFeedHold: () -> CompletableDeferred<Unit>? = { null },
+    // While it returns true, every group topic list request answers 500.
+    groupFeedFailing: () -> Boolean = { false },
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
@@ -135,6 +140,10 @@ fun navTestApiClient(
             myPostsGate?.await()
         }
         if (path.contains("/messages/list")) messagesGate?.await()
+        if (path.contains("/forums/") && !path.contains("filtered_topics")) {
+            groupFeedHold()?.await()
+            if (groupFeedFailing()) return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
+        }
         if (messagesFailing() && path.contains("/messages/list")) {
             return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
         }
