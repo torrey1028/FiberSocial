@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import android.content.ActivityNotFoundException
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -13,7 +14,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.ui.LocalLinkFailureNotifier
-import com.myhobbyislearning.fibersocial.ui.NO_APP_FOR_LINK_MESSAGE
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -78,7 +78,7 @@ class LinkFailureFeedbackTest {
         compose.waitForIdle()
         assertEquals(1, opened.size, "one open attempt")
         assertTrue(opened.single().startsWith(mailPrefix), opened.single())
-        assertEquals(listOf(NO_APP_FOR_LINK_MESSAGE), messages)
+        assertEquals(listOf(UiStrings.NO_APP_FOR_LINK_MESSAGE), messages)
     }
 
     private fun topicWithPostBySam(): FakeFeedScreenModel = FakeFeedScreenModel(

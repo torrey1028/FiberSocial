@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
@@ -68,7 +69,7 @@ internal fun FeedErrorState(
     modifier: Modifier = Modifier,
 ) {
     val message = if (rawMessage.contains("403") || rawMessage.contains("401")) {
-        "Session expired. Please log out and sign in again."
+        UiStrings.SESSION_EXPIRED
     } else {
         "Couldn't load the feed. Check your connection and try again."
     }
@@ -86,7 +87,7 @@ internal fun FeedErrorState(
             modifier = Modifier.padding(horizontal = 32.dp),
         )
         Spacer(Modifier.height(16.dp))
-        Button(onClick = onRetry) { Text("Retry") }
+        Button(onClick = onRetry) { Text(UiStrings.RETRY) }
     }
 }
 
@@ -174,7 +175,7 @@ internal fun NoGroupsOnboarding(
             modifier = Modifier.padding(horizontal = 32.dp),
         )
         Spacer(Modifier.height(16.dp))
-        Button(onClick = onFindGroups) { Text("Find groups") }
+        Button(onClick = onFindGroups) { Text(UiStrings.FIND_GROUPS) }
         Spacer(Modifier.height(12.dp))
         Text(
             text = "Groups you join appear in the menu automatically. " +

@@ -1,6 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
-import com.myhobbyislearning.fibersocial.ui.UNKNOWN_USER_LABEL
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
@@ -155,7 +155,7 @@ fun MessageThreadScreen(
                         .onSizeChanged { fabHeightPx = it.height }
                         .testTag("ReplyFab"),
                     icon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                    text = { Text("Reply") },
+                    text = { Text(UiStrings.REPLY) },
                 )
             }
         },
@@ -203,11 +203,11 @@ fun MessageThreadScreen(
 private fun ThreadOverflowMenu(isMuted: Boolean, onToggleMute: (() -> Unit)?) {
     var menuOpen by remember { mutableStateOf(false) }
     IconButton(onClick = { menuOpen = true }) {
-        Icon(Icons.Default.MoreVert, contentDescription = "More options")
+        Icon(Icons.Default.MoreVert, contentDescription = UiStrings.MORE_OPTIONS)
     }
     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
         DropdownMenuItem(
-            text = { Text(if (isMuted) "Unmute notifications" else "Mute notifications") },
+            text = { Text(if (isMuted) UiStrings.UNMUTE_NOTIFICATIONS else UiStrings.MUTE_NOTIFICATIONS) },
             // Disabled rather than absent while #377 is unbuilt: an enabled item wired to
             // nothing would read as a broken control, which is worse than a greyed one.
             enabled = onToggleMute != null,
@@ -317,7 +317,7 @@ private fun MessageBubble(
                         }
                     } else {
                         Text(
-                            text = if (outbound) SELF_LABEL else UNKNOWN_USER_LABEL,
+                            text = if (outbound) SELF_LABEL else UiStrings.UNKNOWN_USER_LABEL,
                             style = senderStyle,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

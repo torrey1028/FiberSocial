@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feedback
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import com.myhobbyislearning.fibersocial.ui.DiscardDraftDialog
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -96,7 +97,7 @@ fun FeedbackScreen(
     )
 
     BackScaffold(
-        title = "Send feedback",
+        title = UiStrings.SEND_FEEDBACK,
         onBack = attemptBack,
         backEnabled = !sending,
     ) { padding ->
@@ -136,7 +137,7 @@ fun FeedbackScreen(
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
-                label = { Text("Title") },
+                label = { Text(UiStrings.TITLE) },
                 singleLine = true,
                 enabled = !sending,
                 modifier = Modifier.fillMaxWidth(),
@@ -223,7 +224,7 @@ fun FeedbackScreen(
                     Spacer(Modifier.width(8.dp))
                     Text("Sending…")
                 } else {
-                    Text("Send feedback")
+                    Text(UiStrings.SEND_FEEDBACK)
                 }
             }
         }
@@ -232,7 +233,7 @@ fun FeedbackScreen(
     if (showDiscardConfirm) {
         DiscardDraftDialog(
             title = "Discard this feedback?",
-            message = "What you've written will be lost.",
+            message = UiStrings.DRAFT_WILL_BE_LOST,
             onDiscard = { showDiscardConfirm = false; onBack() },
             onKeepEditing = { showDiscardConfirm = false },
             modifier = Modifier.testTag("FeedbackDiscardConfirm"),

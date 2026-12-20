@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.about
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,7 +51,7 @@ fun AboutScreen(
     onOpenTermsOfUse: () -> Unit,
     onReportChildSafetyConcern: () -> Unit,
 ) {
-    BackScaffold(title = "About FiberSocial", onBack = onBack) { padding ->
+    BackScaffold(title = UiStrings.ABOUT_FIBERSOCIAL, onBack = onBack) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()

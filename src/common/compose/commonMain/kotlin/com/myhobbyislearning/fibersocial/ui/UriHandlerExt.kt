@@ -7,8 +7,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import com.myhobbyislearning.fibersocial.debug.AppLog
 
-/** Shown when nothing on the device can open a link (no browser, no mail app). */
-const val NO_APP_FOR_LINK_MESSAGE = "No app found to open this link"
 
 /**
  * Opens [uri], and does not throw when it cannot. A link comes from user-generated
@@ -45,10 +43,10 @@ class LinkOpener(
     private val handler: UriHandler,
     private val onFailure: (String) -> Unit,
 ) {
-    /** @return true when the link opened. On false, [onFailure] got [NO_APP_FOR_LINK_MESSAGE]. */
+    /** @return true when the link opened. On false, [onFailure] got [UiStrings.NO_APP_FOR_LINK_MESSAGE]. */
     fun openSafely(uri: String): Boolean {
         val opened = handler.openSafely(uri)
-        if (!opened) onFailure(NO_APP_FOR_LINK_MESSAGE)
+        if (!opened) onFailure(UiStrings.NO_APP_FOR_LINK_MESSAGE)
         return opened
     }
 }

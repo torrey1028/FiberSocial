@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import com.myhobbyislearning.fibersocial.ui.DiscardDraftDialog
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -181,7 +182,7 @@ fun NewMessageScreen(
 
     BackScaffold(
         modifier = modifier.testTag("NewMessageScreen"),
-        title = if (replyTo != null) "Reply" else "New message",
+        title = if (replyTo != null) UiStrings.REPLY else UiStrings.NEW_MESSAGE,
         onBack = attemptBack,
         backEnabled = !sending,
         actions = {
@@ -297,7 +298,7 @@ fun NewMessageScreen(
     if (showDiscardConfirm) {
         DiscardDraftDialog(
             title = if (replyTo != null) "Discard this reply?" else "Discard this message?",
-            message = "What you've written will be lost.",
+            message = UiStrings.DRAFT_WILL_BE_LOST,
             onDiscard = { showDiscardConfirm = false; onBack() },
             onKeepEditing = { showDiscardConfirm = false },
             modifier = Modifier.testTag("MessageDiscardConfirm"),

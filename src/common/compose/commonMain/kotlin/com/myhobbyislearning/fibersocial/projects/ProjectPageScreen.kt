@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.projects
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.border
 import androidx.compose.runtime.setValue
@@ -79,7 +80,6 @@ import com.myhobbyislearning.fibersocial.ui.Avatar
 import com.myhobbyislearning.fibersocial.ui.DeleteConfirmDialog
 import com.myhobbyislearning.fibersocial.ui.MessageComposer
 import com.myhobbyislearning.fibersocial.ui.BackScaffold
-import com.myhobbyislearning.fibersocial.ui.UNKNOWN_USER_LABEL
 import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 
 /**
@@ -126,7 +126,7 @@ fun ProjectPageScreen(
                 onRetry = onRetry,
                 modifier = Modifier.padding(padding),
                 secondaryAction = {
-                    TextButton(onClick = { uriHandler.openSafely(link.webUrl) }) { Text("Open on Ravelry") }
+                    TextButton(onClick = { uriHandler.openSafely(link.webUrl) }) { Text(UiStrings.OPEN_ON_RAVELRY) }
                 },
             )
 
@@ -270,7 +270,7 @@ private fun ProjectContent(
         )
 
         Spacer(Modifier.height(16.dp))
-        TextButton(onClick = onOpenOnRavelry) { Text("Open on Ravelry") }
+        TextButton(onClick = onOpenOnRavelry) { Text(UiStrings.OPEN_ON_RAVELRY) }
     }
 
     fullScreenPhoto?.let { index ->
@@ -308,7 +308,7 @@ private fun PatternRow(project: ProjectDetail, pattern: PatternInfo?, onOpenPatt
                     text = styled,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.clickable(
-                        onClickLabel = "Open on Ravelry",
+                        onClickLabel = UiStrings.OPEN_ON_RAVELRY,
                         role = Role.Button,
                     ) { onOpenPattern(pattern.webUrl) },
                 )
@@ -413,7 +413,7 @@ private fun CommentRow(comment: ProjectComment, onDelete: (() -> Unit)?) {
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = comment.user?.username?.let { "@$it" } ?: UNKNOWN_USER_LABEL,
+                    text = comment.user?.username?.let { "@$it" } ?: UiStrings.UNKNOWN_USER_LABEL,
                     style = MaterialTheme.typography.labelMedium,
                 )
                 comment.createdAt?.let {
@@ -603,7 +603,7 @@ private fun FullScreenPhoto(photos: List<ProjectPhoto>, initialIndex: Int, onDis
                 onClick = onDismiss,
                 modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
             ) {
-                Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                Icon(Icons.Default.Close, contentDescription = UiStrings.CLOSE, tint = Color.White)
             }
             if (photos.size > 1) {
                 Text(

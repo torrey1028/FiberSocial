@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed.routes
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -89,7 +90,7 @@ internal fun DeleteAccountRoute(
     }
     WebPageScreen(
         url = url,
-        title = "Delete account",
+        title = UiStrings.DELETE_ACCOUNT,
         // Seeded so iOS doesn't ask the user to sign in to Ravelry a second time just
         // to delete their account (Android already inherits the session).
         sessionCookie = deletionSessionCookie,

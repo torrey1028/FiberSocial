@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -261,7 +262,7 @@ fun TopicDetailScreen(
                 title = { Text(topic.groupName) },
                 navigationIcon = {
                     IconButton(onClick = handleBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = UiStrings.BACK)
                     }
                 },
                 actions = {
@@ -271,7 +272,7 @@ fun TopicDetailScreen(
                     // is always offered, so the overflow button is always present.
                     val showMarkAllRead = topic.unreadCount > 0 && !jump.markedAllRead
                     IconButton(onClick = { menuOpen = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "More options")
+                        Icon(Icons.Default.MoreVert, contentDescription = UiStrings.MORE_OPTIONS)
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         if (showMarkAllRead) {
@@ -285,7 +286,7 @@ fun TopicDetailScreen(
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text(if (isMuted) "Unmute notifications" else "Mute notifications") },
+                            text = { Text(if (isMuted) UiStrings.UNMUTE_NOTIFICATIONS else UiStrings.MUTE_NOTIFICATIONS) },
                             onClick = {
                                 menuOpen = false
                                 onToggleMute()
@@ -471,7 +472,7 @@ fun TopicDetailScreen(
                                 displayState.isLoadingMore ->
                                     CircularProgressIndicator(modifier = Modifier.size(28.dp))
                                 !displayState.hasMore -> Text(
-                                    text = "You're all caught up",
+                                    text = UiStrings.ALL_CAUGHT_UP,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
