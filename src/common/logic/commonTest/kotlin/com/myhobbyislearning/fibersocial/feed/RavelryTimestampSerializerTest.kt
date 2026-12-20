@@ -70,12 +70,16 @@ class RavelryTimestampSerializerTest {
     }
 
     @Test
-    fun `instant overload renders the same text as the string form`() {
+    fun `a parsed wire string renders its age and an unparseable one renders empty`() {
         val now = Instant.parse("2026-07-03T12:30:00Z")
-        listOf("2026/07/03 12:25:00 +0000", "2026/07/03 07:00:00 +0000", "2026/06/20 12:30:00 +0000", "junk")
-            .forEach { raw ->
-                assertEquals(relativeTime(raw, now), relativeTimeOf(parseRavelryTimestamp(raw), now), raw)
-            }
+        mapOf(
+            "2026/07/03 12:25:00 +0000" to "5m ago",
+            "2026/07/03 07:00:00 +0000" to "5h ago",
+            "2026/06/20 12:30:00 +0000" to "1w ago",
+            "junk" to "",
+        ).forEach { (raw, expected) ->
+            assertEquals(expected, relativeTimeOf(parseRavelryTimestamp(raw), now), raw)
+        }
         assertEquals("", relativeTimeOf(null, now))
     }
 }
