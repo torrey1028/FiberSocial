@@ -349,8 +349,8 @@ class MessageThreadsTest {
 
     @Test
     fun `a duplicate with a body gives its body to an earlier copy without one`() {
-        // The list shape has no body and the full shape has one (issue #382). The order of
-        // the two copies must not decide which one the thread keeps.
+        // The list shape has no body and the full shape has one (issue #382). Which copy
+        // carries the body must not depend on their order.
         val bodyless = inbound(id = 1, sentAt = at(1))
         val full = bodyless.copy(contentHtml = "<p>Hello</p>")
 
