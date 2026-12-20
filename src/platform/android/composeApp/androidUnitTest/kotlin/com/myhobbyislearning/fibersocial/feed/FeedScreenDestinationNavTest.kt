@@ -28,6 +28,7 @@ import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.profile.UserProfileState
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
 import com.myhobbyislearning.fibersocial.projects.ProjectPageState
+import com.myhobbyislearning.fibersocial.events.EventsState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -94,10 +95,13 @@ class FeedScreenDestinationNavTest {
         messagesEnabled: Boolean = FeatureFlags.messagesEnabled,
         requestLog: MutableList<String>? = null,
         joinFailing: () -> Boolean = { false },
+        groupPageHold: () -> CompletableDeferred<Unit>? = { null },
+        mossClubMember: () -> Boolean = { false },
     ) {
         model = FakeFeedScreenModel(
             navTestApiClient(myPostsGate, requestLog = requestLog, messagesBody = messagesBody,
-                messagesFailing = messagesFailing, messagesGate = messagesGate, joinFailing = joinFailing),
+                messagesFailing = messagesFailing, messagesGate = messagesGate, joinFailing = joinFailing,
+                groupPageHold = groupPageHold, mossClubMember = mossClubMember),
             scope,
             messagesEnabled,
         )
@@ -1222,6 +1226,25 @@ class FeedScreenDestinationNavTest {
         compose.awaitGroupScreen()
         back()
         compose.awaitText("@sam")
+    }
+
+    @Test
+    fun `a new membership reloads the events in the background and keeps the loaded events on screen`() {
+        var hold: CompletableDeferred<Unit>? = null
+        var member = false
+        start(groupPageHold = { hold }, mossClubMember = { member })
+        compose.awaitState { model.events.state.value is EventsState.Loaded }
+
+        hold = CompletableDeferred()
+        member = true
+        compose.runOnIdle { model.feed.load() }
+        // The new membership starts a background reload. It must not drop the events for Loading.
+        compose.awaitState {
+            val state = model.events.state.value
+            state is EventsState.Loaded && state.refreshing
+        }
+        hold!!.complete(Unit)
+        compose.awaitState { (model.events.state.value as? EventsState.Loaded)?.refreshing == false }
     }
 
     @Test

@@ -757,4 +757,24 @@ class EventDetailViewModelRefreshTest {
             awaitChildren(coroutineContext[Job]!!)
             assertEquals(null, assertIs<EventDetailState.Error>(vm.state.value).stale)
         }
+
+    @Test
+    fun `an RSVP tap while a refresh is in flight does nothing`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = RequestGate()
+        val vm = vmWith(gate, this)
+        vm.load("cozy-meetup")
+        awaitChildren(coroutineContext[Job]!!)
+        val before = assertIs<EventDetailState.Loaded>(vm.state.value).detail.attending
+
+        gate.hold = CompletableDeferred()
+        vm.load("cozy-meetup", refresh = true)
+        vm.toggleAttendance()
+        val during = assertIs<EventDetailState.Loaded>(vm.state.value)
+        assertTrue(during.refreshing)
+        assertEquals(before, during.detail.attending)
+
+        gate.hold!!.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals(before, assertIs<EventDetailState.Loaded>(vm.state.value).detail.attending)
+    }
 }

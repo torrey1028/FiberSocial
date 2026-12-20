@@ -380,4 +380,18 @@ class EventsViewModelTest {
             awaitChildren(coroutineContext[Job]!!)
             assertEquals(null, assertIs<EventsState.Error>(vm.state.value).stale)
         }
+
+    @Test
+    fun `the refreshing flag is set before the scrape can run`() =
+        runTest(kotlinx.coroutines.test.StandardTestDispatcher()) {
+            val vm = refreshableVm(RequestGate(), this)
+            val groups = listOf(group("g"))
+            vm.load(groups)
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.load(groups, refresh = true)
+            // The coroutine has not started: the screen must already show the spinner.
+            assertTrue(assertIs<EventsState.Loaded>(vm.state.value).refreshing)
+            awaitChildren(coroutineContext[Job]!!)
+        }
 }

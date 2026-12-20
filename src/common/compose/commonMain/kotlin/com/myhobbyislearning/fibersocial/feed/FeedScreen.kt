@@ -540,7 +540,7 @@ fun FeedScreen(
     // knocks eventsState out of Loaded — visibly blinking every calendar badge off.
     val memberGroupIds = groups.map { it.id }.toSet()
     LaunchedEffect(memberGroupIds) {
-        if (groups.isNotEmpty()) viewModel.events.load(groups)
+        if (groups.isNotEmpty()) viewModel.events.load(groups, refresh = true)
     }
 
     // Opens a topic from the feed or a group preview. Reset on open as well as on back, so

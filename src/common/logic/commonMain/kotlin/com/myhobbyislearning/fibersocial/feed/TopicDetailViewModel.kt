@@ -258,19 +258,23 @@ class TopicDetailViewModel(
         }
         pendingReply = null
         val generation = topicGeneration
+        // A loadMore that started before this load must not append onto the fresh first page.
+        loadId++
         val expiry = sessionExpirySignal.token()
+        val stale = if (refresh && isSameTopic) {
+            when (val current = _state.value) {
+                is TopicDetailState.Loaded -> current
+                is TopicDetailState.Error -> current.stale
+                TopicDetailState.Loading -> null
+            }
+        } else {
+            null
+        }
+        // Synchronously, not inside the coroutine: a host whose scope dispatches later (iOS)
+        // must not show one frame without the pull spinner.
+        _state.value = stale?.copy(isLoadingMore = false, refreshing = true) ?: TopicDetailState.Loading
         scope.launch {
             AppLog.d("TopicDetailViewModel.load(topicId=$topicId)")
-            val stale = if (refresh && isSameTopic) {
-                when (val current = _state.value) {
-                    is TopicDetailState.Loaded -> current
-                    is TopicDetailState.Error -> current.stale
-                    TopicDetailState.Loading -> null
-                }
-            } else {
-                null
-            }
-            _state.value = stale?.copy(isLoadingMore = false, refreshing = true) ?: TopicDetailState.Loading
             try {
                 val firstPage = apiClient.getTopicPosts(topicId, page = 1)
                 if (generation != topicGeneration) return@launch
@@ -285,9 +289,14 @@ class TopicDetailViewModel(
             } catch (e: SessionExpiredException) {
                 AppLog.d("TopicDetailViewModel session expired")
                 sessionExpirySignal.signal(expiry)
+                // Another topic owns the state now: this old load must not touch it.
+                if (generation != topicGeneration) return@launch
                 _state.value = TopicDetailState.Loading
             } catch (e: Exception) {
                 AppLog.error("TopicDetailViewModel.load error", e)
+                // Another topic owns the state now: this old error would put the old thread
+                // into it as `stale`.
+                if (generation != topicGeneration) return@launch
                 _state.value = TopicDetailState.Error(
                     e.message ?: "Failed to load replies",
                     stale?.copy(refreshing = false),
@@ -307,13 +316,14 @@ class TopicDetailViewModel(
         if (current.refreshing || !current.hasMore || current.isLoadingMore) return
         val topicId = loadedTopicId ?: return
         val generation = topicGeneration
+        val startedLoadId = loadId
         val nextPage = loadedPage + 1
         val expiry = sessionExpirySignal.token()
         _state.value = current.copy(isLoadingMore = true)
         scope.launch {
             try {
                 val page = apiClient.getTopicPosts(topicId, page = nextPage)
-                if (generation != topicGeneration) return@launch
+                if (generation != topicGeneration || startedLoadId != loadId) return@launch
                 val loaded = _state.value as? TopicDetailState.Loaded ?: return@launch
                 // A refresh started meanwhile owns the thread: this page belongs to the old one.
                 if (loaded.refreshing) return@launch
@@ -358,6 +368,7 @@ class TopicDetailViewModel(
         if (current.refreshing || current.isLoadingMore || !current.hasMore || current.posts.size >= target) return
         val topicId = loadedTopicId ?: return
         val generation = topicGeneration
+        val startedLoadId = loadId
         val expiry = sessionExpirySignal.token()
         _state.value = current.copy(isLoadingMore = true)
         scope.launch {
@@ -367,7 +378,7 @@ class TopicDetailViewModel(
                     if (loaded.refreshing) return@launch
                     if (!loaded.hasMore || loaded.posts.size >= target) break
                     val page = apiClient.getTopicPosts(topicId, page = loadedPage + 1)
-                    if (generation != topicGeneration) return@launch
+                    if (generation != topicGeneration || startedLoadId != loadId) return@launch
                     loadedPage = page.page
                     val existing = loaded.posts.mapTo(HashSet()) { it.id }
                     val appended = withPendingReply(
@@ -501,6 +512,9 @@ class TopicDetailViewModel(
 
     /** Monotonic token: a send from a previous topic may not touch the current one's state. */
     private var topicGeneration = 0
+
+    /** Bumped by every [load]: a page fetch that started before it belongs to the old first page. */
+    private var loadId = 0
 
     /**
      * Monotonic token guarding [openReportDialog]'s in-flight form fetch, separately from

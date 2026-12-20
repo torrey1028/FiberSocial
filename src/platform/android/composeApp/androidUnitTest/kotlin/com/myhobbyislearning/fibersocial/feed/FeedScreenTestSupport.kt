@@ -125,6 +125,10 @@ fun navTestApiClient(
     groupFeedHold: () -> CompletableDeferred<Unit>? = { null },
     // While it returns true, every group topic list request answers 500.
     groupFeedFailing: () -> Boolean = { false },
+    // Holds every group page request (the events scrape) while it returns a gate. Read per request.
+    groupPageHold: () -> CompletableDeferred<Unit>? = { null },
+    // While it returns true, the signed-in user's memberships also list Moss Club.
+    mossClubMember: () -> Boolean = { false },
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
@@ -143,6 +147,9 @@ fun navTestApiClient(
         if (path.contains("/forums/") && !path.contains("filtered_topics")) {
             groupFeedHold()?.await()
             if (groupFeedFailing()) return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
+        }
+        if (request.method == HttpMethod.Get && path.startsWith("/groups/") && !path.contains("/groups/search")) {
+            groupPageHold()?.await()
         }
         if (messagesFailing() && path.contains("/messages/list")) {
             return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
@@ -169,7 +176,9 @@ fun navTestApiClient(
                 """<html><body><a href="https://www.ravelry.com/groups/moss-club">Moss Club</a></body></html>"""
             path.contains("memberships") ->
                 """<html><body><a href="https://www.ravelry.com/groups/kal-hub">KAL Hub</a>""" +
-                    """<a href="https://www.ravelry.com/groups/${SupportGroup.PERMALINK}">Support</a></body></html>"""
+                    """<a href="https://www.ravelry.com/groups/${SupportGroup.PERMALINK}">Support</a>""" +
+                    (if (mossClubMember()) """<a href="https://www.ravelry.com/groups/moss-club">Moss Club</a>""" else "") +
+                    """</body></html>"""
             // The group page the events scrape reads: the "edit" link marks a moderator, which is
             // what shows the events list's "Add event" button.
             path == "/groups/kal-hub" ->

@@ -61,7 +61,7 @@ internal fun NewEventRoute(
             // Land the moderator inside their new event, and refresh the events
             // list so it shows up once they navigate back.
             viewModel.eventDetail.load(permalink)
-            viewModel.events.load(groups)
+            viewModel.events.load(groups, refresh = true)
             onCreated(permalink)
         },
     )

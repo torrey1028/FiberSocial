@@ -2616,4 +2616,103 @@ class TopicDetailViewModelRefreshTest {
             awaitChildren(coroutineContext[Job]!!)
             assertNull(assertIs<TopicDetailState.Error>(vm.state.value).stale)
         }
+
+    @Test
+    fun `a failed refresh of an old topic does not put its thread into the next topic`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val client = gatedApiClient(gate, ContentType.Application.Json) { path ->
+                if (path.contains("/43/")) postsJson(7L, 8L) else postsJson(1L, 2L)
+            }
+            val vm = TopicDetailViewModel(client, this)
+            vm.load(42L)
+            awaitChildren(coroutineContext[Job]!!)
+
+            // Topic 42 refreshes on a bad network: its request hangs.
+            val hangA = CompletableDeferred<Unit>()
+            gate.hold = hangA
+            vm.load(42L, refresh = true)
+            yield()
+
+            // The user opens topic 43, which loads.
+            gate.hold = null
+            vm.load(43L)
+            vm.state.first { it is TopicDetailState.Loaded }
+            assertEquals(listOf(7L, 8L), assertIs<TopicDetailState.Loaded>(vm.state.value).posts.map { it.id })
+
+            // Topic 42's request now fails. It must not touch topic 43's state.
+            gate.failing = true
+            hangA.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            gate.failing = false
+
+            val hangB = CompletableDeferred<Unit>()
+            gate.hold = hangB
+            vm.load(43L, refresh = true)
+            yield()
+            val during = vm.state.value
+            if (during is TopicDetailState.Loaded) {
+                assertEquals(listOf(7L, 8L), during.posts.map { it.id })
+            } else {
+                assertIs<TopicDetailState.Loading>(during)
+            }
+            hangB.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(listOf(7L, 8L), assertIs<TopicDetailState.Loaded>(vm.state.value).posts.map { it.id })
+        }
+
+    @Test
+    fun `a loadMore in flight before a refresh does not append onto the fresh first page`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val releasePage2 = CompletableDeferred<Unit>()
+            val pagesServed = mutableListOf<Int>()
+            val engine = MockEngine { request ->
+                val page = request.url.parameters["page"]?.toInt() ?: 1
+                pagesServed.add(page)
+                if (page == 2) releasePage2.await()
+                respond(
+                    content = if (page == 2) postsPageJson(2, 3, 3L, 4L) else postsPageJson(1, 3, 1L, 2L),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            }
+            val client = RavelryApiClient(
+                HttpClient(engine) {
+                    install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+                },
+                FakeFeedTokenStorage(),
+            )
+            val vm = TopicDetailViewModel(client, this)
+            vm.load(42L)
+            awaitChildren(coroutineContext[Job]!!)
+
+            // Page 2 is on its way; then the user pulls to refresh and page 1 lands again.
+            vm.loadMore()
+            vm.load(42L, refresh = true)
+            // Wait until the refresh has landed: only then is the old page 2 not caught by the
+            // refreshing guard.
+            vm.state.first { it is TopicDetailState.Loaded && !it.refreshing && !it.isLoadingMore }
+            assertEquals(listOf(1L, 2L), assertIs<TopicDetailState.Loaded>(vm.state.value).posts.map { it.id })
+
+            // The old page 2 lands after the refresh: it belongs to the old thread.
+            releasePage2.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(listOf(1, 2, 1), pagesServed)
+            val after = assertIs<TopicDetailState.Loaded>(vm.state.value)
+            assertEquals(listOf(1L, 2L), after.posts.map { it.id })
+            assertFalse(after.isLoadingMore)
+        }
+
+    @Test
+    fun `the refreshing flag is set before the fetch can run`() = runTest(kotlinx.coroutines.test.StandardTestDispatcher()) {
+        val gate = RequestGate()
+        val vm = vmWith(gate, this)
+        vm.load(42L)
+        awaitChildren(coroutineContext[Job]!!)
+
+        vm.load(42L, refresh = true)
+        // The coroutine has not started: the screen must already show the spinner.
+        assertTrue(assertIs<TopicDetailState.Loaded>(vm.state.value).refreshing)
+        awaitChildren(coroutineContext[Job]!!)
+    }
 }

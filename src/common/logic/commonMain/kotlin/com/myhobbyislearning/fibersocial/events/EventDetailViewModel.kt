@@ -37,8 +37,7 @@ sealed class EventDetailState {
      * @property stale The event a failed refresh was showing, if it was one. The screen
      *   shows the error, not this; a retry puts it back on screen under the spinner.
      */
-    // Not a data class: each failure must be a new value, or an equal Error after Loading
-    // is dropped and the screen never clears its pull spinner (the screens key on state).
+    // Not a data class: each failure must be a new value, so two failures never compare equal.
     class Error(val message: String, val stale: Loaded? = null) : EventDetailState()
 }
 
@@ -174,6 +173,8 @@ class EventDetailViewModel(
     fun toggleAttendance() {
         val permalink = loadedPermalink ?: return
         val current = _state.value as? EventDetailState.Loaded ?: return
+        // The refresh's GET may carry the old RSVP and would undo this tap.
+        if (current.refreshing) return
         val token = current.detail.csrfToken
         if (token == null) {
             AppLog.d("EventDetailViewModel.toggleAttendance no csrf token — skipping")

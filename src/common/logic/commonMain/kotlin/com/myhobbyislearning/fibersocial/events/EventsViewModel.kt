@@ -50,8 +50,7 @@ sealed class EventsState {
      * @property stale The events a failed refresh was showing, if it was one. The screen
      *   shows the error, not these; a retry puts them back on screen under the spinner.
      */
-    // Not a data class: each failure must be a new value, or an equal Error after Loading
-    // is dropped and the screen never clears its pull spinner (the screens key on state).
+    // Not a data class: each failure must be a new value, so two failures never compare equal.
     class Error(val message: String, val stale: Loaded? = null) : EventsState()
 }
 
@@ -93,19 +92,21 @@ class EventsViewModel(
     fun load(groups: List<Group>, refresh: Boolean = false) {
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
+        val stale = if (refresh) {
+            when (val current = _state.value) {
+                is EventsState.Loaded -> current
+                is EventsState.Error -> current.stale
+                EventsState.Loading -> null
+            }
+        } else {
+            null
+        }
+        // Synchronously, not inside the coroutine: a host whose scope dispatches later (iOS)
+        // must not show one frame without the pull spinner.
+        _state.value = stale?.copy(refreshing = true) ?: EventsState.Loading
         scope.launch {
             if (generation != sessionGeneration) return@launch
             AppLog.d("EventsViewModel.load(${groups.size} groups)")
-            val stale = if (refresh) {
-                when (val current = _state.value) {
-                    is EventsState.Loaded -> current
-                    is EventsState.Error -> current.stale
-                    EventsState.Loading -> null
-                }
-            } else {
-                null
-            }
-            _state.value = stale?.copy(refreshing = true) ?: EventsState.Loading
             val result = try {
                 // One group's failed page skips only that group (issue #329). Session expiry
                 // and cancellation still propagate: they are not a per-group failure.
