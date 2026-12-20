@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.auth.AccountPin
 import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
@@ -23,8 +24,11 @@ import kotlinx.datetime.TimeZone
 class NotificationSyncStorage(open: (name: String) -> KeyValueStore) {
     val accountSettings = AccountSettings(open)
 
+    /** The account of this cycle's token. The runner sets it; [state] reads only this account. */
+    val pin = AccountPin()
+
     /** Holds the notification state, the muted topics and the subscribed groups of the active account. */
-    val state: KeyValueStore = accountSettings.keyed(StoreNames.NOTIFICATION_STATE)
+    val state: KeyValueStore = accountSettings.keyed(StoreNames.NOTIFICATION_STATE, pin)
     val settings: KeyValueStore = open(StoreNames.NOTIFICATION_SETTINGS)
     val blockedUsers: KeyValueStore = open(StoreNames.BLOCKED_USERS)
 }
@@ -81,6 +85,7 @@ suspend fun runNotificationSync(
             KeyValueSubscribedGroupsStore(stores.state),
             KeyValueBlockedUsersStore(stores.blockedUsers),
             accountSettings = stores.accountSettings,
+            accountPin = stores.pin,
             messagesEnabled = messagesEnabled,
         )
         val plan = runner.sync(now, timeZone)

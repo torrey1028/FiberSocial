@@ -55,6 +55,14 @@ class SessionResetter(
     private val notificationState: NotificationStateStore,
     private val platform: SessionPlatform,
     private val clearApiCache: suspend () -> Unit,
+    /**
+     * Selects the account of the token when no account is active (the forced sign-out of issue
+     * #392 on the first launch after the update, before the feed selected it). The legacy
+     * settings then go to the account that was signed in. A failure is logged and ignored.
+     */
+    private val identifyAccount: suspend () -> Unit = {},
+    /** The reminders listed in the old, plain notification state, used when no account is active. */
+    private val legacyReminders: suspend () -> List<ScheduledReminder> = { emptyList() },
 ) {
     /** Signs out and keeps the settings of every account. */
     suspend fun signOut() = run(erase = false)
@@ -82,9 +90,19 @@ class SessionResetter(
         viewModels.forEachIndexed { index, viewModel ->
             step("reset view model $index") { viewModel.resetSession() }
         }
+        // With no active account, ask Ravelry who is signed in, so that the account's own state
+        // is readable below. When that fails, the old plain state still lists the reminders.
+        try {
+            identifyAccount()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.error("session reset could not identify the account", e)
+        }
         // The reminders can be cancelled only while the state that lists them is still readable.
         step("cancel reminders") {
-            platform.cancelReminders(notificationState.load()?.scheduledReminders.orEmpty())
+            val listed = notificationState.load()?.scheduledReminders ?: legacyReminders()
+            platform.cancelReminders(listed)
         }
         if (!erase) {
             step("forget scheduled reminders") {
@@ -94,7 +112,6 @@ class SessionResetter(
             }
         }
         step("clear delivered notifications") { platform.clearDeliveredNotifications() }
-        step("clear token") { authRepository.logout() }
         if (erase) {
             accountStores.forEachIndexed { index, store ->
                 step("clear store $index") { store.clearAccountData() }
@@ -103,10 +120,14 @@ class SessionResetter(
                 step("erase account store $index") { store.eraseActiveAccount() }
             }
         }
-        // After the erase: a store reads the active account, so it must still be active above.
+        // Before the token is cleared, and after the erase (a store reads the active account, so
+        // it must still be active above). A process that dies between the two steps then leaves
+        // a token with no account, never an account with no token: the next sync of a token
+        // selects its own account.
         accountScopedStores.forEachIndexed { index, store ->
             step("detach account store $index") { store.detachAccount() }
         }
+        step("clear token") { authRepository.logout() }
         step("clear api cache") { clearApiCache() }
         step("clear web session") { platform.clearWebSession() }
         failure?.let { throw it }

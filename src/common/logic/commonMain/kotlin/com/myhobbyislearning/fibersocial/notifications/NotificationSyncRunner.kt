@@ -1,12 +1,14 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.auth.AccountPin
 import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.events.GroupEvent
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.UserGroupsResult
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.messages.Message
@@ -41,6 +43,8 @@ class NotificationSyncRunner(
     // The settings of the active account. When set, no cycle reads or writes a setting before
     // an account is active (see [resolveAccount]); null for callers that do not wire it.
     private val accountSettings: AccountSettings? = null,
+    // The account of this cycle, set by [resolveAccount]; the cycle's account stores read it.
+    private val accountPin: AccountPin? = null,
     // Platform feature flag: false (release builds) means the messages leg never runs, so no
     // `/messages/list.json` call is made even though the setting defaults to on.
     private val messagesEnabled: Boolean,
@@ -69,7 +73,12 @@ class NotificationSyncRunner(
      * @param timeZone Zone for interpreting venue-local event times (pass the device zone).
      */
     suspend fun sync(now: Instant, timeZone: TimeZone): NotificationSyncPlan = coroutineScope {
-        if (!resolveAccount()) return@coroutineScope NO_ACCOUNT_PLAN
+        // The user of the token, fetched once for the whole cycle (null when no account is wired).
+        val resolvedUser = if (accountSettings != null) {
+            resolveAccount() ?: return@coroutineScope NO_ACCOUNT_PLAN
+        } else {
+            null
+        }
         val settings = settingsStore.load()
         val messagesWanted = messagesEnabled && settings.newMessagesEnabled
         // Reminders need each RSVP'd event's page for its start time; skip the whole
@@ -125,7 +134,9 @@ class NotificationSyncRunner(
         // need the user or the groups keep their saved baseline for this cycle, and the
         // reply leg still runs, only without group names.
         val failedLegs = mutableSetOf<SyncLeg>()
-        val currentUserResult = if (
+        val currentUserResult: Result<RavelryUser?> = if (resolvedUser != null) {
+            Result.success(resolvedUser)
+        } else if (
             settings.newGroupEventsEnabled || settings.topicRepliesEnabled ||
             messagesWanted || groupPostsWanted
         ) {
@@ -462,27 +473,32 @@ class NotificationSyncRunner(
     }
 
     /**
+     * Binds this cycle to the user of its token. Every cycle asks Ravelry who is signed in,
+     * once, and uses that user for the whole cycle (the current-user leg reuses it). The
+     * account on disk can belong to another user than the token: after a restored backup, or a
+     * process that died inside a sign-out. So the active account is not trusted: when it
+     * differs from the token's user, that user is selected. The cycle's stores are then pinned
+     * to that account ([accountPin]) and do not read the active account again.
+     *
+     * Returns null when the user cannot be fetched: the cycle then does nothing, and the next
+     * one tries again.
+     */
+    private suspend fun resolveAccount(): RavelryUser? {
+        val settings = accountSettings ?: return null
+        val user = isolated("current user") { apiClient.getCurrentUser() }.getOrNull() ?: return null
+        val account = user.accountKey.lowercase()
+        if (settings.active() != account) settings.select(account)
+        accountPin?.pin(account)
+        return user
+    }
+
+    /**
      * One page of the unread inbox, or a failure when it can't be read. A message-read 403
      * ([MessageReadScopeRequiredException], or any [ForbiddenException]) or another
      * non-fatal failure must not fail the other legs, so it is logged and returned as a
      * failed [Result]; the caller then keeps the saved message mark. Session expiry and
      * cancellation still propagate.
      */
-    /**
-     * True when an account is active. After a sign-out no account is active, so a store reads
-     * nothing: the settings of the previous account are not used. A login selects its account
-     * when the feed loads. A sync that runs before that (or the first one after an update, when
-     * the app was not opened yet) asks Ravelry who is signed in and selects that account itself.
-     * When that fails, the cycle does nothing and the next one tries again.
-     */
-    private suspend fun resolveAccount(): Boolean {
-        val settings = accountSettings ?: return true
-        if (settings.active() != null) return true
-        val user = isolated("current user") { apiClient.getCurrentUser() }.getOrNull() ?: return false
-        settings.select(user.accountKey)
-        return true
-    }
-
     private suspend fun fetchInbox(): Result<List<Message>> = try {
         Result.success(
             scrapeConcurrency.withPermit {

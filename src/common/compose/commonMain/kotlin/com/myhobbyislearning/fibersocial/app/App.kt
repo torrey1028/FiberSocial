@@ -205,6 +205,7 @@ fun App(host: AppHost, models: FeedScreenModels) {
                             // account that logs in next must not see this one's data.
                             onLogout = { models.sessionEnd.onExplicitLogout { host.auth.logout() } },
                             onSignOutAndErase = { models.sessionEnd.onEraseLogout { host.auth.logout() } },
+                            signOutAndEraseEnabled = selectedAccount != null,
                             deepLink = pendingDeepLink,
                             onDeepLinkConsumed = { host.consumeDeepLink() },
                             themeMode = themeMode,

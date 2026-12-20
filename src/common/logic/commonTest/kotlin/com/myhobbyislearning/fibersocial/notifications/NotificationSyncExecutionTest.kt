@@ -6,8 +6,13 @@ import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.StoreNames
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -19,6 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.TimeZone
+import kotlinx.serialization.json.Json
 
 class NotificationSyncExecutionTest {
 
@@ -95,7 +101,21 @@ class NotificationSyncExecutionTest {
 
     @Test
     fun anExpiredSessionIsTheSessionExpiredOutcomeAndTheClientIsClosed() = runTest {
-        val client = client()
+        // The cycle first asks who owns the token (account 1, the active one); the reminders
+        // leg then fails at once for lack of a session cookie.
+        val client = HttpClient(
+            MockEngine { request ->
+                if (request.url.encodedPath.contains("current_user")) {
+                    respond(
+                        """{"user":{"id":1,"username":"yarnie"}}""",
+                        HttpStatusCode.OK,
+                        headersOf("Content-Type", ContentType.Application.Json.toString()),
+                    )
+                } else {
+                    respondError(HttpStatusCode.InternalServerError)
+                }
+            },
+        ) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
         var applied = false
         val tokens = FakeFeedTokenStorage(AuthToken("a", "r", Long.MAX_VALUE, sessionCookie = null))
         val outcome = run(client, tokens, remindersOnlyStorage()) { applied = true }

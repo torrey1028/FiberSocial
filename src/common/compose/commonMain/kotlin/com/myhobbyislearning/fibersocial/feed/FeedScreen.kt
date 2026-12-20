@@ -73,6 +73,8 @@ fun FeedScreen(
     onLogout: () -> Unit,
     // Settings' "Sign out and erase settings": signs out and deletes this account's settings.
     onSignOutAndErase: () -> Unit = {},
+    // False while no account is selected: the erase would delete nothing.
+    signOutAndEraseEnabled: Boolean = true,
     // Where a tapped notification wants to land (issue #351). Consume-once: the host
     // nulls its flow when onDeepLinkConsumed fires, so a recomposition can't replay it.
     deepLink: DeepLink? = null,
@@ -633,6 +635,7 @@ fun FeedScreen(
                     onRunEventSync = onRunEventSync,
                     onLogout = onLogout,
                     onSignOutAndErase = onSignOutAndErase,
+                    signOutAndEraseEnabled = signOutAndEraseEnabled,
                     onBack = { stack.remove(Screen.Settings) },
                     onOpenDebugPanel = if (debugPanelEnabled) {
                         { showDebugPanel = true }

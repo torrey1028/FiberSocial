@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.auth
 
 import com.myhobbyislearning.fibersocial.feed.LastDestination
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationSettingsStore
+import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettings
 import com.myhobbyislearning.fibersocial.notifications.KnownTopicActivity
 import com.myhobbyislearning.fibersocial.notifications.NotificationState
@@ -218,5 +219,97 @@ class SessionResetterTest {
         assertNull(f.tokenStorage.load())
         f.device.logIn("alice")
         assertEquals(listOf(2L, 1L), f.device.groupOrder.load())
+    }
+
+    private fun Fixture.resetterWith(
+        identifyAccount: suspend () -> Unit,
+        legacyReminders: suspend () -> List<ScheduledReminder>,
+        scoped: List<AccountScopedStore> = device.scopedStores,
+    ) = SessionResetter(
+        authRepository = AuthRepository(mockOAuthClient(TOKEN_JSON), tokenStorage),
+        viewModels = listOf(viewModel),
+        accountStores = device.accountStores,
+        accountScopedStores = scoped,
+        notificationState = device.state,
+        platform = platform,
+        clearApiCache = {},
+        identifyAccount = identifyAccount,
+        legacyReminders = legacyReminders,
+    )
+
+    @Test
+    fun `the account is detached before the token is cleared`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+        val tokenPresentAtDetach = mutableListOf<Boolean>()
+        val probe = object : AccountScopedStore {
+            override suspend fun detachAccount() {
+                tokenPresentAtDetach += f.tokenStorage.load() != null
+            }
+        }
+
+        f.resetterWith({}, { emptyList() }, scoped = f.device.scopedStores + probe).signOut()
+
+        // A process that dies after the detach leaves a token with no account, never the reverse.
+        assertEquals(listOf(true), tokenPresentAtDetach)
+        assertNull(f.tokenStorage.load())
+        assertNull(f.device.accounts.active())
+    }
+
+    @Test
+    fun `the erase still runs while the account is active and the token is cleared after`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+
+        f.resetter.signOutAndErase()
+
+        assertNull(f.tokenStorage.load())
+        assertNull(f.device.accounts.active())
+        f.device.logIn("alice")
+        assertNull(f.device.groupOrder.load())
+        assertEquals(emptySet(), f.device.blocked.blockedUsernames.value)
+    }
+
+    @Test
+    fun `the forced sign out of issue 392 on the update launch keeps the old settings for the account that was signed in`() = runTest {
+        val f = Fixture()
+        // The settings of the old version: plain keys, and nobody is active yet.
+        val plainState = KeyValueNotificationStateStore(f.device.raw(StoreNames.NOTIFICATION_STATE))
+        plainState.save(NotificationState(scheduledReminders = listOf(reminder)))
+        f.device.raw(StoreNames.GROUP_ORDER).putString("order", "[2,1]")
+        assertNull(f.device.accounts.active())
+
+        f.resetterWith(
+            identifyAccount = { f.device.accounts.select("alice") },
+            legacyReminders = { emptyList() },
+        ).signOut()
+
+        // The reminders of the old state were cancelled, from the state of the account.
+        assertEquals(listOf(reminder), f.platform.cancelledReminders)
+        assertNull(f.tokenStorage.load())
+        assertNull(f.device.accounts.active())
+        assertNull(f.device.raw(StoreNames.GROUP_ORDER).getString("order"))
+        // The same account logs in again and has its settings. Another account does not.
+        f.device.logIn("bob")
+        assertNull(f.device.groupOrder.load())
+        f.device.logIn("alice")
+        assertEquals(listOf(2L, 1L), f.device.groupOrder.load())
+    }
+
+    @Test
+    fun `the forced sign out cancels the reminders of the plain state when the account cannot be found`() = runTest {
+        val f = Fixture()
+        val plainState = KeyValueNotificationStateStore(f.device.raw(StoreNames.NOTIFICATION_STATE))
+        plainState.save(NotificationState(scheduledReminders = listOf(reminder)))
+
+        f.resetterWith(
+            identifyAccount = { error("offline") },
+            legacyReminders = { plainState.load()?.scheduledReminders.orEmpty() },
+        ).signOut()
+
+        assertEquals(listOf(reminder), f.platform.cancelledReminders)
+        assertNull(f.tokenStorage.load())
+        // The plain keys wait for the next login, as before.
+        assertTrue(f.device.raw(StoreNames.NOTIFICATION_STATE).getString("state") != null)
     }
 }

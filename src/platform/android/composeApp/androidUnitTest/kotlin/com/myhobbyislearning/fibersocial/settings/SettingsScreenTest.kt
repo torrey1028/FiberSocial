@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.settings
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -87,6 +88,21 @@ class SettingsScreenTest {
             assertEquals(0, signOuts)
         }
         compose.onNodeWithText("Sign out and erase settings?").assertDoesNotExist()
+    }
+
+    @Test
+    fun `sign out and erase settings is off while no account is selected`() {
+        var erases = 0
+        compose.setContent {
+            SettingsScreen(
+                user = user, onBack = {}, onSignOut = {},
+                onSignOutAndErase = { erases++ }, signOutAndEraseEnabled = false,
+            )
+        }
+        compose.onNodeWithText("Sign out and erase settings").performScrollTo().assertIsNotEnabled().performClick()
+
+        compose.onNodeWithText("Sign out and erase settings?").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, erases) }
     }
 
     @Test

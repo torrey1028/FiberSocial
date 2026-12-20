@@ -57,6 +57,15 @@ class AccountSettings(private val open: (name: String) -> KeyValueStore) : Accou
     fun keyed(name: String): KeyValueStore = AccountKeyedKeyValueStore(open(name), ::active)
 
     /**
+     * Like [keyed], but fixed to the account of [pin]: it does not read [active] on each call.
+     * One sync cycle uses it, so a change of the active account in the middle of the cycle
+     * cannot move the cycle's reads or writes to another account. The cycle sets [pin] to the
+     * user of its token. While [pin] is empty the store reads nothing and drops writes.
+     */
+    fun keyed(name: String, pin: AccountPin): KeyValueStore =
+        AccountKeyedKeyValueStore(open(name)) { pin.account }
+
+    /**
      * Makes [accountKey] (`RavelryUser.accountKey`) the active account. Runs the one-time move
      * of the old settings first (see the class description). The caller selects the account
      * before it shows or uses any setting.
@@ -113,6 +122,18 @@ class AccountSettings(private val open: (name: String) -> KeyValueStore) : Accou
             StoreNames.GROUP_ORDER to "order",
             StoreNames.GROUP_LAST_VIEWED to "last_viewed",
         )
+    }
+}
+
+/** The account one sync cycle works for, set once the cycle knows the user of its token. */
+class AccountPin {
+    private val value = MutableStateFlow<String?>(null)
+
+    /** The pinned account key (lower case), or null while the cycle has not resolved it. */
+    val account: String? get() = value.value
+
+    fun pin(accountKey: String) {
+        value.value = accountKey.lowercase()
     }
 }
 

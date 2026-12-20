@@ -187,8 +187,10 @@ class FeedViewModel(
     private suspend fun loadGroupLastViewed(generation: Int): Map<Long, Long> {
         groupLastViewed?.let { return it }
         val loaded = groupLastViewedStore.load() ?: emptyMap()
-        // A stale caller must not seed the new account's cache with the old account's map.
-        if (generation == sessionGeneration) groupLastViewed = loaded
+        // A stale caller must not seed the new account's cache with the old account's map. Nor
+        // may a read before the account is known: the store reads nothing then, and an empty
+        // map in the cache would replace the account's real map on the next write.
+        if (generation == sessionGeneration && accountKnown) groupLastViewed = loaded
         return loaded
     }
 
@@ -262,7 +264,9 @@ class FeedViewModel(
      * The latch is set before the read so even a failed first load consumes the restore.
      */
     private suspend fun consumeRestoredDestination(generation: Int): LastDestination? {
-        if (lastDestinationRestored || generation != sessionGeneration) return null
+        // Before the account is known the store reads nothing: keep the restore for the load
+        // that knows the account.
+        if (lastDestinationRestored || generation != sessionGeneration || !accountKnown) return null
         lastDestinationRestored = true
         return lastDestinationStore?.load()
     }
@@ -429,6 +433,7 @@ class FeedViewModel(
         // map and may restore its own last destination.
         groupLastViewed = null
         prefetchedUser = null
+        accountKnown = false
         forumsViewedDuringRefresh = emptySet()
         lastDestinationRestored = false
     }
@@ -447,9 +452,20 @@ class FeedViewModel(
     // The user that [prefetchUser] fetched, for the next [fetchFeed] to use once.
     private var prefetchedUser: RavelryUser? = null
 
+    // True once [onUserKnown] ran for the current session: the account stores are selected.
+    private var accountKnown = false
+
+    private suspend fun announceUser(user: RavelryUser, generation: Int) {
+        if (generation != sessionGeneration) return
+        onUserKnown(user)
+        // The caches were filled (or left empty) before the account was selected.
+        if (!accountKnown) groupLastViewed = null
+        accountKnown = true
+    }
+
     private suspend fun prefetchUser(generation: Int) {
         prefetchedUser = try {
-            repository.getCurrentUser().also { if (generation == sessionGeneration) onUserKnown(it) }
+            repository.getCurrentUser().also { announceUser(it, generation) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1009,7 +1025,7 @@ class FeedViewModel(
         // Before any state with this user is published: the blocked-users list of this account
         // must be in memory when the feed first renders, or the feed shows once unfiltered.
         // Skipped when the account was reset meanwhile, so the old account cannot be selected.
-        if (prefetched == null && generation == sessionGeneration) onUserKnown(user)
+        if (prefetched == null) announceUser(user, generation)
         val fetched = repository.getUserGroups(user.username)
         AppLog.d("fetched ${fetched.size} groups: ${fetched.map { it.name }}")
         val storedOrder = groupOrderStore.load()

@@ -89,6 +89,9 @@ fun SettingsScreen(
     // Signs out AND deletes the stored settings of this account (queue item 8). The other
     // accounts on the device keep theirs.
     onSignOutAndErase: () -> Unit = {},
+    // False while no account is selected (the feed has not loaded yet): the erase would find
+    // nothing to delete, so the row is off.
+    signOutAndEraseEnabled: Boolean = true,
     pollCadence: PollCadence? = null,
     onPollCadenceSelected: (PollCadence) -> Unit = {},
     themeMode: ThemeMode? = null,
@@ -299,6 +302,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(
+                        enabled = signOutAndEraseEnabled,
                         onClick = { confirmingSignOutAndErase = true },
                         onClickLabel = "Sign out and erase settings",
                         role = Role.Button,
@@ -309,13 +313,13 @@ fun SettingsScreen(
                 Icon(
                     Icons.Default.Clear,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
+                    tint = MaterialTheme.colorScheme.error.copy(alpha = if (signOutAndEraseEnabled) 1f else 0.38f),
                 )
                 Spacer(Modifier.width(16.dp))
                 Text(
                     text = "Sign out and erase settings",
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.error,
+                    color = MaterialTheme.colorScheme.error.copy(alpha = if (signOutAndEraseEnabled) 1f else 0.38f),
                 )
             }
             HorizontalDivider()

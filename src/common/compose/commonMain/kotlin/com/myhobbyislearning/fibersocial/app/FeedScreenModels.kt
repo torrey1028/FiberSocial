@@ -169,6 +169,13 @@ class FeedScreenModels(
         notificationState = stores.newNotificationState(),
         platform = sessionPlatform,
         clearApiCache = { apiClient.clearSessionCache() },
+        // The forced sign-out of issue #392 can run before the feed selected the account.
+        identifyAccount = {
+            if (stores.accountSettings.active() == null) {
+                stores.selectAccount(apiClient.getCurrentUser().accountKey)
+            }
+        },
+        legacyReminders = { stores.legacyScheduledReminders() },
     )
 
     /**

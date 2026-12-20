@@ -12,6 +12,7 @@ import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationSettingsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueSubscribedGroupsStore
+import com.myhobbyislearning.fibersocial.notifications.ScheduledReminder
 import com.myhobbyislearning.fibersocial.settings.KeyValueTermsAcceptanceStore
 import com.myhobbyislearning.fibersocial.settings.KeyValueThemeSettingsStore
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
@@ -54,6 +55,13 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
     fun newLastDestination() = KeyValueLastDestinationStore(accountSettings.keyed(StoreNames.LAST_DESTINATION))
     fun newGroupOrder() = KeyValueGroupOrderStore(accountSettings.keyed(StoreNames.GROUP_ORDER))
     fun newGroupLastViewed() = KeyValueGroupLastViewedStore(accountSettings.keyed(StoreNames.GROUP_LAST_VIEWED))
+
+    /**
+     * The reminders listed in the notification state before the settings were kept for each
+     * account (the plain `state` key). A sign-out with no active account cancels these.
+     */
+    suspend fun legacyScheduledReminders(): List<ScheduledReminder> =
+        KeyValueNotificationStateStore(factory(StoreNames.NOTIFICATION_STATE)).load()?.scheduledReminders.orEmpty()
 
     // App settings. They belong to the device, not to the account, so no sign-out touches them.
     fun newNotificationSettings() = KeyValueNotificationSettingsStore(factory(StoreNames.NOTIFICATION_SETTINGS))

@@ -2,11 +2,13 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
+import com.myhobbyislearning.fibersocial.auth.AccountPin
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TestDevice
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
+import com.myhobbyislearning.fibersocial.storage.StoreNames
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -774,6 +776,75 @@ class NotificationSyncRunnerTest {
         // The state of this cycle went to yarnie, not to alice.
         device.logIn("alice")
         assertNull(device.state.load())
+    }
+
+    @Test
+    fun `a sync with the token of another user never reads or writes the active account`() = runTest {
+        // Alice is still the active account on disk, but the token belongs to yarnie
+        // (a restored backup, or a sign-out that died before it detached the account).
+        val device = TestDevice()
+        device.logIn("alice")
+        device.subscribed.setSubscribed(1L, true)
+        device.state.save(NotificationState(knownGroups = mapOf(1L to KnownGroupPosts(1L, 1L))))
+        val aliceStateBefore = device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:alice:state")
+        val aliceSubscribedBefore = device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:alice:subscribed_groups")
+        val syncDevice = TestDevice(device.files)
+        val pin = AccountPin()
+        val pinned = syncDevice.accounts.keyed(StoreNames.NOTIFICATION_STATE, pin)
+
+        val plan = NotificationSyncRunner(
+            syncApiClientWithGroupTopic({ "2026/07/02 06:00:00 +0000" }),
+            KeyValueNotificationStateStore(pinned),
+            InMemorySettingsStore(),
+            subscribedGroupsStore = KeyValueSubscribedGroupsStore(pinned),
+            accountSettings = syncDevice.accounts,
+            accountPin = pin,
+            messagesEnabled = true,
+        ).sync(NOW, ZONE)
+
+        // Alice's subscription was not used, and her keys are as they were.
+        assertTrue(plan.newGroupPostsNotifications.isEmpty())
+        assertEquals(aliceStateBefore, device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:alice:state"))
+        assertEquals(
+            aliceSubscribedBefore,
+            device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:alice:subscribed_groups"),
+        )
+        // The cycle selected the token's user and saved its state under that account.
+        assertEquals("yarnie", syncDevice.accounts.active())
+        assertTrue(device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:yarnie:state") != null)
+    }
+
+    @Test
+    fun `a pinned store ignores a change of the active account in the middle of a cycle`() = runTest {
+        val device = TestDevice()
+        val pin = AccountPin()
+        val pinned = device.accounts.keyed(StoreNames.NOTIFICATION_STATE, pin)
+        // Before the cycle resolves its account, a pinned store reads nothing and drops writes.
+        pinned.putString("k", "dropped")
+        pin.pin("Yarnie")
+        pinned.putString("k", "v")
+        device.accounts.select("bob")
+
+        assertEquals("v", pinned.getString("k"))
+        assertEquals("v", device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:yarnie:k"))
+        assertNull(device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:bob:k"))
+    }
+
+    @Test
+    fun `one sync cycle fetches the current user once`() = runTest {
+        val device = TestDevice()
+        val paths = requestRecorder<String>()
+
+        NotificationSyncRunner(
+            syncApiClient(requestedPaths = paths),
+            device.state,
+            InMemorySettingsStore(),
+            subscribedGroupsStore = device.subscribed,
+            accountSettings = device.accounts,
+            messagesEnabled = true,
+        ).sync(NOW, ZONE)
+
+        assertEquals(1, paths.count { it.contains("current_user") })
     }
 
     @Test

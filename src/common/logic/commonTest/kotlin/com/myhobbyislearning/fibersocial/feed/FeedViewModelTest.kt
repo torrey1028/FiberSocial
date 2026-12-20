@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.auth.TestDevice
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
@@ -578,11 +579,12 @@ class FeedViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             // Pins consumeRestoredDestination's documented invariant: the latch is set
             // before the read, so Retry after an error-first-launch keeps the default
-            // fallback instead of re-applying a stale persisted destination.
+            // fallback instead of re-applying a stale persisted destination. The user (so the
+            // account) is known: only a load before the account is known keeps the restore.
             var fail = true
             val vm = FeedViewModel(
                 FeedRepository(routingApiClient { path ->
-                    if (fail) error("boom")
+                    if (fail && !path.contains("/current_user")) error("boom")
                     when {
                         path.contains("/current_user") -> CURRENT_USER_JSON
                         path.contains("memberships") -> MEMBERSHIPS_HTML
@@ -3001,5 +3003,143 @@ class FeedViewModelTest {
             val appended = assertIs<FeedState.Loaded>(vm.state.value)
             assertEquals(listOf(100L, 101L), appended.items.map { it.id })
             assertFalse(appended.loadingMore)
+        }
+
+    /** Two groups like [twoGroupRepo], for the user [userJson]; [currentUserFails] answers 500 on the user. */
+    private fun accountRepo(
+        userJson: String,
+        currentUserCalls: RequestCounter = RequestCounter(),
+        currentUserFails: Boolean = false,
+    ): FeedRepository = FeedRepository(
+        routingApiClient(
+            status = { path ->
+                if (currentUserFails && path.contains("/current_user")) HttpStatusCode.InternalServerError else HttpStatusCode.OK
+            },
+        ) { path ->
+            when {
+                path.contains("/current_user") -> { currentUserCalls.increment(); userJson }
+                path.contains("memberships") ->
+                    """<html><body>
+                    <a href="https://www.ravelry.com/groups/kal-hub">KAL Hub</a>
+                    <a href="https://www.ravelry.com/groups/sock">Sock Society</a>
+                    </body></html>"""
+                path.contains("/groups/search") ->
+                    """{"groups":[
+                        {"id":10,"name":"KAL Hub","permalink":"kal-hub","forum_id":42},
+                        {"id":11,"name":"Sock Society","permalink":"sock","forum_id":43}
+                    ]}"""
+                path.contains("/forums/") -> {
+                    val forumId = path.split("/forums/")[1].split("/")[0].toLong()
+                    topicsJson(if (forumId == 42L) 100L else 200L)
+                }
+                path.contains("/topics/") -> topicDetailJson(
+                    path.split("/topics/")[1].replace(".json", "").toLong()
+                )
+                else -> error("Unexpected: $path")
+            }
+        },
+        messagesEnabled = true,
+    )
+
+    private val bobJson = """{"user":{"id":77,"username":"bob"}}"""
+
+    // The stores of one phone and a feed that selects the account like the app does.
+    private fun kotlinx.coroutines.CoroutineScope.accountFeed(device: TestDevice, repo: FeedRepository) = FeedViewModel(
+        repo, this, FakeGroupOrderStore(), device.lastViewed, device.lastDestination,
+        onUserKnown = { device.logIn(it.accountKey) },
+    )
+
+    @Test
+    fun `load restores the last destination of the account that logs in again and not another account's`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            // Alice (id 42) is on Sock Society when she signs out.
+            device.logIn("42")
+            device.lastDestination.save(LastDestination.Group(11L))
+            device.accounts.detachAccount()
+
+            val alice = accountFeed(device, accountRepo(CURRENT_USER_JSON))
+            alice.load()
+            awaitChildren(coroutineContext[Job]!!)
+            // The user is fetched and the account selected BEFORE the destination is read.
+            assertEquals(11L, assertIs<FeedState.Loaded>(alice.state.value).selectedGroup?.id)
+
+            device.accounts.detachAccount()
+            val bob = accountFeed(device, accountRepo(bobJson))
+            bob.load()
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(10L, assertIs<FeedState.Loaded>(bob.state.value).selectedGroup?.id)
+        }
+
+    @Test
+    fun `load fetches the current user once`() = runTest(UnconfinedTestDispatcher()) {
+        val calls = RequestCounter()
+        val vm = accountFeed(TestDevice(), accountRepo(CURRENT_USER_JSON, calls))
+
+        vm.load()
+        awaitChildren(coroutineContext[Job]!!)
+
+        assertIs<FeedState.Loaded>(vm.state.value)
+        assertEquals(1, calls.count)
+    }
+
+    @Test
+    fun `a failed user prefetch falls through to the feed fetch that reports the error`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val calls = RequestCounter()
+            val device = TestDevice()
+            device.logIn("42")
+            device.lastDestination.save(LastDestination.Group(11L))
+            device.accounts.detachAccount()
+            val vm = accountFeed(device, accountRepo(CURRENT_USER_JSON, calls, currentUserFails = true))
+
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+
+            // The prefetch failed, and the feed asked again and reported the error itself.
+            assertIs<FeedState.Error>(vm.state.value)
+            assertEquals(2, calls.count)
+            // No account is known, so nothing was read as the account's destination.
+            assertNull(device.accounts.active())
+        }
+
+    @Test
+    fun `a failed prefetch keeps the restore for the load that knows the account`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            device.logIn("42")
+            device.lastDestination.save(LastDestination.Group(11L))
+            device.accounts.detachAccount()
+            var failing = true
+            val userJson = CURRENT_USER_JSON
+            val repo = FeedRepository(
+                routingApiClient(status = { path -> if (failing && path.contains("/current_user")) HttpStatusCode.InternalServerError else HttpStatusCode.OK }) { path ->
+                    when {
+                        path.contains("/current_user") -> userJson
+                        path.contains("memberships") ->
+                            """<html><body><a href="https://www.ravelry.com/groups/kal-hub">KAL Hub</a>
+                            <a href="https://www.ravelry.com/groups/sock">Sock Society</a></body></html>"""
+                        path.contains("/groups/search") ->
+                            """{"groups":[
+                                {"id":10,"name":"KAL Hub","permalink":"kal-hub","forum_id":42},
+                                {"id":11,"name":"Sock Society","permalink":"sock","forum_id":43}
+                            ]}"""
+                        path.contains("/forums/") -> topicsJson(100L)
+                        path.contains("/topics/") -> topicDetailJson(path.split("/topics/")[1].replace(".json", "").toLong())
+                        else -> error("Unexpected: $path")
+                    }
+                },
+                messagesEnabled = true,
+            )
+            val vm = accountFeed(device, repo)
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            assertIs<FeedState.Error>(vm.state.value)
+
+            failing = false
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(11L, assertIs<FeedState.Loaded>(vm.state.value).selectedGroup?.id)
         }
 }
