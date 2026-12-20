@@ -24,7 +24,7 @@ internal fun EventRoute(
         attendees = attendees,
         onBack = onBack,
         onToggleAttendance = { viewModel.eventDetail.toggleAttendance() },
-        onRefresh = { viewModel.eventDetail.load(permalink) },
+        onRefresh = { viewModel.eventDetail.load(permalink, refresh = true) },
     )
 }
 
@@ -86,7 +86,7 @@ internal fun EventsRoute(
             viewModel.eventDetail.load(groupEvent.event.permalink)
             onEventClick(groupEvent.event.permalink)
         },
-        onRefresh = { viewModel.events.load(groups) },
+        onRefresh = { viewModel.events.load(groups, refresh = true) },
         onAddEvent = {
             onAddEvent(group)
             viewModel.newEvent.loadForm(group.id)

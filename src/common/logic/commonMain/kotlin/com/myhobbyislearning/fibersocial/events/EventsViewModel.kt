@@ -34,20 +34,25 @@ sealed class EventsState {
      *   whether a group's [EventsScreen] offers an "Add Event" entry point.
      * @property failedGroupIds Groups whose page could not be read this load (issue #329).
      *   Their events are missing from [events]; the others still show.
+     * @property refreshing Whether a pull-to-refresh is in flight over this content: the
+     *   events stay on screen under the pull spinner until the new result lands.
      */
     data class Loaded(
         val events: List<GroupEvent>,
         val moderatedGroupIds: Set<GroupId> = emptySet(),
         val failedGroupIds: Set<GroupId> = emptySet(),
+        val refreshing: Boolean = false,
     ) : EventsState()
 
     /**
      * Loading failed.
      * @property message Human-readable error description.
+     * @property stale The events a failed refresh was showing, if it was one. The screen
+     *   shows the error, not these; a retry puts them back on screen under the spinner.
      */
     // Not a data class: each failure must be a new value, or an equal Error after Loading
     // is dropped and the screen never clears its pull spinner (the screens key on state).
-    class Error(val message: String) : EventsState()
+    class Error(val message: String, val stale: Loaded? = null) : EventsState()
 }
 
 /**
@@ -78,14 +83,29 @@ class EventsViewModel(
     /**
      * Scrapes upcoming events for every group in [groups], replacing any previous state.
      * The caller supplies the groups (the feed has already resolved them).
+     *
+     * @param refresh `true` for a pull-to-refresh: loaded events stay in the state with
+     *   [EventsState.Loaded.refreshing] set while the scrape runs. Otherwise (or when
+     *   nothing is loaded yet) the state is [EventsState.Loading]. A failed refresh ends in
+     *   [EventsState.Error], which shows the error instead of the stale events but keeps them
+     *   for a retry ([EventsState.Error.stale]).
      */
-    fun load(groups: List<Group>) {
+    fun load(groups: List<Group>, refresh: Boolean = false) {
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
         scope.launch {
             if (generation != sessionGeneration) return@launch
             AppLog.d("EventsViewModel.load(${groups.size} groups)")
-            _state.value = EventsState.Loading
+            val stale = if (refresh) {
+                when (val current = _state.value) {
+                    is EventsState.Loaded -> current
+                    is EventsState.Error -> current.stale
+                    EventsState.Loading -> null
+                }
+            } else {
+                null
+            }
+            _state.value = stale?.copy(refreshing = true) ?: EventsState.Loading
             val result = try {
                 // One group's failed page skips only that group (issue #329). Session expiry
                 // and cancellation still propagate: they are not a per-group failure.
@@ -127,7 +147,7 @@ class EventsViewModel(
                 EventsState.Loading
             } catch (e: Exception) {
                 AppLog.error("EventsViewModel.load failed", e)
-                EventsState.Error(e.message ?: "Couldn't load events")
+                EventsState.Error(e.message ?: "Couldn't load events", stale?.copy(refreshing = false))
             }
             if (generation != sessionGeneration) return@launch
             _state.value = result

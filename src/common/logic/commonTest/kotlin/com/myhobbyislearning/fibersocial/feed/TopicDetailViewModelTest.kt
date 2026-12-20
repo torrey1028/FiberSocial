@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -2483,4 +2484,136 @@ class TopicDetailViewModelTest {
         vm.load(2L)
         assertIs<ReportState.Idle>(vm.reportState.value)
     }
+}
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class TopicDetailViewModelRefreshTest {
+    private fun vmWith(gate: RequestGate, scope: kotlinx.coroutines.CoroutineScope) = TopicDetailViewModel(
+        gatedApiClient(gate, ContentType.Application.Json) { postsJson(1L, 2L) },
+        scope,
+    )
+
+    @Test
+    fun `a refresh keeps the loaded posts with refreshing set until the new result lands`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = vmWith(gate, this)
+            vm.load(42L)
+            awaitChildren(coroutineContext[Job]!!)
+            val before = assertIs<TopicDetailState.Loaded>(vm.state.value)
+            assertFalse(before.refreshing)
+
+            gate.hold = CompletableDeferred()
+            vm.load(42L, refresh = true)
+            yield()
+            val during = assertIs<TopicDetailState.Loaded>(vm.state.value)
+            assertTrue(during.refreshing)
+            assertEquals(listOf(1L, 2L), during.posts.map { it.id })
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            val after = assertIs<TopicDetailState.Loaded>(vm.state.value)
+            assertFalse(after.refreshing)
+            assertEquals(listOf(1L, 2L), after.posts.map { it.id })
+        }
+
+    @Test
+    fun `a load that is not a refresh drops the loaded posts for Loading`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = vmWith(gate, this)
+            vm.load(42L)
+            awaitChildren(coroutineContext[Job]!!)
+
+            gate.hold = CompletableDeferred()
+            vm.load(42L)
+            yield()
+            assertIs<TopicDetailState.Loading>(vm.state.value)
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+        }
+
+    @Test
+    fun `a refresh that names a different topic shows Loading and not the old thread`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = vmWith(gate, this)
+            vm.load(42L)
+            awaitChildren(coroutineContext[Job]!!)
+
+            gate.hold = CompletableDeferred()
+            vm.load(43L, refresh = true)
+            yield()
+            assertIs<TopicDetailState.Loading>(vm.state.value)
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+        }
+
+    @Test
+    fun `loadMore does nothing while a refresh is in flight`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = RequestGate()
+        val requests = RequestCounter()
+        val client = gatedApiClient(gate, ContentType.Application.Json) {
+            requests.increment()
+            postsPageJson(page = 1, pageCount = 3, 1L, 2L)
+        }
+        val vm = TopicDetailViewModel(client, this)
+        vm.load(42L)
+        awaitChildren(coroutineContext[Job]!!)
+        assertTrue(assertIs<TopicDetailState.Loaded>(vm.state.value).hasMore)
+
+        gate.hold = CompletableDeferred()
+        vm.load(42L, refresh = true)
+        yield()
+        val countBefore = requests.count
+        vm.loadMore()
+        assertFalse(assertIs<TopicDetailState.Loaded>(vm.state.value).isLoadingMore)
+
+        gate.hold!!.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals(countBefore + 1, requests.count)
+    }
+
+    @Test
+    fun `a failed refresh shows the error and a retry puts the stale thread back under the spinner`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = vmWith(gate, this)
+            vm.load(42L)
+            awaitChildren(coroutineContext[Job]!!)
+
+            gate.failing = true
+            vm.load(42L, refresh = true)
+            awaitChildren(coroutineContext[Job]!!)
+            val error = assertIs<TopicDetailState.Error>(vm.state.value)
+            assertEquals(listOf(1L, 2L), error.stale?.posts?.map { it.id })
+            assertEquals(false, error.stale?.refreshing)
+
+            gate.failing = false
+            gate.hold = CompletableDeferred()
+            vm.load(42L, refresh = true)
+            yield()
+            val retrying = assertIs<TopicDetailState.Loaded>(vm.state.value)
+            assertTrue(retrying.refreshing)
+            assertEquals(listOf(1L, 2L), retrying.posts.map { it.id })
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertFalse(assertIs<TopicDetailState.Loaded>(vm.state.value).refreshing)
+        }
+
+    @Test
+    fun `an error from a load that is not a refresh keeps no stale thread`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = vmWith(gate, this)
+            vm.load(42L)
+            awaitChildren(coroutineContext[Job]!!)
+            gate.failing = true
+            vm.load(42L)
+            awaitChildren(coroutineContext[Job]!!)
+            assertNull(assertIs<TopicDetailState.Error>(vm.state.value).stale)
+        }
 }

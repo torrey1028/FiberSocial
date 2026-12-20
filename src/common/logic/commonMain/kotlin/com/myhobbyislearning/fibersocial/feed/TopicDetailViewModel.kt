@@ -38,18 +38,24 @@ sealed class TopicDetailState {
      * @property hasMore Whether further (newer) pages remain to be loaded.
      * @property isLoadingMore Whether the next page is currently being fetched (drives the
      *   bottom loading spinner and guards against overlapping load-more requests).
+     * @property refreshing Whether a pull-to-refresh is in flight over this content: the
+     *   thread stays on screen under the pull spinner until the new first page lands.
+     *   Paging is paused while it is set.
      */
     data class Loaded(
         val posts: List<Post>,
         val hasMore: Boolean = false,
         val isLoadingMore: Boolean = false,
+        val refreshing: Boolean = false,
     ) : TopicDetailState()
 
     /**
      * Failed to load posts.
      * @property message Human-readable error description.
+     * @property stale The thread a failed refresh was showing, if it was one. The screen
+     *   shows the error, not this; a retry puts it back on screen under the spinner.
      */
-    data class Error(val message: String) : TopicDetailState()
+    data class Error(val message: String, val stale: Loaded? = null) : TopicDetailState()
 }
 
 /**
@@ -227,8 +233,14 @@ class TopicDetailViewModel(
      * Fetches all posts for [topicId], replacing any previously loaded state.
      *
      * @param topicId Ravelry topic ID to load replies for.
+     * @param refresh `true` for a pull-to-refresh of the topic already loaded: its posts
+     *   stay in the state with [TopicDetailState.Loaded.refreshing] set while the first
+     *   page is fetched. Otherwise (a different topic, or nothing loaded) the state is
+     *   [TopicDetailState.Loading]. A failed refresh ends in [TopicDetailState.Error], which
+     *   shows the error instead of the stale thread but keeps it for a retry
+     *   ([TopicDetailState.Error.stale]).
      */
-    fun load(topicId: Long) {
+    fun load(topicId: Long, refresh: Boolean = false) {
         // The ViewModel is reused across topics: a new topic invalidates any leftover
         // composer state AND any in-flight send's right to touch state (topicGeneration).
         // A reload of the SAME topic — pull-to-refresh — must not: sendReply/deletePost/
@@ -249,7 +261,16 @@ class TopicDetailViewModel(
         val expiry = sessionExpirySignal.token()
         scope.launch {
             AppLog.d("TopicDetailViewModel.load(topicId=$topicId)")
-            _state.value = TopicDetailState.Loading
+            val stale = if (refresh && isSameTopic) {
+                when (val current = _state.value) {
+                    is TopicDetailState.Loaded -> current
+                    is TopicDetailState.Error -> current.stale
+                    TopicDetailState.Loading -> null
+                }
+            } else {
+                null
+            }
+            _state.value = stale?.copy(isLoadingMore = false, refreshing = true) ?: TopicDetailState.Loading
             try {
                 val firstPage = apiClient.getTopicPosts(topicId, page = 1)
                 if (generation != topicGeneration) return@launch
@@ -267,7 +288,10 @@ class TopicDetailViewModel(
                 _state.value = TopicDetailState.Loading
             } catch (e: Exception) {
                 AppLog.error("TopicDetailViewModel.load error", e)
-                _state.value = TopicDetailState.Error(e.message ?: "Failed to load replies")
+                _state.value = TopicDetailState.Error(
+                    e.message ?: "Failed to load replies",
+                    stale?.copy(refreshing = false),
+                )
             }
         }
     }
@@ -280,7 +304,7 @@ class TopicDetailViewModel(
      */
     fun loadMore() {
         val current = _state.value as? TopicDetailState.Loaded ?: return
-        if (!current.hasMore || current.isLoadingMore) return
+        if (current.refreshing || !current.hasMore || current.isLoadingMore) return
         val topicId = loadedTopicId ?: return
         val generation = topicGeneration
         val nextPage = loadedPage + 1
@@ -291,6 +315,8 @@ class TopicDetailViewModel(
                 val page = apiClient.getTopicPosts(topicId, page = nextPage)
                 if (generation != topicGeneration) return@launch
                 val loaded = _state.value as? TopicDetailState.Loaded ?: return@launch
+                // A refresh started meanwhile owns the thread: this page belongs to the old one.
+                if (loaded.refreshing) return@launch
                 loadedPage = page.page
                 // Dedup by id: a post inserted between page fetches can shift Ravelry's
                 // paging window and repeat a post across two pages.
@@ -329,7 +355,7 @@ class TopicDetailViewModel(
      */
     fun loadUntilPost(target: Int) {
         val current = _state.value as? TopicDetailState.Loaded ?: return
-        if (current.isLoadingMore || !current.hasMore || current.posts.size >= target) return
+        if (current.refreshing || current.isLoadingMore || !current.hasMore || current.posts.size >= target) return
         val topicId = loadedTopicId ?: return
         val generation = topicGeneration
         val expiry = sessionExpirySignal.token()
@@ -338,6 +364,7 @@ class TopicDetailViewModel(
             try {
                 while (true) {
                     val loaded = _state.value as? TopicDetailState.Loaded ?: return@launch
+                    if (loaded.refreshing) return@launch
                     if (!loaded.hasMore || loaded.posts.size >= target) break
                     val page = apiClient.getTopicPosts(topicId, page = loadedPage + 1)
                     if (generation != topicGeneration) return@launch

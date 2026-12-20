@@ -1,6 +1,8 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -498,5 +500,57 @@ class TopicDetailScreenPullToRefreshTest {
         }
 
         compose.onNodeWithText("You're all caught up").assertDoesNotExist()
+    }
+
+    private val spinner = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+
+    private val reply = Post(id = 5L, bodyHtml = "<p>stale reply</p>", user = RavelryUser(username = "a"))
+
+    @Test
+    fun `a refreshing state keeps the replies on screen under the pull spinner`() {
+        compose.setContent {
+            TopicDetailScreen(
+                topic = topic,
+                postsState = TopicDetailState.Loaded(posts = listOf(reply), refreshing = true),
+                onBack = {},
+                onVote = { _, _ -> },
+            )
+        }
+
+        compose.onNodeWithText("stale reply").assertIsDisplayed()
+        compose.onNode(spinner).assertExists()
+    }
+
+    @Test
+    fun `a loaded state that is not refreshing shows no spinner`() {
+        compose.setContent {
+            TopicDetailScreen(
+                topic = topic,
+                postsState = TopicDetailState.Loaded(posts = listOf(reply)),
+                onBack = {},
+                onVote = { _, _ -> },
+            )
+        }
+
+        compose.onNodeWithText("stale reply").assertIsDisplayed()
+        compose.onNode(spinner).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an error after a refresh shows the error and not the stale replies`() {
+        compose.setContent {
+            TopicDetailScreen(
+                topic = topic,
+                postsState = TopicDetailState.Error(
+                    "boom",
+                    stale = TopicDetailState.Loaded(posts = listOf(reply)),
+                ),
+                onBack = {},
+                onVote = { _, _ -> },
+            )
+        }
+
+        compose.onNodeWithText("Couldn't load replies. Check your connection and try again.").assertIsDisplayed()
+        compose.onNodeWithText("stale reply").assertDoesNotExist()
     }
 }

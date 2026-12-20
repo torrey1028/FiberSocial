@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.feed.RequestGate
+import com.myhobbyislearning.fibersocial.feed.gatedApiClient
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
@@ -648,4 +650,111 @@ private fun sessionExpiredThenPageApiClient(): RavelryApiClient {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
     return RavelryApiClient(client, FakeFeedTokenStorage())
+}
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class EventDetailViewModelRefreshTest {
+    private fun vmWith(gate: RequestGate, scope: kotlinx.coroutines.CoroutineScope) = EventDetailViewModel(
+        gatedApiClient(gate, ContentType.Text.Html) { path ->
+            if (path.endsWith("/people")) peoplePage("knitter_alpha") else EVENT_PAGE_WITH_TOKEN
+        },
+        scope,
+    )
+
+    @Test
+    fun `a refresh keeps the loaded event and its attendees with refreshing set until the new result lands`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = vmWith(gate, this)
+            vm.load("cozy-meetup")
+            awaitChildren(coroutineContext[Job]!!)
+            val before = assertIs<EventDetailState.Loaded>(vm.state.value)
+            assertEquals(false, before.refreshing)
+
+            gate.hold = CompletableDeferred()
+            vm.load("cozy-meetup", refresh = true)
+            val during = assertIs<EventDetailState.Loaded>(vm.state.value)
+            assertTrue(during.refreshing)
+            assertEquals(before.detail, during.detail)
+            assertEquals(listOf("knitter_alpha"), vm.attendees.value?.map { it.username })
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            val after = assertIs<EventDetailState.Loaded>(vm.state.value)
+            assertEquals(false, after.refreshing)
+            assertEquals(before.detail, after.detail)
+        }
+
+    @Test
+    fun `a load that is not a refresh drops the loaded event for Loading`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = vmWith(gate, this)
+            vm.load("cozy-meetup")
+            awaitChildren(coroutineContext[Job]!!)
+
+            gate.hold = CompletableDeferred()
+            vm.load("cozy-meetup")
+            assertIs<EventDetailState.Loading>(vm.state.value)
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+        }
+
+    @Test
+    fun `a refresh that names a different event shows Loading and not the old event`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = vmWith(gate, this)
+            vm.load("cozy-meetup")
+            awaitChildren(coroutineContext[Job]!!)
+
+            gate.hold = CompletableDeferred()
+            vm.load("other-meetup", refresh = true)
+            assertIs<EventDetailState.Loading>(vm.state.value)
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+        }
+
+    @Test
+    fun `a failed refresh shows the error and a retry puts the stale event back under the spinner`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = vmWith(gate, this)
+            vm.load("cozy-meetup")
+            awaitChildren(coroutineContext[Job]!!)
+            val loaded = assertIs<EventDetailState.Loaded>(vm.state.value)
+
+            gate.failing = true
+            vm.load("cozy-meetup", refresh = true)
+            awaitChildren(coroutineContext[Job]!!)
+            val error = assertIs<EventDetailState.Error>(vm.state.value)
+            assertEquals(loaded.detail, error.stale?.detail)
+            assertEquals(false, error.stale?.refreshing)
+
+            gate.failing = false
+            gate.hold = CompletableDeferred()
+            vm.load("cozy-meetup", refresh = true)
+            val retrying = assertIs<EventDetailState.Loaded>(vm.state.value)
+            assertTrue(retrying.refreshing)
+            assertEquals(loaded.detail, retrying.detail)
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(false, assertIs<EventDetailState.Loaded>(vm.state.value).refreshing)
+        }
+
+    @Test
+    fun `an error from a load that is not a refresh keeps no stale event`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = vmWith(gate, this)
+            vm.load("cozy-meetup")
+            awaitChildren(coroutineContext[Job]!!)
+            gate.failing = true
+            vm.load("cozy-meetup")
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(null, assertIs<EventDetailState.Error>(vm.state.value).stale)
+        }
 }
