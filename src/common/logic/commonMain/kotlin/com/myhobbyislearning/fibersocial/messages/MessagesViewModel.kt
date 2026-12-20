@@ -206,7 +206,8 @@ class MessagesViewModel(
      *
      * A blank value is survivable rather than fatal: [groupIntoThreads] documents that it
      * makes every message look inbound, which can only over-report unread, never
-     * under-report it.
+     * under-report it. A send that starts while it is blank reads it from the account
+     * ([resolveUsernameFromAccount]).
      */
     private var currentUsername: String = ""
 
@@ -926,7 +927,9 @@ class MessagesViewModel(
         call: suspend () -> Message,
     ) {
         _sendState.value = try {
-            val sent = normalizeSent(call(), parentId, fallbackCounterpart)
+            val created = call()
+            resolveUsernameFromAccount()
+            val sent = normalizeSent(created, parentId, fallbackCounterpart)
             accumulated = accumulated + sent
             republish()
             // A response without the body (Ravelry's `content` is write-only) would show an
@@ -934,6 +937,9 @@ class MessagesViewModel(
             val open = _openThread.value
             if (sent.contentHtml.isNullOrBlank() && open != null && open.thread.messages.any { it.id == sent.id }) {
                 val rootId = open.thread.rootId
+                // Raised here and lowered by the backfill, so the empty bubble shows the
+                // loading notice and not just a blank.
+                updateOpen(rootId) { it.copy(loadingBodies = true) }
                 scope.launch { backfillBodies(rootId, expiry) }
             }
             AppLog.d("MessagesViewModel sent message ${sent.id} parent=${sent.parentMessageId}")
@@ -954,6 +960,28 @@ class MessagesViewModel(
         } catch (e: Exception) {
             AppLog.error("MessagesViewModel send failed", e)
             SendMessageState.Error(e.message ?: "Couldn't send your message.")
+        }
+    }
+
+    /**
+     * Takes the signed-in username from the account when the list has not given it yet
+     * (issue #402 cause 3).
+     *
+     * A send can start before [load] has run, for example from a profile. [currentUsername]
+     * is then blank, and a sent message with no sender would show as received. The account
+     * is read only in that case, so the usual send makes no extra request. A failed or
+     * blank answer leaves the username blank: nothing is invented, and the next [load]
+     * sets it.
+     */
+    private suspend fun resolveUsernameFromAccount() {
+        if (currentUsername.isNotBlank()) return
+        try {
+            val username = apiClient.getCurrentUser().username
+            if (currentUsername.isBlank() && username.isNotBlank()) currentUsername = username
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.error("MessagesViewModel could not read the signed-in account", e)
         }
     }
 
