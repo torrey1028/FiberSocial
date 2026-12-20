@@ -253,10 +253,61 @@ class SessionResetterTest {
 
         f.resetterWith({}, { emptyList() }, scoped = f.device.scopedStores + probe).signOut()
 
-        // A process that dies after the detach leaves a token with no account, never the reverse.
-        assertEquals(listOf(true), tokenPresentAtDetach)
+        // A process that dies after the first detach leaves a token with no account, never the
+        // reverse. The second pass runs after the token is cleared.
+        assertEquals(listOf(true, false), tokenPresentAtDetach)
         assertNull(f.tokenStorage.load())
         assertNull(f.device.accounts.active())
+    }
+
+    @Test
+    fun `a select whose count was read between the first detach and the token clear is refused`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+        var lateGeneration = -1L
+        val probe = object : AccountScopedStore {
+            override suspend fun detachAccount() {
+                // The first pass has bumped the count already; this reader started after it.
+                if (lateGeneration < 0) lateGeneration = AccountSelection.generation
+            }
+        }
+
+        f.resetterWith({}, { emptyList() }, scoped = f.device.scopedStores + probe).signOut()
+        val selected = AccountSelection.selectIf(lateGeneration) { f.device.accounts.select("alice") }
+
+        assertTrue(!selected)
+        assertNull(f.device.accounts.active())
+    }
+
+    @Test
+    fun `a sync cycle that passes its checks early in the reset is refused`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+        // The cycle read the count before the sign-out and acts while the reset clears the
+        // delivered notifications, before any detach.
+        val cycleGeneration = AccountSelection.generation
+        var cycleActed = false
+        val platform = object : SessionPlatform {
+            override suspend fun cancelBackgroundSync() {}
+            override suspend fun cancelReminders(reminders: List<ScheduledReminder>) {}
+            override suspend fun clearDeliveredNotifications() {
+                cycleActed = AccountSelection.selectIf(cycleGeneration) {}
+            }
+            override suspend fun clearWebSession() {}
+        }
+        val resetter = SessionResetter(
+            authRepository = AuthRepository(mockOAuthClient(TOKEN_JSON), f.tokenStorage),
+            viewModels = listOf(f.viewModel),
+            accountStores = f.device.accountStores,
+            accountScopedStores = f.device.scopedStores,
+            notificationState = f.device.state,
+            platform = platform,
+            clearApiCache = {},
+        )
+
+        resetter.signOut()
+
+        assertEquals(false, cycleActed)
     }
 
     @Test

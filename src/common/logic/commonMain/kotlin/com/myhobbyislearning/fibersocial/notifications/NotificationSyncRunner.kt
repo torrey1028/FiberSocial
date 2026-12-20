@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.auth.AccountPin
+import com.myhobbyislearning.fibersocial.auth.AccountSelection
 import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
@@ -75,8 +76,9 @@ class NotificationSyncRunner(
      */
     suspend fun sync(now: Instant, timeZone: TimeZone): NotificationSyncPlan = coroutineScope {
         // The user of the token, fetched once for the whole cycle (null when no account is wired).
+        val cycleGeneration = AccountSelection.generation
         val resolvedUser = if (accountSettings != null) {
-            resolveAccount() ?: return@coroutineScope NO_ACCOUNT_PLAN
+            resolveAccount(cycleGeneration) ?: return@coroutineScope NO_ACCOUNT_PLAN
         } else {
             null
         }
@@ -365,7 +367,15 @@ class NotificationSyncRunner(
             // UI's, and the id of the signed-in user is already known. Without a fetched
             // user, load() shows the account that was selected last.
             if (currentUser != null) {
-                blockedUsersStore?.selectAccount(currentUser.accountKey)
+                // Under the process-wide lock, and refused after a sign-out that started
+                // since this cycle began: the cycle then ends instead of selecting the old account.
+                if (blockedUsersStore != null) {
+                    val selected = AccountSelection.selectIf(cycleGeneration) {
+                        blockedUsersStore.selectAccount(currentUser.accountKey)
+                    }
+                    // The session ended during the cycle: end it with no plan, like resolveAccount does.
+                    if (!selected) return@coroutineScope NO_ACCOUNT_PLAN
+                }
             } else {
                 blockedUsersStore?.load()
             }
@@ -423,6 +433,9 @@ class NotificationSyncRunner(
                 knownGroups = groupPostsPlan.newKnownGroups,
             ),
         )
+        // A sign-out since the cycle began ends it here, also when no select ran: nothing is
+        // saved for, and nothing is posted for, the account that signed out.
+        if (AccountSelection.generation != cycleGeneration) return@coroutineScope NO_ACCOUNT_PLAN
         stateStore.save(plan.newState)
         AppLog.d(
             "NotificationSyncRunner -> ${plan.newEventNotifications.size} new events, " +
@@ -484,11 +497,14 @@ class NotificationSyncRunner(
      * Returns null when the user cannot be fetched: the cycle then does nothing, and the next
      * one tries again.
      */
-    private suspend fun resolveAccount(): RavelryUser? {
+    private suspend fun resolveAccount(cycleGeneration: Long): RavelryUser? {
         val settings = accountSettings ?: return null
         val user = isolated("current user") { apiClient.getCurrentUser() }.getOrNull() ?: return null
         val account = user.accountKey.lowercase()
-        if (settings.active() != account) settings.select(account)
+        // Refused after a sign-out since the cycle began: the token then belongs to a session that ended.
+        if (settings.active() != account && !AccountSelection.selectIf(cycleGeneration) { settings.select(account) }) {
+            return null
+        }
         accountPin?.pin(account)
         return user
     }

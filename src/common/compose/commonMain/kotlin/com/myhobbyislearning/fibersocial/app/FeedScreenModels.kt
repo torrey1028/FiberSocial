@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.app
 
+import com.myhobbyislearning.fibersocial.auth.AccountSelection
 import com.myhobbyislearning.fibersocial.auth.AuthRepository
 import com.myhobbyislearning.fibersocial.auth.SessionEnd
 import com.myhobbyislearning.fibersocial.auth.SessionPlatform
@@ -70,7 +71,7 @@ class FeedScreenModels(
         // Last viewed feed destination (issue #381): the same store the host hands FeedScreen
         // for the Messages leg; both wrap the same prefs file or defaults namespace.
         stores.newLastDestination(),
-        onUserKnown = { stores.selectAccount(it.accountKey) },
+        onUserKnown = { user, generation -> stores.selectAccount(user.accountKey, generation) },
     )
 
     // Joining from the group browser changes membership, so the feed re-scrapes it and
@@ -172,7 +173,9 @@ class FeedScreenModels(
         // The forced sign-out of issue #392 can run before the feed selected the account.
         identifyAccount = {
             if (stores.accountSettings.active() == null) {
-                stores.selectAccount(apiClient.getCurrentUser().accountKey)
+                // Read before the slow request: a select that finishes after the reset is refused.
+                val generation = AccountSelection.generation
+                stores.selectAccount(apiClient.getCurrentUser().accountKey, generation)
             }
         },
         legacyReminders = { stores.legacyScheduledReminders() },
