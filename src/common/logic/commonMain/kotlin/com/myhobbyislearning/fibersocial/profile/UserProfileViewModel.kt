@@ -62,6 +62,15 @@ class UserProfileViewModel(
     /** Observable profile page state. */
     val state: StateFlow<UserProfileState> = _state.asStateFlow()
 
+    private val _openCount = MutableStateFlow(0)
+
+    /**
+     * How many times [open] has been called. A screen that records "opened from this
+     * profile" compares it with the current count, so the same user opened again is a new
+     * open — even when the load ends before the next frame and no Loading state is seen.
+     */
+    val openCount: StateFlow<Int> = _openCount.asStateFlow()
+
     /** @see SessionExpirySignal.flow */
     val sessionExpired: Flow<Unit> = sessionExpirySignal.flow
 
@@ -77,6 +86,7 @@ class UserProfileViewModel(
     fun open(username: String) {
         // Bump first: a late load of the old profile then fails its generation check.
         val gen = ++generation
+        _openCount.update { it + 1 }
         val expiryToken = sessionExpirySignal.token()
         _state.value = UserProfileState.Loading(username)
         scope.launch {

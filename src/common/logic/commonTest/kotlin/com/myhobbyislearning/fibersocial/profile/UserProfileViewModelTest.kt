@@ -46,6 +46,19 @@ class UserProfileViewModelTest {
     }
 
     @Test
+    fun `every open counts even for the same user and the count is not reset by a load`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val vm = UserProfileViewModel(fullApiClient(), this)
+            assertEquals(0, vm.openCount.value)
+            vm.open("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(1, vm.openCount.value)
+            vm.open("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(2, vm.openCount.value)
+        }
+
+    @Test
     fun `open loads the profile projects and groups`() = runTest(UnconfinedTestDispatcher()) {
         val vm = UserProfileViewModel(fullApiClient(), this)
         vm.open("yarnie")
