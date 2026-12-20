@@ -195,6 +195,19 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun `no line about late reminders shows while event reminders are off`() {
+        compose.setContent {
+            SettingsScreen(
+                user = user, onBack = {}, onSignOut = {}, pollCadence = PollCadence.A_FEW_TIMES_A_DAY,
+                eventRemindersEnabled = false,
+                exactAlarmAccess = ExactAlarmAccess(blocked = true, openSettings = {}),
+            )
+        }
+        compose.onNodeWithText("Reminders may arrive", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Open alarm settings").assertDoesNotExist()
+    }
+
+    @Test
     fun `no line about late reminders shows while exact alarms are allowed`() {
         compose.setContent {
             SettingsScreen(

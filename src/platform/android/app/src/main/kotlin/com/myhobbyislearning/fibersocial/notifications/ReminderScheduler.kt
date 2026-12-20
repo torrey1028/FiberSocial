@@ -15,7 +15,9 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
  * Android 14 it is off until the user grants it. A 15-minute warning is useless if it drifts
  * by the minutes that inexact alarms allow, so Settings points the user to the system page
  * while it is off. Alarms don't survive reboots; [BootReceiver] reschedules from the persisted
- * state, and also when the user grants or revokes the permission.
+ * state, and also when the user grants the permission. A revoke sends no broadcast: the system
+ * cancels the exact alarms and stops the process. The reminders are armed again (inexact) at the
+ * next app start, or in the next periodic sync, whichever comes first.
  */
 class ReminderScheduler(private val context: Context) {
 

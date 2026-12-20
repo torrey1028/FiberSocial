@@ -32,7 +32,8 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
-                <!-- Sent when the user grants or revokes the exact-alarm permission. -->
+                <!-- Sent when the user grants the exact-alarm permission. A revoke sends nothing: the system
+                     cancels the exact alarms and stops the app. -->
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
             </intent-filter>
         </receiver>
