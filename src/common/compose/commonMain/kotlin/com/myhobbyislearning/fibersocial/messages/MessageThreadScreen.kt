@@ -15,9 +15,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,6 +39,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
@@ -157,7 +160,7 @@ fun MessageThreadScreen(
     var fabHeightPx by remember { mutableIntStateOf(0) }
     val fabClearance = with(LocalDensity.current) { fabHeightPx.toDp() }
     val listState = rememberLazyListState()
-    FollowNewestMessage(listState = listState, messages = thread.messages)
+    FollowNewestMessage(listState = listState, messages = thread.messages, bottomClearanceKey = fabHeightPx)
     BackScaffold(
         modifier = modifier.testTag("MessageThreadScreen"),
         title = thread.subject.takeIf { it.isNotBlank() } ?: NO_SUBJECT_LABEL,
@@ -220,25 +223,58 @@ fun MessageThreadScreen(
  * Opens the list at the newest message, and keeps the newest message in view when a newer one
  * arrives, but only if the reader had the previous newest message on screen. Someone reading
  * older messages is not moved.
+ *
+ * It scrolls to the true end of the last message, not to its top, so a tall newest message is
+ * not left with its bottom off screen.
+ *
+ * [bottomClearanceKey] changes when the space reserved under the list changes (the Reply
+ * button is measured after the first frame). The list keeps its first item when its padding
+ * grows, so without a second scroll the newest message would stay where the small padding put
+ * it, under the button. The second scroll runs only for a reader who has the newest message
+ * on screen.
  */
 @Composable
-private fun FollowNewestMessage(listState: LazyListState, messages: List<Message>) {
+private fun FollowNewestMessage(
+    listState: LazyListState,
+    messages: List<Message>,
+    bottomClearanceKey: Int,
+) {
     val newestId = messages.lastOrNull()?.id
-    var previousNewestId by remember { mutableStateOf<Long?>(null) }
+    // Saved, so recreation (rotation) does not look like an open and throw a reader who
+    // scrolled up to the end. The list state itself is saved by rememberLazyListState.
+    var previousNewestId by rememberSaveable { mutableStateOf<Long?>(null) }
     LaunchedEffect(newestId) {
         val previous = previousNewestId
         previousNewestId = newestId
         if (newestId == null) return@LaunchedEffect
         val lastIndex = messages.lastIndex
         if (previous == null) {
-            listState.scrollToItem(lastIndex)
+            listState.scrollToEnd(lastIndex)
         } else if (previous != newestId &&
             listState.layoutInfo.visibleItemsInfo.any { it.key == previous }
         ) {
             listState.animateScrollToItem(lastIndex)
+            listState.scrollToEnd(lastIndex)
+        }
+    }
+    LaunchedEffect(bottomClearanceKey) {
+        if (bottomClearanceKey == 0 || newestId == null) return@LaunchedEffect
+        // Let the new padding be measured first.
+        withFrameNanos { }
+        if (listState.layoutInfo.visibleItemsInfo.any { it.key == newestId }) {
+            listState.scrollToEnd(messages.lastIndex)
         }
     }
 }
+
+/** Scrolls so the bottom of the item at [lastIndex] sits at the end of the list. */
+private suspend fun LazyListState.scrollToEnd(lastIndex: Int) {
+    scrollToItem(lastIndex)
+    // Past the item's top, clamped at the end of the list.
+    scrollBy(SCROLL_TO_END_PX)
+}
+
+private const val SCROLL_TO_END_PX = 1_000_000f
 
 /**
  * The top-bar overflow, modelled on `TopicDetailScreen`'s.

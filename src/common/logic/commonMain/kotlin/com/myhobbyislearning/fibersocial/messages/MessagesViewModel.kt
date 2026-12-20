@@ -230,6 +230,15 @@ class MessagesViewModel(
     private var loadMoreJob: Job? = null
     private var searchJob: Job? = null
 
+    /** The [openThread] hook, reused when a refresh marks newly arrived messages read. */
+    private var openOnMarkedRead: () -> Unit = {}
+
+    /** Ids whose mark-read POST is in flight, so two overlapping passes send one POST. */
+    private val markingIds = mutableSetOf<Long>()
+
+    /** True while a body backfill runs, so a refresh does not start a second one. */
+    private var backfilling = false
+
     /**
      * Loads the first page of every listed folder, replacing whatever was there.
      *
@@ -272,15 +281,19 @@ class MessagesViewModel(
         val expiry = sessionExpirySignal.token()
         loadJob = scope.launch {
             AppLog.d("MessagesViewModel.load user=$currentUsername")
-            _state.value = try {
+            val next = try {
                 val (messages, updated) = fetchRound(freshCursors())
                 // Committed only on success, so a failed refresh leaves the previous
                 // conversations intact rather than blanking the screen.
-                accumulated = keepLoadedBodies(old = accumulated, fresh = messages)
+                accumulated = mergeIntoFreshPage(
+                    old = accumulated,
+                    fresh = messages,
+                    open = _openThread.value?.thread,
+                )
                 cursors = updated
                 pagingBlocked = false
                 AppLog.d("MessagesViewModel loaded ${messages.size} messages")
-                loadedState().also { followOpenThread(it, expiry) }
+                loadedState()
             } catch (e: SessionExpiredException) {
                 // Signalled, never swallowed — the host logs the user out. A plain 403 is
                 // NOT this (issue #82); only the client's own expiry exception is.
@@ -296,38 +309,77 @@ class MessagesViewModel(
                     signInAgain = e is MessageReadScopeRequiredException,
                 )
             }
+            // Published BEFORE the open conversation follows it: the follow can start work
+            // that republishes, and that must not be overwritten by this assignment.
+            _state.value = next
+            if (next is MessagesState.Loaded) followOpenThread(next, expiry)
         }
     }
 
     /**
-     * Carries bodies that were already fetched over into a fresh first page. A refresh replaces
-     * [accumulated] wholesale and the list shape often has no body, so without this every pull
-     * would fetch the bodies of the open conversation again, one request per message.
+     * Builds the accumulation after a first-page reload. A refresh replaces [accumulated]
+     * wholesale, which would lose three things, so they are carried over:
+     *
+     *  - Bodies already fetched (the list shape often has none), so a pull does not fetch the
+     *    open conversation's bodies again, one request per message. A fresh body wins.
+     *  - [Message.readMessage] = true: a message read on this device must not light its dot
+     *    again because the server's copy was fetched before the mark-read POST landed.
+     *    This is the rule [groupIntoThreads] already applies to duplicates (#382).
+     *  - The messages of the open conversation that the first page does not list. The page is
+     *    25 per folder, so a long conversation's oldest messages can be on a later page, or
+     *    slide off page 1 when a new message arrives. Without them the conversation would
+     *    re-root, lose its history or vanish. A reply sent while the refresh ran is kept the
+     *    same way. Unlisted messages stay until the session ends: a deleted message is not
+     *    told apart from one that moved to a later page.
      */
-    private fun keepLoadedBodies(old: List<Message>, fresh: List<Message>): List<Message> {
-        val bodies = old.filter { !it.contentHtml.isNullOrBlank() }.associate { it.id to it.contentHtml }
-        return fresh.map { message ->
-            val body = bodies[message.id]
-            if (message.contentHtml.isNullOrBlank() && body != null) message.copy(contentHtml = body) else message
+    private fun mergeIntoFreshPage(
+        old: List<Message>,
+        fresh: List<Message>,
+        open: MessageThread?,
+    ): List<Message> {
+        val oldById = old.associateBy { it.id }
+        val carried = fresh.map { message ->
+            val before = oldById[message.id] ?: return@map message
+            val body = before.contentHtml?.takeIf { it.isNotBlank() }
+            message.copy(
+                contentHtml = if (message.contentHtml.isNullOrBlank() && body != null) body else message.contentHtml,
+                readMessage = message.readMessage || before.readMessage,
+            )
         }
+        if (open == null) return carried
+        val listed = fresh.mapTo(HashSet()) { it.id }
+        return carried + open.messages.filter { it.id !in listed }
     }
 
     /**
-     * After a reload, points the open conversation at its regrouped copy (found by root id), so a
-     * refresh from inside it shows the new messages. A conversation that is gone closes, which
-     * returns to the list instead of showing an empty screen. Bodies still missing are fetched.
+     * After a reload, points the open conversation at its regrouped copy, so a refresh from
+     * inside it shows the new messages. The copy is the one holding the open conversation's
+     * root, or else any of its messages. [mergeIntoFreshPage] keeps those messages, so the
+     * conversation closes (back to the list) only if none of them remain.
+     *
+     * Messages the refresh brought in are marked read, since the reader is looking at them,
+     * and bodies still missing are fetched once.
      */
     private fun followOpenThread(loaded: MessagesState.Loaded, expiry: SessionExpirySignal.Token) {
         val open = _openThread.value ?: return
-        val rootId = open.thread.rootId
-        val refreshed = loaded.threads.firstOrNull { it.rootId == rootId }
+        val ids = open.thread.messages.mapTo(HashSet()) { it.id }
+        val refreshed = loaded.threads.firstOrNull { it.rootId == open.thread.rootId }
+            ?: loaded.threads.firstOrNull { thread -> thread.messages.any { it.id in ids } }
         if (refreshed == null) {
             _openThread.value = null
             return
         }
         val missing = refreshed.messages.any { it.contentHtml.isNullOrBlank() }
-        _openThread.value = open.copy(thread = refreshed, loadingBodies = missing)
-        if (missing) scope.launch { backfillBodies(rootId, expiry) }
+        _openThread.value = open.copy(
+            thread = refreshed,
+            loadingBodies = missing,
+            // A refresh that brings every body ends the notice that bodies failed.
+            bodyError = if (missing) open.bodyError else null,
+        )
+        scope.launch {
+            markThreadRead(refreshed, openOnMarkedRead, expiry)
+            backfillBodies(refreshed.rootId, expiry)
+        }
     }
 
     /**
@@ -447,6 +499,7 @@ class MessagesViewModel(
         // must still land, or the dot they just cleared comes back. Late results can't
         // leak into the wrong thread because every write below re-checks the open rootId.
         val expiry = sessionExpirySignal.token()
+        openOnMarkedRead = onMarkedRead
         scope.launch {
             markThreadRead(thread, onMarkedRead, expiry)
             backfillBodies(rootId, expiry)
@@ -466,6 +519,7 @@ class MessagesViewModel(
         searchJob = null
         currentUsername = ""
         accumulated = emptyList()
+        openOnMarkedRead = {}
         cursors = freshCursors()
         pagingBlocked = false
         _state.value = MessagesState.Loading
@@ -505,27 +559,33 @@ class MessagesViewModel(
     ) {
         val unreadInbound = thread.messages.filter {
             !it.readMessage &&
+                it.id !in markingIds &&
                 messageDirection(it, currentUsername) == MessageDirection.INBOUND
         }
         if (unreadInbound.isEmpty()) return
+        markingIds += unreadInbound.map { it.id }
 
         val marked = mutableSetOf<Long>()
-        for (message in unreadInbound) {
-            try {
-                apiClient.markMessageRead(message.id)
-                marked += message.id
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SessionExpiredException) {
-                // Signalled, never swallowed — and the loop stops, since every remaining
-                // POST would fail the same way.
-                AppLog.d("MessagesViewModel mark-read session expired")
-                // A request that outlives logout must not log out the next session.
-                sessionExpirySignal.signal(expiry)
-                break
-            } catch (e: Exception) {
-                AppLog.error("mark-read failed for message ${message.id}", e)
+        try {
+            for (message in unreadInbound) {
+                try {
+                    apiClient.markMessageRead(message.id)
+                    marked += message.id
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: SessionExpiredException) {
+                    // Signalled, never swallowed — and the loop stops, since every remaining
+                    // POST would fail the same way.
+                    AppLog.d("MessagesViewModel mark-read session expired")
+                    // A request that outlives logout must not log out the next session.
+                    sessionExpirySignal.signal(expiry)
+                    break
+                } catch (e: Exception) {
+                    AppLog.error("mark-read failed for message ${message.id}", e)
+                }
             }
+        } finally {
+            markingIds -= unreadInbound.mapTo(HashSet()) { it.id }
         }
         if (marked.isEmpty()) return
 
@@ -574,12 +634,16 @@ class MessagesViewModel(
      * open just cleared.
      */
     private suspend fun backfillBodies(rootId: Long, expiry: SessionExpirySignal.Token) {
+        // One backfill at a time: a refresh that lands while one runs would otherwise fetch
+        // every missing body again and leave two writers on `loadingBodies`.
+        if (backfilling) return
         val open = _openThread.value?.takeIf { it.thread.rootId == rootId } ?: return
         val missing = open.thread.messages.filter { it.contentHtml.isNullOrBlank() }
         if (missing.isEmpty()) {
             updateOpen(rootId) { it.copy(loadingBodies = false) }
             return
         }
+        backfilling = true
         try {
             val fetched = coroutineScope {
                 missing.map { async { apiClient.getMessage(it.id) } }.awaitAll()
@@ -607,6 +671,8 @@ class MessagesViewModel(
             updateOpen(rootId) {
                 it.copy(loadingBodies = false, bodyError = e.message ?: "Couldn't load messages")
             }
+        } finally {
+            backfilling = false
         }
     }
 

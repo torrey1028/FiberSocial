@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -415,5 +416,42 @@ class MessageThreadScreenTest {
         setScreen(refreshing = true, onRefresh = {})
 
         compose.onNodeWithText("Third message").assertIsDisplayed()
+    }
+
+    /** Round 1, B1: opening at the newest must not leave it under the Reply button. */
+    @Test
+    fun `a long conversation opens with the newest message above the reply button`() {
+        setScreen(OpenThreadState(longConversation(30)), onReply = {})
+        compose.waitForIdle()
+
+        val last = compose.onNodeWithTag("MessageSent-30").getBoundsInRoot()
+        val fab = compose.onNodeWithTag("ReplyFab").getBoundsInRoot()
+        assertTrue(
+            "newest message (bottom ${last.bottom}) overlaps the reply button (top ${fab.top})",
+            last.bottom <= fab.top,
+        )
+    }
+
+    /** Round 1, item 5: recreation (rotation) must not throw a reader who scrolled up to the end. */
+    @Test
+    fun `recreating the screen keeps a reader who scrolled up where they were`() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            MessageThreadScreen(
+                state = OpenThreadState(longConversation(30)),
+                currentUsername = ME,
+                onBack = {},
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("MessageThreadList").performScrollToIndex(2)
+        compose.waitForIdle()
+        compose.onNodeWithTag("MessageReceived-3").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("MessageReceived-3").assertIsDisplayed()
+        compose.onNodeWithTag("MessageSent-30").assertDoesNotExist()
     }
 }

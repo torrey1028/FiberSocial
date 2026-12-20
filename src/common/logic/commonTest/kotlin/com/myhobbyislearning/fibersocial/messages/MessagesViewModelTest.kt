@@ -512,26 +512,207 @@ class MessagesViewModelTest {
             assertEquals(1, singleFetches.count)
         }
 
-    /** A conversation deleted server-side must not leave an empty screen: fall back to the list. */
+    /**
+     * Round 1, B2: the first page is only 25 messages per folder. The root of a long
+     * conversation can sit on page 2, so a pull must not close it or drop its older messages.
+     */
     @Test
-    fun `a refresh that no longer lists the open conversation closes it`() =
+    fun `a refresh keeps an open conversation whose root was on a later page`() =
         runTest(UnconfinedTestDispatcher()) {
-            var gone = false
-            val client = suspendableRoutingApiClient { _ ->
-                listJson(if (gone) listOf(messageJson(id = 9, subject = "Other")) else listOf(messageJson(id = 1)))
+            val client = suspendableRoutingApiClient { url ->
+                val page = url.parameters["page"]?.toInt() ?: 1
+                when {
+                    url.parameters["folder"] == "sent" -> listJson(emptyList())
+                    page == 1 -> listJson(
+                        listOf(
+                            messageJson(id = 2, parentId = 1, sentAt = "2026/07/03 11:00:00 +0000"),
+                            messageJson(id = 3, parentId = 2, sentAt = "2026/07/03 12:00:00 +0000"),
+                        ),
+                        page = 1,
+                        pageCount = 2,
+                    )
+                    else -> listJson(listOf(messageJson(id = 1)), page = 2, pageCount = 2)
+                }
+            }
+            val vm = MessagesViewModel(client, this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+            vm.loadMore()
+            awaitChildren(coroutineContext[Job]!!)
+            vm.openThread(rootId = 1)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(listOf(1L, 2L, 3L), vm.openThread.value?.thread?.messages?.map { it.id })
+
+            vm.refresh()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(1L, vm.openThread.value?.thread?.rootId)
+            assertEquals(listOf(1L, 2L, 3L), vm.openThread.value?.thread?.messages?.map { it.id })
+        }
+
+    /** Round 1, B2: a new message pushes the oldest one of a long conversation off page 1. */
+    @Test
+    fun `a refresh keeps the oldest message when a new one pushes it off the first page`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var refreshed = false
+            val client = suspendableRoutingApiClient { url ->
+                when {
+                    url.parameters["folder"] == "sent" -> listJson(emptyList())
+                    refreshed -> listJson(
+                        listOf(
+                            messageJson(id = 2, parentId = 1, sentAt = "2026/07/03 11:00:00 +0000"),
+                            messageJson(id = 3, parentId = 2, sentAt = "2026/07/03 12:00:00 +0000"),
+                            messageJson(id = 4, parentId = 3, sentAt = "2026/07/03 13:00:00 +0000"),
+                        ),
+                    )
+                    else -> listJson(
+                        listOf(
+                            messageJson(id = 1),
+                            messageJson(id = 2, parentId = 1, sentAt = "2026/07/03 11:00:00 +0000"),
+                            messageJson(id = 3, parentId = 2, sentAt = "2026/07/03 12:00:00 +0000"),
+                        ),
+                    )
+                }
             }
             val vm = MessagesViewModel(client, this)
             vm.load("yarnie")
             awaitChildren(coroutineContext[Job]!!)
             vm.openThread(rootId = 1)
             awaitChildren(coroutineContext[Job]!!)
-            assertEquals(1L, vm.openThread.value?.thread?.rootId)
 
-            gone = true
+            refreshed = true
             vm.refresh()
             awaitChildren(coroutineContext[Job]!!)
 
-            assertEquals(null, vm.openThread.value)
+            assertEquals(1L, vm.openThread.value?.thread?.rootId)
+            assertEquals(listOf(1L, 2L, 3L, 4L), vm.openThread.value?.thread?.messages?.map { it.id })
+            assertEquals(1L, assertIs<MessagesState.Loaded>(vm.state.value).threads.single().rootId)
+        }
+
+    /** Round 1, item 4: a refresh must not light the dot of a message this device already read. */
+    @Test
+    fun `a refresh keeps the read flag of a message read on this device`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val urls = requestRecorder<Url>()
+            val vm = MessagesViewModel(conversationClient(onRequest = { urls += it }), this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+            vm.openThread(rootId = 1)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(false, vm.openThread.value?.thread?.hasUnread)
+
+            // The server's copy still says unread (conversationClient never changes it).
+            vm.refresh()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(false, vm.openThread.value?.thread?.hasUnread)
+            assertEquals(false, assertIs<MessagesState.Loaded>(vm.state.value).threads.single().hasUnread)
+            assertEquals(listOf("/messages/1/mark_read.json"), markReadPaths(urls))
+        }
+
+    /** Round 1, item 3: a message a refresh puts in front of the reader is read, so it is marked. */
+    @Test
+    fun `a refresh marks a new inbound message in the open conversation read`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var withReply = false
+            val urls = requestRecorder<Url>()
+            val client = suspendableRoutingApiClient { url ->
+                urls += url
+                when {
+                    url.encodedPath.endsWith("/mark_read.json") -> "{}"
+                    url.parameters["folder"] == "sent" -> listJson(emptyList())
+                    else -> listJson(
+                        buildList {
+                            add(messageJson(id = 1))
+                            if (withReply) {
+                                add(
+                                    messageJson(
+                                        id = 2,
+                                        parentId = 1,
+                                        read = false,
+                                        sentAt = "2026/07/03 11:00:00 +0000",
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+            val vm = MessagesViewModel(client, this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+            var reProbes = 0
+            vm.openThread(rootId = 1) { reProbes++ }
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(emptyList(), markReadPaths(urls))
+
+            withReply = true
+            vm.refresh()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(listOf("/messages/2/mark_read.json"), markReadPaths(urls))
+            assertEquals(false, vm.openThread.value?.thread?.hasUnread)
+            assertEquals(false, assertIs<MessagesState.Loaded>(vm.state.value).threads.single().hasUnread)
+            // The drawer dot is probed again after those POSTs.
+            assertEquals(1, reProbes)
+        }
+
+    /** Round 1, item 6: a refresh that lands while the body backfill runs starts no second one. */
+    @Test
+    fun `a refresh during a running body backfill starts no second backfill`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val started = CompletableDeferred<Unit>()
+            val singleFetches = RequestCounter()
+            val client = suspendableRoutingApiClient { url ->
+                if (messageIdIn(url) != null) {
+                    singleFetches.increment()
+                    started.complete(Unit)
+                    gate.await()
+                    """{"message": ${messageJson(id = 1, contentHtml = "<p>Full body</p>")}}"""
+                } else {
+                    listJson(listOf(messageJson(id = 1, contentHtml = null)))
+                }
+            }
+            val vm = MessagesViewModel(client, this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+            vm.openThread(rootId = 1)
+            started.await()
+
+            vm.refresh()
+            vm.state.first { it is MessagesState.Loaded && !it.refreshing }
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(1, singleFetches.count)
+            assertEquals("<p>Full body</p>", vm.openThread.value?.thread?.messages?.single()?.contentHtml)
+        }
+
+    /** Round 1, item 6: a refresh that brings every body clears the notice that bodies failed. */
+    @Test
+    fun `a refresh that brings all bodies clears the body error`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var withBodies = false
+            val client = suspendableRoutingApiClient { url ->
+                when {
+                    messageIdIn(url) != null -> error("body fetch exploded")
+                    else -> listJson(listOf(messageJson(id = 1, contentHtml = if (withBodies) "<p>Hi</p>" else null)))
+                }
+            }
+            val vm = MessagesViewModel(client, this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+            vm.openThread(rootId = 1)
+            awaitChildren(coroutineContext[Job]!!)
+            assertNotNull(vm.openThread.value?.bodyError)
+
+            withBodies = true
+            vm.refresh()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertNull(vm.openThread.value?.bodyError)
+            assertEquals(false, vm.openThread.value?.loadingBodies)
         }
 
     /** A failed refresh must leave the open conversation readable. */
