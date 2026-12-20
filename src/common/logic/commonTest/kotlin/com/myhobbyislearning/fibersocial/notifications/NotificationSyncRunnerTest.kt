@@ -22,8 +22,11 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
@@ -1063,9 +1066,11 @@ class NotificationSyncRunnerTest {
         topics: (Long) -> String = { """{"topics":[]}""" },
         detail: ((Long) -> String?)? = null,
         detailRequests: RequestRecorder<Long>? = null,
+        onRequest: suspend (String) -> Unit = {},
     ): RavelryApiClient {
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
+            onRequest(path)
             Regex("/topics/(\\d+)\\.json").find(path)?.let { m ->
                 val id = m.groupValues[1].toLong()
                 detailRequests?.add(id)
@@ -1099,6 +1104,125 @@ class NotificationSyncRunnerTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         return RavelryApiClient(client, FakeFeedTokenStorage())
+    }
+
+    @Test
+    fun `a sign out while the sync asks who is signed in does not select the old account again`() = runTest {
+        // Bob is the active account on disk, the token of this cycle belongs to user 42 (Ravelry id).
+        val device = TestDevice()
+        device.logIn("bob")
+        val syncDevice = TestDevice(device.files)
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val cycle = async {
+            runCatching {
+                NotificationSyncRunner(
+                    twoGroupClient(
+                        onRequest = { path ->
+                            if (path.contains("current_user")) {
+                                reached.complete(Unit)
+                                release.await()
+                            }
+                        },
+                    ),
+                    syncDevice.state,
+                    InMemorySettingsStore(),
+                    accountSettings = syncDevice.accounts,
+                    messagesEnabled = true,
+                ).sync(NOW, ZONE)
+            }
+        }
+        reached.await()
+
+        // The sign-out detaches every account store, then the cycle goes on with its old token.
+        device.scopedStores.forEach { it.detachAccount() }
+        release.complete(Unit)
+        cycle.await()
+
+        assertNull(syncDevice.accounts.active())
+        assertNull(device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:42:state"))
+    }
+
+    @Test
+    fun `a sign out during the group leg does not select the old account in the blocked users store`() = runTest {
+        val device = TestDevice()
+        device.logIn("42")
+        device.subscribed.setSubscribed(GroupId(1L), true)
+        val syncDevice = TestDevice(device.files)
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val cycle = async {
+            runCatching {
+                NotificationSyncRunner(
+                    twoGroupClient(
+                        topics = { _ -> """{"topics":[]}""" },
+                        onRequest = { path ->
+                            if (path.contains("/topics.json")) {
+                                reached.complete(Unit)
+                                release.await()
+                            }
+                        },
+                    ),
+                    syncDevice.state,
+                    InMemorySettingsStore(),
+                    subscribedGroupsStore = syncDevice.subscribed,
+                    blockedUsersStore = syncDevice.blocked,
+                    accountSettings = syncDevice.accounts,
+                    messagesEnabled = true,
+                ).sync(NOW, ZONE)
+            }
+        }
+        reached.await()
+
+        device.scopedStores.forEach { it.detachAccount() }
+        release.complete(Unit)
+        // The cycle ends with no plan, and not with a cancellation nobody asked for.
+        val plan = cycle.await().getOrThrow()
+        assertEquals(setOf(SyncLeg.CURRENT_USER), plan.failedLegs)
+        assertNull(device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:42:state"))
+        assertNull(device.raw(StoreNames.BLOCKED_USERS).getString("blocked_active_account"))
+        assertNull(syncDevice.accounts.active())
+    }
+
+    @Test
+    fun `a sign out during a cycle that needed no select saves no state and returns no plan`() = runTest {
+        // The token's user is already the active account, so the cycle selects nothing. The
+        // sign-out comes after the user lookup, while the inbox leg runs.
+        val device = TestDevice()
+        device.logIn("42")
+        device.state.save(NotificationState(knownTopics = mapOf(3L to KnownTopicActivity(4, 5L))))
+        val stateBefore = device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:42:state")
+        assertNotNull(stateBefore)
+        val syncDevice = TestDevice(device.files)
+        val pin = AccountPin()
+        val pinned = syncDevice.accounts.keyed(StoreNames.NOTIFICATION_STATE, pin)
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val cycle = async {
+            NotificationSyncRunner(
+                twoGroupClient(
+                    onRequest = { path ->
+                        if (path.contains("messages/list")) {
+                            reached.complete(Unit)
+                            release.await()
+                        }
+                    },
+                ),
+                KeyValueNotificationStateStore(pinned),
+                InMemorySettingsStore(),
+                accountSettings = syncDevice.accounts,
+                accountPin = pin,
+                messagesEnabled = true,
+            ).sync(NOW, ZONE)
+        }
+        reached.await()
+
+        device.scopedStores.forEach { it.detachAccount() }
+        release.complete(Unit)
+        val plan = cycle.await()
+
+        assertEquals(setOf(SyncLeg.CURRENT_USER), plan.failedLegs)
+        assertEquals(stateBefore, device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:42:state"))
     }
 
     @Test

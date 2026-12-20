@@ -5,6 +5,11 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.notifications.BootReceiver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.net.SessionCookieCache
@@ -34,6 +39,15 @@ class FiberSocialApplication : Application(), SingletonImageLoader.Factory {
         // WorkManager can start the process with no Activity (EventSyncWorker). Set the debug
         // gate here so background logs work in debug builds. It fails closed if it is missed.
         DebugFlags.initDebugBuild(BuildConfig.DEBUG)
+        // A revoke of the exact-alarm permission cancels the exact alarms and sends no broadcast.
+        // Arm the reminders again at every start, from the persisted state; this is idempotent.
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                BootReceiver.rescheduleFromState(this@FiberSocialApplication)
+            } catch (e: Exception) {
+                AppLog.error("re-arming reminders at start failed", e)
+            }
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {

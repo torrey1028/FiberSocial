@@ -181,6 +181,45 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun `a line about late reminders and a button show while exact alarms are not allowed`() {
+        var opened = 0
+        compose.setContent {
+            SettingsScreen(
+                user = user, onBack = {}, onSignOut = {}, pollCadence = PollCadence.A_FEW_TIMES_A_DAY,
+                exactAlarmAccess = ExactAlarmAccess(blocked = true, openSettings = { opened++ }),
+            )
+        }
+        compose.onNodeWithText("Reminders may arrive", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Open alarm settings").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1, opened) }
+    }
+
+    @Test
+    fun `no line about late reminders shows while event reminders are off`() {
+        compose.setContent {
+            SettingsScreen(
+                user = user, onBack = {}, onSignOut = {}, pollCadence = PollCadence.A_FEW_TIMES_A_DAY,
+                eventRemindersEnabled = false,
+                exactAlarmAccess = ExactAlarmAccess(blocked = true, openSettings = {}),
+            )
+        }
+        compose.onNodeWithText("Reminders may arrive", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Open alarm settings").assertDoesNotExist()
+    }
+
+    @Test
+    fun `no line about late reminders shows while exact alarms are allowed`() {
+        compose.setContent {
+            SettingsScreen(
+                user = user, onBack = {}, onSignOut = {}, pollCadence = PollCadence.A_FEW_TIMES_A_DAY,
+                exactAlarmAccess = ExactAlarmAccess(blocked = false, openSettings = {}),
+            )
+        }
+        compose.onNodeWithText("Reminders may arrive", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Open alarm settings").assertDoesNotExist()
+    }
+
+    @Test
     fun `poll interval row is hidden while loading`() {
         compose.setContent {
             SettingsScreen(user = user, onBack = {}, onSignOut = {}, pollCadence = null)

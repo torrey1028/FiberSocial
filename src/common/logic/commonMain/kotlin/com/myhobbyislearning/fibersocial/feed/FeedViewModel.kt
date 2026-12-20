@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.AccountSelection
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
@@ -103,7 +104,9 @@ sealed class JoinState {
  *   `FeedScreen`, which shares the same store.
  * @param onUserKnown Called with the signed-in user right after the user is fetched and before
  *   any feed state with that user is published. The hosts select the account of the blocked-users
- *   store here, so the first frame of the feed is already filtered.
+ *   store here, so the first frame of the feed is already filtered. The second argument is
+ *   [AccountSelection.generation] as read before the request for the user. Pass it to
+ *   [AccountSelection.selectIf], so a sign-out after the request refuses the select.
  * @param now Current epoch millis. Injectable so tests can drive the last-viewed
  *   comparison deterministically instead of racing the wall clock.
  */
@@ -113,7 +116,7 @@ class FeedViewModel(
     private val groupOrderStore: GroupOrderStore,
     private val groupLastViewedStore: GroupLastViewedStore,
     private val lastDestinationStore: LastDestinationStore? = null,
-    private val onUserKnown: suspend (RavelryUser) -> Unit = {},
+    private val onUserKnown: suspend (RavelryUser, Long) -> Unit = { _, _ -> },
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : SessionScoped {
     private val _state = MutableStateFlow<FeedState>(FeedState.Loading)
@@ -460,9 +463,9 @@ class FeedViewModel(
     // True once [onUserKnown] ran for the current session: the account stores are selected.
     private var accountKnown = false
 
-    private suspend fun announceUser(user: RavelryUser, generation: Int) {
+    private suspend fun announceUser(user: RavelryUser, generation: Int, selectionGeneration: Long) {
         if (generation != sessionGeneration) return
-        onUserKnown(user)
+        onUserKnown(user, selectionGeneration)
         // A sign-out during the account select started a new session. Do not mark that one known.
         if (generation != sessionGeneration) return
         // The caches were filled (or left empty) before the account was selected.
@@ -471,8 +474,10 @@ class FeedViewModel(
     }
 
     private suspend fun prefetchUser(generation: Int) {
+        // Read before the request: a select after a sign-out is refused.
+        val selectionGeneration = AccountSelection.generation
         prefetchedUser = try {
-            repository.getCurrentUser().also { announceUser(it, generation) }
+            repository.getCurrentUser().also { announceUser(it, generation, selectionGeneration) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1027,12 +1032,13 @@ class FeedViewModel(
     ): FeedState = try {
         // A prefetched user was already announced to [onUserKnown] by [prefetchUser].
         val prefetched = prefetchedUser?.also { prefetchedUser = null }
+        val selectionGeneration = AccountSelection.generation
         val user = prefetched ?: repository.getCurrentUser()
         AppLog.d("fetched user=${user.username}")
         // Before any state with this user is published: the blocked-users list of this account
         // must be in memory when the feed first renders, or the feed shows once unfiltered.
         // Skipped when the account was reset meanwhile, so the old account cannot be selected.
-        if (prefetched == null) announceUser(user, generation)
+        if (prefetched == null) announceUser(user, generation, selectionGeneration)
         val fetched = repository.getUserGroups(user.username)
         AppLog.d("fetched ${fetched.size} groups: ${fetched.map { it.name }}")
         val storedOrder = groupOrderStore.load()
