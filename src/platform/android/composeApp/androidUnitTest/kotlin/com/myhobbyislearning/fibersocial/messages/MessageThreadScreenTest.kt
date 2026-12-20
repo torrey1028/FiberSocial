@@ -175,7 +175,7 @@ class MessageThreadScreenTest {
             onOpenProfile = { opened += it },
         )
 
-        compose.onNodeWithText("(unknown)").performClick()
+        compose.onNodeWithText("(unknown user)").performClick()
 
         assertTrue(opened.isEmpty())
     }

@@ -104,7 +104,7 @@ fun BlockUserConfirmDialog(
  * ships `material-icons-core` (see `src/common/compose/build.gradle.kts`), which has no
  * block/no-entry icon (that's `material-icons-extended` only). Drawn directly with [Canvas]
  * rather than a hand-built [androidx.compose.ui.graphics.vector.ImageVector] path, unlike
- * `FeedScreen.kt`'s `FilterListIcon`/`SettingsScreen.kt`'s `DarkModeIcon` — a stroked circle
+ * `ui/AppIcons.kt`'s `FilterList`/`SettingsScreen.kt`'s `DarkModeIcon` — a stroked circle
  * and a line are simple enough that translating Material's SVG path data buys nothing here.
  */
 @Composable

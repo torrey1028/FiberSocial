@@ -339,7 +339,7 @@ class MessagesViewModelTest {
 
     /**
      * Both parties can be absent (a system notice, a deleted account). The thread must
-     * still be produced with a null counterpart — the screen renders "(unknown)" for it —
+     * still be produced with a null counterpart — the screen renders "(unknown user)" for it —
      * rather than the ViewModel crashing or dropping the conversation.
      */
     @Test

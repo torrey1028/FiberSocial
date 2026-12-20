@@ -61,6 +61,25 @@ class TopicCardTest {
     }
 
     @Test
+    fun `a topic with no creator shows the unknown user label and no at sign`() {
+        // Ravelry sent no created_by_user, so the repository gave the card a stand-in author.
+        compose.setContent { TopicCard(item = item(author = UNKNOWN_AUTHOR_USERNAME), onClick = {}) }
+        compose.onNodeWithText("Started by (unknown user)").assertIsDisplayed()
+        compose.onNodeWithText("@unknown", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a topic with no creator and a start time shows the label after the time`() {
+        compose.setContent {
+            TopicCard(
+                item = item(author = UNKNOWN_AUTHOR_USERNAME, createdAt = Clock.System.now() - 3.hours),
+                onClick = {},
+            )
+        }
+        compose.onNodeWithText("Started 3h ago by (unknown user)").assertIsDisplayed()
+    }
+
+    @Test
     fun `labels the card with its group when asked`() {
         // Cross-group lists (the My Posts feed) can't imply the group from the screen.
         compose.setContent { TopicCard(item = item(), onClick = {}, showGroupName = true) }

@@ -185,7 +185,7 @@ class MessagesScreenTest {
             onOpenProfile = { opened += it },
         )
 
-        compose.onNodeWithText("(unknown)").performClick()
+        compose.onNodeWithText("(unknown user)").performClick()
 
         assertTrue(opened.isEmpty())
         assertEquals(1, clicked.size)
@@ -250,7 +250,7 @@ class MessagesScreenTest {
     fun `a thread with no counterpart renders the unknown fallback`() {
         setScreen(MessagesState.Loaded(threads = listOf(thread(counterpart = null))))
 
-        compose.onNodeWithText("(unknown)").assertIsDisplayed()
+        compose.onNodeWithText("(unknown user)").assertIsDisplayed()
     }
 
     /**

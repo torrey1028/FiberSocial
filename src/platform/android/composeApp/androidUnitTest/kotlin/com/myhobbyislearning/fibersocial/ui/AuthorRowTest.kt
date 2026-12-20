@@ -33,7 +33,7 @@ class AuthorRowTest {
         compose.setContent {
             AuthorRow(null, null, MaterialTheme.typography.labelMedium, 32.dp)
         }
-        compose.onNodeWithText("@unknown").assertIsDisplayed()
+        compose.onNodeWithText("(unknown user)").assertIsDisplayed()
     }
 
     @Test
