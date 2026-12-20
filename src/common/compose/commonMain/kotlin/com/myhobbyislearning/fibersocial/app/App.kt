@@ -139,13 +139,14 @@ fun App(host: AppHost, models: FeedScreenModels) {
                             onLoginClick = { showWebView = true },
                         )
                     AuthState.ReloginRequired -> {
-                        // A login from before the message scope (issue #392): sign out once (token,
-                        // cookies and sync; the settings stay), then say why on the login screen.
+                        // A login from before the message scope (issue #392): sign out once (the same
+                        // sign out as the Settings button: the settings stay), then say why on the
+                        // login screen.
                         // The token is cleared and every later login records its scope, so this
                         // runs once. Nothing of the feed is shown meanwhile. When a reset is
                         // already running, it ends the session itself: leave the spinner now.
                         LaunchedEffect(Unit) {
-                            val started = models.sessionEnd.endKeepingSettings {
+                            val started = models.sessionEnd.end {
                                 host.auth.noticeReloginForMessages()
                             }
                             if (!started) host.auth.noticeReloginForMessages()
@@ -177,13 +178,16 @@ fun App(host: AppHost, models: FeedScreenModels) {
                             host.onAuthenticated(notificationSettingsStore.load().effectivePollCadence)
                         }
                         LaunchedEffect(blockedUsersStore) { blockedUsersStore.load() }
-                        LaunchedEffect(subscribedGroupsStore) { subscribedGroupsStore.load() }
+                        // The subscriptions belong to the account, and the account is selected when the
+                        // feed fetches the user: load them again once it is known.
+                        val selectedAccount by stores.accountSettings.selected.collectAsState()
+                        LaunchedEffect(subscribedGroupsStore, selectedAccount) { subscribedGroupsStore.load() }
                         // On session expiry: show the web view login before clearing auth, so the
                         // login screen does not flash between the state change and the web view.
                         LaunchedEffect(models) {
                             models.sessionExpired.collect {
-                                // The same reset as an explicit logout: nothing of this account may
-                                // survive a re-login into another one.
+                                // The same sign-out as the Sign out button: it keeps the settings of
+                                // every account, and the next login gets its own.
                                 models.sessionEnd.onSessionExpired(
                                     showLogin = { showWebView = true },
                                     logout = { host.auth.logout() },
@@ -202,6 +206,8 @@ fun App(host: AppHost, models: FeedScreenModels) {
                                 // Reset first: the models outlive the session, and a different
                                 // account that logs in next must not see this one's data.
                                 onLogout = { models.sessionEnd.onExplicitLogout { host.auth.logout() } },
+                                onSignOutAndErase = { models.sessionEnd.onEraseLogout { host.auth.logout() } },
+                                signOutAndEraseEnabled = selectedAccount != null,
                                 deepLink = pendingDeepLink,
                                 onDeepLinkConsumed = { host.consumeDeepLink() },
                                 themeMode = themeMode,

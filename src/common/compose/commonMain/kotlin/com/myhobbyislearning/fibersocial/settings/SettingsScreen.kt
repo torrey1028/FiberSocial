@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.materialIcon
@@ -69,6 +70,9 @@ import com.myhobbyislearning.fibersocial.ui.UserAvatar
  *   The master switch over the feed's per-group subscribe control — see
  *   [com.myhobbyislearning.fibersocial.notifications.SubscribedGroupsStore].
  * @param onGroupPostsEnabledChange Invoked with the new value when toggled.
+ * @param onSignOut Signs out. The settings of every account stay on the device, so the
+ *   same account gets them back at its next login.
+ * @param onSignOutAndErase Signs out and deletes the stored settings of this account.
  * @param onOpenAbout Opens the "About FiberSocial" disclosure screen (issue #289).
  * @param onOpenBlockedUsers Opens the blocked-users manage/unblock list (issue #410).
  * @param onDeleteAccount Opens Ravelry's profile editor, where the account-deletion link
@@ -82,6 +86,12 @@ fun SettingsScreen(
     user: RavelryUser?,
     onBack: () -> Unit,
     onSignOut: () -> Unit,
+    // Signs out AND deletes the stored settings of this account (queue item 8). The other
+    // accounts on the device keep theirs.
+    onSignOutAndErase: () -> Unit = {},
+    // False while no account is selected (the feed has not loaded yet): the erase would find
+    // nothing to delete, so the row is off.
+    signOutAndEraseEnabled: Boolean = true,
     pollCadence: PollCadence? = null,
     onPollCadenceSelected: (PollCadence) -> Unit = {},
     themeMode: ThemeMode? = null,
@@ -111,6 +121,9 @@ fun SettingsScreen(
     // off to an external browser, and guideline 5.1.1(v) explicitly permits (and this
     // being irreversible, invites) a confirmation step in front of that.
     var confirmingDeleteAccount by rememberSaveable { mutableStateOf(false) }
+    // The erase also has no undo: it deletes the group order, the subscriptions, the mutes and
+    // the blocked users of this account from the device. Confirmed first, like the others.
+    var confirmingSignOutAndErase by rememberSaveable { mutableStateOf(false) }
     // BackScaffold's backEnabled is off while a dialog is up: a back press otherwise would
     // navigate out of Settings with the dialog left dangling open, instead of the dialog's
     // own dismiss-on-back consuming it. The dialogs are composed after the scaffold so their
@@ -118,7 +131,7 @@ fun SettingsScreen(
     BackScaffold(
         title = "Settings",
         onBack = onBack,
-        backEnabled = !confirmingSignOut && !confirmingDeleteAccount,
+        backEnabled = !confirmingSignOut && !confirmingDeleteAccount && !confirmingSignOutAndErase,
     ) { padding ->
         Column(
             modifier = Modifier
@@ -285,8 +298,33 @@ fun SettingsScreen(
                 )
             }
             HorizontalDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        enabled = signOutAndEraseEnabled,
+                        onClick = { confirmingSignOutAndErase = true },
+                        onClickLabel = "Sign out and erase settings",
+                        role = Role.Button,
+                    )
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Default.Clear,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error.copy(alpha = if (signOutAndEraseEnabled) 1f else 0.38f),
+                )
+                Spacer(Modifier.width(16.dp))
+                Text(
+                    text = "Sign out and erase settings",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.error.copy(alpha = if (signOutAndEraseEnabled) 1f else 0.38f),
+                )
+            }
+            HorizontalDivider()
             // App Store guideline 5.1.1(v) — the 2026-08-07 rejection of 1.0 (3001).
-            // Last row on the screen and directly under Sign out, where the destructive
+            // Last row on the screen and directly under the two Sign out rows, where the destructive
             // account actions belong together and a reviewer looking for it will find it.
             Row(
                 modifier = Modifier
@@ -355,11 +393,44 @@ fun SettingsScreen(
         )
     }
 
+    if (confirmingSignOutAndErase) {
+        AlertDialog(
+            onDismissRequest = { confirmingSignOutAndErase = false },
+            title = { Text("Sign out and erase settings?") },
+            text = {
+                Text(
+                    "This signs you out and deletes this account's settings from this device: " +
+                        "your group order, group notifications, muted topics, blocked users and " +
+                        "last viewed times. This can't be undone. Settings of other accounts on " +
+                        "this device and the app's theme and notification options stay.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmingSignOutAndErase = false
+                        onSignOutAndErase()
+                    },
+                    modifier = Modifier.testTag("ConfirmSignOutAndErase"),
+                ) { Text("Sign out and erase") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingSignOutAndErase = false }) { Text("Cancel") }
+            },
+        )
+    }
+
     if (confirmingSignOut) {
         AlertDialog(
             onDismissRequest = { confirmingSignOut = false },
             title = { Text("Sign out of FiberSocial?") },
-            text = { Text("You'll need to log in again to use the app.") },
+            text = {
+                Text(
+                    "You'll need to log in again to use the app. Your settings stay on this " +
+                        "device: your group order, group notifications, muted topics and blocked " +
+                        "users come back when you log in again.",
+                )
+            },
             confirmButton = {
                 // Tagged (rather than matched by its "Sign out" text alone) since the row
                 // that opened this dialog shares the same label and stays in the semantics

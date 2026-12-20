@@ -16,9 +16,6 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.storage.AUTH_PREFS_NAME
-import com.myhobbyislearning.fibersocial.storage.BLOCKED_USERS_PREFS_NAME
-import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_SETTINGS_PREFS_NAME
-import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_STATE_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.encryptedKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.plainKeyValueStore
 import java.util.concurrent.TimeUnit
@@ -50,11 +47,7 @@ class EventSyncWorker(
                 clientId = BuildConfig.RAVELRY_CLIENT_ID,
                 clientSecret = BuildConfig.RAVELRY_CLIENT_SECRET,
                 storage = {
-                    NotificationSyncStorage(
-                        state = plainKeyValueStore(applicationContext, NOTIFICATION_STATE_PREFS_NAME),
-                        settings = plainKeyValueStore(applicationContext, NOTIFICATION_SETTINGS_PREFS_NAME),
-                        blockedUsers = plainKeyValueStore(applicationContext, BLOCKED_USERS_PREFS_NAME),
-                    )
+                    NotificationSyncStorage { name -> plainKeyValueStore(applicationContext, name) }
                 },
                 messagesEnabled = FeatureFlags.messagesEnabled,
                 now = Clock.System.now(),

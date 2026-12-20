@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.auth.AccountPin
+import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
@@ -7,18 +9,29 @@ import com.myhobbyislearning.fibersocial.net.ravelryApiClient
 import com.myhobbyislearning.fibersocial.net.ravelryAuthRepository
 import com.myhobbyislearning.fibersocial.net.ravelryHttpClient
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
+import com.myhobbyislearning.fibersocial.storage.StoreNames
 import io.ktor.client.HttpClient
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.TimeZone
 
-/** The three key-value stores one sync cycle reads and writes; each platform supplies its own. */
-class NotificationSyncStorage(
-    /** Holds the notification state, the muted topics and the subscribed groups. */
-    val state: KeyValueStore,
-    val settings: KeyValueStore,
-    val blockedUsers: KeyValueStore,
-)
+/**
+ * The key-value stores one sync cycle reads and writes. Each platform supplies [open], which
+ * opens a store by [com.myhobbyislearning.fibersocial.storage.StoreNames] name. The settings
+ * of the signed-in account (state, muted topics, subscribed groups) are opened through
+ * [accountSettings], so the sync sees only the settings of the active account.
+ */
+class NotificationSyncStorage(open: (name: String) -> KeyValueStore) {
+    val accountSettings = AccountSettings(open)
+
+    /** The account of this cycle's token. The runner sets it; [state] reads only this account. */
+    val pin = AccountPin()
+
+    /** Holds the notification state, the muted topics and the subscribed groups of the active account. */
+    val state: KeyValueStore = accountSettings.keyed(StoreNames.NOTIFICATION_STATE, pin)
+    val settings: KeyValueStore = open(StoreNames.NOTIFICATION_SETTINGS)
+    val blockedUsers: KeyValueStore = open(StoreNames.BLOCKED_USERS)
+}
 
 /** How one sync cycle ended; each platform maps it to its own result type. */
 sealed interface NotificationSyncOutcome {
@@ -71,6 +84,8 @@ suspend fun runNotificationSync(
             KeyValueMutedTopicsStore(stores.state),
             KeyValueSubscribedGroupsStore(stores.state),
             KeyValueBlockedUsersStore(stores.blockedUsers),
+            accountSettings = stores.accountSettings,
+            accountPin = stores.pin,
             messagesEnabled = messagesEnabled,
         )
         val plan = runner.sync(now, timeZone)

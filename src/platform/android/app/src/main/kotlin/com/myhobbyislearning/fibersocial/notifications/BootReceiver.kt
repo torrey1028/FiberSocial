@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.notifications
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_STATE_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.plainKeyValueStore
@@ -22,7 +23,10 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val store = KeyValueNotificationStateStore(plainKeyValueStore(context, NOTIFICATION_STATE_PREFS_NAME))
+                // The state of the active account. After a sign-out no account is active, so
+                // nothing is rescheduled.
+                val accounts = AccountSettings { name -> plainKeyValueStore(context, name) }
+                val store = KeyValueNotificationStateStore(accounts.keyed(NOTIFICATION_STATE_PREFS_NAME))
                 val state = store.load() ?: return@launch
                 val scheduler = ReminderScheduler(context)
                 val now = System.currentTimeMillis()
