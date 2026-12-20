@@ -64,8 +64,8 @@ import com.myhobbyislearning.fibersocial.ui.GroupBadge
  * In-app user profile (issue #194), opened by tapping a username: the user's header,
  * the projects they've made, and the groups they're in. Tapping a project opens the
  * in-app project page via [onOpenProject] (issue #244); tapping a group opens it on its
- * own screen via [onGroupClick] (issue #538); "Send message" opens the composer addressed to them via
- * [onSendMessage] (issue #373).
+ * own screen via [onGroupClick] (issue #538); "Send message" opens the composer addressed
+ * to them via [onSendMessage] (issue #373).
  *
  * ## Why the own-profile gate lives HERE and not at the call site
  *

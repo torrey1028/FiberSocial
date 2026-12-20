@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -90,10 +91,11 @@ class FeedScreenDestinationNavTest {
         messagesGate: CompletableDeferred<Unit>? = null,
         messagesEnabled: Boolean = FeatureFlags.messagesEnabled,
         requestLog: MutableList<String>? = null,
+        joinFailing: () -> Boolean = { false },
     ) {
         model = FakeFeedScreenModel(
             navTestApiClient(myPostsGate, requestLog = requestLog, messagesBody = messagesBody,
-                messagesFailing = messagesFailing, messagesGate = messagesGate),
+                messagesFailing = messagesFailing, messagesGate = messagesGate, joinFailing = joinFailing),
             scope,
             messagesEnabled,
         )
@@ -1160,14 +1162,20 @@ class FeedScreenDestinationNavTest {
     }
 
     @Test
-    fun `recreation keeps the group screen over the profile`() {
+    fun `recreation keeps the group screen over a profile opened from a topic`() {
         start()
-        openProfile()
+        openTopic()
+        openProfileOf("sam")
         openGroupFromProfile("Support")
         restoration.emulateSavedInstanceStateRestore()
+        // A depth that came back as 0 would show the topic here instead of the group screen.
         compose.awaitGroupScreen()
+        compose.awaitNoText("@sam")
         back()
         compose.awaitText("@sam")
+        back()
+        compose.awaitText("Topic 100")
+        assertPushed()
     }
 
     @Test
@@ -1177,6 +1185,59 @@ class FeedScreenDestinationNavTest {
         openGroupFromProfile("Support")
         openProfileOf("pat")
         compose.awaitNoGroupScreen()
+    }
+
+    @Test
+    fun `the same profile opened again from a topic in the group shows the profile`() {
+        start()
+        openProfile()
+        openGroupFromProfile("Support")
+        compose.awaitText("Topic 100")
+        compose.onNodeWithText("Topic 100").performClick()
+        compose.awaitNoGroupScreen()
+        openProfileOf("sam")
+        compose.awaitNoGroupScreen()
+        compose.awaitText("@sam")
+    }
+
+    @Test
+    fun `a project page opened from a topic in the group returns to the topic`() {
+        start()
+        openProfile()
+        openGroupFromProfile("Support")
+        compose.awaitText("Topic 100")
+        compose.onNodeWithText("Topic 100").performClick()
+        compose.awaitNoGroupScreen()
+        compose.runOnIdle { model.projectPage.open(ProjectLink("sam", "socks")) }
+        compose.awaitText("Project")
+        back()
+        compose.awaitNoText("Project")
+        // The topic shows, not the profile: the group screen is still over the profile.
+        compose.awaitNoText("@sam")
+        compose.awaitNoGroupScreen()
+        compose.awaitDescription("Back")
+        back()
+        compose.awaitGroupScreen()
+        back()
+        compose.awaitText("@sam")
+    }
+
+    @Test
+    fun `a failed join on the group screen shows the error and Join stays tappable`() {
+        var failing = true
+        val log = mutableListOf<String>()
+        start(requestLog = log, joinFailing = { failing })
+        openProfileOf("pat")
+        openGroupFromProfile("Moss Club")
+        compose.onNodeWithTag("PreviewJoin").performClick()
+        compose.awaitText("Couldn't join Moss Club. Please try again.")
+        compose.onAllNodesWithText("Joined").assertCountEquals(0)
+        compose.onNodeWithTag("PreviewJoin").assertIsEnabled()
+        // A second tap sends the request again, and this time it works.
+        failing = false
+        compose.onNodeWithTag("PreviewJoin").performClick()
+        compose.awaitText("Joined")
+        compose.runOnIdle { assertEquals(2, log.count { it == "POST /groups/moss-club/join" }) }
     }
 
     // ---- Message composer opened from a profile (issue #393) ---------------------------

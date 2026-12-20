@@ -115,6 +115,8 @@ fun navTestApiClient(
     messagesFailing: () -> Boolean = { false },
     // Holds every message list request until the test completes it.
     messagesGate: CompletableDeferred<Unit>? = null,
+    // While it returns true, every group join request answers 500.
+    joinFailing: () -> Boolean = { false },
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
@@ -131,6 +133,9 @@ fun navTestApiClient(
         }
         if (path.contains("/messages/list")) messagesGate?.await()
         if (messagesFailing() && path.contains("/messages/list")) {
+            return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
+        }
+        if (joinFailing() && request.method == HttpMethod.Post && path.endsWith("/join")) {
             return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
         }
         val get = request.method == HttpMethod.Get
@@ -208,10 +213,6 @@ fun ComposeTestRule.awaitGroupScreen() = waitUntil(timeoutMillis = 10_000) {
 
 fun ComposeTestRule.awaitNoGroupScreen() = waitUntil(timeoutMillis = 10_000) {
     onAllNodes(hasTestTag("PreviewJoin") or hasText("Joined")).fetchSemanticsNodes().isEmpty()
-}
-
-fun ComposeTestRule.awaitNoTag(tag: String) = waitUntil(timeoutMillis = 10_000) {
-    onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isEmpty()
 }
 
 fun ComposeTestRule.awaitTag(tag: String) = waitUntil(timeoutMillis = 10_000) {

@@ -51,8 +51,10 @@ import com.myhobbyislearning.fibersocial.ui.BackScaffold
  * out to ravelry.com is the pattern this whole change exists to remove, and on iOS it is
  * what App Review rejected under guideline 4 (issue #481).
  *
- * @param isJoined Whether the user joined during this visit. Ravelry's search results
- *   carry no membership flag, so this only reflects joins made here.
+ * @param isJoined Whether the user is in the group: they joined it during this visit, or
+ *   the caller found it among the user's own groups. Ravelry's search results carry no
+ *   membership flag, so the caller must pass the second case in. Both routes that open
+ *   this screen do (group search, and a group tapped on a profile — issue #538).
  */
 @Composable
 fun GroupPreviewScreen(
