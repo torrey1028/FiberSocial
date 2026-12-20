@@ -23,6 +23,7 @@ import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
 import com.myhobbyislearning.fibersocial.moderation.CHILD_SAFETY_REPORT_EMAIL_URI
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettings
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
+import com.myhobbyislearning.fibersocial.settings.rememberExactAlarmAccess
 import com.myhobbyislearning.fibersocial.settings.SettingsScreen
 import com.myhobbyislearning.fibersocial.settings.ThemeMode
 import com.myhobbyislearning.fibersocial.ui.WebPageScreen
@@ -196,6 +197,7 @@ internal fun SettingsRoute(
             // fire anyway.
             onRunEventSync()
         },
+        exactAlarmAccess = rememberExactAlarmAccess(),
         newGroupEventsEnabled = notificationSettings?.newGroupEventsEnabled ?: true,
         onNewGroupEventsEnabledChange = { enabled ->
             onUpdateSettings { it.copy(newGroupEventsEnabled = enabled) }

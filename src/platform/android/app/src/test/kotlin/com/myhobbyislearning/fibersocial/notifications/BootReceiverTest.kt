@@ -107,6 +107,21 @@ class BootReceiverTest {
     }
 
     @Test
+    fun `a change of the exact alarm permission reschedules future reminders`() = runTest {
+        val now = System.currentTimeMillis()
+        val futureFireAt = now + 60_000
+        seedState(
+            ScheduledReminder("cozy-meetup", "Cozy Meetup", futureFireAt, ReminderKind.SOON),
+            ScheduledReminder("past-event", "Past Event", now - 60_000, ReminderKind.SOON),
+        )
+
+        dispatch(BootReceiver.EXACT_ALARM_PERMISSION_CHANGED)
+        awaitScheduledCount(1)
+
+        assertEquals(futureFireAt, shadowOf(alarmManager).scheduledAlarms.single().triggerAtMs)
+    }
+
+    @Test
     fun `unrelated actions are ignored`() = runTest {
         seedState(ScheduledReminder("cozy-meetup", "Cozy Meetup", System.currentTimeMillis() + 60_000, ReminderKind.SOON))
 
