@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.openSafely
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -54,7 +55,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import coil3.compose.AsyncImage
-import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.feed.html.CellAlignment
 import com.myhobbyislearning.fibersocial.feed.html.Inline
 import com.myhobbyislearning.fibersocial.feed.html.InlineStyle
@@ -158,11 +158,7 @@ private fun ParagraphView(content: List<Inline>) {
                                     routeLinkTap(target, projectOpener) { url ->
                                         // User-generated target: no activity may handle it;
                                         // don't crash on tap (same contract as InlineText).
-                                        try {
-                                            uriHandler.openUri(url)
-                                        } catch (e: Exception) {
-                                            AppLog.error("couldn't open link", e)
-                                        }
+                                        uriHandler.openSafely(url)
                                     }
                                 },
                             ),
@@ -192,11 +188,7 @@ private fun InlineText(
             onLinkTap = if (!interactive) null else { target ->
                 routeLinkTap(target, projectOpener) { url ->
                     // User-generated target: no activity may handle it; don't crash on tap.
-                    try {
-                        uriHandler.openUri(url)
-                    } catch (e: Exception) {
-                        AppLog.error("couldn't open link", e)
-                    }
+                    uriHandler.openSafely(url)
                 }
             },
         )

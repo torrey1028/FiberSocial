@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.projects
 
+import com.myhobbyislearning.fibersocial.ui.openSafely
+import com.myhobbyislearning.fibersocial.ui.UNKNOWN_USER_LABEL
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.border
 import androidx.compose.runtime.setValue
@@ -125,7 +127,7 @@ fun ProjectPageScreen(
                 onRetry = onRetry,
                 modifier = Modifier.padding(padding),
                 secondaryAction = {
-                    TextButton(onClick = { uriHandler.openUri(link.webUrl) }) { Text("Open on Ravelry") }
+                    TextButton(onClick = { uriHandler.openSafely(link.webUrl) }) { Text("Open on Ravelry") }
                 },
             )
 
@@ -138,7 +140,7 @@ fun ProjectPageScreen(
                 commentsState = commentsState,
                 postState = postState,
                 currentUsername = currentUsername,
-                onOpenOnRavelry = { uriHandler.openUri(link.webUrl) },
+                onOpenOnRavelry = { uriHandler.openSafely(link.webUrl) },
                 onPostComment = onPostComment,
                 onPostErrorShown = onPostErrorShown,
                 onDeleteComment = onDeleteComment,
@@ -212,7 +214,7 @@ private fun ProjectContent(
         Text("by ${loaded.link.username}", style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.height(8.dp))
 
-        PatternRow(project = project, pattern = pattern, onOpenPattern = { uriHandler.openUri(it) })
+        PatternRow(project = project, pattern = pattern, onOpenPattern = { uriHandler.openSafely(it) })
         FactRow("Status", listOfNotNull(project.statusName, project.progress?.let { "$it%" }).joinToString(" · ").ifBlank { null })
         FactRow("Craft", project.craftName)
         FactRow("Started", project.started)
@@ -412,7 +414,7 @@ private fun CommentRow(comment: ProjectComment, onDelete: (() -> Unit)?) {
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "@${comment.user?.username ?: "unknown"}",
+                    text = comment.user?.username?.let { "@$it" } ?: UNKNOWN_USER_LABEL,
                     style = MaterialTheme.typography.labelMedium,
                 )
                 comment.createdAt?.let {

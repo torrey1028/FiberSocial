@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.openSafely
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.ui.ErrorText
 import com.myhobbyislearning.fibersocial.ui.SendingSpinner
 
@@ -163,8 +163,7 @@ internal fun ReportPostDialog(
                         ErrorText(text = state.message.ifBlank { "Couldn't load the report form." })
                         TextButton(
                             onClick = {
-                                runCatching { uriHandler.openUri(RAVELRY_REPORT_VIOLATION_URL) }
-                                    .onFailure { AppLog.error("openUri failed", it) }
+                                uriHandler.openSafely(RAVELRY_REPORT_VIOLATION_URL)
                             },
                             contentPadding = PaddingValues(0.dp),
                         ) {

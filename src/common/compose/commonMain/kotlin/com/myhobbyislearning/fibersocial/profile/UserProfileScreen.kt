@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.profile
 
+import com.myhobbyislearning.fibersocial.ui.openSafely
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -124,7 +125,7 @@ fun UserProfileScreen(
                 onRetry = onRetry,
                 modifier = Modifier.padding(padding),
                 secondaryAction = {
-                    TextButton(onClick = { uriHandler.openUri("https://www.ravelry.com/people/$username") }) {
+                    TextButton(onClick = { uriHandler.openSafely("https://www.ravelry.com/people/$username") }) {
                         Text("Open on Ravelry")
                     }
                 },

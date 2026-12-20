@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.ui.openSafely
 import com.myhobbyislearning.fibersocial.ui.AuthorRow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -31,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import com.myhobbyislearning.fibersocial.debug.AppLog
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -248,8 +248,7 @@ private fun VenueCard(venue: EventVenue) {
                     ) {
                         // A device with no browser/Maps handler throws instead of
                         // opening; a dead tap beats a crash.
-                        runCatching { uriHandler.openUri(mapsUrl) }
-                            .onFailure { AppLog.error("openUri failed", it) }
+                        uriHandler.openSafely(mapsUrl)
                     }
                 } else {
                     base

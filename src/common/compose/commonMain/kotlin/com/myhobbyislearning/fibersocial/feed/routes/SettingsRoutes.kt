@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed.routes
 
+import com.myhobbyislearning.fibersocial.ui.openSafely
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -52,7 +53,7 @@ internal fun FeedbackRoute(
             viewModel.feedbackImage.reset()
         },
         onOpenSupportGroup = {
-            uriHandler.openUri("https://www.ravelry.com/groups/${SupportGroup.PERMALINK}")
+            uriHandler.openSafely("https://www.ravelry.com/groups/${SupportGroup.PERMALINK}")
         },
         attachment = feedbackAttachment,
         onImagePicked = { uri -> viewModel.attachFeedbackImage(uri) },
@@ -111,14 +112,14 @@ internal fun AboutRoute(onBack: () -> Unit) {
     val uriHandler = LocalUriHandler.current
     AboutScreen(
         onBack = onBack,
-        onOpenRepo = { uriHandler.openUri("https://github.com/torrey1028/FiberSocial") },
-        onOpenPrivacyPolicy = { uriHandler.openUri("https://torrey1028.github.io/FiberSocial/") },
-        onOpenTermsOfUse = { uriHandler.openUri("https://torrey1028.github.io/FiberSocial/terms-of-use.html") },
+        onOpenRepo = { uriHandler.openSafely("https://github.com/torrey1028/FiberSocial") },
+        onOpenPrivacyPolicy = { uriHandler.openSafely("https://torrey1028.github.io/FiberSocial/") },
+        onOpenTermsOfUse = { uriHandler.openSafely("https://torrey1028.github.io/FiberSocial/terms-of-use.html") },
         // Private mailto, deliberately not the public "Send feedback" flow — see the
         // param KDoc on AboutScreen. Also reported to NCMEC/Ravelry per
         // legal/child-safety-standards.html; this is just the in-app entry point.
         onReportChildSafetyConcern = {
-            uriHandler.openUri(CHILD_SAFETY_REPORT_EMAIL_URI)
+            uriHandler.openSafely(CHILD_SAFETY_REPORT_EMAIL_URI)
         },
     )
 }

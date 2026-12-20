@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.app
 
+import com.myhobbyislearning.fibersocial.ui.openSafely
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -99,7 +100,7 @@ fun App(host: AppHost, models: FeedScreenModels) {
             val uriHandler = LocalUriHandler.current
             TermsGateScreen(
                 onOpenFullTerms = {
-                    uriHandler.openUri("https://torrey1028.github.io/FiberSocial/terms-of-use.html")
+                    uriHandler.openSafely("https://torrey1028.github.io/FiberSocial/terms-of-use.html")
                 },
                 onAgree = {
                     val updated = TermsAcceptance(version = CURRENT_TERMS_VERSION)

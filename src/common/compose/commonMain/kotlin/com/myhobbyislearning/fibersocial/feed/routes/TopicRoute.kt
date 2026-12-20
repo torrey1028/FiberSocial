@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed.routes
 
+import com.myhobbyislearning.fibersocial.ui.openSafely
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -109,7 +110,7 @@ internal fun TopicRoute(
         // mechanism as AboutScreen's onReportChildSafetyConcern — that the user still
         // has to send themself. Never auto-sent.
         onReportToDeveloper = { post ->
-            uriHandler.openUri(reportPostEmailUri(topic, post, groupPermalink))
+            uriHandler.openSafely(reportPostEmailUri(topic, post, groupPermalink))
         },
         // Block a user (issue #410): the per-post overflow menu's second action.
         // blockedUsernames drives the reply list's instant filtering; onBlockUser
@@ -122,7 +123,7 @@ internal fun TopicRoute(
             if (username != null) {
                 moderation.block(username)
                 if (notifyDeveloper) {
-                    uriHandler.openUri(blockUserEmailUri(username, topic, post, groupPermalink))
+                    uriHandler.openSafely(blockUserEmailUri(username, topic, post, groupPermalink))
                 }
             }
         },

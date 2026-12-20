@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.AppIcons
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -12,8 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.materialIcon
-import androidx.compose.material.icons.materialPath
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,7 +34,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.semantics.contentDescription
@@ -87,32 +85,6 @@ private fun Modifier.horizontalEdgeFade(
             )
         }
     }
-
-/**
- * Material's "filter_list" glyph, defined inline because the app only ships
- * material-icons-core, which doesn't include it (issue #210's unread-topics toggle).
- */
-private val FilterListIcon: ImageVector by lazy {
-    materialIcon(name = "Filled.FilterList") {
-        materialPath {
-            moveTo(10.0f, 18.0f)
-            horizontalLineToRelative(4.0f)
-            verticalLineToRelative(-2.0f)
-            horizontalLineToRelative(-4.0f)
-            close()
-            moveTo(3.0f, 6.0f)
-            verticalLineToRelative(2.0f)
-            horizontalLineToRelative(18.0f)
-            verticalLineToRelative(-2.0f)
-            close()
-            moveTo(6.0f, 13.0f)
-            horizontalLineToRelative(12.0f)
-            verticalLineToRelative(-2.0f)
-            horizontalLineToRelative(-12.0f)
-            close()
-        }
-    }
-}
 
 /**
  * The feed's top bar (issue #207): the selected group's badge and name on the left (the
@@ -177,7 +149,7 @@ internal fun FeedTopBar(
             if (showFilter) Box {
                 IconButton(onClick = { filterMenuExpanded = true }) {
                     Icon(
-                        imageVector = FilterListIcon,
+                        imageVector = AppIcons.FilterList,
                         tint = if (showUnreadOnly) {
                             MaterialTheme.colorScheme.primary
                         } else {

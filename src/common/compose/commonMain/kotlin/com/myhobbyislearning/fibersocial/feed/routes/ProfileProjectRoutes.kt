@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed.routes
 
+import com.myhobbyislearning.fibersocial.ui.openSafely
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -81,7 +82,7 @@ internal fun ProfileRoute(
             if (profileUsername != null) {
                 moderation.block(profileUsername)
                 if (notifyDeveloper) {
-                    profileUriHandler.openUri(blockUserEmailUri(profileUsername))
+                    profileUriHandler.openSafely(blockUserEmailUri(profileUsername))
                 }
             }
         },
