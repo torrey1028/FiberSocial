@@ -117,7 +117,10 @@ class FeedScreenModelsTest {
         models.groupPreview.open(Group(id = 1L, name = "Lace Knitters", permalink = "lace-knitters", forumId = 11L))
         models.userProfile.open("friend")
 
-        models.sessionEnd.end {}
+        // The reset asks Ravelry who is signed in (no account is selected), so it finishes later.
+        val finished = kotlinx.coroutines.CompletableDeferred<Unit>()
+        models.sessionEnd.end { finished.complete(Unit) }
+        finished.await()
 
         assertEquals(GroupPreviewState.Hidden, models.groupPreview.state.value)
         assertEquals(UserProfileState.Hidden, models.userProfile.state.value)
