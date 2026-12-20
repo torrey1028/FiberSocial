@@ -841,10 +841,10 @@ class MessageComposeViewModelTest {
     /**
      * Sending before the list has loaded (issue #402 cause 3). INTENDED BEHAVIOUR CHANGE:
      * this used to leave the sender unattributed, so the message showed as received. The
-     * username now comes from the signed-in account when the list has not given it.
+     * feed now passes the signed-in username in through setUsername, with no extra request.
      */
     @Test
-    fun `a send before the list has loaded takes the sender from the signed-in account`() =
+    fun `a send before the list has loaded takes the sender from the username the feed passed in`() =
         runTest(UnconfinedTestDispatcher()) {
             val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
@@ -852,13 +852,13 @@ class MessageComposeViewModelTest {
                     when (path) {
                         "/messages/create.json" ->
                             """{"message":${messageJson(id = 50, sender = null, recipient = null)}}"""
-                        "/current_user.json" -> """{"user":{"username":"$ME"}}"""
                         else -> EMPTY_LIST_JSON
                     }
                 },
                 this,
             )
-            // No load(), so the list has given the view model no username.
+            // No load(), so the list has given the view model no username; the feed has.
+            vm.setUsername(ME)
             vm.sendNewMessage("yarnbarn", "Hello", "Hi")
             awaitChildren(coroutineContext[Job]!!)
 

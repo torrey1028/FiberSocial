@@ -374,6 +374,8 @@ fun FeedScreen(
     //
     // Re-entering Messages reloads rather than showing a cached list — a mailbox the user
     // just navigated back to is exactly where stale contents are most noticeable.
+    // Also hand it over without loading, so a send from a profile knows who is signed in.
+    LaunchedEffect(user?.username) { user?.username?.let { viewModel.messages.setUsername(it) } }
     LaunchedEffect(showingMessages, user?.username) {
         val username = user?.username ?: return@LaunchedEffect
         if (messagesEnabled && showingMessages) viewModel.messages.load(username)

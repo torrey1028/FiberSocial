@@ -13,6 +13,7 @@ import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -75,7 +76,6 @@ private class Harness(
     val replyBody: String,
     val requests: MutableList<String> = mutableListOf(),
     val bodyStatus: HttpStatusCode = HttpStatusCode.OK,
-    val currentUser: String = ME,
 ) {
     fun client(): RavelryApiClient {
         val engine = MockEngine { request ->
@@ -85,7 +85,6 @@ private class Harness(
                 path == "/messages/3/reply.json" -> """{"message":$replyBody}"""
                 path == "/messages/20.json" -> """{"message":${msg(20, ME, "friend", REPLY_WIRE_TIME, parentId = 3)}}"""
                 path == "/messages/create.json" -> """{"message":$replyBody}"""
-                path == "/current_user.json" -> """{"user":{"username":"$currentUser"}}"""
                 else -> listBody()
             }
             val status = if (path == "/messages/20.json") bodyStatus else HttpStatusCode.OK
@@ -240,7 +239,8 @@ class MessageOrderAfterSendTest {
             val bare = msg(20, null, null, null)
             val h = Harness({ list(*CONVERSATION, OTHER_THREAD) }, bare)
             val vm = MessagesViewModel(h.client(), this, now = { SEND_TIME.toEpochMilliseconds() })
-            // No load(): the view model has no username yet.
+            // No load(): the feed's resolved user arrives through setUsername.
+            vm.setUsername(ME)
 
             vm.sendNewMessage("friend", "Hello", "Hi")
             awaitChildren(coroutineContext[Job]!!)
@@ -251,17 +251,41 @@ class MessageOrderAfterSendTest {
         }
 
     @Test
-    fun `a message sent before the list has loaded stays unattributed when the account cannot be read`() =
+    fun `a message sent before the list has loaded stays unattributed when no user is known`() =
         runTest(UnconfinedTestDispatcher()) {
             val bare = msg(20, null, null, null)
-            val h = Harness({ list(*CONVERSATION, OTHER_THREAD) }, bare, currentUser = "")
+            val h = Harness({ list(*CONVERSATION, OTHER_THREAD) }, bare)
             val vm = MessagesViewModel(h.client(), this, now = { SEND_TIME.toEpochMilliseconds() })
+            vm.setUsername("")
 
             vm.sendNewMessage("friend", "Hello", "Hi")
             awaitChildren(coroutineContext[Job]!!)
 
-            // Nothing is invented: a blank account name attributes nobody.
+            // Nothing is invented: with no user known the sender stays empty.
             assertNull(assertIs<SendMessageState.Sent>(vm.sendState.value).message.sender)
+            assertFalse("/current_user.json" in h.requests)
+        }
+
+    @Test
+    fun `a send after a sign-out and another account never takes the old username`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val bare = msg(20, null, null, null)
+            val h = Harness({ list(*CONVERSATION, OTHER_THREAD) }, bare)
+            val vm = MessagesViewModel(h.client(), this, now = { SEND_TIME.toEpochMilliseconds() })
+            vm.setUsername(ME)
+            vm.resetSession()
+
+            // The new account has not been announced yet: the sender stays empty.
+            vm.sendNewMessage("friend", "Hello", "Hi")
+            awaitChildren(coroutineContext[Job]!!)
+            assertNull(assertIs<SendMessageState.Sent>(vm.sendState.value).message.sender)
+
+            // Once the new account is known the sender is that account, not the old one.
+            vm.setUsername("newcomer")
+            vm.sendNewMessage("friend", "Hello", "Hi")
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals("newcomer", assertIs<SendMessageState.Sent>(vm.sendState.value).message.sender?.username)
+            assertFalse("/current_user.json" in h.requests)
         }
 
     @Test

@@ -206,8 +206,8 @@ class MessagesViewModel(
      *
      * A blank value is survivable rather than fatal: [groupIntoThreads] documents that it
      * makes every message look inbound, which can only over-report unread, never
-     * under-report it. A send that starts while it is blank reads it from the account
-     * ([resolveUsernameFromAccount]).
+     * under-report it. A send that starts while it is blank is told the name by
+     * [setUsername], which the feed calls as soon as it knows the signed-in user.
      */
     private var currentUsername: String = ""
 
@@ -243,6 +243,21 @@ class MessagesViewModel(
      * and not global: one conversation's slow backfill must not block the next one's.
      */
     private val fetchingBodyIds = mutableSetOf<Long>()
+
+    /**
+     * Tells the view model who is signed in, without loading anything (issue #402 cause 3).
+     *
+     * A send can start before [load] has run, for example from a profile. Without a name,
+     * a sent message with no sender would show as received. The feed calls this as soon as
+     * its resolved user is known, so no extra request is needed. [resetSession] clears it,
+     * so a new account never sees the previous name. A blank name is ignored: nothing is
+     * invented, and the sender stays empty.
+     *
+     * @param username the signed-in user's username; see [currentUsername].
+     */
+    fun setUsername(username: String) {
+        if (username.isNotBlank()) currentUsername = username
+    }
 
     /**
      * Loads the first page of every listed folder, replacing whatever was there.
@@ -928,7 +943,6 @@ class MessagesViewModel(
     ) {
         _sendState.value = try {
             val created = call()
-            resolveUsernameFromAccount()
             val sent = normalizeSent(created, parentId, fallbackCounterpart)
             accumulated = accumulated + sent
             republish()
@@ -960,28 +974,6 @@ class MessagesViewModel(
         } catch (e: Exception) {
             AppLog.error("MessagesViewModel send failed", e)
             SendMessageState.Error(e.message ?: "Couldn't send your message.")
-        }
-    }
-
-    /**
-     * Takes the signed-in username from the account when the list has not given it yet
-     * (issue #402 cause 3).
-     *
-     * A send can start before [load] has run, for example from a profile. [currentUsername]
-     * is then blank, and a sent message with no sender would show as received. The account
-     * is read only in that case, so the usual send makes no extra request. A failed or
-     * blank answer leaves the username blank: nothing is invented, and the next [load]
-     * sets it.
-     */
-    private suspend fun resolveUsernameFromAccount() {
-        if (currentUsername.isNotBlank()) return
-        try {
-            val username = apiClient.getCurrentUser().username
-            if (currentUsername.isBlank() && username.isNotBlank()) currentUsername = username
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            AppLog.error("MessagesViewModel could not read the signed-in account", e)
         }
     }
 
