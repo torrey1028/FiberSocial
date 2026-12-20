@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
 import kotlinx.serialization.Serializable
@@ -57,7 +58,7 @@ data class GroupTopicsSnapshot(
  *   happened without a possibly-blocked user's title reaching a lock screen.
  */
 data class NewGroupPostsNotification(
-    val groupId: Long,
+    val groupId: GroupId,
     val groupName: String,
     val topicTitles: List<String>,
     val untitledTopicCount: Int = 0,
@@ -69,7 +70,7 @@ data class NewGroupPostsNotification(
 /** What the group-posts leg of a sync cycle produced. */
 data class GroupPostsPlan(
     val notifications: List<NewGroupPostsNotification>,
-    val newKnownGroups: Map<Long, KnownGroupPosts>,
+    val newKnownGroups: Map<GroupId, KnownGroupPosts>,
 )
 
 /**
@@ -106,7 +107,7 @@ object GroupPostsNotificationPlanner {
      * fetch set is never larger than what [plan] could announce.
      */
     fun candidateTopics(
-        knownGroups: Map<Long, KnownGroupPosts>?,
+        knownGroups: Map<GroupId, KnownGroupPosts>?,
         snapshots: List<GroupTopicsSnapshot>,
         mutedTopics: Set<Long> = emptySet(),
         alreadyNotifiedTopics: Set<Long> = emptySet(),
@@ -155,18 +156,18 @@ object GroupPostsNotificationPlanner {
      *   are left out here; they still advance the group's mark.
      */
     fun plan(
-        knownGroups: Map<Long, KnownGroupPosts>?,
+        knownGroups: Map<GroupId, KnownGroupPosts>?,
         snapshots: List<GroupTopicsSnapshot>,
         nowMs: Long,
         mutedTopics: Set<Long> = emptySet(),
-        subscribedGroupIds: Set<Long>? = null,
+        subscribedGroupIds: Set<GroupId>? = null,
         blockedUsernames: Set<String> = emptySet(),
         alreadyNotifiedTopics: Set<Long> = emptySet(),
         unresolvedStarterTopics: Set<Long> = emptySet(),
     ): GroupPostsPlan {
         val known = knownGroups ?: emptyMap()
         val notifications = mutableListOf<NewGroupPostsNotification>()
-        val marks = mutableMapOf<Long, KnownGroupPosts>()
+        val marks = mutableMapOf<GroupId, KnownGroupPosts>()
 
         snapshots.forEach { (group, topics) ->
             val activity = topics.mapNotNull { topic ->
@@ -229,7 +230,7 @@ object GroupPostsNotificationPlanner {
  */
 object GroupPostsNotificationContent {
 
-    fun groupPostsNotificationId(groupId: Long): Int = groupId.hashCode()
+    fun groupPostsNotificationId(groupId: GroupId): Int = groupId.value.hashCode()
 
     fun groupPostsTitle(notification: NewGroupPostsNotification): String =
         "New posts in ${notification.groupName}"

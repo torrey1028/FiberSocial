@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.feed
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import org.junit.Rule
 import org.junit.Test
@@ -19,7 +20,7 @@ class TopicDetailScreenBackTest {
 
     private val topic = FeedItem(
         id = 1L,
-        groupId = 2L,
+        groupId = GroupId(2L),
         groupName = "Test Group",
         lastPostAt = null,
         author = RavelryUser(username = "tester"),

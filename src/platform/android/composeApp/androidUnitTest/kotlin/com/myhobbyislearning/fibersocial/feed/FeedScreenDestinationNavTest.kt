@@ -20,7 +20,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.messages.MessagesState
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.profile.UserProfileState
@@ -76,7 +78,7 @@ class FeedScreenDestinationNavTest {
     private lateinit var restoration: StateRestorationTester
     private var deepLink by mutableStateOf<DeepLink?>(null)
 
-    private val kalHub = Group(id = 10, name = "KAL Hub", permalink = "kal-hub", forumId = 42)
+    private val kalHub = Group(id = GroupId(10), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42))
 
     @After
     fun tearDown() {
@@ -308,7 +310,7 @@ class FeedScreenDestinationNavTest {
     // A deep link with a group puts that group's events list underneath the event.
     private val eventDetail = Dest(
         open = {
-            linkTo(DeepLink.Event(permalink = "spring-meetup", groupId = 10))
+            linkTo(DeepLink.Event(permalink = "spring-meetup", groupId = GroupId(10)))
             assertPushed()
             compose.awaitText("Event")
         },
@@ -783,9 +785,9 @@ class FeedScreenDestinationNavTest {
     fun `a group deep link over a topic selects that group`() {
         start()
         openTopic()
-        linkTo(DeepLink.Group(10))
+        linkTo(DeepLink.Group(GroupId(10)))
         assertOnFeed()
-        compose.awaitState { (model.feed.state.value as? FeedState.Loaded)?.selectedGroup?.id == 10L }
+        compose.awaitState { (model.feed.state.value as? FeedState.Loaded)?.selectedGroup?.id == GroupId(10L) }
     }
 
     @Test
@@ -816,7 +818,7 @@ class FeedScreenDestinationNavTest {
         start(myPostsGate = gate)
         linkTo(DeepLink.Topic(100))
         compose.waitUntil(timeoutMillis = 10_000) { compose.runOnIdle { deepLink == null } }
-        linkTo(DeepLink.Event(permalink = "spring-meetup", groupId = 10))
+        linkTo(DeepLink.Event(permalink = "spring-meetup", groupId = GroupId(10)))
         assertPushed()
         compose.awaitText("Event")
         // Let the event group resolver run before anything else moves.
@@ -1041,7 +1043,7 @@ class FeedScreenDestinationNavTest {
 
     private fun assertFeedGroupUnchanged() {
         compose.runOnIdle {
-            assertEquals(10L, (model.feed.state.value as FeedState.Loaded).selectedGroup?.id)
+            assertEquals(GroupId(10L), (model.feed.state.value as FeedState.Loaded).selectedGroup?.id)
         }
     }
 

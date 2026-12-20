@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
+
 /**
  * Picks the destination of a tapped notification from values the platform already read.
  *
@@ -18,11 +20,11 @@ package com.myhobbyislearning.fibersocial.notifications
  */
 fun resolveNotificationDeepLink(
     eventPermalink: String?,
-    eventGroupId: Long?,
+    eventGroupId: GroupId?,
     topicId: Long?,
     messageThreadId: Long?,
     messageId: Long?,
-    groupId: Long?,
+    groupId: GroupId?,
     openMessages: Boolean,
     openMyPosts: Boolean,
 ): DeepLink? = when {

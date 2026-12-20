@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -13,8 +14,8 @@ class NotificationPayloadTest {
 
     @Test
     fun newEventPayloadRoundTripsToAnEventLinkWithItsGroup() {
-        val payload = NotificationPayload.newEvent(NewEventNotification("ev/1", "T", "G", 42, "Sat"))
-        assertEquals(DeepLink.Event("ev/1", 42L), NotificationPayload.toDeepLink(payload))
+        val payload = NotificationPayload.newEvent(NewEventNotification("ev/1", "T", "G", GroupId(42), "Sat"))
+        assertEquals(DeepLink.Event("ev/1", GroupId(42L)), NotificationPayload.toDeepLink(payload))
     }
 
     @Test
@@ -32,8 +33,8 @@ class NotificationPayloadTest {
 
     @Test
     fun groupPostsPayloadRoundTripsToAGroupLink() {
-        val payload = NotificationPayload.groupPosts(NewGroupPostsNotification(3, "G", listOf("a")))
-        assertEquals(DeepLink.Group(3), NotificationPayload.toDeepLink(payload))
+        val payload = NotificationPayload.groupPosts(NewGroupPostsNotification(GroupId(3), "G", listOf("a")))
+        assertEquals(DeepLink.Group(GroupId(3)), NotificationPayload.toDeepLink(payload))
     }
 
     @Test

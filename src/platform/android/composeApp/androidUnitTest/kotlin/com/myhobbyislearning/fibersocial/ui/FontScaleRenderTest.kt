@@ -19,7 +19,9 @@ import com.myhobbyislearning.fibersocial.events.AttendButton
 import com.myhobbyislearning.fibersocial.events.EventDetail
 import com.myhobbyislearning.fibersocial.events.EventDetailContent
 import com.myhobbyislearning.fibersocial.feed.GroupEventsBadge
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import java.io.File
 import javax.imageio.ImageIO
 import org.junit.Rule
@@ -45,7 +47,7 @@ class FontScaleRenderTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun group(name: String) =
-        Group(id = 10, name = name, permalink = "g", forumId = 42, badgeUrl = null)
+        Group(id = GroupId(10), name = name, permalink = "g", forumId = ForumId(42), badgeUrl = null)
 
     private fun withScale(scale: Float, content: @Composable () -> Unit) {
         compose.setContent {

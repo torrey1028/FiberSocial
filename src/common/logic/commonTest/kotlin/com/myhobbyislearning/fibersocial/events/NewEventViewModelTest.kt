@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.events
 
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.notifications.NotificationState
 import com.myhobbyislearning.fibersocial.notifications.NotificationStateStore
@@ -90,7 +91,7 @@ private val VENUE_REJECTED_HTML =
     """<ul class="brief_error_messages"><li>State can't be blank</li></ul>"""
 
 private fun onlineInput() = NewEventInput(
-    groupId = 1L,
+    groupId = GroupId(1L),
     name = "Test",
     online = true,
     categoryId = 16L,
@@ -99,7 +100,7 @@ private fun onlineInput() = NewEventInput(
 )
 
 private fun inPersonInput() = NewEventInput(
-    groupId = 1L,
+    groupId = GroupId(1L),
     name = "Test",
     online = false,
     categoryId = 16L,
@@ -121,7 +122,7 @@ class NewEventViewModelTest {
         val store = InMemoryNotificationStateStore(NotificationState())
         val vm = NewEventViewModel(client, this, store, nowEpochMs = { 1234L })
 
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         vm.create(onlineInput())
         awaitChildren(coroutineContext[Job]!!)
@@ -142,7 +143,7 @@ class NewEventViewModelTest {
         val store = InMemoryNotificationStateStore(NotificationState())
         val vm = NewEventViewModel(client, this, store, nowEpochMs = { 1234L })
 
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         vm.create(inPersonInput())
         awaitChildren(coroutineContext[Job]!!)
@@ -168,7 +169,7 @@ class NewEventViewModelTest {
         }
         val vm = NewEventViewModel(client, this)
 
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         vm.loadStates(229L)
         awaitChildren(coroutineContext[Job]!!)
@@ -191,7 +192,7 @@ class NewEventViewModelTest {
         }
         val vm = NewEventViewModel(client, this)
 
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         vm.loadStates(229L)
         awaitChildren(coroutineContext[Job]!!)
@@ -220,7 +221,7 @@ class NewEventViewModelTest {
             }
         }
         val vm = NewEventViewModel(client, this)
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         vm.loadStates(229L)
         awaitChildren(coroutineContext[Job]!!)
@@ -234,7 +235,7 @@ class NewEventViewModelTest {
     @Test
     fun `loadForm failure lands in LoadError`() = runTest(UnconfinedTestDispatcher()) {
         val vm = NewEventViewModel(routingApiClient { "<html><body>not the form</body></html>" }, this)
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         assertIs<NewEventState.LoadError>(vm.state.value)
     }
@@ -249,7 +250,7 @@ class NewEventViewModelTest {
             }
         }
         val vm = NewEventViewModel(client, this)
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         vm.create(onlineInput())
         awaitChildren(coroutineContext[Job]!!)
@@ -265,7 +266,7 @@ class NewEventViewModelTest {
             if (path.endsWith("/events/new")) FORM_HTML else CREATE_SUCCESS_HTML
         }
         val vm = NewEventViewModel(client, this)
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         vm.create(onlineInput())
         awaitChildren(coroutineContext[Job]!!)
@@ -282,7 +283,7 @@ class NewEventViewModelTest {
             override suspend fun save(state: NotificationState) = throw RuntimeException("disk full")
         }
         val vm = NewEventViewModel(client, this, store)
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         vm.create(onlineInput())
         awaitChildren(coroutineContext[Job]!!)
@@ -299,7 +300,7 @@ class NewEventViewModelTest {
         val store = InMemoryNotificationStateStore(state = null)
         val vm = NewEventViewModel(client, this, store, nowEpochMs = { 1234L })
 
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         vm.create(onlineInput())
         awaitChildren(coroutineContext[Job]!!)
@@ -348,7 +349,7 @@ class NewEventViewModelTest {
             }
             val vm = NewEventViewModel(client, this)
 
-            vm.loadForm(1L)
+            vm.loadForm(GroupId(1L))
             awaitChildren(coroutineContext[Job]!!)
             vm.create(inPersonInput())
             awaitChildren(coroutineContext[Job]!!)
@@ -371,7 +372,7 @@ class NewEventViewModelTest {
             val vm = NewEventViewModel(venueExpiryClient(counts), this, store, nowEpochMs = { 1234L })
             val signals = SignalRecorder(backgroundScope, vm.sessionExpired)
 
-            vm.loadForm(1L)
+            vm.loadForm(GroupId(1L))
             awaitChildren(coroutineContext[Job]!!)
             vm.create(inPersonInput())
             awaitChildren(coroutineContext[Job]!!)
@@ -395,7 +396,7 @@ class NewEventViewModelTest {
     fun `acknowledging the created event signals relogin exactly once`() = runTest(UnconfinedTestDispatcher()) {
         val vm = NewEventViewModel(venueExpiryClient(mutableMapOf()), this)
         val signals = SignalRecorder(backgroundScope, vm.sessionExpired)
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         vm.create(inPersonInput())
         awaitChildren(coroutineContext[Job]!!)
@@ -422,7 +423,7 @@ class NewEventViewModelTest {
         }
         val vm = NewEventViewModel(client, this)
         val signals = SignalRecorder(backgroundScope, vm.sessionExpired)
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         vm.create(inPersonInput())
         awaitChildren(coroutineContext[Job]!!)
@@ -438,7 +439,7 @@ class NewEventViewModelTest {
             val vm = NewEventViewModel(venueExpiryClient(mutableMapOf()), this)
             // Same wiring as the app: SessionEnd runs resetSession on each session-scoped view model.
             backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { vm.sessionExpired.collect { vm.resetSession() } }
-            vm.loadForm(1L)
+            vm.loadForm(GroupId(1L))
             awaitChildren(coroutineContext[Job]!!)
             vm.create(inPersonInput())
             awaitChildren(coroutineContext[Job]!!)
@@ -464,7 +465,7 @@ class NewEventViewModelTest {
             }
         }
         val vm = NewEventViewModel(client, this)
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         vm.create(inPersonInput())
         awaitChildren(coroutineContext[Job]!!)
@@ -484,7 +485,7 @@ class NewEventViewModelTest {
             }
         }
         val vm = NewEventViewModel(client, this)
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         vm.create(inPersonInput())
         awaitChildren(coroutineContext[Job]!!)
@@ -504,7 +505,7 @@ class NewEventViewModelTest {
             }
         }
         val vm = NewEventViewModel(client, this)
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         vm.loadStates(229L)
         awaitChildren(coroutineContext[Job]!!)
@@ -524,7 +525,7 @@ class NewEventViewModelTest {
             }
         }
         val vm = NewEventViewModel(client, this)
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         vm.loadStates(229L)
         awaitChildren(coroutineContext[Job]!!)

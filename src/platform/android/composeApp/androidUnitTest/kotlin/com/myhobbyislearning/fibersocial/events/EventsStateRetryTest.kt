@@ -10,7 +10,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,7 +26,7 @@ class EventsStateRetryTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val group = Group(id = 1L, name = "Example Knitters", permalink = "example-knitters", forumId = 1L)
+    private val group = Group(id = GroupId(1L), name = "Example Knitters", permalink = "example-knitters", forumId = ForumId(1L))
 
     @Test
     fun `Retry on the events error reloads`() {

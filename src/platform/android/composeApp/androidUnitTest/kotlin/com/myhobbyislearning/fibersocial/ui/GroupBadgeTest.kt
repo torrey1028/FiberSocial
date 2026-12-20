@@ -6,7 +6,9 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,7 +23,7 @@ class GroupBadgeTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun group(name: String = "KAL Hub", badgeUrl: String? = null) =
-        Group(id = 10, name = name, permalink = "kal-hub", forumId = 42, badgeUrl = badgeUrl)
+        Group(id = GroupId(10), name = name, permalink = "kal-hub", forumId = ForumId(42), badgeUrl = badgeUrl)
 
     @Test
     fun `renders the badge image when the group has one`() {

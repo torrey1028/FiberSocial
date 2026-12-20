@@ -11,6 +11,8 @@ import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.feed.FeedRepository
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.GroupPreviewState
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.navTestApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
@@ -131,7 +133,7 @@ class FeedScreenModelsTest {
     fun `sign out resets the view models and clears the token`() = runTest(UnconfinedTestDispatcher()) {
         val tokens = MemoryTokens()
         val models = models(backgroundScope, tokens)
-        models.groupPreview.open(Group(id = 1L, name = "Lace Knitters", permalink = "lace-knitters", forumId = 11L))
+        models.groupPreview.open(Group(id = GroupId(1L), name = "Lace Knitters", permalink = "lace-knitters", forumId = ForumId(11L)))
         models.userProfile.open("friend")
 
         // The reset asks Ravelry who is signed in (no account is selected), so it finishes later.

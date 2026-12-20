@@ -26,6 +26,7 @@ import com.myhobbyislearning.fibersocial.debug.DebugPanel
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.events.EventDetailState
 import com.myhobbyislearning.fibersocial.events.NewEventState
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.routes.AboutRoute
 import com.myhobbyislearning.fibersocial.feed.routes.BlockedUsersRoute
 import com.myhobbyislearning.fibersocial.feed.routes.DeleteAccountRoute
@@ -303,7 +304,7 @@ fun FeedScreen(
     // two resolver effects below for why each resolution has to be deferred.
     var pendingDeepLinkTopicId by remember { mutableStateOf<Long?>(null) }
     var pendingDeepLinkMessage by remember { mutableStateOf<Pair<Long, Long>?>(null) }
-    var pendingDeepLinkEventGroup by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    var pendingDeepLinkEventGroup by remember { mutableStateOf<Pair<String, GroupId>?>(null) }
 
     /**
      * Clears every navigation flag ahead of acting on a deep link.
@@ -930,8 +931,8 @@ internal fun BackToDefaultDestination(enabled: Boolean, onBack: () -> Unit) {
  * exits the app as before.
  */
 internal fun backGoesToDefault(
-    defaultGroupId: Long?,
-    selectedGroupId: Long?,
+    defaultGroupId: GroupId?,
+    selectedGroupId: GroupId?,
     showingMessages: Boolean,
     showingMyPosts: Boolean,
     drawerIdle: Boolean,

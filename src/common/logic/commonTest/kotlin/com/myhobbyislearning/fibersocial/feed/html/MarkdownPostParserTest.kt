@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed.html
 
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import kotlin.test.Test
@@ -222,7 +223,7 @@ class MarkdownPostParserTest {
 
     private fun feedItem(bodySummary: String, bodySummaryHtml: String) = FeedItem(
         id = 1L,
-        groupId = 1L,
+        groupId = GroupId(1L),
         groupName = "G",
         lastPostAt = null,
         author = RavelryUser(username = "u"),

@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.HttpException
 import com.myhobbyislearning.fibersocial.auth.RavelryException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -70,7 +71,7 @@ class RavelryApiClientHttpStatusTest {
     fun `a paged read throws on a JSON error body with 500 instead of returning an empty page`() = runTest {
         val c = client(HttpStatusCode.InternalServerError, """{"error":"boom"}""")
         assertFailsWith<HttpException> { c.getTopicPosts(1L) }
-        assertFailsWith<HttpException> { c.getGroupTopics(1L) }
+        assertFailsWith<HttpException> { c.getGroupTopics(ForumId(1L)) }
     }
 
     @Test

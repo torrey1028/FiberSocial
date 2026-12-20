@@ -22,7 +22,9 @@ import com.myhobbyislearning.fibersocial.feed.NewTopicState
 import com.myhobbyislearning.fibersocial.feed.NewTopicViewModel
 import com.myhobbyislearning.fibersocial.feed.TopicDetailState
 import com.myhobbyislearning.fibersocial.feed.TopicDetailViewModel
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.postsJson
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
 import com.myhobbyislearning.fibersocial.feed.topicCreateResponseJson
@@ -78,7 +80,7 @@ class SessionResetInFlightTest {
             suspendableRoutingApiClient { gate.await(); topicCreateResponseJson(id = 7001L) },
             this,
         )
-        vm.create(42L, "title", "body")
+        vm.create(ForumId(42L), "title", "body")
         assertIs<NewTopicState.Sending>(vm.state.value)
 
         vm.resetSession()
@@ -92,7 +94,7 @@ class SessionResetInFlightTest {
     fun `a failed topic after the reset does not reach the next account`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
         val vm = NewTopicViewModel(suspendableRoutingApiClient { gate.await(); error("boom") }, this)
-        vm.create(42L, "title", "body")
+        vm.create(ForumId(42L), "title", "body")
 
         vm.resetSession()
         gate.complete(Unit)
@@ -112,13 +114,13 @@ class SessionResetInFlightTest {
             },
             this,
         )
-        vm.create(42L, "old", "body")
+        vm.create(ForumId(42L), "old", "body")
         vm.resetSession()
         gate.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
         assertIs<NewTopicState.Idle>(vm.state.value)
 
-        vm.create(42L, "new", "body")
+        vm.create(ForumId(42L), "new", "body")
         awaitChildren(coroutineContext[Job]!!)
 
         assertEquals(7002L, assertIs<NewTopicState.Created>(vm.state.value).topic.id)
@@ -157,9 +159,9 @@ class SessionResetInFlightTest {
             }
             val store = RecordingNotificationStore()
             val vm = NewEventViewModel(client, this, store, nowEpochMs = { 1L })
-            vm.loadForm(1L)
+            vm.loadForm(GroupId(1L))
             awaitChildren(coroutineContext[Job]!!)
-            vm.create(NewEventInput(1L, "Test", true, 16L, "2026-07-20", "04:00 PM"))
+            vm.create(NewEventInput(GroupId(1L), "Test", true, 16L, "2026-07-20", "04:00 PM"))
             // The reset clears the notification state, as the resetter does.
             vm.resetSession()
             store.state = null
@@ -176,7 +178,7 @@ class SessionResetInFlightTest {
     fun `a form that loads after the reset does not show to the next account`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
         val vm = NewEventViewModel(suspendableRoutingApiClient { gate.await(); NEW_EVENT_FORM }, this)
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
 
         vm.resetSession()
         gate.complete(Unit)
@@ -189,7 +191,7 @@ class SessionResetInFlightTest {
     fun `events that load after the reset are dropped`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
         val vm = EventsViewModel(suspendableRoutingApiClient { gate.await(); "<html></html>" }, this)
-        vm.load(listOf(Group(id = 1L, name = "G", permalink = "g", forumId = 2L)))
+        vm.load(listOf(Group(id = GroupId(1L), name = "G", permalink = "g", forumId = ForumId(2L))))
 
         vm.resetSession()
         gate.complete(Unit)
@@ -315,7 +317,7 @@ class SessionResetInFlightTest {
     fun `a group page that arrives after the reset is dropped`() = runTest(UnconfinedTestDispatcher()) {
         val f = FeedFixture(this)
         f.loaded(this)
-        f.resetWhileHeld(this) { f.vm.selectGroup(Group(id = 11L, name = "Other", permalink = "other", forumId = 43L)) }
+        f.resetWhileHeld(this) { f.vm.selectGroup(Group(id = GroupId(11L), name = "Other", permalink = "other", forumId = ForumId(43L))) }
     }
 
     @Test
@@ -336,9 +338,9 @@ class SessionResetInFlightTest {
     fun `a failed request that ends after the reset does not change the state`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
         val events = EventsViewModel(suspendableRoutingApiClient { gate.await(); error("boom") }, this)
-        events.load(listOf(Group(id = 1L, name = "G", permalink = "g", forumId = 2L)))
+        events.load(listOf(Group(id = GroupId(1L), name = "G", permalink = "g", forumId = ForumId(2L))))
         val form = NewEventViewModel(suspendableRoutingApiClient { gate.await(); error("boom") }, this)
-        form.loadForm(1L)
+        form.loadForm(GroupId(1L))
         val feedback = FeedbackViewModel(suspendableRoutingApiClient { gate.await(); error("boom") }, this)
         feedback.send("title", "description")
 
@@ -362,10 +364,10 @@ class SessionResetInFlightTest {
             val feedback = FeedbackViewModel(client, this)
             val events = EventsViewModel(client, this)
             val form = NewEventViewModel(client, this)
-            topic.create(1L, "t", "b")
+            topic.create(ForumId(1L), "t", "b")
             feedback.send("t", "d")
-            events.load(listOf(Group(id = 1L, name = "G", permalink = "g", forumId = 2L)))
-            form.loadForm(1L)
+            events.load(listOf(Group(id = GroupId(1L), name = "G", permalink = "g", forumId = ForumId(2L))))
+            form.loadForm(GroupId(1L))
 
             topic.resetSession()
             feedback.resetSession()
@@ -394,7 +396,7 @@ class SessionResetInFlightTest {
             },
             this,
         )
-        vm.loadForm(1L)
+        vm.loadForm(GroupId(1L))
         awaitChildren(coroutineContext[Job]!!)
         hold = true
         vm.loadStates(5L)

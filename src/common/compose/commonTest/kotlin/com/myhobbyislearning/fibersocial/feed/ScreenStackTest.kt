@@ -2,7 +2,9 @@ package com.myhobbyislearning.fibersocial.feed
 
 import androidx.compose.runtime.saveable.SaverScope
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
 import kotlin.test.Test
@@ -12,9 +14,9 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class ScreenStackTest {
-    private val group = Group(id = 10, name = "KAL Hub", permalink = "kal-hub", forumId = 42, badgeUrl = "b", shortDescription = null)
+    private val group = Group(id = GroupId(10), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42), badgeUrl = "b", shortDescription = null)
     private val item = FeedItem(
-        id = 100, groupId = 10, groupName = "KAL Hub", lastPostAt = Instant.parse("2026-07-09T00:30:00Z"),
+        id = 100, groupId = GroupId(10), groupName = "KAL Hub", lastPostAt = Instant.parse("2026-07-09T00:30:00Z"),
         author = RavelryUser(username = "yarnie", avatarUrl = null, id = 42), title = "Topic 100",
         bodySummary = "s", bodySummaryHtml = "<p>s</p>", postCount = 3, unreadCount = 2,
         firstUnreadPostNumber = 2, sticky = true, createdAt = null,

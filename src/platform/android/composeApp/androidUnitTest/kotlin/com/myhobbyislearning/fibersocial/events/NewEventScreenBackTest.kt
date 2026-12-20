@@ -2,7 +2,9 @@ package com.myhobbyislearning.fibersocial.events
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,7 +36,7 @@ class NewEventScreenBackTest {
 
     private fun setScreen(sending: Boolean) = compose.setContent {
         NewEventScreen(
-            group = Group(id = 10, name = "KAL Hub", permalink = "kal-hub", forumId = 42),
+            group = Group(id = GroupId(10), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42)),
             state = NewEventState.Ready(form = FORM, sending = sending),
             statesForCountry = emptyList(),
             onBack = { backs++ },

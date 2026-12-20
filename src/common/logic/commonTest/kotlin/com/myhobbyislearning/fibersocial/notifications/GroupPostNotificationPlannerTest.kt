@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import kotlin.time.Instant
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
@@ -10,7 +12,7 @@ import kotlin.test.assertTrue
 
 // 2026-07-03T12:00:00Z, matching the timestamps the topics below carry.
 private const val NOW_MS = 1_783_080_000_000L
-private val GROUP = Group(id = 1L, name = "Kirkland Fiber Arts Circle", permalink = "kirkland", forumId = 9L)
+private val GROUP = Group(id = GroupId(1L), name = "Kirkland Fiber Arts Circle", permalink = "kirkland", forumId = ForumId(9L))
 
 /** Ravelry's timestamp shape: `"yyyy/MM/dd HH:mm:ss Z"`. */
 private fun repliedAt(day: Int, hour: Int): Instant {
@@ -176,7 +178,7 @@ class GroupPostsNotificationPlannerTest {
         val plan = GroupPostsNotificationPlanner.plan(
             knownGroups = mapOf(
                 GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1),
-                77L to KnownGroupPosts(repliedAtMs(1, 0), stale),
+                GroupId(77L) to KnownGroupPosts(repliedAtMs(1, 0), stale),
             ),
             snapshots = listOf(GroupTopicsSnapshot(GROUP, listOf(topic(1L, day = 2, hour = 6)))),
             nowMs = NOW_MS,
@@ -190,11 +192,11 @@ class GroupPostsNotificationPlannerTest {
         // the next sync compares against it rather than re-seeding.
         val other = KnownGroupPosts(repliedAtMs(2, 3), NOW_MS - 1000)
         val plan = GroupPostsNotificationPlanner.plan(
-            knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1), 77L to other),
+            knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1), GroupId(77L) to other),
             snapshots = listOf(GroupTopicsSnapshot(GROUP, listOf(topic(1L, day = 2, hour = 6)))),
             nowMs = NOW_MS,
         )
-        assertEquals(other, plan.newKnownGroups.getValue(77L))
+        assertEquals(other, plan.newKnownGroups.getValue(GroupId(77L)))
     }
     @Test
     fun `a topic started by a blocked user stays quiet but still advances the mark`() {
@@ -290,12 +292,12 @@ class GroupPostsNotificationPlannerTest {
     fun `a mark for a group no longer subscribed is dropped so resubscribing re-seeds`() {
         val stale = KnownGroupPosts(repliedAtMs(1, 0), NOW_MS - 1000)
         val plan = GroupPostsNotificationPlanner.plan(
-            knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1), 77L to stale),
+            knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1), GroupId(77L) to stale),
             snapshots = listOf(GroupTopicsSnapshot(GROUP, listOf(topic(1L, day = 2, hour = 6)))),
             nowMs = NOW_MS,
             subscribedGroupIds = setOf(GROUP.id),
         )
-        assertTrue(77L !in plan.newKnownGroups)
+        assertTrue(GroupId(77L) !in plan.newKnownGroups)
         assertTrue(GROUP.id in plan.newKnownGroups)
     }
 
@@ -315,7 +317,7 @@ class GroupPostsNotificationPlannerTest {
 class GroupPostsNotificationContentTest {
 
     private fun notification(vararg titles: String) =
-        NewGroupPostsNotification(groupId = 1L, groupName = "Loom Knitters", topicTitles = titles.toList())
+        NewGroupPostsNotification(groupId = GroupId(1L), groupName = "Loom Knitters", topicTitles = titles.toList())
 
     @Test
     fun `the title names the group`() {
@@ -346,8 +348,8 @@ class GroupPostsNotificationContentTest {
     @Test
     fun `two groups get distinct notification ids`() {
         assertTrue(
-            GroupPostsNotificationContent.groupPostsNotificationId(1L) !=
-                GroupPostsNotificationContent.groupPostsNotificationId(2L),
+            GroupPostsNotificationContent.groupPostsNotificationId(GroupId(1L)) !=
+                GroupPostsNotificationContent.groupPostsNotificationId(GroupId(2L)),
         )
     }
 }

@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
+
 /** A selectable option in one of the new-event form's dropdowns: Ravelry's own opaque numeric ID paired with its display label. */
 data class EventOption(val id: Long, val label: String)
 
@@ -62,7 +64,7 @@ data class EventState(val id: Long, val name: String)
  * @property estimatedAttendance An [NewEventForm.estimatedAttendanceOptions] ID; in-person only.
  */
 data class NewEventInput(
-    val groupId: Long,
+    val groupId: GroupId,
     val name: String,
     val online: Boolean,
     val categoryId: Long?,

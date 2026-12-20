@@ -9,6 +9,7 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.events.GroupEvent
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.UserGroupsResult
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.messages.Message
@@ -165,9 +166,9 @@ class NotificationSyncRunner(
         // One group's failed page skips only that group. Its events stay in the saved
         // known set (the planner keeps entries it does not see), so they are not
         // announced as new when the page works again.
-        val loadedEventGroupIds = mutableSetOf<Long>()
-        val failedEventGroupIds = mutableSetOf<Long>()
-        val upcomingByGroup: List<Pair<Long, List<GroupEvent>>> = if (settings.newGroupEventsEnabled) {
+        val loadedEventGroupIds = mutableSetOf<GroupId>()
+        val failedEventGroupIds = mutableSetOf<GroupId>()
+        val upcomingByGroup: List<Pair<GroupId, List<GroupEvent>>> = if (settings.newGroupEventsEnabled) {
             groups
                 .map { group ->
                     async {

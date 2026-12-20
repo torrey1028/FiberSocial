@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import kotlinx.coroutines.coroutineScope
@@ -64,7 +65,7 @@ class KeyValueNotificationStateStoreTest {
     fun `knownGroups round-trips`() = runTest {
         val store = KeyValueNotificationStateStore(FakeKeyValueStore())
         val state = NotificationState(
-            knownGroups = mapOf(1L to KnownGroupPosts(latestActivityMs = 123L, lastSeenMs = 456L)),
+            knownGroups = mapOf(GroupId(1L) to KnownGroupPosts(latestActivityMs = 123L, lastSeenMs = 456L)),
         )
         store.save(state)
         assertEquals(state, store.load())
@@ -188,33 +189,33 @@ class KeyValueSubscribedGroupsStoreTest {
     fun `subscribing publishes immediately and survives a reload`() = runTest {
         val backing = FakeKeyValueStore()
         val store = KeyValueSubscribedGroupsStore(backing)
-        store.setSubscribed(1L, subscribed = true)
+        store.setSubscribed(GroupId(1L), subscribed = true)
 
-        assertEquals(setOf(1L), store.subscribedGroupIds.value)
+        assertEquals(setOf(GroupId(1L)), store.subscribedGroupIds.value)
         val reloaded = KeyValueSubscribedGroupsStore(backing)
         reloaded.load()
-        assertEquals(setOf(1L), reloaded.subscribedGroupIds.value)
+        assertEquals(setOf(GroupId(1L)), reloaded.subscribedGroupIds.value)
     }
 
     @Test
     fun `unsubscribing removes just that group`() = runTest {
         val store = KeyValueSubscribedGroupsStore(FakeKeyValueStore())
-        store.setSubscribed(1L, subscribed = true)
-        store.setSubscribed(2L, subscribed = true)
-        store.setSubscribed(1L, subscribed = false)
+        store.setSubscribed(GroupId(1L), subscribed = true)
+        store.setSubscribed(GroupId(2L), subscribed = true)
+        store.setSubscribed(GroupId(1L), subscribed = false)
 
-        assertEquals(setOf(2L), store.subscribedGroupIds.value)
+        assertEquals(setOf(GroupId(2L)), store.subscribedGroupIds.value)
     }
 
     @Test
     fun `retainAll drops subscriptions to groups the user has left`() = runTest {
         val store = KeyValueSubscribedGroupsStore(FakeKeyValueStore())
-        store.setSubscribed(1L, subscribed = true)
-        store.setSubscribed(2L, subscribed = true)
+        store.setSubscribed(GroupId(1L), subscribed = true)
+        store.setSubscribed(GroupId(2L), subscribed = true)
 
-        store.retainAll(setOf(2L))
+        store.retainAll(setOf(2L).map(::GroupId).toSet())
 
-        assertEquals(setOf(2L), store.subscribedGroupIds.value)
+        assertEquals(setOf(GroupId(2L)), store.subscribedGroupIds.value)
     }
 
     @Test
@@ -231,16 +232,16 @@ class KeyValueSubscribedGroupsStoreTest {
         // All three share one KeyValueStore in production, keyed apart.
         val backing = FakeKeyValueStore()
         KeyValueNotificationStateStore(backing).save(
-            NotificationState(knownGroups = mapOf(1L to KnownGroupPosts(123L, 456L))),
+            NotificationState(knownGroups = mapOf(GroupId(1L) to KnownGroupPosts(123L, 456L))),
         )
         KeyValueMutedTopicsStore(backing).save(setOf(500L))
         val store = KeyValueSubscribedGroupsStore(backing)
-        store.setSubscribed(1L, subscribed = true)
+        store.setSubscribed(GroupId(1L), subscribed = true)
 
-        assertEquals(setOf(1L), store.subscribedGroupIds.value)
+        assertEquals(setOf(GroupId(1L)), store.subscribedGroupIds.value)
         assertEquals(setOf(500L), KeyValueMutedTopicsStore(backing).load())
         assertEquals(
-            mapOf(1L to KnownGroupPosts(123L, 456L)),
+            mapOf(GroupId(1L) to KnownGroupPosts(123L, 456L)),
             KeyValueNotificationStateStore(backing).load()?.knownGroups,
         )
     }
@@ -254,13 +255,13 @@ class KeyValueSubscribedGroupsStoreTest {
         val storeB = KeyValueSubscribedGroupsStore(backing)
 
         coroutineScope {
-            launch { storeA.setSubscribed(1L, subscribed = true) }
-            launch { storeB.setSubscribed(2L, subscribed = true) }
+            launch { storeA.setSubscribed(GroupId(1L), subscribed = true) }
+            launch { storeB.setSubscribed(GroupId(2L), subscribed = true) }
         }
 
         val reloaded = KeyValueSubscribedGroupsStore(backing)
         reloaded.load()
-        assertEquals(setOf(1L, 2L), reloaded.subscribedGroupIds.value)
+        assertEquals(setOf(GroupId(1L), GroupId(2L)), reloaded.subscribedGroupIds.value)
     }
 }
 

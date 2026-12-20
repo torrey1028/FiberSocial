@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.notifications
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -273,12 +274,12 @@ class SyncLegIsolationTest {
         val site = { Site(secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden) }
         val first = NotificationSyncRunner(client(site()), store, Settings(), messagesEnabled = true).sync(now, zone)
         assertEquals(setOf("sunday-circle"), store.state!!.knownEvents.keys)
-        assertEquals(setOf(2L), store.state!!.unseededEventGroups)
+        assertEquals(setOf(GroupId(2L)), store.state!!.unseededEventGroups)
         assertTrue(first.newEventNotifications.isEmpty())
         // A new event in the healthy group notifies although group 2 still fails.
         val next = secondSync(store, site().apply { newGroupEvent = true })
         assertEquals(listOf("fresh-event"), next.newEventNotifications.map { it.eventPermalink })
-        assertEquals(setOf(2L), next.newState.unseededEventGroups)
+        assertEquals(setOf(GroupId(2L)), next.newState.unseededEventGroups)
     }
 
     @Test
@@ -301,7 +302,7 @@ class SyncLegIsolationTest {
         val site = { Site(groupEventsStatus = HttpStatusCode.Forbidden, secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden) }
         val first = NotificationSyncRunner(client(site()), store, Settings(), messagesEnabled = true).sync(now, zone)
         assertTrue(first.newEventNotifications.isEmpty())
-        assertEquals(setOf(1L, 2L), store.state!!.unseededEventGroups)
+        assertEquals(setOf(GroupId(1L), GroupId(2L)), store.state!!.unseededEventGroups)
         // Both pages work again: they are folded in silently.
         val healed = secondSync(store, Site(secondGroup = true))
         assertTrue(healed.newEventNotifications.isEmpty())
@@ -314,7 +315,7 @@ class SyncLegIsolationTest {
         val store = Store()
         NotificationSyncRunner(client(Site(secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden)), store, Settings(), messagesEnabled = true)
             .sync(now, zone)
-        assertEquals(setOf(2L), store.state!!.unseededEventGroups)
+        assertEquals(setOf(GroupId(2L)), store.state!!.unseededEventGroups)
         // Group 1 cannot be looked up this cycle, so the list is partial. Group 2 loads.
         val partial = secondSync(store, Site(secondGroup = true, firstGroupLookupFails = true))
         assertTrue(partial.newEventNotifications.isEmpty())
@@ -329,7 +330,7 @@ class SyncLegIsolationTest {
         val store = Store()
         NotificationSyncRunner(client(Site(secondGroup = true, secondGroupStatus = HttpStatusCode.Forbidden)), store, Settings(), messagesEnabled = true)
             .sync(now, zone)
-        assertEquals(setOf(2L), store.state!!.unseededEventGroups)
+        assertEquals(setOf(GroupId(2L)), store.state!!.unseededEventGroups)
         val left = secondSync(store, Site())
         assertTrue(left.newState.unseededEventGroups.isEmpty())
     }

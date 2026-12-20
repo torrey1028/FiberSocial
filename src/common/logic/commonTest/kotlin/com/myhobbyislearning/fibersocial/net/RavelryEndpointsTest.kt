@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.net
 
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -17,7 +19,7 @@ class RavelryEndpointsTest {
         assertEquals("/people/yarnie.json", RavelryEndpoints.person("yarnie"))
         assertEquals("/groups/search.json", RavelryEndpoints.GROUPS_SEARCH)
 
-        assertEquals("/forums/7/topics.json", RavelryEndpoints.forumTopics(7))
+        assertEquals("/forums/7/topics.json", RavelryEndpoints.forumTopics(ForumId(7)))
         assertEquals("/forums/filtered_topics.json", RavelryEndpoints.FORUMS_FILTERED_TOPICS)
         assertEquals("/topics/12.json", RavelryEndpoints.topic(12))
         assertEquals("/topics/12/posts.json", RavelryEndpoints.topicPosts(12))
@@ -71,7 +73,7 @@ class RavelryEndpointsTest {
         assertEquals("https://www.ravelry.com/events", RavelryEndpoints.EVENTS)
         assertEquals("https://www.ravelry.com/events/saved", RavelryEndpoints.EVENTS_SAVED)
         assertEquals("https://www.ravelry.com/events/new", RavelryEndpoints.EVENTS_NEW)
-        assertEquals("https://www.ravelry.com/events/new?group=42", RavelryEndpoints.eventsNewForGroup(42))
+        assertEquals("https://www.ravelry.com/events/new?group=42", RavelryEndpoints.eventsNewForGroup(GroupId(42)))
         assertEquals("https://www.ravelry.com/events/sock-night", RavelryEndpoints.eventPage("sock-night"))
         assertEquals("https://www.ravelry.com/events/sock-night/people", RavelryEndpoints.eventPeople("sock-night"))
         assertEquals(

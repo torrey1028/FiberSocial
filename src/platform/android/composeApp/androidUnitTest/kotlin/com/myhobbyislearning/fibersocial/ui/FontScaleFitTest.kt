@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.width
 import com.myhobbyislearning.fibersocial.events.AttendButton
 import com.myhobbyislearning.fibersocial.feed.GroupDrawer
 import com.myhobbyislearning.fibersocial.feed.GroupEventsBadge
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import org.junit.Assert.assertTrue
@@ -45,7 +47,7 @@ class FontScaleFitTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun group(name: String) =
-        Group(id = 10, name = name, permalink = "g", forumId = 42, badgeUrl = null)
+        Group(id = GroupId(10), name = name, permalink = "g", forumId = ForumId(42), badgeUrl = null)
 
     private fun withScale(scale: Float, content: @Composable () -> Unit) {
         compose.setContent {
