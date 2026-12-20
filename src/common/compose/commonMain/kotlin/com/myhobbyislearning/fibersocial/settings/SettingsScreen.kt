@@ -61,6 +61,8 @@ import com.myhobbyislearning.fibersocial.ui.UserAvatar
  * @param onThemeModeSelected Invoked with the chosen theme mode.
  * @param eventRemindersEnabled Whether reminders for RSVP'd events are on (issue #335).
  * @param onEventRemindersEnabledChange Invoked with the new value when toggled.
+ * @param exactAlarmAccess Whether the app may set exact alarms. While it may not, a line under
+ *   the event reminders switch says reminders can arrive late, with a button to the system page.
  * @param newGroupEventsEnabled Whether "new group event" notifications are on.
  * @param onNewGroupEventsEnabledChange Invoked with the new value when toggled.
  * @param topicRepliesEnabled Whether reply notifications (My Posts) are on.
@@ -99,6 +101,7 @@ fun SettingsScreen(
     onThemeModeSelected: (ThemeMode) -> Unit = {},
     eventRemindersEnabled: Boolean = true,
     onEventRemindersEnabledChange: (Boolean) -> Unit = {},
+    exactAlarmAccess: ExactAlarmAccess = ExactAlarmAccess.Allowed,
     newGroupEventsEnabled: Boolean = true,
     onNewGroupEventsEnabledChange: (Boolean) -> Unit = {},
     topicRepliesEnabled: Boolean = true,
@@ -201,6 +204,18 @@ fun SettingsScreen(
                     checked = eventRemindersEnabled,
                     onCheckedChange = onEventRemindersEnabledChange,
                 )
+                if (exactAlarmAccess.blocked) {
+                    Column(modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp)) {
+                        Text(
+                            text = "Reminders may arrive a few minutes late. Allow \"Alarms & reminders\" for FiberSocial to get them on time.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = exactAlarmAccess.openSettings) {
+                            Text("Open alarm settings")
+                        }
+                    }
+                }
                 SwitchSettingRow(
                     title = "New group events",
                     subtitle = "When one of your groups adds an event",

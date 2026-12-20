@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
  * Reschedules pending reminders after a reboot or an app update — alarms aren't
  * guaranteed to survive either (a package replacement clears them outright on some
  * OEMs/versions), but the persisted [NotificationState] knows what should be scheduled.
+ * Also runs when the user grants or revokes the exact-alarm permission, so reminders that
+ * were set as inexact become exact (and the reverse).
  */
 class BootReceiver : BroadcastReceiver() {
 
@@ -43,12 +45,19 @@ class BootReceiver : BroadcastReceiver() {
         }
     }
 
-    private companion object {
+    companion object {
+        /** The literal of `AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`, which lint flags below API 31. */
+        const val EXACT_ALARM_PERMISSION_CHANGED = "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"
+
         /**
          * Both trigger the same "reschedule from persisted state" logic below: a
          * reboot clears alarms unconditionally, and a package replacement clears
          * them on some OEMs/versions (not guaranteed, but not guaranteed *not* to).
          */
-        val RESCHEDULE_ACTIONS = setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)
+        private val RESCHEDULE_ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            EXACT_ALARM_PERMISSION_CHANGED,
+        )
     }
 }
