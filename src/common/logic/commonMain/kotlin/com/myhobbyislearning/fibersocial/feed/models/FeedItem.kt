@@ -34,7 +34,7 @@ import kotlin.time.Instant
  *   [lastPostAt] so "started" and "last reply" are both visible. Null when the API omits it.
  */
 data class FeedItem(
-    val id: Long,
+    val id: TopicId,
     val groupId: GroupId,
     val groupName: String,
     val lastPostAt: Instant?,

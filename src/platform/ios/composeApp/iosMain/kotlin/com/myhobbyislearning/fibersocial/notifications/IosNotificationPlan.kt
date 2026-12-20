@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * The pure part of [IosSyncNotifier]: which identifier each notification gets. Kept free of UserNotifications
@@ -8,7 +9,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
  */
 internal object IosNotificationIds {
     fun newEvent(permalink: String): String = "new-event/$permalink"
-    fun replies(topicId: Long): String = "topic-replies/$topicId"
+    fun replies(topicId: TopicId): String = "topic-replies/$topicId"
     fun messageThread(rootId: Long): String = "message-thread/$rootId"
     fun groupPosts(groupId: GroupId): String = "group-posts/$groupId"
     fun reminder(reminder: ScheduledReminder): String =

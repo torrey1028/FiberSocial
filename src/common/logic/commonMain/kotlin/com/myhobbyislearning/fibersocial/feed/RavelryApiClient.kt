@@ -51,6 +51,7 @@ import com.myhobbyislearning.fibersocial.upload.UploadApi
 import io.ktor.client.HttpClient
 import io.ktor.client.statement.request
 import io.ktor.http.parameters
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * Topics requested per [RavelryApiClient.getGroupTopics] page. Tunable knob for feed
@@ -495,7 +496,7 @@ class RavelryApiClient(
      * @param pageSize Posts per page.
      */
     suspend fun getTopicPosts(
-        topicId: Long,
+        topicId: TopicId,
         page: Int = 1,
         pageSize: Int = DEFAULT_POSTS_PAGE_SIZE,
     ): PostsPage =
@@ -519,7 +520,7 @@ class RavelryApiClient(
      * @param body Reply content.
      * @return The newly created post as returned by Ravelry.
      */
-    suspend fun postReply(topicId: Long, body: String): Post =
+    suspend fun postReply(topicId: TopicId, body: String): Post =
         forum.postReply(topicId, body)
 
     /**
@@ -632,7 +633,7 @@ class RavelryApiClient(
      *
      * @param topicId Ravelry topic ID.
      */
-    suspend fun getTopicDetail(topicId: Long): Topic =
+    suspend fun getTopicDetail(topicId: TopicId): Topic =
         forum.getTopicDetail(topicId)
 
     /**
@@ -644,7 +645,7 @@ class RavelryApiClient(
      * @param topicId Ravelry topic ID.
      * @param lastRead Post number to mark read up to (typically the topic's latest post).
      */
-    suspend fun markTopicRead(topicId: Long, lastRead: Int) =
+    suspend fun markTopicRead(topicId: TopicId, lastRead: Int) =
         forum.markTopicRead(topicId, lastRead)
 
     /**

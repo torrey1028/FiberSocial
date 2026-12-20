@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * Represents the group feed screen state emitted by [FeedViewModel].
@@ -637,7 +638,7 @@ class FeedViewModel(
      * [refreshDrawerUnreadAfterReading], which has to run *after* Ravelry's marker has
      * actually advanced — see its doc.
      */
-    fun markTopicReadUpTo(topicId: Long, readUpTo: Int) {
+    fun markTopicReadUpTo(topicId: TopicId, readUpTo: Int) {
         val current = _state.value as? FeedState.Loaded ?: return
         val target = current.items.firstOrNull { it.id == topicId } ?: return
         val newUnread = (target.postCount - readUpTo).coerceAtLeast(0)
@@ -678,7 +679,7 @@ class FeedViewModel(
      * guessing yes would make the gate near-unconditional. It settles on the next
      * foreground activation or drawer pull-to-refresh instead.
      */
-    fun refreshDrawerUnreadAfterReading(topicId: Long) {
+    fun refreshDrawerUnreadAfterReading(topicId: TopicId) {
         val current = _state.value as? FeedState.Loaded ?: return
         if (current.items.none { it.id == topicId }) return
         if (!_drawerUnread.value.yourPostsHasUnread || !current.myPosts) return
