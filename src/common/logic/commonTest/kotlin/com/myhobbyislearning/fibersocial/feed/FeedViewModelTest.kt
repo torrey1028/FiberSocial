@@ -13,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
@@ -3010,10 +3011,11 @@ class FeedViewModelTest {
         userJson: String,
         currentUserCalls: RequestCounter = RequestCounter(),
         currentUserFails: Boolean = false,
+        currentUserFailing: () -> Boolean = { currentUserFails },
     ): FeedRepository = FeedRepository(
         routingApiClient(
             status = { path ->
-                if (currentUserFails && path.contains("/current_user")) HttpStatusCode.InternalServerError else HttpStatusCode.OK
+                if (currentUserFailing() && path.contains("/current_user")) HttpStatusCode.InternalServerError else HttpStatusCode.OK
             },
         ) { path ->
             when {
@@ -3141,5 +3143,88 @@ class FeedViewModelTest {
             awaitChildren(coroutineContext[Job]!!)
 
             assertEquals(11L, assertIs<FeedState.Loaded>(vm.state.value).selectedGroup?.id)
+        }
+
+    // Alice (id 42) has seen three groups. Her map must survive every way a session can start.
+    private suspend fun TestDevice.seedAliceLastViewed() {
+        logIn("42")
+        lastViewed.save(mapOf(10L to 5L, 11L to 6L, 99L to 7L))
+        accounts.detachAccount()
+    }
+
+    private suspend fun TestDevice.assertAliceLastViewedKept() {
+        logIn("42")
+        val stored = assertNotNull(lastViewed.load())
+        assertTrue(assertNotNull(stored[11L]) >= 6L)
+        assertEquals(7L, stored[99L])
+    }
+
+    @Test
+    fun `a last viewed read before the account is known does not wipe the map of the account`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            device.seedAliceLastViewed()
+            var failing = true
+            val vm = accountFeed(device, accountRepo(CURRENT_USER_JSON, currentUserFailing = { failing }))
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            assertIs<FeedState.Error>(vm.state.value)
+            // The drawer refresh reads the last-viewed map while no account is selected.
+            vm.refreshDrawerUnread()
+            awaitChildren(coroutineContext[Job]!!)
+
+            failing = false
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            val group = assertIs<FeedState.Loaded>(vm.state.value).groups.first { it.id == 11L }
+            vm.selectGroup(group)
+            awaitChildren(coroutineContext[Job]!!)
+
+            device.assertAliceLastViewedKept()
+        }
+
+    @Test
+    fun `a sign out while the account is selected does not carry the account into the next session`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            device.seedAliceLastViewed()
+            var failing = false
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+            var announced = 0
+            val vm = FeedViewModel(
+                accountRepo(CURRENT_USER_JSON, currentUserFailing = { failing }), this, FakeGroupOrderStore(),
+                device.lastViewed, device.lastDestination,
+                onUserKnown = {
+                    if (announced++ == 0) {
+                        entered.complete(Unit)
+                        gate.await()
+                    }
+                    device.logIn(it.accountKey)
+                },
+            )
+            // The first load is inside the account select when the user signs out.
+            vm.load()
+            entered.await()
+            vm.resetSession()
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            device.accounts.detachAccount()
+
+            failing = true
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            assertIs<FeedState.Error>(vm.state.value)
+            vm.refreshDrawerUnread()
+            awaitChildren(coroutineContext[Job]!!)
+
+            failing = false
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            val group = assertIs<FeedState.Loaded>(vm.state.value).groups.first { it.id == 11L }
+            vm.selectGroup(group)
+            awaitChildren(coroutineContext[Job]!!)
+
+            device.assertAliceLastViewedKept()
         }
 }

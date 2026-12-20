@@ -324,7 +324,7 @@ fun SettingsScreen(
             }
             HorizontalDivider()
             // App Store guideline 5.1.1(v) — the 2026-08-07 rejection of 1.0 (3001).
-            // Last row on the screen and directly under Sign out, where the destructive
+            // Last row on the screen and directly under the two Sign out rows, where the destructive
             // account actions belong together and a reviewer looking for it will find it.
             Row(
                 modifier = Modifier

@@ -16,7 +16,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -311,5 +313,22 @@ class SessionResetterTest {
         assertNull(f.tokenStorage.load())
         // The plain keys wait for the next login, as before.
         assertTrue(f.device.raw(StoreNames.NOTIFICATION_STATE).getString("state") != null)
+    }
+
+    @Test
+    fun `a slow account lookup does not hold the sign out for more than five seconds`() = runTest {
+        val f = Fixture()
+        val plainState = KeyValueNotificationStateStore(f.device.raw(StoreNames.NOTIFICATION_STATE))
+        plainState.save(NotificationState(scheduledReminders = listOf(reminder)))
+
+        f.resetterWith(
+            identifyAccount = { delay(60_000) },
+            legacyReminders = { plainState.load()?.scheduledReminders.orEmpty() },
+        ).signOut()
+
+        // The lookup timed out and took the failure path of an account that cannot be found.
+        assertEquals(5_000L, currentTime)
+        assertEquals(listOf(reminder), f.platform.cancelledReminders)
+        assertNull(f.tokenStorage.load())
     }
 }

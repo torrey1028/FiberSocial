@@ -186,11 +186,14 @@ class FeedViewModel(
 
     private suspend fun loadGroupLastViewed(generation: Int): Map<Long, Long> {
         groupLastViewed?.let { return it }
+        // Read before the suspending load: an account that becomes known during the read
+        // does not make this (possibly empty) result the account's map.
+        val knownBeforeRead = accountKnown
         val loaded = groupLastViewedStore.load() ?: emptyMap()
         // A stale caller must not seed the new account's cache with the old account's map. Nor
         // may a read before the account is known: the store reads nothing then, and an empty
         // map in the cache would replace the account's real map on the next write.
-        if (generation == sessionGeneration && accountKnown) groupLastViewed = loaded
+        if (generation == sessionGeneration && knownBeforeRead) groupLastViewed = loaded
         return loaded
     }
 
@@ -458,6 +461,8 @@ class FeedViewModel(
     private suspend fun announceUser(user: RavelryUser, generation: Int) {
         if (generation != sessionGeneration) return
         onUserKnown(user)
+        // A sign-out during the account select started a new session. Do not mark that one known.
+        if (generation != sessionGeneration) return
         // The caches were filled (or left empty) before the account was selected.
         if (!accountKnown) groupLastViewed = null
         accountKnown = true

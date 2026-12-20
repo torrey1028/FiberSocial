@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.app.ravelryClientId
 import com.myhobbyislearning.fibersocial.app.ravelryClientSecret
+import com.myhobbyislearning.fibersocial.auth.AccountPin
 import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.debug.AppLog
@@ -69,13 +70,16 @@ object NotificationSync {
      */
     fun runOnceIfDue() {
         scope.launch {
-            if (throttle().isDue()) runOnce() else AppLog.d("NotificationSync skipped — synced recently")
+            if (throttle(null).isDue()) runOnce() else AppLog.d("NotificationSync skipped — synced recently")
         }
     }
 
-    private fun throttle() =
+    // With a [pin] (a running cycle), the throttle belongs to the account of the cycle.
+    private fun throttle(pin: AccountPin?) =
         ForegroundSyncThrottle(
-            AccountSettings(::NsUserDefaultsKeyValueStore).keyed(NOTIFICATION_STATE_STORE_NAME),
+            AccountSettings(::NsUserDefaultsKeyValueStore).let {
+                if (pin == null) it.keyed(NOTIFICATION_STATE_STORE_NAME) else it.keyed(NOTIFICATION_STATE_STORE_NAME, pin)
+            },
         )
 
     /** Stops the sync in flight and withdraws the background-refresh request. */
@@ -88,12 +92,13 @@ object NotificationSync {
     /** One sync cycle; returns false on failure. Skips (successfully) when logged out. */
     private suspend fun syncNow(): Boolean {
         AppLog.d("NotificationSync starting")
+        var cyclePin: AccountPin? = null
         val outcome = runNotificationSync(
             tokenStorage = KeyValueTokenStorage(KeychainKeyValueStore(AUTH_STORE_NAME)),
             clientId = ravelryClientId(),
             clientSecret = ravelryClientSecret(),
             storage = {
-                NotificationSyncStorage(::NsUserDefaultsKeyValueStore)
+                NotificationSyncStorage(::NsUserDefaultsKeyValueStore).also { cyclePin = it.pin }
             },
             messagesEnabled = FeatureFlags.messagesEnabled,
             now = Clock.System.now(),
@@ -101,7 +106,7 @@ object NotificationSync {
         ) { plan ->
             apply(plan)
             // Only a complete sync starts the throttle window; failed legs and cancels do not.
-            throttle().recordIfComplete(plan)
+            throttle(cyclePin).recordIfComplete(plan)
         }
         return when (outcome) {
             NotificationSyncOutcome.NotLoggedIn -> {

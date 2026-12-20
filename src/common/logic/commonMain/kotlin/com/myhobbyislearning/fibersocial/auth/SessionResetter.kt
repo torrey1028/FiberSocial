@@ -4,6 +4,11 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.notifications.NotificationStateStore
 import com.myhobbyislearning.fibersocial.notifications.ScheduledReminder
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+
+/** The longest a session reset waits for Ravelry to name the signed-in account. An orchestrator default. */
+internal const val IDENTIFY_ACCOUNT_TIMEOUT_MS = 5_000L
 
 /** The parts of a session reset that only the operating system can do. */
 interface SessionPlatform {
@@ -92,8 +97,11 @@ class SessionResetter(
         }
         // With no active account, ask Ravelry who is signed in, so that the account's own state
         // is readable below. When that fails, the old plain state still lists the reminders.
+        // A short limit: offline, the sign-out must not wait for the HTTP timeouts.
         try {
-            identifyAccount()
+            withTimeout(IDENTIFY_ACCOUNT_TIMEOUT_MS) { identifyAccount() }
+        } catch (e: TimeoutCancellationException) {
+            AppLog.error("session reset could not identify the account in time", e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
