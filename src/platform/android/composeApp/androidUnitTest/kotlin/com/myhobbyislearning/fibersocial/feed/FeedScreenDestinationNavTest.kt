@@ -1043,7 +1043,7 @@ class FeedScreenDestinationNavTest {
 
     private fun assertFeedGroupUnchanged() {
         compose.runOnIdle {
-            assertEquals(10L, (model.feed.state.value as FeedState.Loaded).selectedGroup?.id)
+            assertEquals(GroupId(10L), (model.feed.state.value as FeedState.Loaded).selectedGroup?.id)
         }
     }
 

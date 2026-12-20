@@ -332,8 +332,8 @@ class GroupDrawerTest {
 
     @Test
     fun `move down action reorders the rows and persists like a drag`() {
-        val committed = mutableListOf<List<GroupId>>()
-        setReorderableDrawer { committed += it.map { g -> g.id } }
+        val committed = mutableListOf<List<Long>>()
+        setReorderableDrawer { committed += it.map { g -> g.id.value } }
         compose.onNodeWithText("Edit").performClick()
         compose.runOnIdle { compose.onNodeWithText("KAL Hub").customAction("Move down").action() }
         compose.waitForIdle()

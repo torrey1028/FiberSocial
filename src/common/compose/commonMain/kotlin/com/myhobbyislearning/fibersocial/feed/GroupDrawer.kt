@@ -278,7 +278,7 @@ internal fun GroupDrawer(
     fun dragBy(id: GroupId, deltaY: Float) {
         dragOffset += deltaY
         val visible = listState.layoutInfo.visibleItemsInfo
-        val current = visible.firstOrNull { it.key == id } ?: return
+        val current = visible.firstOrNull { it.key == id.value } ?: return
         val from = localGroups.indexOfFirst { it.id == id }
         // Drag events can outpace layout: right after a swap the offsets in layoutInfo
         // still describe the pre-swap order, and acting on them re-applies the same
@@ -289,10 +289,10 @@ internal fun GroupDrawer(
         val top = current.offset + dragOffset
         val bottom = top + current.size
         val target = visible.firstOrNull { info ->
-            info.key != id &&
-                localGroups.any { it.id == info.key } &&
+            info.key != id.value &&
+                localGroups.any { it.id.value == info.key } &&
                 (info.offset + info.size / 2f) in top..bottom &&
-                info.index == localGroups.indexOfFirst { it.id == info.key }
+                info.index == localGroups.indexOfFirst { it.id.value == info.key }
         } ?: return
         val to = target.index
         if (from != to) {
@@ -440,7 +440,7 @@ internal fun GroupDrawer(
                     state = listState,
                     modifier = Modifier.fillMaxSize().testTag("GroupList"),
                 ) {
-                    items(localGroups, key = { it.id }) { group ->
+                    items(localGroups, key = { it.id.value }) { group ->
                         val eventCount = eventCounts[group.id] ?: 0
                         val dragging = draggingId == group.id
                         NavigationDrawerItem(
