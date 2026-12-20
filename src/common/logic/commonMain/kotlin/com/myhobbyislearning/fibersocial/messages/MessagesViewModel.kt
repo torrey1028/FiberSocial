@@ -236,8 +236,12 @@ class MessagesViewModel(
     /** Ids whose mark-read POST is in flight, so two overlapping passes send one POST. */
     private val markingIds = mutableSetOf<Long>()
 
-    /** True while a body backfill runs, so a refresh does not start a second one. */
-    private var backfilling = false
+    /**
+     * Ids whose body GET is in flight, so a refresh or a second conversation fetches only
+     * the bodies no running backfill already covers. Like [markingIds], it is per message
+     * and not global: one conversation's slow backfill must not block the next one's.
+     */
+    private val fetchingBodyIds = mutableSetOf<Long>()
 
     /**
      * Loads the first page of every listed folder, replacing whatever was there.
@@ -329,8 +333,10 @@ class MessagesViewModel(
      *    25 per folder, so a long conversation's oldest messages can be on a later page, or
      *    slide off page 1 when a new message arrives. Without them the conversation would
      *    re-root, lose its history or vanish. A reply sent while the refresh ran is kept the
-     *    same way. Unlisted messages stay until the session ends: a deleted message is not
-     *    told apart from one that moved to a later page.
+     *    same way. Unlisted messages stay only while the conversation is open: the next
+     *    refresh made outside it drops them. A message deleted on the server therefore stays
+     *    in an open conversation until then, because it is not told apart from one that
+     *    moved to a later page.
      */
     private fun mergeIntoFreshPage(
         old: List<Message>,
@@ -634,19 +640,21 @@ class MessagesViewModel(
      * open just cleared.
      */
     private suspend fun backfillBodies(rootId: Long, expiry: SessionExpirySignal.Token) {
-        // One backfill at a time: a refresh that lands while one runs would otherwise fetch
-        // every missing body again and leave two writers on `loadingBodies`.
-        if (backfilling) return
         val open = _openThread.value?.takeIf { it.thread.rootId == rootId } ?: return
         val missing = open.thread.messages.filter { it.contentHtml.isNullOrBlank() }
         if (missing.isEmpty()) {
             updateOpen(rootId) { it.copy(loadingBodies = false) }
             return
         }
-        backfilling = true
+        // Ids another backfill already fetches are left to it: it ends the spinner of
+        // whichever conversation is open when it finishes.
+        val toFetch = missing.filter { it.id !in fetchingBodyIds }
+        if (toFetch.isEmpty()) return
+        val fetchIds = toFetch.mapTo(HashSet()) { it.id }
+        fetchingBodyIds += fetchIds
         try {
             val fetched = coroutineScope {
-                missing.map { async { apiClient.getMessage(it.id) } }.awaitAll()
+                toFetch.map { async { apiClient.getMessage(it.id) } }.awaitAll()
             }.associateBy { it.id }
             accumulated = accumulated.map { existing ->
                 val full = fetched[existing.id] ?: return@map existing
@@ -656,23 +664,31 @@ class MessagesViewModel(
                 )
             }
             republish()
-            updateOpen(rootId) { it.copy(loadingBodies = false, bodyError = null) }
+            // The open conversation may have been re-rooted by a refresh meanwhile, so it
+            // is found by its ids and not by the root this backfill started with. It keeps
+            // loading while bodies fetched by another backfill are still missing.
+            updateOpenHolding(fetchIds) { current ->
+                current.copy(
+                    loadingBodies = current.thread.messages.any { it.contentHtml.isNullOrBlank() },
+                    bodyError = null,
+                )
+            }
             AppLog.d("backfilled ${fetched.size} message body/bodies in thread $rootId")
         } catch (e: SessionExpiredException) {
             AppLog.d("MessagesViewModel body backfill session expired")
             sessionExpirySignal.signal(expiry)
-            updateOpen(rootId) { it.copy(loadingBodies = false) }
+            updateOpenHolding(fetchIds) { it.copy(loadingBodies = false) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // The thread stays open with whatever bodies it had: a failed backfill is a
             // partially-blank conversation, never a dead screen.
             AppLog.error("MessagesViewModel body backfill failed", e)
-            updateOpen(rootId) {
+            updateOpenHolding(fetchIds) {
                 it.copy(loadingBodies = false, bodyError = e.message ?: "Couldn't load messages")
             }
         } finally {
-            backfilling = false
+            fetchingBodyIds -= fetchIds
         }
     }
 
@@ -692,6 +708,13 @@ class MessagesViewModel(
             val refreshed = regrouped.firstOrNull { it.rootId == open.thread.rootId } ?: return
             _openThread.value = open.copy(thread = refreshed)
         }
+    }
+
+    /** Applies [transform] to the open thread, but only while it holds a message in [ids]. */
+    private fun updateOpenHolding(ids: Set<Long>, transform: (OpenThreadState) -> OpenThreadState) {
+        val open = _openThread.value ?: return
+        if (open.thread.messages.none { it.id in ids }) return
+        _openThread.value = transform(open)
     }
 
     /** Applies [transform] to the open thread, but only while [rootId] is still the open one. */

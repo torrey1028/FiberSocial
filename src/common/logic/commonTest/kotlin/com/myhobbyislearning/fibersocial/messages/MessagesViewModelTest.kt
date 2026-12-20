@@ -689,6 +689,86 @@ class MessagesViewModelTest {
             assertEquals("<p>Full body</p>", vm.openThread.value?.thread?.messages?.single()?.contentHtml)
         }
 
+    /** Round 2: a backfill for one conversation must not block the backfill of the next one. */
+    @Test
+    fun `a backfill for a closed conversation does not block the next conversation`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val started = CompletableDeferred<Unit>()
+            val client = suspendableRoutingApiClient { url ->
+                val id = messageIdIn(url)
+                when {
+                    id == 1L -> {
+                        started.complete(Unit)
+                        gate.await()
+                        """{"message": ${messageJson(id = 1, contentHtml = "<p>Body A</p>")}}"""
+                    }
+                    id != null -> """{"message": ${messageJson(id = id, contentHtml = "<p>Body B</p>")}}"""
+                    else -> listJson(
+                        listOf(
+                            messageJson(id = 1, subject = "A", contentHtml = null),
+                            messageJson(id = 10, subject = "B", contentHtml = null),
+                        ),
+                    )
+                }
+            }
+            val vm = MessagesViewModel(client, this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+            vm.openThread(rootId = 1)
+            started.await()
+            vm.closeThread()
+            vm.openThread(rootId = 10)
+
+            val opened = vm.openThread.first { it?.thread?.rootId == 10L && !it.loadingBodies }
+            assertEquals("<p>Body B</p>", opened?.thread?.messages?.single()?.contentHtml)
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+        }
+
+    /** Round 2: a refresh that re-roots the open conversation while a backfill runs still ends the spinner. */
+    @Test
+    fun `a refresh that re-roots the open conversation during a backfill still loads its bodies`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            var rootListed = false
+            val client = suspendableRoutingApiClient { url ->
+                val id = messageIdIn(url)
+                when {
+                    id == 1L -> """{"message": ${messageJson(id = 1, contentHtml = "<p>Body 1</p>")}}"""
+                    id != null -> {
+                        gate.await()
+                        """{"message": ${messageJson(id = id, parentId = id - 1, contentHtml = "<p>Body $id</p>")}}"""
+                    }
+                    else -> listJson(
+                        listOfNotNull(
+                            if (rootListed) messageJson(id = 1, contentHtml = null) else null,
+                            messageJson(id = 2, parentId = 1, contentHtml = null),
+                            messageJson(id = 3, parentId = 2, contentHtml = null),
+                        ),
+                    )
+                }
+            }
+            val vm = MessagesViewModel(client, this)
+            vm.load("yarnie")
+            awaitChildren(coroutineContext[Job]!!)
+            vm.openThread(rootId = 2)
+            assertEquals(true, vm.openThread.value?.loadingBodies)
+
+            rootListed = true
+            vm.refresh()
+            vm.state.first { it is MessagesState.Loaded && !it.refreshing }
+            assertEquals(1L, vm.openThread.value?.thread?.rootId)
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(false, vm.openThread.value?.loadingBodies)
+            assertEquals(
+                listOf("<p>Body 1</p>", "<p>Body 2</p>", "<p>Body 3</p>"),
+                vm.openThread.value?.thread?.messages?.map { it.contentHtml },
+            )
+        }
+
     /** Round 1, item 6: a refresh that brings every body clears the notice that bodies failed. */
     @Test
     fun `a refresh that brings all bodies clears the body error`() =
