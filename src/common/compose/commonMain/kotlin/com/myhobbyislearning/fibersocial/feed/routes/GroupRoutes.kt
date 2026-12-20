@@ -9,16 +9,19 @@ import com.myhobbyislearning.fibersocial.feed.GroupPreviewScreen
 import com.myhobbyislearning.fibersocial.feed.GroupPreviewState
 import com.myhobbyislearning.fibersocial.feed.GroupSearchScreen
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.Group
 
 /**
- * The preview of a not-yet-joined group (issue #232). [state] is the non-Hidden state
- * FeedScreen already read to decide to show this. A topic opened from here layers over it,
+ * The preview of a group (issues #232 and #538): one the user has not joined, or one they
+ * are in per [isMember]. [state] is the non-Hidden state FeedScreen already read to decide
+ * to show this. A topic opened from here layers over it,
  * exactly as one opened from the feed does.
  */
 @Composable
 internal fun GroupPreviewRoute(
     viewModel: FeedScreenModel,
     state: GroupPreviewState,
+    isMember: (Group) -> Boolean,
     onOpenTopic: (FeedItem) -> Unit,
 ) {
     val groupSearch = viewModel.groupSearch
@@ -33,7 +36,8 @@ internal fun GroupPreviewRoute(
         onBack = { viewModel.groupPreview.close() },
         onTopicClick = onOpenTopic,
         isJoining = previewGroup != null && joiningPermalink == previewGroup.permalink,
-        isJoined = previewGroup != null && previewGroup.permalink in joinedPermalinks,
+        isJoined = previewGroup != null &&
+            (previewGroup.permalink in joinedPermalinks || isMember(previewGroup)),
         joinError = joinError,
         onJoin = { group -> groupSearch.join(group) },
         onDismissJoinError = groupSearch::dismissJoinError,

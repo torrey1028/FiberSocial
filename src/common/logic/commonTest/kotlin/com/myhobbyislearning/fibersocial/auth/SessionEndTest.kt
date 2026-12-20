@@ -56,7 +56,7 @@ class SessionEndTest {
     }
 
     @Test
-    fun `the session expiry and the explicit logout run the same reset and then update the UI`() =
+    fun `the session expiry and the explicit logout run the same sign out and then update the UI`() =
         runTest(UnconfinedTestDispatcher()) {
             val expiry = Fixture()
             val explicit = Fixture()
@@ -76,33 +76,53 @@ class SessionEndTest {
         }
 
     @Test
-    fun `the forced sign out clears the login and keeps the user settings`() =
+    fun `sign out keeps the settings and sign out and erase deletes them`() =
         runTest(UnconfinedTestDispatcher()) {
-            val full = Fixture(withStore = true)
-            val light = Fixture(withStore = true)
-            var lightDone = false
+            val keep = Fixture(withStore = true)
+            val erase = Fixture(withStore = true)
+            var keepDone = false
+            var eraseDone = false
 
-            assertEquals(true, SessionEnd(light.resetter, this).endKeepingSettings { lightDone = true })
-            SessionEnd(full.resetter, this).onExplicitLogout {}
+            assertEquals(true, SessionEnd(keep.resetter, this).end { keepDone = true })
+            assertEquals(true, SessionEnd(erase.resetter, this).onEraseLogout { eraseDone = true })
 
-            assertEquals(true, lightDone)
-            assertNull(light.tokenStorage.load())
-            assertEquals(listOf("cancelBackgroundSync", "apiCache", "clearWebSession"), light.calls)
-            // A normal log out still does the full reset, group order and the rest.
-            assertEquals(true, "accountStore" in full.calls)
-            assertEquals(false, "accountStore" in light.calls)
-            assertEquals(false, "viewModel" in light.calls)
+            assertEquals(true, keepDone)
+            assertEquals(true, eraseDone)
+            assertNull(keep.tokenStorage.load())
+            assertNull(erase.tokenStorage.load())
+            assertEquals(
+                listOf("cancelBackgroundSync", "viewModel", "cancelReminders", "clearDeliveredNotifications", "apiCache", "clearWebSession"),
+                keep.calls,
+            )
+            assertEquals(false, "accountStore" in keep.calls)
+            assertEquals(true, "accountStore" in erase.calls)
         }
 
     @Test
-    fun `after the forced sign out another account does not see the blocked users and the same account gets them back`() =
+    fun `the forced sign out of issue 392 is the same sign out as the button`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val forced = Fixture(withStore = true)
+            val button = Fixture(withStore = true)
+            val expired = Fixture(withStore = true)
+
+            SessionEnd(forced.resetter, this).end {}
+            SessionEnd(button.resetter, this).onExplicitLogout {}
+            SessionEnd(expired.resetter, this).onSessionExpired(showLogin = {}, logout = {})
+
+            assertEquals(button.calls, forced.calls)
+            assertEquals(button.calls, expired.calls)
+            assertEquals(false, "accountStore" in forced.calls)
+        }
+
+    @Test
+    fun `after sign out another account does not see the blocked users and the same account gets them back`() =
         runTest(UnconfinedTestDispatcher()) {
             val blocked = KeyValueBlockedUsersStore(FakeKeyValueStore())
             blocked.selectAccount("alice")
             blocked.block("spammer")
             val f = Fixture(scopedStores = listOf(blocked))
 
-            assertEquals(true, SessionEnd(f.resetter, this).endKeepingSettings {})
+            assertEquals(true, SessionEnd(f.resetter, this).end {})
 
             assertEquals(emptySet(), blocked.blockedUsernames.value)
             blocked.selectAccount("bob")
@@ -120,7 +140,7 @@ class SessionEndTest {
             val resetter = SessionResetter(
                 authRepository = AuthRepository(mockOAuthClient(TOKEN_JSON), FakeTokenStorage()),
                 viewModels = listOf(object : SessionScoped {
-                    override fun resetSession() { started = end.endKeepingSettings { afterLight++ } }
+                    override fun resetSession() { started = end.end { afterLight++ } }
                 }),
                 accountStores = emptyList(),
                 notificationState = KeyValueNotificationStateStore(FakeKeyValueStore()),
@@ -138,7 +158,7 @@ class SessionEndTest {
 
             assertEquals(false, started)
             assertEquals(0, afterLight)
-            assertEquals(true, end.endKeepingSettings { afterLight++ })
+            assertEquals(true, end.end { afterLight++ })
             assertEquals(1, afterLight)
         }
 
@@ -162,7 +182,7 @@ class SessionEndTest {
             authRepository = AuthRepository(mockOAuthClient(TOKEN_JSON), FakeTokenStorage()),
             // A request that fails because of the reset asks for the end of the session again.
             viewModels = listOf(object : SessionScoped {
-                override fun resetSession() = end.end { second++ }
+                override fun resetSession() { end.end { second++ } }
             }),
             accountStores = emptyList(),
             notificationState = KeyValueNotificationStateStore(FakeKeyValueStore()),

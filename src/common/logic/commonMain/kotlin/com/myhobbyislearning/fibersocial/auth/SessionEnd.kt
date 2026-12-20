@@ -5,8 +5,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * The two ways a session ends: the user logs out, or the session expires. Both run the same
- * [SessionResetter.resetSession], so neither one can leave data of the account behind.
+ * The ways a session ends: the user signs out, the user signs out and erases the settings of
+ * the account, the session expires, or the app forces one sign-out (issue #392). Each runs
+ * the same [SessionResetter] steps. Only "sign out and erase" deletes settings.
  *
  * The reset runs in [scope] (the scope of the app model, not of a screen), because the screen
  * leaves the composition as soon as the auth state changes.
@@ -18,24 +19,19 @@ class SessionEnd(
     private var running = false
 
     /**
-     * Resets the session, then calls [afterReset]. [afterReset] also runs when a step
-     * failed: the user must be able to log out. It changes the UI state.
+     * Signs out ([SessionResetter.signOut]: the settings stay), then calls [afterReset].
+     * [afterReset] also runs when a step failed: the user must be able to log out. It changes
+     * the UI state. Returns false when a reset is already running: nothing was started and
+     * [afterReset] will NOT run, so a caller that waits on it must leave its waiting screen
+     * itself. The reset that is running may then end with its own [afterReset].
      *
      * A call while a reset is running is ignored: a request that fails because of the reset
      * itself must not start a second one. Call it on the main thread.
      */
-    fun end(afterReset: () -> Unit) {
-        launchReset(afterReset) { resetter.resetSession() }
-    }
+    fun end(afterReset: () -> Unit): Boolean = launchReset(afterReset) { resetter.signOut() }
 
-    /**
-     * The one-time forced sign-out (issue #392): [SessionResetter.signOutKeepingSettings],
-     * then [afterReset]. Returns false when a reset is already running: nothing was started
-     * and [afterReset] will NOT run, so the caller must leave its waiting screen itself. The reset that is running may
-     * then end with its own [afterReset], which can replace what the caller showed.
-     */
-    fun endKeepingSettings(afterReset: () -> Unit): Boolean =
-        launchReset(afterReset) { resetter.signOutKeepingSettings() }
+    /** Like [end], but also deletes the stored settings of the account ([SessionResetter.signOutAndErase]). */
+    fun endAndErase(afterReset: () -> Unit): Boolean = launchReset(afterReset) { resetter.signOutAndErase() }
 
     private fun launchReset(afterReset: () -> Unit, reset: suspend () -> Unit): Boolean {
         if (running) return false
@@ -53,8 +49,11 @@ class SessionEnd(
         return true
     }
 
-    /** The user chose to log out. [logout] changes the auth state. */
+    /** The user chose to sign out. [logout] changes the auth state. */
     fun onExplicitLogout(logout: () -> Unit) = end(logout)
+
+    /** The user chose to sign out and erase the settings of the account. [logout] changes the auth state. */
+    fun onEraseLogout(logout: () -> Unit) = endAndErase(logout)
 
     /** The session expired. [showLogin] opens the login screen. [logout] changes the auth state. */
     fun onSessionExpired(showLogin: () -> Unit, logout: () -> Unit) = end {

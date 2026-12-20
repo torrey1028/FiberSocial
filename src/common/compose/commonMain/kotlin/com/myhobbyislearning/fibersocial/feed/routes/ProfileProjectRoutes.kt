@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
+import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
@@ -60,6 +61,7 @@ internal fun ProfileRoute(
     blockedUsersStore: BlockedUsersStore?,
     moderation: ModerationViewModel,
     onSendMessage: (UserSearchResult) -> Unit,
+    onOpenGroup: (Group) -> Unit,
 ) {
     val blockedUsernames by collectBlockedUsernames(blockedUsersStore)
     val profileUriHandler = rememberLinkOpener()
@@ -69,10 +71,7 @@ internal fun ProfileRoute(
         onBack = { viewModel.userProfile.dismiss() },
         onRetry = { viewModel.userProfile.retry() },
         onOpenProject = { project -> viewModel.projectPage.open(project) },
-        onGroupClick = { group ->
-            viewModel.userProfile.dismiss()
-            viewModel.feed.selectGroup(group)
-        },
+        onGroupClick = onOpenGroup,
         // Block a user (issue #410) from their own profile page. Stays open after
         // blocking — blocking is complete in itself, and the header's action flips to
         // "Unblock" immediately from the same reactive blockedUsernames read.

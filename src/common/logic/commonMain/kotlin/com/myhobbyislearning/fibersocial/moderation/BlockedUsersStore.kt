@@ -143,6 +143,13 @@ class KeyValueBlockedUsersStore(private val store: KeyValueStore) : BlockedUsers
         }
     }
 
+    override suspend fun eraseActiveAccount() {
+        mutex.withLock {
+            activeAccountEntry.load()?.let { accountEntry(it).clear() }
+            _blockedUsernames.value = emptySet()
+        }
+    }
+
     // Ravelry usernames are case-preserving but not case-distinct (see isBlocked's doc):
     // the casing a post's author renders with can differ from the casing a later profile
     // fetch echoes back for the same account. Set's default equals()/hashCode() is

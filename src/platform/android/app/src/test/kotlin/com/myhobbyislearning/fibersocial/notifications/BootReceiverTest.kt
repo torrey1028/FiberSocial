@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
+import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_STATE_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.plainKeyValueStore
 import kotlinx.coroutines.test.runTest
@@ -32,7 +33,10 @@ class BootReceiverTest {
     }
 
     private suspend fun seedState(vararg reminders: ScheduledReminder) {
-        KeyValueNotificationStateStore(plainKeyValueStore(app, NOTIFICATION_STATE_PREFS_NAME))
+        // The state belongs to the signed-in account.
+        val accounts = AccountSettings { name -> plainKeyValueStore(app, name) }
+        accounts.select("1")
+        KeyValueNotificationStateStore(accounts.keyed(NOTIFICATION_STATE_PREFS_NAME))
             .save(NotificationState(scheduledReminders = reminders.toList()))
     }
 

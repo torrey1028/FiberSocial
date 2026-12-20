@@ -186,9 +186,14 @@ class FeedViewModel(
 
     private suspend fun loadGroupLastViewed(generation: Int): Map<Long, Long> {
         groupLastViewed?.let { return it }
+        // Read before the suspending load: an account that becomes known during the read
+        // does not make this (possibly empty) result the account's map.
+        val knownBeforeRead = accountKnown
         val loaded = groupLastViewedStore.load() ?: emptyMap()
-        // A stale caller must not seed the new account's cache with the old account's map.
-        if (generation == sessionGeneration) groupLastViewed = loaded
+        // A stale caller must not seed the new account's cache with the old account's map. Nor
+        // may a read before the account is known: the store reads nothing then, and an empty
+        // map in the cache would replace the account's real map on the next write.
+        if (generation == sessionGeneration && knownBeforeRead) groupLastViewed = loaded
         return loaded
     }
 
@@ -262,7 +267,9 @@ class FeedViewModel(
      * The latch is set before the read so even a failed first load consumes the restore.
      */
     private suspend fun consumeRestoredDestination(generation: Int): LastDestination? {
-        if (lastDestinationRestored || generation != sessionGeneration) return null
+        // Before the account is known the store reads nothing: keep the restore for the load
+        // that knows the account.
+        if (lastDestinationRestored || generation != sessionGeneration || !accountKnown) return null
         lastDestinationRestored = true
         return lastDestinationStore?.load()
     }
@@ -428,6 +435,8 @@ class FeedViewModel(
         // Per-account in-memory caches: the next account must reload its own last-viewed
         // map and may restore its own last destination.
         groupLastViewed = null
+        prefetchedUser = null
+        accountKnown = false
         forumsViewedDuringRefresh = emptySet()
         lastDestinationRestored = false
     }
@@ -443,6 +452,32 @@ class FeedViewModel(
         sessionExpirySignal.drain()
     }
 
+    // The user that [prefetchUser] fetched, for the next [fetchFeed] to use once.
+    private var prefetchedUser: RavelryUser? = null
+
+    // True once [onUserKnown] ran for the current session: the account stores are selected.
+    private var accountKnown = false
+
+    private suspend fun announceUser(user: RavelryUser, generation: Int) {
+        if (generation != sessionGeneration) return
+        onUserKnown(user)
+        // A sign-out during the account select started a new session. Do not mark that one known.
+        if (generation != sessionGeneration) return
+        // The caches were filled (or left empty) before the account was selected.
+        if (!accountKnown) groupLastViewed = null
+        accountKnown = true
+    }
+
+    private suspend fun prefetchUser(generation: Int) {
+        prefetchedUser = try {
+            repository.getCurrentUser().also { announceUser(it, generation) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     fun load() {
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
@@ -453,6 +488,11 @@ class FeedViewModel(
             // Restoring here — as part of the initial fetch — is what keeps notification
             // deep links safe (issue #381): FeedScreen's deep-link effect only routes once
             // the feed is loaded, so it always runs after this and the tap still wins.
+            // The settings belong to the account, and the account is known only from the user:
+            // fetch the user first, so the stores read this account's last destination.
+            // A failure here is not handled: fetchFeed asks again and reports it.
+            prefetchUser(generation)
+            if (generation != sessionGeneration) return@launch
             val restored = consumeRestoredDestination(generation)
             if (generation != sessionGeneration) return@launch
             AppLog.d("FeedViewModel.load() restored destination: $restored")
@@ -983,12 +1023,14 @@ class FeedViewModel(
         // Taken when fetchFeed starts, so a reset that runs later makes it stale.
         expiryToken: SessionExpirySignal.Token,
     ): FeedState = try {
-        val user = repository.getCurrentUser()
+        // A prefetched user was already announced to [onUserKnown] by [prefetchUser].
+        val prefetched = prefetchedUser?.also { prefetchedUser = null }
+        val user = prefetched ?: repository.getCurrentUser()
         AppLog.d("fetched user=${user.username}")
         // Before any state with this user is published: the blocked-users list of this account
         // must be in memory when the feed first renders, or the feed shows once unfiltered.
         // Skipped when the account was reset meanwhile, so the old account cannot be selected.
-        if (generation == sessionGeneration) onUserKnown(user)
+        if (prefetched == null) announceUser(user, generation)
         val fetched = repository.getUserGroups(user.username)
         AppLog.d("fetched ${fetched.size} groups: ${fetched.map { it.name }}")
         val storedOrder = groupOrderStore.load()

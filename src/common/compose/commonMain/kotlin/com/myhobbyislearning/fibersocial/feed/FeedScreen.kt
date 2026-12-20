@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -71,6 +72,10 @@ import kotlinx.coroutines.flow.first
 fun FeedScreen(
     viewModel: FeedScreenModel,
     onLogout: () -> Unit,
+    // Settings' "Sign out and erase settings": signs out and deletes this account's settings.
+    onSignOutAndErase: () -> Unit = {},
+    // False while no account is selected: the erase would delete nothing.
+    signOutAndEraseEnabled: Boolean = true,
     // Where a tapped notification wants to land (issue #351). Consume-once: the host
     // nulls its flow when onDeepLinkConsumed fires, so a recomposition can't replay it.
     deepLink: DeepLink? = null,
@@ -554,6 +559,26 @@ fun FeedScreen(
     // reads, so what recomposes follows what is on screen. Do not reorder these without
     // working out which flag must win over which (see clearNavigationForDeepLink).
 
+    // State of the group screen opened from a profile (issue #538). It is declared here,
+    // above the project-page early return: a slot that composition skips through an early
+    // return is forgotten, so a project page opened from a topic in the group would reset it.
+    val userProfileState by viewModel.userProfile.state.collectAsState()
+    val groupPreviewState by viewModel.groupPreview.state.collectAsState()
+    val previewOpen = groupPreviewState !is GroupPreviewState.Hidden
+    // The group screen shows over the profile it was opened from, over every screen below
+    // it. It is a view-model overlay, so these two values say which profile open it belongs
+    // to and which topics were opened from it (those sit above the stack depth at the tap).
+    // Every profile open bumps [UserProfileViewModel.openCount], so another profile, or the
+    // same profile opened again from a topic in the group, is a different open: that
+    // profile shows. The count is read as state, so no timing of Loading is needed.
+    val profileOpenCount by viewModel.userProfile.openCount.collectAsState()
+    var groupOverProfileOpen by rememberSaveable { mutableIntStateOf(NO_PROFILE_OPEN) }
+    var groupOverProfileDepth by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(previewOpen) { if (!previewOpen) groupOverProfileOpen = NO_PROFILE_OPEN }
+    val groupOverProfileActive = previewOpen &&
+        userProfileState !is UserProfileState.Hidden &&
+        groupOverProfileOpen == profileOpenCount
+
     // Rendered before every other screen: a project link can be tapped from a topic,
     // an event description, or the feedback preview, and the page must show over
     // whichever of them is open — backing out returns there untouched.
@@ -570,9 +595,30 @@ fun FeedScreen(
     // The message composer opened from the profile ("Send message") is the one screen that
     // shows over it: the profile stays open underneath, so Back from the composer (or a
     // sent message) returns to the profile (issue #393).
-    val userProfileState by viewModel.userProfile.state.collectAsState()
     // ReplyMessage is defensive: no UI opens a profile from the reply composer today.
     val composerOverProfile = stack.top.let { it is Screen.NewMessage || it is Screen.ReplyMessage }
+    if (groupOverProfileActive) {
+        val groupTopic = stack.top as? Screen.Topic
+        if (groupTopic != null && stack.entries.size > groupOverProfileDepth) {
+            TopicRoute(
+                viewModel = viewModel,
+                topic = groupTopic.item,
+                groups = groups,
+                currentUsername = user?.username,
+                blockedUsersStore = blockedUsersStore,
+                moderation = moderationViewModel,
+                onClose = { stack.remove(groupTopic) },
+            )
+        } else {
+            GroupPreviewRoute(
+                viewModel,
+                groupPreviewState,
+                isMember = { group -> groups.any { it.id == group.id } },
+                onOpenTopic = { openTopic(it) },
+            )
+        }
+        return
+    }
     if (userProfileState !is UserProfileState.Hidden && !composerOverProfile) {
         ProfileRoute(
             viewModel = viewModel,
@@ -583,6 +629,13 @@ fun FeedScreen(
             onSendMessage = { recipient ->
                 stack.push(Screen.NewMessage(recipient))
             },
+            // Opens the group on its own screen over the profile. The feed keeps its group
+            // and the saved last destination is not written (issue #538).
+            onOpenGroup = { group ->
+                groupOverProfileDepth = stack.entries.size
+                groupOverProfileOpen = profileOpenCount
+                viewModel.groupPreview.open(group)
+            },
         )
         return
     }
@@ -591,8 +644,6 @@ fun FeedScreen(
     // view-model overlays that sit between its screens (see Screen.layer). Backing out of
     // the one on top returns to whichever is still open underneath.
     val threadState = openMessageThread
-    val groupPreviewState by viewModel.groupPreview.state.collectAsState()
-    val previewOpen = groupPreviewState !is GroupPreviewState.Hidden
     val topScreen = stack.top
     val stackLayer = topScreen?.layer ?: -1
     val threadLayer = if (threadState != null) Screen.LAYER_THREAD else -1
@@ -630,6 +681,8 @@ fun FeedScreen(
                     onPollCadenceChanged = onPollCadenceChanged,
                     onRunEventSync = onRunEventSync,
                     onLogout = onLogout,
+                    onSignOutAndErase = onSignOutAndErase,
+                    signOutAndEraseEnabled = signOutAndEraseEnabled,
                     onBack = { stack.remove(Screen.Settings) },
                     onOpenDebugPanel = if (debugPanelEnabled) {
                         { showDebugPanel = true }
@@ -700,7 +753,12 @@ fun FeedScreen(
     // over it, exactly as one opened from the feed does; it is opened from a search result,
     // so it sits over the group browser.
     if (previewOpen && previewLayer > stackLayer) {
-        GroupPreviewRoute(viewModel, groupPreviewState, onOpenTopic = { openTopic(it) })
+        GroupPreviewRoute(
+            viewModel,
+            groupPreviewState,
+            isMember = { group -> groups.any { it.id == group.id } },
+            onOpenTopic = { openTopic(it) },
+        )
         return
     }
 
@@ -879,3 +937,7 @@ internal fun backGoesToDefault(
     drawerIdle: Boolean,
 ): Boolean = defaultGroupId != null && drawerIdle &&
     (showingMessages || showingMyPosts || selectedGroupId != defaultGroupId)
+
+// No profile open recorded for the group screen opened from a profile (issue #538).
+private const val NO_PROFILE_OPEN = -1
+

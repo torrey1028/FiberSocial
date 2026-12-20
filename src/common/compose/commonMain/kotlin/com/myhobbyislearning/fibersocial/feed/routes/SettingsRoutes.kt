@@ -159,6 +159,8 @@ internal fun SettingsRoute(
     onPollCadenceChanged: (PollCadence) -> Unit,
     onRunEventSync: () -> Unit,
     onLogout: () -> Unit,
+    onSignOutAndErase: () -> Unit,
+    signOutAndEraseEnabled: Boolean,
     onBack: () -> Unit,
     // Null hides the debug-panel row (release builds).
     onOpenDebugPanel: (() -> Unit)?,
@@ -170,6 +172,8 @@ internal fun SettingsRoute(
         user = user,
         onBack = onBack,
         onSignOut = onLogout,
+        onSignOutAndErase = onSignOutAndErase,
+        signOutAndEraseEnabled = signOutAndEraseEnabled,
         themeMode = themeMode,
         onThemeModeSelected = onThemeModeSelected,
         // effective: a legacy stored hours value migrates to a cadence bucket rather

@@ -115,6 +115,8 @@ fun navTestApiClient(
     messagesFailing: () -> Boolean = { false },
     // Holds every message list request until the test completes it.
     messagesGate: CompletableDeferred<Unit>? = null,
+    // While it returns true, every group join request answers 500.
+    joinFailing: () -> Boolean = { false },
     // The body of the topic posts request. Null answers the plain topic body, with no posts.
     topicPostsBody: String? = null,
 ): RavelryApiClient {
@@ -135,6 +137,9 @@ fun navTestApiClient(
         if (messagesFailing() && path.contains("/messages/list")) {
             return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
         }
+        if (joinFailing() && request.method == HttpMethod.Post && path.endsWith("/join")) {
+            return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
+        }
         val get = request.method == HttpMethod.Get
         val body = when {
             // Keyed on method and path, never on arrival order.
@@ -146,6 +151,12 @@ fun navTestApiClient(
             !get -> "{}"
             path.contains("/current_user") -> """{"user":{"id":42,"username":"yarnie"}}"""
             path == "/people/sam.json" -> """{"user":{"id":9,"username":"sam","first_name":"Sam"}}"""
+            // The page the CSRF token is read from, so a join can post.
+            path.isEmpty() || path == "/" -> """<html><head><meta name="authenticity-token" content="nav-test-token"></head></html>"""
+            path == "/people/pat.json" -> """{"user":{"id":19,"username":"pat","first_name":"Pat"}}"""
+            // A profile whose only group the signed-in user has not joined (issue #538).
+            path == "/people/pat/groups/memberships" ->
+                """<html><body><a href="https://www.ravelry.com/groups/moss-club">Moss Club</a></body></html>"""
             path.contains("memberships") ->
                 """<html><body><a href="https://www.ravelry.com/groups/kal-hub">KAL Hub</a>""" +
                     """<a href="https://www.ravelry.com/groups/${SupportGroup.PERMALINK}">Support</a></body></html>"""
@@ -154,7 +165,9 @@ fun navTestApiClient(
             path == "/groups/kal-hub" ->
                 """<html><body><span class="breadcrumbs__tools"><a href="/groups/kal-hub/edit">Edit</a></span></body></html>"""
             path.contains("/groups/search") ->
-                if (request.url.parameters["query"] == SupportGroup.PERMALINK.replace("-", " ")) {
+                if (request.url.parameters["query"] == "moss club") {
+                    """{"groups":[{"id":12,"name":"Moss Club","permalink":"moss-club","forum_id":44}]}"""
+                } else if (request.url.parameters["query"] == SupportGroup.PERMALINK.replace("-", " ")) {
                     """{"groups":[{"id":11,"name":"Support","permalink":"${SupportGroup.PERMALINK}","forum_id":43}]}"""
                 } else {
                     """{"groups":[{"id":10,"name":"KAL Hub","permalink":"kal-hub","forum_id":42}]}"""
@@ -194,6 +207,15 @@ fun ComposeTestRule.awaitDescription(description: String) = waitUntil(timeoutMil
 
 fun ComposeTestRule.awaitNoDescription(description: String) = waitUntil(timeoutMillis = 10_000) {
     onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isEmpty()
+}
+
+/** Waits for the group screen: its Join button, or "Joined" where the user is a member or has joined. */
+fun ComposeTestRule.awaitGroupScreen() = waitUntil(timeoutMillis = 10_000) {
+    onAllNodes(hasTestTag("PreviewJoin") or hasText("Joined")).fetchSemanticsNodes().isNotEmpty()
+}
+
+fun ComposeTestRule.awaitNoGroupScreen() = waitUntil(timeoutMillis = 10_000) {
+    onAllNodes(hasTestTag("PreviewJoin") or hasText("Joined")).fetchSemanticsNodes().isEmpty()
 }
 
 fun ComposeTestRule.awaitTag(tag: String) = waitUntil(timeoutMillis = 10_000) {

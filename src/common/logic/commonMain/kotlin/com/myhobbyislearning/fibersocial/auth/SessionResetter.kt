@@ -4,6 +4,11 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.notifications.NotificationStateStore
 import com.myhobbyislearning.fibersocial.notifications.ScheduledReminder
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+
+/** The longest a session reset waits for Ravelry to name the signed-in account. An orchestrator default. */
+internal const val IDENTIFY_ACCOUNT_TIMEOUT_MS = 5_000L
 
 /** The parts of a session reset that only the operating system can do. */
 interface SessionPlatform {
@@ -21,22 +26,31 @@ interface SessionPlatform {
 }
 
 /**
- * The one place that ends a session. Both the explicit logout and the session expiry call
- * [resetSession], so neither one can leave data of the previous account behind.
+ * The one place that ends a session. The explicit sign-out, "sign out and erase settings",
+ * the session expiry and the forced re-login of issue #392 all run [run], so they cannot
+ * differ except in what they do with the settings.
  *
  * Every step runs even when an earlier step fails. The first failure is thrown at the end.
  *
  * Each view model drains its own [SessionExpirySignal] in [SessionScoped.resetSession]. The
- * view models are reset before the CSRF cache and the web session are cleared. A request
- * that fails in that short time took its [SessionExpirySignal.Token] before the reset. The
- * signal ignores that token, so the failure cannot start a second reset.
+ * view models are reset before the stores are touched, and before the CSRF cache and the web
+ * session are cleared. A request that fails in that short time took its
+ * [SessionExpirySignal.Token] before the reset. The signal ignores that token, so the failure
+ * cannot start a second reset. A request of the old account that is still running also drops
+ * its store writes (the view models check their session generation).
  *
- * Data that belongs to the account is cleared: the token, the notification baselines, the
- * muted topics, the subscribed groups, the group order, the last-viewed
- * times, the last destination, the CSRF cache and every view model. The blocked users stay on
- * disk, one list for each account, because Ravelry has no copy of them: [AccountScopedStore]
- * only makes the store forget the account. Device settings (theme, notification cadence and
- * switches, terms acceptance) stay.
+ * Both sign-outs stop the sync, cancel the reminders and delete the notifications that are
+ * shown, clear the token, the CSRF cache, the cookies and every view model, and detach the
+ * account from the stores. The settings of the account are the only difference:
+ *  - [signOut] keeps them on disk, for every account of the device ([AccountSettings]). The
+ *    next login of the same account gets them back. A different account starts with its own.
+ *    The reminders are cancelled with the OS, so the list of scheduled reminders is emptied in
+ *    the kept state. The next sync of that account plans them again.
+ *  - [signOutAndErase] also deletes the settings of the account that was signed in: the
+ *    token-independent data of [accountStores] and the blocked users. The settings of the
+ *    other accounts on the device stay.
+ *
+ * Device settings (theme, notification cadence and switches, terms acceptance) stay in both.
  */
 class SessionResetter(
     private val authRepository: AuthRepository,
@@ -46,20 +60,22 @@ class SessionResetter(
     private val notificationState: NotificationStateStore,
     private val platform: SessionPlatform,
     private val clearApiCache: suspend () -> Unit,
-) {
-    suspend fun resetSession() = run(full = true)
-
     /**
-     * The lighter sign-out for the one-time forced re-login (issue #392): stops the sync,
-     * clears the token, the API cache (CSRF) and the web session (cookies). The user settings
-     * stay: group order, subscribed groups, muted topics, last-viewed times, notification
-     * baselines and reminders. The account-scoped stores (blocked users) only forget which
-     * account is logged in ([AccountScopedStore.detachAccount]): a different account that logs
-     * in next does not see them, and the same account gets them back.
+     * Selects the account of the token when no account is active (the forced sign-out of issue
+     * #392 on the first launch after the update, before the feed selected it). The legacy
+     * settings then go to the account that was signed in. A failure is logged and ignored.
      */
-    suspend fun signOutKeepingSettings() = run(full = false)
+    private val identifyAccount: suspend () -> Unit = {},
+    /** The reminders listed in the old, plain notification state, used when no account is active. */
+    private val legacyReminders: suspend () -> List<ScheduledReminder> = { emptyList() },
+) {
+    /** Signs out and keeps the settings of every account. */
+    suspend fun signOut() = run(erase = false)
 
-    private suspend fun run(full: Boolean) {
+    /** Signs out and deletes the stored settings of the account that was signed in (only that one). */
+    suspend fun signOutAndErase() = run(erase = true)
+
+    private suspend fun run(erase: Boolean) {
         var failure: Exception? = null
         suspend fun step(name: String, action: suspend () -> Unit) {
             try {
@@ -74,31 +90,52 @@ class SessionResetter(
 
         // Stop background work first, so a running sync cannot write state of the old account.
         step("cancel background sync") { platform.cancelBackgroundSync() }
-        if (!full) {
-            step("clear token") { authRepository.logout() }
-            accountScopedStores.forEachIndexed { index, store ->
-                step("detach account store $index") { store.detachAccount() }
-            }
-            step("clear api cache") { clearApiCache() }
-            step("clear web session") { platform.clearWebSession() }
-            failure?.let { throw it }
-            return
-        }
-        // The reminders can be cancelled only while the state that lists them still exists.
-        step("cancel reminders") {
-            platform.cancelReminders(notificationState.load()?.scheduledReminders.orEmpty())
-        }
-        step("clear delivered notifications") { platform.clearDeliveredNotifications() }
-        step("clear token") { authRepository.logout() }
-        accountStores.forEachIndexed { index, store ->
-            step("clear store $index") { store.clearAccountData() }
-        }
-        accountScopedStores.forEachIndexed { index, store ->
-            step("detach account store $index") { store.detachAccount() }
-        }
+        // The view models next: from now on a request of the old account that is still
+        // running drops its store writes.
         viewModels.forEachIndexed { index, viewModel ->
             step("reset view model $index") { viewModel.resetSession() }
         }
+        // With no active account, ask Ravelry who is signed in, so that the account's own state
+        // is readable below. When that fails, the old plain state still lists the reminders.
+        // A short limit: offline, the sign-out must not wait for the HTTP timeouts.
+        try {
+            withTimeout(IDENTIFY_ACCOUNT_TIMEOUT_MS) { identifyAccount() }
+        } catch (e: TimeoutCancellationException) {
+            AppLog.error("session reset could not identify the account in time", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.error("session reset could not identify the account", e)
+        }
+        // The reminders can be cancelled only while the state that lists them is still readable.
+        step("cancel reminders") {
+            val listed = notificationState.load()?.scheduledReminders ?: legacyReminders()
+            platform.cancelReminders(listed)
+        }
+        if (!erase) {
+            step("forget scheduled reminders") {
+                notificationState.load()?.let {
+                    if (it.scheduledReminders.isNotEmpty()) notificationState.save(it.copy(scheduledReminders = emptyList()))
+                }
+            }
+        }
+        step("clear delivered notifications") { platform.clearDeliveredNotifications() }
+        if (erase) {
+            accountStores.forEachIndexed { index, store ->
+                step("clear store $index") { store.clearAccountData() }
+            }
+            accountScopedStores.forEachIndexed { index, store ->
+                step("erase account store $index") { store.eraseActiveAccount() }
+            }
+        }
+        // Before the token is cleared, and after the erase (a store reads the active account, so
+        // it must still be active above). A process that dies between the two steps then leaves
+        // a token with no account, never an account with no token: the next sync of a token
+        // selects its own account.
+        accountScopedStores.forEachIndexed { index, store ->
+            step("detach account store $index") { store.detachAccount() }
+        }
+        step("clear token") { authRepository.logout() }
         step("clear api cache") { clearApiCache() }
         step("clear web session") { platform.clearWebSession() }
         failure?.let { throw it }

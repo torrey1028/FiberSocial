@@ -3,10 +3,16 @@ package com.myhobbyislearning.fibersocial.notifications
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
+import com.myhobbyislearning.fibersocial.storage.StoreNames
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -18,6 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.TimeZone
+import kotlinx.serialization.json.Json
 
 class NotificationSyncExecutionTest {
 
@@ -25,7 +32,14 @@ class NotificationSyncExecutionTest {
 
     private fun client() = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
 
-    private fun storage() = NotificationSyncStorage(FakeKeyValueStore(), FakeKeyValueStore(), FakeKeyValueStore())
+    // An account is signed in: without one, a cycle does nothing (see NotificationSyncRunner).
+    private val files = mutableMapOf(
+        StoreNames.ACCOUNT_SETTINGS to FakeKeyValueStore(mapOf("active_account" to "1", "migrated" to "1")),
+    )
+
+    private fun open(name: String) = files.getOrPut(name) { FakeKeyValueStore() }
+
+    private fun storage() = NotificationSyncStorage(::open)
 
     private val allLegsOff = NotificationSettings(
         eventRemindersEnabled = false,
@@ -36,16 +50,14 @@ class NotificationSyncExecutionTest {
     )
 
     private suspend fun allLegsOffStorage(): NotificationSyncStorage {
-        val settings = FakeKeyValueStore()
-        KeyValueNotificationSettingsStore(settings).save(allLegsOff)
-        return NotificationSyncStorage(FakeKeyValueStore(), settings, FakeKeyValueStore())
+        KeyValueNotificationSettingsStore(open(StoreNames.NOTIFICATION_SETTINGS)).save(allLegsOff)
+        return NotificationSyncStorage(::open)
     }
 
     /** Only the reminders leg is on, so a sync with no session cookie fails at once and no other leg runs. */
     private suspend fun remindersOnlyStorage(): NotificationSyncStorage {
-        val settings = FakeKeyValueStore()
-        KeyValueNotificationSettingsStore(settings).save(allLegsOff.copy(eventRemindersEnabled = true))
-        return NotificationSyncStorage(FakeKeyValueStore(), settings, FakeKeyValueStore())
+        KeyValueNotificationSettingsStore(open(StoreNames.NOTIFICATION_SETTINGS)).save(allLegsOff.copy(eventRemindersEnabled = true))
+        return NotificationSyncStorage(::open)
     }
 
     private suspend fun run(
@@ -89,7 +101,21 @@ class NotificationSyncExecutionTest {
 
     @Test
     fun anExpiredSessionIsTheSessionExpiredOutcomeAndTheClientIsClosed() = runTest {
-        val client = client()
+        // The cycle first asks who owns the token (account 1, the active one); the reminders
+        // leg then fails at once for lack of a session cookie.
+        val client = HttpClient(
+            MockEngine { request ->
+                if (request.url.encodedPath.contains("current_user")) {
+                    respond(
+                        """{"user":{"id":1,"username":"yarnie"}}""",
+                        HttpStatusCode.OK,
+                        headersOf("Content-Type", ContentType.Application.Json.toString()),
+                    )
+                } else {
+                    respondError(HttpStatusCode.InternalServerError)
+                }
+            },
+        ) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
         var applied = false
         val tokens = FakeFeedTokenStorage(AuthToken("a", "r", Long.MAX_VALUE, sessionCookie = null))
         val outcome = run(client, tokens, remindersOnlyStorage()) { applied = true }
