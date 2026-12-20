@@ -26,8 +26,6 @@ kotlin {
                 api(libs.compose.runtime)
                 api(libs.compose.foundation)
                 api(libs.compose.material3)
-                // Only for the experimental pullRefresh APIs in ui/PullToRefresh.kt.
-                implementation(libs.compose.material)
                 api(libs.compose.ui)
                 implementation(libs.compose.components.resources)
                 // The shared back handler (ui/AppBackHandler.kt).
