@@ -14,3 +14,8 @@
 -dontwarn com.google.errorprone.annotations.CheckReturnValue
 -dontwarn com.google.errorprone.annotations.Immutable
 -dontwarn com.google.errorprone.annotations.RestrictedApi
+
+# Keep the names of exception classes. In a release build AppLog.error logs only the
+# exception's simple name; without this rule R8 renames it (e.g. "c"), and the package is
+# not in the log, so the mapping file cannot restore it.
+-keepnames class * extends java.lang.Throwable

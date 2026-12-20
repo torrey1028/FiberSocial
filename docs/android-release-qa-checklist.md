@@ -32,6 +32,28 @@ they can't cover: does it actually behave right on a device.
       Turning the setting
       off hides the bell again.
 
+## R8 / minified build
+The release build is minified (R8) and resource-shrunk. CI only tests the debug
+build, so no automated job runs against minified code.
+- [ ] **Upgrade test (mandatory):** install the **v0.3.3 release build** (not the
+      `.debug` app), sign in to Ravelry, then install this candidate over it
+      (`adb install -r`, no uninstall). This is the first release that runs
+      `LegacyEncryptedPrefsMigration`, and it runs under R8. Pass = **still signed
+      in** after the upgrade. A run without a crash proves nothing: a failed
+      migration wipes the old file and silently signs the user out.
+- [ ] After that upgrade, stored data written by the old build reads back:
+  - [ ] The last destination reopens (group / My Posts / Messages)
+  - [ ] No new terms prompt
+  - [ ] Blocked users are still listed
+  - [ ] No duplicate notifications for events already notified
+  - [ ] The theme setting survives
+- [ ] The logo renders on the login screen and the feed top bar, in light and dark
+- [ ] With the app killed, a notification still arrives (WorkManager worker runs
+      under R8)
+- [ ] Logcat (`adb logcat`) shows no `ClassNotFoundException`,
+      `NoSuchMethodException` or `SerializationException`. Exception names are kept
+      readable in release logs, so a miss shows up by name.
+
 ## Anything changed since the last release
 - [ ] Skim the GitHub Release's auto-generated notes for this tag and spot
       check each listed change/fix actually works as described
