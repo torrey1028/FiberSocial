@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.moderation
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -91,10 +92,10 @@ fun BlockUserConfirmDialog(
                     onDismiss()
                 },
                 modifier = Modifier.testTag("ConfirmBlockUser"),
-            ) { Text("Block") }
+            ) { Text(UiStrings.BLOCK) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(UiStrings.CANCEL) }
         },
     )
 }

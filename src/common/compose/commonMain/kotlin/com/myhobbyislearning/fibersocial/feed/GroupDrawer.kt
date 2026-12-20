@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -237,13 +238,13 @@ internal fun GroupDrawer(
             confirmButton = {
                 if (!leaving) {
                     TextButton(onClick = { started = true; onLeaveGroup(group) }) {
-                        Text(if (leaveError != null) "Retry" else "Leave")
+                        Text(if (leaveError != null) UiStrings.RETRY else "Leave")
                     }
                 }
             },
             dismissButton = {
                 if (!leaving) {
-                    TextButton(onClick = { pendingLeave = null; onAcknowledgeLeaveError() }) { Text("Cancel") }
+                    TextButton(onClick = { pendingLeave = null; onAcknowledgeLeaveError() }) { Text(UiStrings.CANCEL) }
                 }
             },
         )
@@ -353,7 +354,7 @@ internal fun GroupDrawer(
             HorizontalDivider(Modifier.testTag("DrawerNavDividerAbovePosts"))
             Spacer(Modifier.height(8.dp))
             NavigationDrawerItem(
-                label = { Text("Posts") },
+                label = { Text(UiStrings.POSTS) },
                 selected = myPostsSelected,
                 onClick = { if (!reorderMode) onMyPostsSelected() },
                 icon = {
@@ -374,7 +375,7 @@ internal fun GroupDrawer(
                 // Direct messages (#369). A peer of "Posts" rather than a group-list entry, so
                 // it gets the same row treatment, including the unread-dot slot.
                 NavigationDrawerItem(
-                    label = { Text("Messages") },
+                    label = { Text(UiStrings.MESSAGES) },
                     selected = messagesSelected,
                     onClick = { if (!reorderMode) onMessagesSelected() },
                     icon = {
@@ -408,7 +409,7 @@ internal fun GroupDrawer(
                     .padding(start = 64.dp, end = 36.dp),
             ) {
                 Text(
-                    text = "Groups",
+                    text = UiStrings.GROUPS,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f).semantics { heading() },
@@ -566,7 +567,7 @@ internal fun GroupDrawer(
                     // Ravelry's own search page in a real browser.
                     item(key = "find-groups") {
                         NavigationDrawerItem(
-                            label = { Text("Find groups") },
+                            label = { Text(UiStrings.FIND_GROUPS) },
                             selected = false,
                             onClick = onFindGroups,
                             icon = { Icon(Icons.Default.Search, contentDescription = null) },
@@ -604,7 +605,7 @@ private fun FeedbackDrawerAction(
 ) {
     val joining = joinState is JoinState.Joining
     val label = when {
-        isMember -> "Send feedback"
+        isMember -> UiStrings.SEND_FEEDBACK
         joining -> "Joining…"
         else -> "Join feedback group"
     }
@@ -670,7 +671,7 @@ private fun ProfileFooter(user: RavelryUser?, onClick: () -> Unit) {
                 style = MaterialTheme.typography.titleSmall,
             )
             Text(
-                text = "Settings",
+                text = UiStrings.SETTINGS,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

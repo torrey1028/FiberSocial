@@ -67,7 +67,7 @@ fun WebPageScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onClose) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
+                        Icon(Icons.Default.Close, contentDescription = UiStrings.CLOSE)
                     }
                 },
             )

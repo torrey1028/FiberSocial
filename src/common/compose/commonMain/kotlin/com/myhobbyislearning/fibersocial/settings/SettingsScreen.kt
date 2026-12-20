@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.settings
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -129,7 +130,7 @@ fun SettingsScreen(
     // own dismiss-on-back consuming it. The dialogs are composed after the scaffold so their
     // back handling registers later and wins.
     BackScaffold(
-        title = "Settings",
+        title = UiStrings.SETTINGS,
         onBack = onBack,
         backEnabled = !confirmingSignOut && !confirmingDeleteAccount && !confirmingSignOutAndErase,
     ) { padding ->
@@ -253,25 +254,25 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onOpenBlockedUsers, onClickLabel = "Blocked users", role = Role.Button)
+                    .clickable(onClick = onOpenBlockedUsers, onClickLabel = UiStrings.BLOCKED_USERS, role = Role.Button)
                     .padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BlockGlyph()
                 Spacer(Modifier.width(16.dp))
-                Text(text = "Blocked users", style = MaterialTheme.typography.bodyLarge)
+                Text(text = UiStrings.BLOCKED_USERS, style = MaterialTheme.typography.bodyLarge)
             }
             HorizontalDivider()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onOpenAbout, onClickLabel = "About FiberSocial", role = Role.Button)
+                    .clickable(onClick = onOpenAbout, onClickLabel = UiStrings.ABOUT_FIBERSOCIAL, role = Role.Button)
                     .padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Default.Info, contentDescription = null)
                 Spacer(Modifier.width(16.dp))
-                Text(text = "About FiberSocial", style = MaterialTheme.typography.bodyLarge)
+                Text(text = UiStrings.ABOUT_FIBERSOCIAL, style = MaterialTheme.typography.bodyLarge)
             }
             HorizontalDivider()
             Row(
@@ -279,7 +280,7 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .clickable(
                         onClick = { confirmingSignOut = true },
-                        onClickLabel = "Sign out",
+                        onClickLabel = UiStrings.SIGN_OUT,
                         role = Role.Button,
                     )
                     .padding(horizontal = 16.dp, vertical = 16.dp),
@@ -292,7 +293,7 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.width(16.dp))
                 Text(
-                    text = "Sign out",
+                    text = UiStrings.SIGN_OUT,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -304,7 +305,7 @@ fun SettingsScreen(
                     .clickable(
                         enabled = signOutAndEraseEnabled,
                         onClick = { confirmingSignOutAndErase = true },
-                        onClickLabel = "Sign out and erase settings",
+                        onClickLabel = UiStrings.SIGN_OUT_AND_ERASE_SETTINGS,
                         role = Role.Button,
                     )
                     .padding(horizontal = 16.dp, vertical = 16.dp),
@@ -317,7 +318,7 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.width(16.dp))
                 Text(
-                    text = "Sign out and erase settings",
+                    text = UiStrings.SIGN_OUT_AND_ERASE_SETTINGS,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.error.copy(alpha = if (signOutAndEraseEnabled) 1f else 0.38f),
                 )
@@ -331,7 +332,7 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .clickable(
                         onClick = { confirmingDeleteAccount = true },
-                        onClickLabel = "Delete account",
+                        onClickLabel = UiStrings.DELETE_ACCOUNT,
                         role = Role.Button,
                     )
                     .padding(horizontal = 16.dp, vertical = 16.dp),
@@ -344,7 +345,7 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.width(16.dp))
                 Text(
-                    text = "Delete account",
+                    text = UiStrings.DELETE_ACCOUNT,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -388,7 +389,7 @@ fun SettingsScreen(
                 ) { Text("Continue to Ravelry") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmingDeleteAccount = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmingDeleteAccount = false }) { Text(UiStrings.CANCEL) }
             },
         )
     }
@@ -415,7 +416,7 @@ fun SettingsScreen(
                 ) { Text("Sign out and erase") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmingSignOutAndErase = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmingSignOutAndErase = false }) { Text(UiStrings.CANCEL) }
             },
         )
     }
@@ -441,10 +442,10 @@ fun SettingsScreen(
                         onSignOut()
                     },
                     modifier = Modifier.testTag("ConfirmSignOut"),
-                ) { Text("Sign out") }
+                ) { Text(UiStrings.SIGN_OUT) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmingSignOut = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmingSignOut = false }) { Text(UiStrings.CANCEL) }
             },
         )
     }
@@ -525,7 +526,7 @@ private fun <T> ChoiceSettingRow(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showDialog = false }) { Text(UiStrings.CANCEL) }
             },
         )
     }

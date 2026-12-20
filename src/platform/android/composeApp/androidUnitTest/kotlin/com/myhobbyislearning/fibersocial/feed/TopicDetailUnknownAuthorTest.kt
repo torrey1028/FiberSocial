@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -8,7 +9,6 @@ import androidx.compose.ui.test.onNodeWithText
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
-import com.myhobbyislearning.fibersocial.ui.UNKNOWN_USER_LABEL
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,7 +46,7 @@ class TopicDetailUnknownAuthorTest {
                 onVote = { _, _ -> },
             )
         }
-        compose.onNodeWithText(UNKNOWN_USER_LABEL).assertIsDisplayed()
+        compose.onNodeWithText(UiStrings.UNKNOWN_USER_LABEL).assertIsDisplayed()
         assertEquals(0, compose.onAllNodesWithText("@unknown").fetchSemanticsNodes().size)
     }
 }

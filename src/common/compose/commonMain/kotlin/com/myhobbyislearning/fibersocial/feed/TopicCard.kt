@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,7 +23,6 @@ import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.html.parseSummaryDocument
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.ui.Avatar
-import com.myhobbyislearning.fibersocial.ui.UNKNOWN_USER_LABEL
 
 /**
  * A forum-style feed card (issue #185): the topic title, who started it and when (issue
@@ -82,7 +82,7 @@ fun TopicCard(
                     // A topic Ravelry sent with no creator carries a stand-in author. It is
                     // not a username, so it gets the unknown-user label and no "@".
                     val authorText = if (item.author.username == UNKNOWN_AUTHOR_USERNAME) {
-                        UNKNOWN_USER_LABEL
+                        UiStrings.UNKNOWN_USER_LABEL
                     } else {
                         "@${item.author.username}"
                     }

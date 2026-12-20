@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
  * "Unread messages" on a conversation row.
  */
 @Composable
-internal fun UnreadDot(modifier: Modifier = Modifier, description: String = "Unread posts") {
+internal fun UnreadDot(modifier: Modifier = Modifier, description: String = UiStrings.UNREAD_POSTS) {
     Box(
         modifier = modifier
             .size(9.dp)

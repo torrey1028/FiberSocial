@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import com.myhobbyislearning.fibersocial.ui.ListFooter
 import com.myhobbyislearning.fibersocial.ui.LoadMoreEffect
 import androidx.compose.foundation.background
@@ -155,7 +156,7 @@ internal fun FeedList(
         }
         if (items.isNotEmpty()) {
             item(key = "feed-footer") {
-                ListFooter(loadingMore = loadingMore, endMessage = if (hasMore) null else "You're all caught up")
+                ListFooter(loadingMore = loadingMore, endMessage = if (hasMore) null else UiStrings.ALL_CAUGHT_UP)
             }
         }
     }

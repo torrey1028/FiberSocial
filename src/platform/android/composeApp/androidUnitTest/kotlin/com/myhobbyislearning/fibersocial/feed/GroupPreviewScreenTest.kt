@@ -104,7 +104,7 @@ class GroupPreviewScreenTest {
             )
         }
         compose.onNodeWithText("Couldn't load Lace Knitters.").assertIsDisplayed()
-        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithText("Retry").performClick()
         compose.runOnIdle { assertEquals(1, retries) }
     }
 
