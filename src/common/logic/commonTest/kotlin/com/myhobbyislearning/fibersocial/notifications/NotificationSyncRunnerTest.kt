@@ -10,6 +10,7 @@ import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import com.myhobbyislearning.fibersocial.storage.StoreNames
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -53,16 +54,16 @@ private class InMemorySettingsStore(
     override suspend fun save(settings: NotificationSettings) = Unit
 }
 
-private class InMemoryMutedTopicsStore(initial: Set<Long> = emptySet()) : MutedTopicsStore {
-    var muted: Set<Long> = initial
+private class InMemoryMutedTopicsStore(initial: Set<TopicId> = emptySet()) : MutedTopicsStore {
+    var muted: Set<TopicId> = initial
         private set
     var saveCount = 0
-    override suspend fun load(): Set<Long> = muted
-    override suspend fun save(mutedTopicIds: Set<Long>) {
+    override suspend fun load(): Set<TopicId> = muted
+    override suspend fun save(mutedTopicIds: Set<TopicId>) {
         muted = mutedTopicIds
         saveCount++
     }
-    override suspend fun mutate(transform: (Set<Long>) -> Set<Long>): Set<Long> {
+    override suspend fun mutate(transform: (Set<TopicId>) -> Set<TopicId>): Set<TopicId> {
         val updated = transform(muted)
         if (updated != muted) save(updated)
         return updated
@@ -322,18 +323,18 @@ class NotificationSyncRunnerTest {
 
         val first = runner.sync(NOW, ZONE)
         assertTrue(first.newReplyNotifications.isEmpty()) // first sync seeds silently
-        assertEquals(3, first.newState.knownTopics.getValue(500L).postCount)
+        assertEquals(3, first.newState.knownTopics.getValue(TopicId(500L)).postCount)
 
         posts = 5
         val second = runner.sync(NOW, ZONE)
 
         val notification = second.newReplyNotifications.single()
-        assertEquals(500L, notification.topicId)
+        assertEquals(TopicId(500L), notification.topicId)
         assertEquals("Cast-on question", notification.topicTitle)
         // Attributed via the list entry's forum_id 9 -> the user's group.
         assertEquals("Example Fiber Circle", notification.groupName)
         assertEquals(2, notification.newReplyCount)
-        assertEquals(5, second.newState.knownTopics.getValue(500L).postCount)
+        assertEquals(5, second.newState.knownTopics.getValue(TopicId(500L)).postCount)
     }
 
     @Test
@@ -352,7 +353,7 @@ class NotificationSyncRunnerTest {
 
         assertTrue(plan.newReplyNotifications.isEmpty())
         // The count still advances so the next growth is measured from here.
-        assertEquals(5, plan.newState.knownTopics.getValue(500L).postCount)
+        assertEquals(5, plan.newState.knownTopics.getValue(TopicId(500L)).postCount)
     }
 
     // --- Per-kind toggles (issue #335) ---
@@ -393,7 +394,7 @@ class NotificationSyncRunnerTest {
         val reenabled = NotificationSyncRunner(syncApiClientWithMyTopic({ posts }), store, enabled, messagesEnabled = true).sync(NOW, ZONE)
 
         assertTrue(reenabled.newReplyNotifications.isEmpty())
-        assertEquals(30, reenabled.newState.knownTopics.getValue(500L).postCount)
+        assertEquals(30, reenabled.newState.knownTopics.getValue(TopicId(500L)).postCount)
 
         // A genuine new reply after re-seeding notifies from the fresh baseline.
         posts = 32
@@ -423,7 +424,7 @@ class NotificationSyncRunnerTest {
     fun `a muted topic yields no reply notification but keeps advancing its count`() = runTest {
         var posts = 3
         val store = InMemoryStateStore()
-        val muted = InMemoryMutedTopicsStore(setOf(500L))
+        val muted = InMemoryMutedTopicsStore(setOf(TopicId(500L)))
         val runner = NotificationSyncRunner(
             syncApiClientWithMyTopic({ posts }),
             store,
@@ -437,7 +438,7 @@ class NotificationSyncRunnerTest {
         val plan = runner.sync(NOW, ZONE)
 
         assertTrue(plan.newReplyNotifications.isEmpty())
-        assertEquals(8, plan.newState.knownTopics.getValue(500L).postCount)
+        assertEquals(8, plan.newState.knownTopics.getValue(TopicId(500L)).postCount)
     }
 
     @Test
@@ -445,7 +446,7 @@ class NotificationSyncRunnerTest {
         // 999 isn't among the user's My Posts topics, so it never enters knownTopics;
         // its mute is pruned so the set can't grow forever.
         val store = InMemoryStateStore()
-        val muted = InMemoryMutedTopicsStore(setOf(999L))
+        val muted = InMemoryMutedTopicsStore(setOf(TopicId(999L)))
         NotificationSyncRunner(syncApiClient(), store, InMemorySettingsStore(), muted, messagesEnabled = true).sync(NOW, ZONE)
 
         assertTrue(muted.muted.isEmpty())
@@ -455,7 +456,7 @@ class NotificationSyncRunnerTest {
     @Test
     fun `mutes are left untouched when replies are disabled`() = runTest {
         val store = InMemoryStateStore()
-        val muted = InMemoryMutedTopicsStore(setOf(500L))
+        val muted = InMemoryMutedTopicsStore(setOf(TopicId(500L)))
         NotificationSyncRunner(
             syncApiClientWithMyTopic({ 5 }),
             store,
@@ -464,7 +465,7 @@ class NotificationSyncRunnerTest {
             messagesEnabled = true,
         ).sync(NOW, ZONE)
 
-        assertEquals(setOf(500L), muted.muted)
+        assertEquals(setOf(TopicId(500L)), muted.muted)
         assertEquals(0, muted.saveCount)
     }
 
@@ -977,7 +978,7 @@ class NotificationSyncRunnerTest {
             syncApiClientWithGroupTopic({ repliedAt }),
             store,
             InMemorySettingsStore(),
-            InMemoryMutedTopicsStore(setOf(800L)),
+            InMemoryMutedTopicsStore(setOf(TopicId(800L))),
             InMemorySubscribedGroupsStore(setOf(1L).map(::GroupId).toSet()),
             messagesEnabled = true,
         )
@@ -1040,7 +1041,7 @@ class NotificationSyncRunnerTest {
     fun `a mute on a topic seen only in a subscribed group survives pruning`() = runTest {
         // knownTopics never sees topic 800 (the user hasn't posted in it), so pruning
         // against knownTopics alone would silently un-mute it on the next sync.
-        val muted = InMemoryMutedTopicsStore(setOf(800L))
+        val muted = InMemoryMutedTopicsStore(setOf(TopicId(800L)))
         NotificationSyncRunner(
             syncApiClientWithGroupTopic({ "2026/07/02 06:00:00 +0000" }),
             InMemoryStateStore(),
@@ -1050,7 +1051,7 @@ class NotificationSyncRunnerTest {
             messagesEnabled = true,
         ).sync(NOW, ZONE)
 
-        assertEquals(setOf(800L), muted.muted)
+        assertEquals(setOf(TopicId(800L)), muted.muted)
     }
 
     // --- Review fixes on #514 ---
@@ -1190,7 +1191,7 @@ class NotificationSyncRunnerTest {
         // sign-out comes after the user lookup, while the inbox leg runs.
         val device = TestDevice()
         device.logIn("42")
-        device.state.save(NotificationState(knownTopics = mapOf(3L to KnownTopicActivity(4, 5L))))
+        device.state.save(NotificationState(knownTopics = mapOf(TopicId(3L) to KnownTopicActivity(4, 5L))))
         val stateBefore = device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:42:state")
         assertNotNull(stateBefore)
         val syncDevice = TestDevice(device.files)
@@ -1258,7 +1259,7 @@ class NotificationSyncRunnerTest {
     @Test
     fun `a mute survives when its topic falls off the subscribed group's page`() = runTest {
         // Topic 800 is muted but the page the sync reads only holds newer topics.
-        val muted = InMemoryMutedTopicsStore(setOf(800L))
+        val muted = InMemoryMutedTopicsStore(setOf(TopicId(800L)))
         NotificationSyncRunner(
             twoGroupClient(topics = {
                 """{"topics":[{"id":900,"title":"Newer","forum_id":9,"forum_posts_count":3,
@@ -1271,7 +1272,7 @@ class NotificationSyncRunnerTest {
             messagesEnabled = true,
         ).sync(NOW, ZONE)
 
-        assertEquals(setOf(800L), muted.muted)
+        assertEquals(setOf(TopicId(800L)), muted.muted)
     }
 
     @Test

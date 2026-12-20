@@ -20,6 +20,7 @@ import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,7 +35,7 @@ class TopicDetailScreenPullToRefreshTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val topic = FeedItem(
-        id = 1L,
+        id = TopicId(1L),
         groupId = GroupId(2L),
         groupName = "Test Group",
         lastPostAt = null,

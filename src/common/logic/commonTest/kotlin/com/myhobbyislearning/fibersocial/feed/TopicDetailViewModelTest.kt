@@ -11,6 +11,7 @@ import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.VoteType
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -48,7 +49,7 @@ class TopicDetailViewModelTest {
     @Test
     fun `load transitions to Loaded with posts`() = runTest(UnconfinedTestDispatcher()) {
         val vm = TopicDetailViewModel(routingApiClient { postsJson(1L, 2L) }, this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<TopicDetailState.Loaded>(vm.state.value)
         assertEquals(2, state.posts.size)
@@ -60,7 +61,7 @@ class TopicDetailViewModelTest {
     @Test
     fun `load transitions to Error when api fails`() = runTest(UnconfinedTestDispatcher()) {
         val vm = TopicDetailViewModel(errorApiClient(), this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<TopicDetailState.Error>(vm.state.value)
         assertEquals("Simulated network error", state.message)
@@ -69,11 +70,11 @@ class TopicDetailViewModelTest {
     @Test
     fun `load resets state to Loading before each fetch`() = runTest(UnconfinedTestDispatcher()) {
         val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         assertIs<TopicDetailState.Loaded>(vm.state.value)
 
-        vm.load(99L)
+        vm.load(TopicId(99L))
         awaitChildren(coroutineContext[Job]!!)
         assertIs<TopicDetailState.Loaded>(vm.state.value)
     }
@@ -81,7 +82,7 @@ class TopicDetailViewModelTest {
     @Test
     fun `load with empty posts list produces Loaded with empty list`() = runTest(UnconfinedTestDispatcher()) {
         val vm = TopicDetailViewModel(routingApiClient { """{"posts":[]}""" }, this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<TopicDetailState.Loaded>(vm.state.value)
         assertEquals(0, state.posts.size)
@@ -105,7 +106,7 @@ class TopicDetailViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         assertIs<TopicDetailState.Loaded>(vm.state.value)
         assertEquals(0, readCalls.count)
@@ -130,7 +131,7 @@ class TopicDetailViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-        vm.markRead(42L, 7)
+        vm.markRead(TopicId(42L), 7)
         awaitChildren(coroutineContext[Job]!!)
         assertEquals("/topics/42/read.json", readPath)
         assertEquals("POST", readMethod)
@@ -149,7 +150,7 @@ class TopicDetailViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-        vm.markRead(42L, 0)
+        vm.markRead(TopicId(42L), 0)
         awaitChildren(coroutineContext[Job]!!)
         assertEquals(0, readCalls.count)
     }
@@ -173,7 +174,7 @@ class TopicDetailViewModelTest {
             }
             val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
 
-            vm.markRead(42L, 7) { markedAfterPost = postSeen }
+            vm.markRead(TopicId(42L), 7) { markedAfterPost = postSeen }
             awaitChildren(coroutineContext[Job]!!)
 
             assertEquals(true, markedAfterPost)
@@ -187,7 +188,7 @@ class TopicDetailViewModelTest {
             var marked = false
             val vm = TopicDetailViewModel(errorApiClient(), this)
 
-            vm.markRead(42L, 3) { marked = true }
+            vm.markRead(TopicId(42L), 3) { marked = true }
             awaitChildren(coroutineContext[Job]!!)
 
             assertFalse(marked)
@@ -197,7 +198,7 @@ class TopicDetailViewModelTest {
     fun `markRead swallows failures`() = runTest(UnconfinedTestDispatcher()) {
         // Best-effort: a failed read POST must not crash or surface anywhere.
         val vm = TopicDetailViewModel(errorApiClient(), this)
-        vm.markRead(42L, 3)
+        vm.markRead(TopicId(42L), 3)
         awaitChildren(coroutineContext[Job]!!)
         // Reaching here without a thrown exception is the assertion.
     }
@@ -209,7 +210,7 @@ class TopicDetailViewModelTest {
         // best-effort, but a genuine expiry during it must reach _sessionExpired and route the
         // user to login rather than be swallowed by the generic best-effort catch.
         val vm = TopicDetailViewModel(sessionExpiredApiClient(), this)
-        vm.markRead(42L, 3)
+        vm.markRead(TopicId(42L), 3)
         awaitChildren(coroutineContext[Job]!!)
         vm.sessionExpired.awaitSignal()
     }
@@ -233,7 +234,7 @@ class TopicDetailViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
 
         vm.toggleVote((vm.state.value as TopicDetailState.Loaded).posts[0], VoteType.LOVE)
@@ -252,9 +253,9 @@ class TopicDetailViewModelTest {
             gatedReplyApiClient(gate, { throw SessionExpiredException("expired") }),
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
-        vm.sendReply(42L, "typed before logout")
+        vm.sendReply(TopicId(42L), "typed before logout")
 
         vm.resetSession()
         gate.complete(Unit)
@@ -279,7 +280,7 @@ class TopicDetailViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = TopicDetailViewModel(RavelryApiClient(http, FakeFeedTokenStorage()), this)
-        vm.markRead(42L, 3)
+        vm.markRead(TopicId(42L), 3)
         started.await()
         vm.resetSession()
         gate.complete(Unit)
@@ -314,7 +315,7 @@ class TopicDetailViewModelTest {
             ),
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         val afterLoad = assertIs<TopicDetailState.Loaded>(vm.state.value)
         assertEquals(listOf(1L, 2L), afterLoad.posts.map { it.id })
@@ -344,7 +345,7 @@ class TopicDetailViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         assertFalse(assertIs<TopicDetailState.Loaded>(vm.state.value).hasMore)
 
@@ -364,7 +365,7 @@ class TopicDetailViewModelTest {
             ),
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         vm.loadMore()
         awaitChildren(coroutineContext[Job]!!)
@@ -400,7 +401,7 @@ class TopicDetailViewModelTest {
             failingPageClient(postsPageJson(1, 2, 1L, 2L), failPage = 2, status = HttpStatusCode.Unauthorized),
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         vm.loadMore()
         awaitChildren(coroutineContext[Job]!!)
@@ -416,7 +417,7 @@ class TopicDetailViewModelTest {
             failingPageClient(postsPageJson(1, 2, 1L, 2L), failPage = 2),
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         vm.loadMore()
         awaitChildren(coroutineContext[Job]!!)
@@ -439,7 +440,7 @@ class TopicDetailViewModelTest {
             ),
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         vm.loadUntilPost(5)
         awaitChildren(coroutineContext[Job]!!)
@@ -465,7 +466,7 @@ class TopicDetailViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         vm.loadUntilPost(3) // reached after page 2 (4 posts); page 3+ must not be fetched
         awaitChildren(coroutineContext[Job]!!)
@@ -478,7 +479,7 @@ class TopicDetailViewModelTest {
             pagedPostsClient(mapOf(1 to postsPageJson(1, 2, 1L, 2L)), pageCount = 2),
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         vm.loadUntilPost(2) // already have 2 posts
         awaitChildren(coroutineContext[Job]!!)
@@ -496,7 +497,7 @@ class TopicDetailViewModelTest {
             ),
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         vm.loadUntilPost(999) // never reachable — must load everything then stop
         awaitChildren(coroutineContext[Job]!!)
@@ -512,7 +513,7 @@ class TopicDetailViewModelTest {
             failingPageClient(postsPageJson(1, 3, 1L, 2L), failPage = 2),
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         vm.loadUntilPost(5)
         awaitChildren(coroutineContext[Job]!!)
@@ -527,7 +528,7 @@ class TopicDetailViewModelTest {
             failingPageClient(postsPageJson(1, 3, 1L, 2L), failPage = 2, status = HttpStatusCode.Unauthorized),
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         vm.loadUntilPost(5)
         awaitChildren(coroutineContext[Job]!!)
@@ -565,7 +566,7 @@ class TopicDetailViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         vm.loadUntilPost(50) // beyond the thread, but nothing more to fetch
         awaitChildren(coroutineContext[Job]!!)
@@ -605,7 +606,7 @@ class TopicDetailViewModelTest {
                 },
                 this,
             )
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.loadMore()
@@ -622,12 +623,12 @@ class TopicDetailViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             val gate = CompletableDeferred<Unit>()
             val vm = TopicDetailViewModel(gatedSecondPageClient(gate), this)
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.loadMore()  // fetches page 2, suspends on the gate (isLoadingMore = true)
             vm.loadMore()  // second call must no-op while the first is in flight
-            vm.load(99L)   // switch topics — bumps the generation the stale load-more captured
+            vm.load(TopicId(99L))   // switch topics — bumps the generation the stale load-more captured
             gate.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
 
@@ -642,11 +643,11 @@ class TopicDetailViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             val gate = CompletableDeferred<Unit>()
             val vm = TopicDetailViewModel(gatedSecondPageClient(gate), this)
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.loadUntilPost(4) // needs page 2, which is gated
-            vm.load(99L)        // switch topics before it can resume
+            vm.load(TopicId(99L))        // switch topics before it can resume
             gate.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
 
@@ -665,7 +666,7 @@ class TopicDetailViewModelTest {
             RavelryApiClient(httpClient, FakeFeedTokenStorage()),
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<TopicDetailState.Error>(vm.state.value)
         assertEquals("Failed to load replies", state.message)
@@ -675,7 +676,7 @@ class TopicDetailViewModelTest {
     fun `load signals sessionExpired and stays Loading when session expires`() =
         runTest(UnconfinedTestDispatcher()) {
             val vm = TopicDetailViewModel(sessionExpiredApiClient(), this)
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
             assertIs<TopicDetailState.Loading>(vm.state.value)
             // sessionExpired is filter{it}.map{} on a StateFlow, so first() returns
@@ -691,7 +692,7 @@ class TopicDetailViewModelTest {
         val vm = TopicDetailViewModel(routingApiClient { path ->
             if (path.contains("vote")) voteResponseJson("love", 1, userVoted = true) else postsJson(1L)
         }, this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         val original = (vm.state.value as TopicDetailState.Loaded).posts[0]
         assertEquals(0, original.voteTotals["love"] ?: 0)
@@ -709,7 +710,7 @@ class TopicDetailViewModelTest {
             val vm = TopicDetailViewModel(routingApiClient { path ->
                 if (path.contains("vote")) voteResponseJson("funny", 5, userVoted = true) else postsJson(1L)
             }, this)
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
             val original = (vm.state.value as TopicDetailState.Loaded).posts[0]
 
@@ -731,7 +732,7 @@ class TopicDetailViewModelTest {
                     "vote_totals":{"1":{"love":1}},"user_votes":{"1":["love"]}}"""
             }
         }, this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         val original = (vm.state.value as TopicDetailState.Loaded).posts[0]
         assertTrue(original.userVotes.contains("love"))
@@ -755,7 +756,7 @@ class TopicDetailViewModelTest {
                     "vote_totals":{"1":{"love":1}},"user_votes":{"1":["love"]}}"""
             }
         }, this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         val original = (vm.state.value as TopicDetailState.Loaded).posts[0]
 
@@ -786,7 +787,7 @@ class TopicDetailViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         // Captured once, before any toggling, and deliberately reused below as a stale reference.
         val stalePost = (vm.state.value as TopicDetailState.Loaded).posts[0]
@@ -820,7 +821,7 @@ class TopicDetailViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         val original = (vm.state.value as TopicDetailState.Loaded).posts[0]
 
@@ -843,7 +844,7 @@ class TopicDetailViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         val original = (vm.state.value as TopicDetailState.Loaded).posts[0]
 
@@ -876,7 +877,7 @@ class TopicDetailViewModelTest {
             val vm = TopicDetailViewModel(routingApiClient { path ->
                 if (path.contains("vote")) voteResponseJson("love", 1, userVoted = true) else postsJson(1L)
             }, this)
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
             val before = (vm.state.value as TopicDetailState.Loaded).posts
 
@@ -906,7 +907,7 @@ class TopicDetailViewModelTest {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
             val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
             val original = (vm.state.value as TopicDetailState.Loaded).posts[0]
             assertTrue(original.userVotes.contains("love"))
@@ -935,7 +936,7 @@ class TopicDetailViewModelTest {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
             val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
             val original = (vm.state.value as TopicDetailState.Loaded).posts[0]
             assertTrue(original.userVotes.contains("love"))
@@ -977,7 +978,7 @@ class TopicDetailViewModelTest {
     @Test
     fun `deletePost removes the post and returns to Idle`() = runTest(UnconfinedTestDispatcher()) {
         val vm = TopicDetailViewModel(deleteRoutingClient(), this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         val target = (vm.state.value as TopicDetailState.Loaded).posts.first()
         vm.deletePost(target)
@@ -993,7 +994,7 @@ class TopicDetailViewModelTest {
         // reply, so the host screen needs to hear about it to close the thread view and
         // refresh the stale feed card.
         val vm = TopicDetailViewModel(deleteRoutingClient(), this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         val openingPost = (vm.state.value as TopicDetailState.Loaded).posts.first()
         assertEquals(1L, openingPost.id)
@@ -1015,7 +1016,7 @@ class TopicDetailViewModelTest {
                 },
                 this,
             )
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
             val openingPost = (vm.state.value as TopicDetailState.Loaded).posts.first()
             vm.deletePost(openingPost)
@@ -1029,7 +1030,7 @@ class TopicDetailViewModelTest {
     fun `deletePost does not signal topicDeleted when a non-opening post is removed`() =
         runTest(UnconfinedTestDispatcher()) {
             val vm = TopicDetailViewModel(deleteRoutingClient(), this)
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
             val reply = (vm.state.value as TopicDetailState.Loaded).posts[1]
             assertEquals(2L, reply.id)
@@ -1051,7 +1052,7 @@ class TopicDetailViewModelTest {
             },
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         vm.deletePost((vm.state.value as TopicDetailState.Loaded).posts.first())
         awaitChildren(coroutineContext[Job]!!)
@@ -1071,7 +1072,7 @@ class TopicDetailViewModelTest {
             },
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         vm.deletePost((vm.state.value as TopicDetailState.Loaded).posts.first())
         awaitChildren(coroutineContext[Job]!!)
@@ -1108,7 +1109,7 @@ class TopicDetailViewModelTest {
             },
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         val target = (vm.state.value as TopicDetailState.Loaded).posts.first()
         vm.editPost(target, "edited body")
@@ -1138,7 +1139,7 @@ class TopicDetailViewModelTest {
             },
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         vm.editPost((vm.state.value as TopicDetailState.Loaded).posts.first(), "new text")
         awaitChildren(coroutineContext[Job]!!)
@@ -1157,7 +1158,7 @@ class TopicDetailViewModelTest {
             },
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         vm.editPost((vm.state.value as TopicDetailState.Loaded).posts.first(), "new text")
         awaitChildren(coroutineContext[Job]!!)
@@ -1191,9 +1192,9 @@ class TopicDetailViewModelTest {
             },
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
-        vm.sendReply(42L, "My new reply")
+        vm.sendReply(TopicId(42L), "My new reply")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ReplyState.Sent>(vm.replyState.value)
         val state = assertIs<TopicDetailState.Loaded>(vm.state.value)
@@ -1209,10 +1210,10 @@ class TopicDetailViewModelTest {
             },
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         assertTrue(assertIs<TopicDetailState.Loaded>(vm.state.value).hasMore)
-        vm.sendReply(42L, "My new reply")
+        vm.sendReply(TopicId(42L), "My new reply")
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<TopicDetailState.Loaded>(vm.state.value)
         // The reply is not placed yet: later pages are unloaded, and it belongs after them.
@@ -1230,9 +1231,9 @@ class TopicDetailViewModelTest {
             },
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
-        vm.sendReply(42L, "My new reply")
+        vm.sendReply(TopicId(42L), "My new reply")
         awaitChildren(coroutineContext[Job]!!)
         assertEquals(ReplyState.Sent(offscreen = false), vm.replyState.value)
     }
@@ -1252,10 +1253,10 @@ class TopicDetailViewModelTest {
                 },
                 this,
             )
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
             vm.loadMore()
-            vm.sendReply(42L, "My new reply")
+            vm.sendReply(TopicId(42L), "My new reply")
             // Let the reply finish while the page fetch is still held back.
             while (vm.replyState.value is ReplyState.Sending) kotlinx.coroutines.yield()
             assertEquals(ReplyState.Sent(offscreen = true), vm.replyState.value)
@@ -1281,10 +1282,10 @@ class TopicDetailViewModelTest {
                 },
                 this,
             )
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
             vm.loadMore()
-            vm.sendReply(42L, "My new reply")
+            vm.sendReply(TopicId(42L), "My new reply")
             while (vm.replyState.value is ReplyState.Sending) kotlinx.coroutines.yield()
             gate.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
@@ -1303,7 +1304,7 @@ class TopicDetailViewModelTest {
             },
             scope,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(scope.coroutineContext[Job]!!)
         vm.loadMore()
         scope.coroutineContext[Job]!!.cancel()
@@ -1336,9 +1337,9 @@ class TopicDetailViewModelTest {
                 }
             }
             val vm = TopicDetailViewModel(RavelryApiClient(http, FakeFeedTokenStorage()), this)
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
-            vm.sendReply(42L, "My new reply")
+            vm.sendReply(TopicId(42L), "My new reply")
             awaitChildren(coroutineContext[Job]!!)
             assertEquals(listOf(1L, 2L), assertIs<TopicDetailState.Loaded>(vm.state.value).posts.map { it.id })
             vm.loadMore()
@@ -1359,7 +1360,7 @@ class TopicDetailViewModelTest {
             },
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         vm.deletePost((vm.state.value as TopicDetailState.Loaded).posts.last())
         awaitChildren(coroutineContext[Job]!!)
@@ -1371,7 +1372,7 @@ class TopicDetailViewModelTest {
     @Test
     fun `sendReply ignores blank bodies`() = runTest(UnconfinedTestDispatcher()) {
         val vm = TopicDetailViewModel(errorApiClient(), this)
-        vm.sendReply(42L, "   ")
+        vm.sendReply(TopicId(42L), "   ")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ReplyState.Idle>(vm.replyState.value)
     }
@@ -1394,7 +1395,7 @@ class TopicDetailViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-        vm.sendReply(42L, "  hello  ")
+        vm.sendReply(TopicId(42L), "  hello  ")
         awaitChildren(coroutineContext[Job]!!)
         assertEquals("hello", sentBody)
     }
@@ -1407,9 +1408,9 @@ class TopicDetailViewModelTest {
             },
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
-        vm.sendReply(42L, "My new reply")
+        vm.sendReply(TopicId(42L), "My new reply")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ReplyState.Error>(vm.replyState.value)
         val state = assertIs<TopicDetailState.Loaded>(vm.state.value)
@@ -1419,7 +1420,7 @@ class TopicDetailViewModelTest {
     @Test
     fun `sendReply session expiry signals sessionExpired and returns to Idle`() = runTest(UnconfinedTestDispatcher()) {
         val vm = TopicDetailViewModel(sessionExpiredApiClient(), this)
-        vm.sendReply(42L, "My new reply")
+        vm.sendReply(TopicId(42L), "My new reply")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ReplyState.Idle>(vm.replyState.value)
         assertEquals(Unit, vm.sessionExpired.awaitSignal())
@@ -1454,10 +1455,10 @@ class TopicDetailViewModelTest {
     fun `a stale send failure does not surface an error on the new topic`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
         val vm = TopicDetailViewModel(gatedReplyApiClient(gate, { error("late failure") }), this)
-        vm.load(42L)
-        vm.sendReply(42L, "typed before navigating")
+        vm.load(TopicId(42L))
+        vm.sendReply(TopicId(42L), "typed before navigating")
 
-        vm.load(43L)
+        vm.load(TopicId(43L))
         gate.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
 
@@ -1471,10 +1472,10 @@ class TopicDetailViewModelTest {
             gatedReplyApiClient(gate, { throw com.myhobbyislearning.fibersocial.auth.SessionExpiredException("expired") }),
             this,
         )
-        vm.load(42L)
-        vm.sendReply(42L, "typed before navigating")
+        vm.load(TopicId(42L))
+        vm.sendReply(TopicId(42L), "typed before navigating")
 
-        vm.load(43L)
+        vm.load(TopicId(43L))
         gate.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
 
@@ -1492,11 +1493,11 @@ class TopicDetailViewModelTest {
             },
             this,
         )
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         assertIs<TopicDetailState.Error>(vm.state.value)
 
-        vm.sendReply(42L, "still works")
+        vm.sendReply(TopicId(42L), "still works")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ReplyState.Sent>(vm.replyState.value)
         assertIs<TopicDetailState.Error>(vm.state.value)
@@ -1510,7 +1511,7 @@ class TopicDetailViewModelTest {
             },
             this,
         )
-        vm.sendReply(42L, "reply")
+        vm.sendReply(TopicId(42L), "reply")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ReplyState.Sent>(vm.replyState.value)
         vm.acknowledgeReplySent()
@@ -1539,11 +1540,11 @@ class TopicDetailViewModelTest {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
             val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-            vm.load(1L)
+            vm.load(TopicId(1L))
             vm.state.first { it is TopicDetailState.Loaded }
 
-            vm.sendReply(1L, "first")
-            vm.sendReply(1L, "second")
+            vm.sendReply(TopicId(1L), "first")
+            vm.sendReply(TopicId(1L), "second")
             releaseFirst.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
 
@@ -1570,12 +1571,12 @@ class TopicDetailViewModelTest {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
             val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-            vm.load(1L)
+            vm.load(TopicId(1L))
             vm.state.first { it is TopicDetailState.Loaded }
-            vm.sendReply(1L, "late reply")
+            vm.sendReply(TopicId(1L), "late reply")
 
             // Navigate to another topic while the send is parked mid-flight.
-            vm.load(2L)
+            vm.load(TopicId(2L))
             vm.state.first { it is TopicDetailState.Loaded }
             releasePost.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
@@ -1608,12 +1609,12 @@ class TopicDetailViewModelTest {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
             val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-            vm.load(1L)
+            vm.load(TopicId(1L))
             vm.state.first { it is TopicDetailState.Loaded }
             val victim = (vm.state.value as TopicDetailState.Loaded).posts.first()
             vm.deletePost(victim)
 
-            vm.load(2L)
+            vm.load(TopicId(2L))
             vm.state.first { it is TopicDetailState.Loaded }
             releaseDelete.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
@@ -1643,12 +1644,12 @@ class TopicDetailViewModelTest {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
             val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-            vm.load(1L)
+            vm.load(TopicId(1L))
             vm.state.first { it is TopicDetailState.Loaded }
             val victim = (vm.state.value as TopicDetailState.Loaded).posts.first()
             vm.deletePost(victim)
 
-            vm.load(2L)
+            vm.load(TopicId(2L))
             vm.state.first { it is TopicDetailState.Loaded }
             releaseDelete.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
@@ -1693,13 +1694,13 @@ class TopicDetailViewModelTest {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
             val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-            vm.load(1L)
+            vm.load(TopicId(1L))
             vm.state.first { it is TopicDetailState.Loaded }
             val victim = (vm.state.value as TopicDetailState.Loaded).posts.first()
             vm.deletePost(victim)
 
             // A pull-to-refresh of the SAME topic while the delete is still in flight.
-            vm.load(1L)
+            vm.load(TopicId(1L))
             vm.state.first { it is TopicDetailState.Loaded && it.posts.any { p -> p.id == 99L } }
 
             releaseDelete.complete(Unit)
@@ -1728,13 +1729,13 @@ class TopicDetailViewModelTest {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
             val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-            vm.load(1L)
+            vm.load(TopicId(1L))
             vm.state.first { it is TopicDetailState.Loaded }
             val victim = (vm.state.value as TopicDetailState.Loaded).posts.first()
             vm.editPost(victim, "late edit")
 
             // Navigate to another topic while the edit is parked mid-flight.
-            vm.load(2L)
+            vm.load(TopicId(2L))
             vm.state.first { it is TopicDetailState.Loaded }
             releaseEdit.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
@@ -1768,12 +1769,12 @@ class TopicDetailViewModelTest {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
             val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-            vm.load(1L)
+            vm.load(TopicId(1L))
             vm.state.first { it is TopicDetailState.Loaded }
             val victim = (vm.state.value as TopicDetailState.Loaded).posts.first()
             vm.deletePost(victim)
 
-            vm.load(2L)
+            vm.load(TopicId(2L))
             vm.state.first { it is TopicDetailState.Loaded }
             releaseDelete.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
@@ -1800,12 +1801,12 @@ class TopicDetailViewModelTest {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
             val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-            vm.load(1L)
+            vm.load(TopicId(1L))
             vm.state.first { it is TopicDetailState.Loaded }
             val victim = (vm.state.value as TopicDetailState.Loaded).posts.first()
             vm.editPost(victim, "late edit")
 
-            vm.load(2L)
+            vm.load(TopicId(2L))
             vm.state.first { it is TopicDetailState.Loaded }
             releaseEdit.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
@@ -1830,12 +1831,12 @@ class TopicDetailViewModelTest {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
             val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-            vm.load(1L)
+            vm.load(TopicId(1L))
             vm.state.first { it is TopicDetailState.Loaded }
             val victim = (vm.state.value as TopicDetailState.Loaded).posts.first()
             vm.editPost(victim, "late edit")
 
-            vm.load(2L)
+            vm.load(TopicId(2L))
             vm.state.first { it is TopicDetailState.Loaded }
             releaseEdit.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
@@ -1860,7 +1861,7 @@ class TopicDetailViewModelTest {
                 },
                 this,
             )
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
             assertIs<TopicDetailState.Error>(vm.state.value)
 
@@ -1881,7 +1882,7 @@ class TopicDetailViewModelTest {
                 },
                 this,
             )
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
             assertIs<TopicDetailState.Error>(vm.state.value)
 
@@ -1899,14 +1900,14 @@ class TopicDetailViewModelTest {
             },
             this,
         )
-        vm.load(1L)
+        vm.load(TopicId(1L))
         awaitChildren(coroutineContext[Job]!!)
         val post = (vm.state.value as TopicDetailState.Loaded).posts.first()
         vm.editPost(post, "new body")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<EditState.Error>(vm.editState.value)
 
-        vm.load(2L)
+        vm.load(TopicId(2L))
         assertIs<EditState.Idle>(vm.editState.value)
         assertIs<DeleteState.Idle>(vm.deleteState.value)
     }
@@ -1914,7 +1915,7 @@ class TopicDetailViewModelTest {
     @Test
     fun `acknowledgeReplySent does not clear an Error`() = runTest(UnconfinedTestDispatcher()) {
         val vm = TopicDetailViewModel(errorApiClient(), this)
-        vm.sendReply(42L, "reply")
+        vm.sendReply(TopicId(42L), "reply")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ReplyState.Error>(vm.replyState.value)
         vm.acknowledgeReplySent()
@@ -1929,23 +1930,23 @@ class TopicDetailViewModelTest {
     @Test
     fun `scrollPositionFor defaults to the top for a topic never recorded`() = runTest(UnconfinedTestDispatcher()) {
         val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
-        assertEquals(ScrollPosition.TOP, vm.scrollPositionFor(999L))
+        assertEquals(ScrollPosition.TOP, vm.scrollPositionFor(TopicId(999L)))
     }
 
     @Test
     fun `setScrollPosition then scrollPositionFor returns what was recorded`() = runTest(UnconfinedTestDispatcher()) {
         val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
-        vm.setScrollPosition(topicId = 42L, index = 7, offset = 130)
-        assertEquals(ScrollPosition(index = 7, offset = 130), vm.scrollPositionFor(42L))
+        vm.setScrollPosition(topicId = TopicId(42L), index = 7, offset = 130)
+        assertEquals(ScrollPosition(index = 7, offset = 130), vm.scrollPositionFor(TopicId(42L)))
     }
 
     @Test
     fun `scroll positions for different topics do not clobber each other`() = runTest(UnconfinedTestDispatcher()) {
         val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
-        vm.setScrollPosition(topicId = 1L, index = 3, offset = 10)
-        vm.setScrollPosition(topicId = 2L, index = 9, offset = 40)
-        assertEquals(ScrollPosition(3, 10), vm.scrollPositionFor(1L))
-        assertEquals(ScrollPosition(9, 40), vm.scrollPositionFor(2L))
+        vm.setScrollPosition(topicId = TopicId(1L), index = 3, offset = 10)
+        vm.setScrollPosition(topicId = TopicId(2L), index = 9, offset = 40)
+        assertEquals(ScrollPosition(3, 10), vm.scrollPositionFor(TopicId(1L)))
+        assertEquals(ScrollPosition(9, 40), vm.scrollPositionFor(TopicId(2L)))
     }
 
     // --- Report a post (issue #409) ---
@@ -2362,13 +2363,13 @@ class TopicDetailViewModelTest {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
             val vm = TopicDetailViewModel(RavelryApiClient(httpClient, FakeFeedTokenStorage()), this)
-            vm.load(1L)
+            vm.load(TopicId(1L))
             awaitChildren(coroutineContext[Job]!!)
             vm.openReportDialog(reportedPost)
             awaitChildren(coroutineContext[Job]!!)
             vm.submitReport("spam", escalate = false)
 
-            vm.load(2L)
+            vm.load(TopicId(2L))
             vm.state.first { it is TopicDetailState.Loaded }
             // load(2L) already reset reportState to Idle synchronously; assert that BEFORE
             // releasing the stale submission below (awaiting all children while it's still
@@ -2475,13 +2476,13 @@ class TopicDetailViewModelTest {
     @Test
     fun `loading a different topic resets an open report dialog`() = runTest(UnconfinedTestDispatcher()) {
         val vm = TopicDetailViewModel(reportRoutingClient(), this)
-        vm.load(1L)
+        vm.load(TopicId(1L))
         awaitChildren(coroutineContext[Job]!!)
         vm.openReportDialog(reportedPost)
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ReportState.Ready>(vm.reportState.value)
 
-        vm.load(2L)
+        vm.load(TopicId(2L))
         assertIs<ReportState.Idle>(vm.reportState.value)
     }
 }
@@ -2498,13 +2499,13 @@ class TopicDetailViewModelRefreshTest {
         runTest(UnconfinedTestDispatcher()) {
             val gate = RequestGate()
             val vm = vmWith(gate, this)
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
             val before = assertIs<TopicDetailState.Loaded>(vm.state.value)
             assertFalse(before.refreshing)
 
             gate.hold = CompletableDeferred()
-            vm.load(42L, refresh = true)
+            vm.load(TopicId(42L), refresh = true)
             yield()
             val during = assertIs<TopicDetailState.Loaded>(vm.state.value)
             assertTrue(during.refreshing)
@@ -2522,11 +2523,11 @@ class TopicDetailViewModelRefreshTest {
         runTest(UnconfinedTestDispatcher()) {
             val gate = RequestGate()
             val vm = vmWith(gate, this)
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
 
             gate.hold = CompletableDeferred()
-            vm.load(42L)
+            vm.load(TopicId(42L))
             yield()
             assertIs<TopicDetailState.Loading>(vm.state.value)
 
@@ -2539,11 +2540,11 @@ class TopicDetailViewModelRefreshTest {
         runTest(UnconfinedTestDispatcher()) {
             val gate = RequestGate()
             val vm = vmWith(gate, this)
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
 
             gate.hold = CompletableDeferred()
-            vm.load(43L, refresh = true)
+            vm.load(TopicId(43L), refresh = true)
             yield()
             assertIs<TopicDetailState.Loading>(vm.state.value)
 
@@ -2560,12 +2561,12 @@ class TopicDetailViewModelRefreshTest {
             postsPageJson(page = 1, pageCount = 3, 1L, 2L)
         }
         val vm = TopicDetailViewModel(client, this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
         assertTrue(assertIs<TopicDetailState.Loaded>(vm.state.value).hasMore)
 
         gate.hold = CompletableDeferred()
-        vm.load(42L, refresh = true)
+        vm.load(TopicId(42L), refresh = true)
         yield()
         val countBefore = requests.count
         vm.loadMore()
@@ -2581,11 +2582,11 @@ class TopicDetailViewModelRefreshTest {
         runTest(UnconfinedTestDispatcher()) {
             val gate = RequestGate()
             val vm = vmWith(gate, this)
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
 
             gate.failing = true
-            vm.load(42L, refresh = true)
+            vm.load(TopicId(42L), refresh = true)
             awaitChildren(coroutineContext[Job]!!)
             val error = assertIs<TopicDetailState.Error>(vm.state.value)
             assertEquals(listOf(1L, 2L), error.stale?.posts?.map { it.id })
@@ -2593,7 +2594,7 @@ class TopicDetailViewModelRefreshTest {
 
             gate.failing = false
             gate.hold = CompletableDeferred()
-            vm.load(42L, refresh = true)
+            vm.load(TopicId(42L), refresh = true)
             yield()
             val retrying = assertIs<TopicDetailState.Loaded>(vm.state.value)
             assertTrue(retrying.refreshing)
@@ -2609,10 +2610,10 @@ class TopicDetailViewModelRefreshTest {
         runTest(UnconfinedTestDispatcher()) {
             val gate = RequestGate()
             val vm = vmWith(gate, this)
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
             gate.failing = true
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
             assertNull(assertIs<TopicDetailState.Error>(vm.state.value).stale)
         }
@@ -2625,18 +2626,18 @@ class TopicDetailViewModelRefreshTest {
                 if (path.contains("/43/")) postsJson(7L, 8L) else postsJson(1L, 2L)
             }
             val vm = TopicDetailViewModel(client, this)
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
 
             // Topic 42 refreshes on a bad network: its request hangs.
             val hangA = CompletableDeferred<Unit>()
             gate.hold = hangA
-            vm.load(42L, refresh = true)
+            vm.load(TopicId(42L), refresh = true)
             yield()
 
             // The user opens topic 43, which loads.
             gate.hold = null
-            vm.load(43L)
+            vm.load(TopicId(43L))
             vm.state.first { it is TopicDetailState.Loaded }
             assertEquals(listOf(7L, 8L), assertIs<TopicDetailState.Loaded>(vm.state.value).posts.map { it.id })
 
@@ -2648,7 +2649,7 @@ class TopicDetailViewModelRefreshTest {
 
             val hangB = CompletableDeferred<Unit>()
             gate.hold = hangB
-            vm.load(43L, refresh = true)
+            vm.load(TopicId(43L), refresh = true)
             yield()
             val during = vm.state.value
             if (during is TopicDetailState.Loaded) {
@@ -2683,12 +2684,12 @@ class TopicDetailViewModelRefreshTest {
                 FakeFeedTokenStorage(),
             )
             val vm = TopicDetailViewModel(client, this)
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
 
             // Page 2 is on its way; then the user pulls to refresh and page 1 lands again.
             vm.loadMore()
-            vm.load(42L, refresh = true)
+            vm.load(TopicId(42L), refresh = true)
             // Wait until the refresh has landed: only then is the old page 2 not caught by the
             // refreshing guard.
             vm.state.first { it is TopicDetailState.Loaded && !it.refreshing && !it.isLoadingMore }
@@ -2707,10 +2708,10 @@ class TopicDetailViewModelRefreshTest {
     fun `the refreshing flag is set before the fetch can run`() = runTest(kotlinx.coroutines.test.StandardTestDispatcher()) {
         val gate = RequestGate()
         val vm = vmWith(gate, this)
-        vm.load(42L)
+        vm.load(TopicId(42L))
         awaitChildren(coroutineContext[Job]!!)
 
-        vm.load(42L, refresh = true)
+        vm.load(TopicId(42L), refresh = true)
         // The coroutine has not started: the screen must already show the spinner.
         assertTrue(assertIs<TopicDetailState.Loaded>(vm.state.value).refreshing)
         awaitChildren(coroutineContext[Job]!!)

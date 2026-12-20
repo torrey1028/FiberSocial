@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -222,7 +223,7 @@ class MarkdownPostParserTest {
     }
 
     private fun feedItem(bodySummary: String, bodySummaryHtml: String) = FeedItem(
-        id = 1L,
+        id = TopicId(1L),
         groupId = GroupId(1L),
         groupName = "G",
         lastPostAt = null,

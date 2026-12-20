@@ -29,6 +29,7 @@ import com.myhobbyislearning.fibersocial.profile.UserProfileState
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
 import com.myhobbyislearning.fibersocial.projects.ProjectPageState
 import com.myhobbyislearning.fibersocial.events.EventsState
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -608,7 +609,7 @@ class FeedScreenDestinationNavTest {
     fun `a topic deep link over Settings opens the topic and Back lands on My Posts`() {
         start()
         openSettings()
-        linkTo(DeepLink.Topic(100))
+        linkTo(DeepLink.Topic(TopicId(100)))
         assertPushed()
         compose.awaitState { model.topicDetail.state.value !is TopicDetailState.Loading }
         back()
@@ -621,7 +622,7 @@ class FeedScreenDestinationNavTest {
     fun `a parked topic link keeps Settings on top and shows the topic after Back`() {
         val gate = CompletableDeferred<Unit>()
         start(myPostsGate = gate)
-        linkTo(DeepLink.Topic(100))
+        linkTo(DeepLink.Topic(TopicId(100)))
         // The link is consumed and parked: My Posts has no content to look the id up in.
         compose.waitUntil(timeoutMillis = 10_000) { compose.runOnIdle { deepLink == null } }
         openSettings()
@@ -641,7 +642,7 @@ class FeedScreenDestinationNavTest {
     fun `a topic deep link over a profile opens the topic and closes the profile`() {
         start()
         profile.open()
-        linkTo(DeepLink.Topic(100))
+        linkTo(DeepLink.Topic(TopicId(100)))
         compose.awaitState { model.userProfile.state.value is UserProfileState.Hidden }
         assertPushed()
         compose.awaitText("Topic 100")
@@ -655,7 +656,7 @@ class FeedScreenDestinationNavTest {
     fun `a topic deep link over the new topic composer opens the topic`() {
         start()
         newTopic.open()
-        linkTo(DeepLink.Topic(100))
+        linkTo(DeepLink.Topic(TopicId(100)))
         assertPushed()
         compose.awaitNoText("New topic")
         back()
@@ -820,7 +821,7 @@ class FeedScreenDestinationNavTest {
         // consumed, but the resolver has no My Posts content to look the id up in yet.
         val gate = CompletableDeferred<Unit>()
         start(myPostsGate = gate)
-        linkTo(DeepLink.Topic(100))
+        linkTo(DeepLink.Topic(TopicId(100)))
         compose.waitUntil(timeoutMillis = 10_000) { compose.runOnIdle { deepLink == null } }
         linkTo(DeepLink.Event(permalink = "spring-meetup", groupId = GroupId(10)))
         assertPushed()

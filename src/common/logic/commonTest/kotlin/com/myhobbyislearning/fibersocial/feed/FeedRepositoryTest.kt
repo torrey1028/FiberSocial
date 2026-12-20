@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -279,7 +280,7 @@ class FeedRepositoryTest {
             }
         }
         val items = repo.singlePageItems()
-        assertEquals(listOf(101L, 100L), items.map { it.id })
+        assertEquals(listOf(TopicId(101L), TopicId(100L)), items.map { it.id })
     }
 
     @Test
@@ -297,7 +298,7 @@ class FeedRepositoryTest {
         }
         val ids = repo.singlePageItems().map { it.id }
         // The two unknown times tie, and the sort is stable, so they keep the API order.
-        assertEquals(listOf(103L, 101L, 100L, 102L), ids)
+        assertEquals(listOf(TopicId(103L), TopicId(101L), TopicId(100L), TopicId(102L)), ids)
     }
 
     @Test
@@ -312,7 +313,7 @@ class FeedRepositoryTest {
                 else -> error("Unexpected: $path")
             }
         }
-        assertEquals(listOf(101L, 100L), repo.singlePageItems().map { it.id })
+        assertEquals(listOf(TopicId(101L), TopicId(100L)), repo.singlePageItems().map { it.id })
     }
 
     @Test
@@ -328,7 +329,7 @@ class FeedRepositoryTest {
             }
         }
         val items = repo.singlePageItems()
-        assertEquals(listOf(100L, 101L), items.map { it.id })
+        assertEquals(listOf(TopicId(100L), TopicId(101L)), items.map { it.id })
         assertTrue(items.first().sticky)
     }
 
@@ -343,7 +344,7 @@ class FeedRepositoryTest {
             }
         }
         val items = repo.singlePageItems()
-        assertEquals(listOf(101L, 100L), items.map { it.id })
+        assertEquals(listOf(TopicId(101L), TopicId(100L)), items.map { it.id })
     }
 
     @Test
@@ -363,7 +364,7 @@ class FeedRepositoryTest {
             }
         }
         val items = repo.singlePageItems()
-        assertEquals(setOf(100L, 200L), items.map { it.id }.toSet())
+        assertEquals(setOf(TopicId(100L), TopicId(200L)), items.map { it.id }.toSet())
     }
 
     @Test
@@ -440,11 +441,11 @@ class FeedRepositoryTest {
         }
         val page = repo.getMyPostsPage(twoGroups, page = 1)
         assertEquals(
-            mapOf(100L to "KAL Hub", 200L to "Lace Society"),
+            mapOf(TopicId(100L) to "KAL Hub", TopicId(200L) to "Lace Society"),
             page.items.associate { it.id to it.groupName },
         )
         assertEquals(
-            mapOf(100L to GroupId(10L), 200L to GroupId(20L)),
+            mapOf(TopicId(100L) to GroupId(10L), TopicId(200L) to GroupId(20L)),
             page.items.associate { it.id to it.groupId },
         )
     }
@@ -484,7 +485,7 @@ class FeedRepositoryTest {
             }
         }
         val page = repo.getMyPostsPage(twoGroups, page = 1)
-        assertEquals(listOf(200L, 100L), page.items.map { it.id })
+        assertEquals(listOf(TopicId(200L), TopicId(100L)), page.items.map { it.id })
     }
 
     @Test
@@ -507,7 +508,7 @@ class FeedRepositoryTest {
         }
         val page = repo.getMyPostsPage(twoGroups, page = 1)
         // The two unknown times tie, and the sort is stable, so they keep the API order.
-        assertEquals(listOf(103L, 101L, 100L, 102L), page.items.map { it.id })
+        assertEquals(listOf(TopicId(103L), TopicId(101L), TopicId(100L), TopicId(102L)), page.items.map { it.id })
     }
 
     @Test
@@ -558,7 +559,7 @@ class FeedRepositoryTest {
 
         val page = repo.getMyPostsPage(twoGroups, page = 1)
 
-        assertEquals(listOf(100L), page.items.map { it.id })
+        assertEquals(listOf(TopicId(100L)), page.items.map { it.id })
     }
 
     // ---- getDrawerUnread (issue #350 part 3) ----

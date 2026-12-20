@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.messages.Message
 import com.myhobbyislearning.fibersocial.messages.MessageThread
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -17,7 +18,7 @@ import kotlin.test.assertEquals
 class FeedBlockedFilterTest {
 
     private fun item(id: Long, authorUsername: String) = FeedItem(
-        id = id,
+        id = TopicId(id),
         groupId = GroupId(1L),
         groupName = "Group",
         lastPostAt = null,

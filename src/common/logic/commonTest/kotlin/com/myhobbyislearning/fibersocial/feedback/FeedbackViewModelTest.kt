@@ -8,6 +8,7 @@ import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.feed.topicCreateResponseJson
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -52,7 +53,7 @@ class FeedbackViewModelTest {
         vm.send("Scroll bug", "The feed scrolls to the top on refresh", deviceInfoSample())
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<FeedbackState.Sent>(vm.state.value)
-        assertEquals(8001L, state.topic.id)
+        assertEquals(TopicId(8001L), state.topic.id)
     }
 
     @Test

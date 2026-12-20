@@ -12,6 +12,7 @@ import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,7 +34,7 @@ class GroupPreviewScreenTest {
     )
 
     private val topic = FeedItem(
-        id = 100L,
+        id = TopicId(100L),
         groupId = GroupId(1L),
         groupName = "Lace Knitters",
         lastPostAt = null,
@@ -79,12 +80,12 @@ class GroupPreviewScreenTest {
 
     @Test
     fun `tapping a topic reports it so the host can open the detail`() {
-        var opened: Long? = null
+        var opened: TopicId? = null
         compose.setContent {
             GroupPreviewScreen(state = loaded(), onBack = {}, onTopicClick = { opened = it.id })
         }
         compose.onNodeWithText("Blocking wires?").performClick()
-        compose.runOnIdle { assertEquals(100L, opened) }
+        compose.runOnIdle { assertEquals(TopicId(100L), opened) }
     }
 
     @Test

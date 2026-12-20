@@ -39,6 +39,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.io.IOException
 import com.myhobbyislearning.fibersocial.debug.DebugLog
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -333,8 +334,8 @@ class RavelryApiClientTest {
         val client = routingApiClient { topicsJson(100L, 101L) }
         val page = client.getGroupTopics(ForumId(42L))
         assertEquals(2, page.topics.size)
-        assertEquals(100L, page.topics[0].id)
-        assertEquals(101L, page.topics[1].id)
+        assertEquals(TopicId(100L), page.topics[0].id)
+        assertEquals(TopicId(101L), page.topics[1].id)
     }
 
     @Test
@@ -348,7 +349,7 @@ class RavelryApiClientTest {
         val client = routingApiClient { """{"topics":[{"id":100,"title":"Topic 100"}],"paginator":{"page":2}}""" }
         val page = client.getGroupTopics(ForumId(42L))
         assertEquals(1, page.topics.size)
-        assertEquals(100L, page.topics[0].id)
+        assertEquals(TopicId(100L), page.topics[0].id)
     }
 
     @Test
@@ -431,8 +432,8 @@ class RavelryApiClientTest {
     @Test
     fun `getTopicDetail returns full topic with author and summary`() = runTest {
         val client = routingApiClient { topicDetailJson(100L, imagesCount = 2, summary = "Great WIP!") }
-        val topic = client.getTopicDetail(100L)
-        assertEquals(100L, topic.id)
+        val topic = client.getTopicDetail(TopicId(100L))
+        assertEquals(TopicId(100L), topic.id)
         assertEquals(2, topic.imagesCount)
         assertEquals("yarnie", topic.createdByUser?.username)
         assertEquals("Great WIP!", topic.summary)
@@ -460,7 +461,7 @@ class RavelryApiClientTest {
     @Test
     fun `getTopicPosts returns posts list`() = runTest {
         val client = routingApiClient { postsJson(1L, 2L) }
-        val posts = client.getTopicPosts(42L).posts
+        val posts = client.getTopicPosts(TopicId(42L)).posts
         assertEquals(2, posts.size)
         assertEquals(1L, posts[0].id)
         assertEquals("<p>Reply 1</p>", posts[0].bodyHtml)
@@ -471,13 +472,13 @@ class RavelryApiClientTest {
     @Test
     fun `getTopicPosts returns empty list when topic has no posts`() = runTest {
         val client = routingApiClient { """{"posts":[]}""" }
-        assertEquals(emptyList(), client.getTopicPosts(42L).posts)
+        assertEquals(emptyList(), client.getTopicPosts(TopicId(42L)).posts)
     }
 
     @Test
     fun `getTopicPosts defaults to empty when the response omits the posts field entirely`() = runTest {
         val client = routingApiClient { "{}" }
-        assertEquals(emptyList(), client.getTopicPosts(42L).posts)
+        assertEquals(emptyList(), client.getTopicPosts(TopicId(42L)).posts)
     }
 
     @Test
@@ -491,7 +492,7 @@ class RavelryApiClientTest {
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        RavelryApiClient(httpClient, FakeFeedTokenStorage()).getTopicPosts(42L)
+        RavelryApiClient(httpClient, FakeFeedTokenStorage()).getTopicPosts(TopicId(42L))
         assertEquals("vote_totals user_votes", capturedInclude)
     }
 
@@ -504,7 +505,7 @@ class RavelryApiClientTest {
             """{"posts":[{"id":1,"body_html":"<p>Reply</p>","user":{"username":"user1"}}],
                 "vote_totals":{"1":{"love":3}},"user_votes":{"1":["love"]}}"""
         }
-        val posts = client.getTopicPosts(42L).posts
+        val posts = client.getTopicPosts(TopicId(42L)).posts
         assertEquals(mapOf("love" to 3), posts[0].voteTotals)
         assertEquals(listOf("love"), posts[0].userVotes)
     }
@@ -519,7 +520,7 @@ class RavelryApiClientTest {
                "vote_totals":{"1":{"interesting":1,"agree":2},"2":{"funny":1}},
                "user_votes":{"1":["agree"],"2":[]}}"""
         }
-        val posts = client.getTopicPosts(42L).posts
+        val posts = client.getTopicPosts(TopicId(42L)).posts
         assertEquals(mapOf("interesting" to 1, "agree" to 2), posts[0].voteTotals)
         assertEquals(listOf("agree"), posts[0].userVotes)
         assertEquals(mapOf("funny" to 1), posts[1].voteTotals)
@@ -529,7 +530,7 @@ class RavelryApiClientTest {
     @Test
     fun `getTopicPosts defaults vote fields to empty when absent`() = runTest {
         val client = routingApiClient { postsJson(1L) }
-        val posts = client.getTopicPosts(42L).posts
+        val posts = client.getTopicPosts(TopicId(42L)).posts
         assertEquals(emptyMap(), posts[0].voteTotals)
         assertEquals(emptyList(), posts[0].userVotes)
     }
@@ -547,7 +548,7 @@ class RavelryApiClientTest {
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        RavelryApiClient(httpClient, FakeFeedTokenStorage()).getTopicPosts(42L, page = 3, pageSize = 25)
+        RavelryApiClient(httpClient, FakeFeedTokenStorage()).getTopicPosts(TopicId(42L), page = 3, pageSize = 25)
         assertEquals("3", capturedPage)
         assertEquals("25", capturedPageSize)
     }
@@ -557,7 +558,7 @@ class RavelryApiClientTest {
         val client = routingApiClient {
             """{"posts":[{"id":1}],"paginator":{"page":1,"page_count":4}}"""
         }
-        val page = client.getTopicPosts(42L, page = 1)
+        val page = client.getTopicPosts(TopicId(42L), page = 1)
         assertEquals(1, page.page)
         assertTrue(page.hasMore)
     }
@@ -567,7 +568,7 @@ class RavelryApiClientTest {
         val client = routingApiClient {
             """{"posts":[{"id":9}],"paginator":{"page":4,"page_count":4}}"""
         }
-        val page = client.getTopicPosts(42L, page = 4)
+        val page = client.getTopicPosts(TopicId(42L), page = 4)
         assertEquals(4, page.page)
         assertFalse(page.hasMore)
     }
@@ -575,7 +576,7 @@ class RavelryApiClientTest {
     @Test
     fun `getTopicPosts reports no more when the response omits a paginator`() = runTest {
         val client = routingApiClient { postsJson(1L) }
-        assertFalse(client.getTopicPosts(42L).hasMore)
+        assertFalse(client.getTopicPosts(TopicId(42L)).hasMore)
     }
 
     @Test
@@ -1461,7 +1462,7 @@ class RavelryApiClientTest {
     fun `getTopicDetail parses the read marker from last_read`() = runTest {
         // Issue #185: the detail's last_read drives the feed's unread count.
         val client = routingApiClient { topicDetailJson(100L, postsCount = 8, lastRead = 3) }
-        val topic = client.getTopicDetail(100L)
+        val topic = client.getTopicDetail(TopicId(100L))
         assertEquals(8, topic.postsCount)
         assertEquals(3, topic.lastRead)
     }
@@ -1469,7 +1470,7 @@ class RavelryApiClientTest {
     @Test
     fun `getTopicDetail defaults last_read to zero when the field is absent`() = runTest {
         val client = routingApiClient { """{"topic":{"id":100,"title":"T"}}""" }
-        assertEquals(0, client.getTopicDetail(100L).lastRead)
+        assertEquals(0, client.getTopicDetail(TopicId(100L)).lastRead)
     }
 
     @Test
@@ -1491,7 +1492,7 @@ class RavelryApiClientTest {
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        RavelryApiClient(httpClient, FakeFeedTokenStorage()).markTopicRead(100L, 7)
+        RavelryApiClient(httpClient, FakeFeedTokenStorage()).markTopicRead(TopicId(100L), 7)
         assertEquals("/topics/100/read.json", capturedPath)
         assertEquals("POST", capturedMethod)
         assertEquals("7", capturedBody)
@@ -1504,14 +1505,14 @@ class RavelryApiClientTest {
         val client = routingApiClient { path ->
             if (path.contains("/reply.json")) "<html>down for maintenance</html>" else postsJson(1L)
         }
-        val failure = runCatching { client.postReply(42L, "hello") }.exceptionOrNull()
+        val failure = runCatching { client.postReply(TopicId(42L), "hello") }.exceptionOrNull()
         assertTrue(failure!!.message!!.contains("the reply may have posted"))
     }
 
     @Test
     fun `postReply raises a cautious error when valid JSON is missing the forum_post field`() = runTest {
         val client = routingApiClient { path -> if (path.contains("/reply.json")) "{}" else postsJson(1L) }
-        val failure = runCatching { client.postReply(42L, "hello") }.exceptionOrNull()
+        val failure = runCatching { client.postReply(TopicId(42L), "hello") }.exceptionOrNull()
         assertTrue(failure!!.message!!.contains("the reply may have posted"))
     }
 
@@ -1534,7 +1535,7 @@ class RavelryApiClientTest {
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val post = RavelryApiClient(httpClient, FakeFeedTokenStorage()).postReply(42L, "My new reply")
+        val post = RavelryApiClient(httpClient, FakeFeedTokenStorage()).postReply(TopicId(42L), "My new reply")
         assertEquals("/topics/42/reply.json", capturedPath)
         assertEquals("POST", capturedMethod)
         assertEquals("My new reply", capturedBody)
@@ -1570,7 +1571,7 @@ class RavelryApiClientTest {
         assertEquals("Post a photo of what's on your needles!", capturedForm!!["body"])
         // No summary passed → the field is omitted entirely, not sent blank.
         assertEquals(null, capturedForm!!["summary"])
-        assertEquals(7001L, topic.id)
+        assertEquals(TopicId(7001L), topic.id)
         assertEquals("Show us your WIPs", topic.title)
         assertEquals("yarnie", topic.createdByUser?.username)
     }
@@ -2455,7 +2456,7 @@ class RavelryApiClientTest {
         val client = routingApiClient {
             """{"forum_post":{"id":5,"body_html":"<p>hi</p>","body":"hi","editable":null,"user":{"username":"me"}}}"""
         }
-        val post = client.postReply(42L, "hi")
+        val post = client.postReply(TopicId(42L), "hi")
         assertEquals(5L, post.id)
         assertEquals(null, post.editable)
     }

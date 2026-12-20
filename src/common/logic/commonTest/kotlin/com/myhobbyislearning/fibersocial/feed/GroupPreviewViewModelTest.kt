@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -43,7 +44,7 @@ class GroupPreviewViewModelTest {
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<GroupPreviewState.Loaded>(vm.state.value)
         assertEquals(lace, state.group)
-        assertEquals(setOf(100L, 101L), state.items.map { it.id }.toSet())
+        assertEquals(setOf(TopicId(100L), TopicId(101L)), state.items.map { it.id }.toSet())
     }
 
     @Test
