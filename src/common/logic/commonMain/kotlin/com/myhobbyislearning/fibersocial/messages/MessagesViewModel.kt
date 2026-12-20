@@ -929,6 +929,13 @@ class MessagesViewModel(
             val sent = normalizeSent(call(), parentId, fallbackCounterpart)
             accumulated = accumulated + sent
             republish()
+            // A response without the body (Ravelry's `content` is write-only) would show an
+            // empty bubble until the next refresh, so fetch it for the open conversation.
+            val open = _openThread.value
+            if (sent.contentHtml.isNullOrBlank() && open != null && open.thread.messages.any { it.id == sent.id }) {
+                val rootId = open.thread.rootId
+                scope.launch { backfillBodies(rootId, expiry) }
+            }
             AppLog.d("MessagesViewModel sent message ${sent.id} parent=${sent.parentMessageId}")
             SendMessageState.Sent(sent)
         } catch (e: CancellationException) {
