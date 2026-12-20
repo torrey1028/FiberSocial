@@ -16,8 +16,8 @@ import kotlinx.coroutines.sync.withLock
  * started before that sign-out is refused inside the lock, so it cannot select the old
  * account again after the detach.
  *
- * Not covered: a select whose caller read [generation] after the first detach of a sign-out
- * but before the token is cleared. The reset detaches before it clears the token on purpose.
+ * The reset detaches again after it clears the token. A caller that read [generation] before
+ * that pass is refused. A caller that reads it after finds no token.
  */
 object AccountSelection {
     private val lock = Mutex()

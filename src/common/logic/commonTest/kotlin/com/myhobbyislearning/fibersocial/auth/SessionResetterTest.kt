@@ -280,6 +280,37 @@ class SessionResetterTest {
     }
 
     @Test
+    fun `a sync cycle that passes its checks early in the reset is refused`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+        // The cycle read the count before the sign-out and acts while the reset clears the
+        // delivered notifications, before any detach.
+        val cycleGeneration = AccountSelection.generation
+        var cycleActed = false
+        val platform = object : SessionPlatform {
+            override suspend fun cancelBackgroundSync() {}
+            override suspend fun cancelReminders(reminders: List<ScheduledReminder>) {}
+            override suspend fun clearDeliveredNotifications() {
+                cycleActed = AccountSelection.selectIf(cycleGeneration) {}
+            }
+            override suspend fun clearWebSession() {}
+        }
+        val resetter = SessionResetter(
+            authRepository = AuthRepository(mockOAuthClient(TOKEN_JSON), f.tokenStorage),
+            viewModels = listOf(f.viewModel),
+            accountStores = f.device.accountStores,
+            accountScopedStores = f.device.scopedStores,
+            notificationState = f.device.state,
+            platform = platform,
+            clearApiCache = {},
+        )
+
+        resetter.signOut()
+
+        assertEquals(false, cycleActed)
+    }
+
+    @Test
     fun `the erase still runs while the account is active and the token is cleared after`() = runTest {
         val f = Fixture()
         f.seed(reminder)

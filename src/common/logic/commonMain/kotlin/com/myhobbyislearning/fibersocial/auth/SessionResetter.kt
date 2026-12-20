@@ -90,6 +90,9 @@ class SessionResetter(
 
         // Stop background work first, so a running sync cannot write state of the old account.
         step("cancel background sync") { platform.cancelBackgroundSync() }
+        // Bump the sign-out count now, so a sync cycle that is still running is refused from here
+        // on, also before the notifications and the stores are cleared.
+        AccountSelection.endSession {}
         // The view models next: from now on a request of the old account that is still
         // running drops its store writes.
         viewModels.forEachIndexed { index, viewModel ->
