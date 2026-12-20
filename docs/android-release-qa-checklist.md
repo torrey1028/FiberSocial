@@ -59,6 +59,16 @@ build, so no automated job runs against minified code.
 - [ ] An event reminder fires at its set time (`ReminderReceiver` under R8)
 - [ ] After a phone reboot, reminders are rescheduled and still fire
       (`BootReceiver` under R8)
+- [ ] Exact alarms (`SCHEDULE_EXACT_ALARM`), on Android 14+, upgrading from v0.3.3:
+  - [ ] After the update, "Alarms & reminders" for FiberSocial is OFF (expected)
+  - [ ] An event reminder still arrives, possibly a few minutes late
+  - [ ] Settings → event reminders shows "Reminders may arrive a few minutes late…"
+        with "Open alarm settings"
+  - [ ] Tap "Open alarm settings" and allow it. Come back: the line is gone and the
+        next reminder fires on time
+  - [ ] Revoke it again in system settings and reopen the app: reminders are
+        re-armed (the app re-arms on start) and the line comes back
+  - [ ] With event reminders switched off, the line does not show
 - [ ] A photo upload works (pick a photo, post it, it shows in the post)
 - [ ] Editing one of your existing posts works and saves the change
 - [ ] Logcat (`adb logcat`) shows no `ClassNotFoundException`,
