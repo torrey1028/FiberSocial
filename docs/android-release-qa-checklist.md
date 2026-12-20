@@ -37,7 +37,13 @@ The release build is minified (R8) and resource-shrunk. CI only tests the debug
 build, so no automated job runs against minified code.
 - [ ] **Upgrade test (mandatory):** install the **v0.3.3 release build** (not the
       `.debug` app), sign in to Ravelry, then install this candidate over it
-      (`adb install -r`, no uninstall). This is the first release that runs
+      (`adb install -r`, no uninstall). Use the same channel for both installs:
+      either v0.3.3's `app-release.apk` from its GitHub Release, then the
+      candidate APK; or v0.3.3 from Play, then the update from the Play testing
+      track. Never uninstall in between: that makes it a fresh install and the
+      test proves nothing. If the install fails with
+      `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, stop: the two builds come from
+      different channels. This is the first release that runs
       `LegacyEncryptedPrefsMigration`, and it runs under R8. Pass = **still signed
       in** after the upgrade. A run without a crash proves nothing: a failed
       migration wipes the old file and silently signs the user out.
@@ -50,6 +56,11 @@ build, so no automated job runs against minified code.
 - [ ] The logo renders on the login screen and the feed top bar, in light and dark
 - [ ] With the app killed, a notification still arrives (WorkManager worker runs
       under R8)
+- [ ] An event reminder fires at its set time (`ReminderReceiver` under R8)
+- [ ] After a phone reboot, reminders are rescheduled and still fire
+      (`BootReceiver` under R8)
+- [ ] A photo upload works (pick a photo, post it, it shows in the post)
+- [ ] Editing one of your existing posts works and saves the change
 - [ ] Logcat (`adb logcat`) shows no `ClassNotFoundException`,
       `NoSuchMethodException` or `SerializationException`. Exception names are kept
       readable in release logs, so a miss shows up by name.
