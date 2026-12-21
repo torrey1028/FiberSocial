@@ -75,6 +75,7 @@ class TopicCardTest {
     fun `a topic with no creator and a start time shows the label after the time`() {
         compose.setContent {
             TopicCard(
+                // TopicCard has no now parameter, so a relative time is built from the real clock.
                 item = item(author = UNKNOWN_AUTHOR_USERNAME.value, createdAt = Clock.System.now() - 3.hours),
                 onClick = {},
             )
@@ -108,6 +109,7 @@ class TopicCardTest {
 
     @Test
     fun `shows the started time as relative text`() {
+        // TopicCard has no now parameter, so a relative time is built from the real clock.
         compose.setContent {
             TopicCard(item = item(author = "yarnie", createdAt = Clock.System.now() - 3.hours), onClick = {})
         }
@@ -116,6 +118,7 @@ class TopicCardTest {
 
     @Test
     fun `shows the last post time as relative text`() {
+        // TopicCard has no now parameter, so a relative time is built from the real clock.
         compose.setContent { TopicCard(item = item(lastPostAt = Clock.System.now() - 5.hours), onClick = {}) }
         compose.onNodeWithText("Last post 5h ago").assertIsDisplayed()
     }

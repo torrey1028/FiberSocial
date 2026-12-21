@@ -479,6 +479,19 @@ class MessageThreadScreenTest {
         )
     }
 
+    @Test
+    fun `a thread that opens without a reply handler leaves no gap under the newest message`() {
+        setScreen(openState(longConversation(30)))
+        compose.waitForIdle()
+
+        val list = compose.onNodeWithTag("MessageThreadList").getBoundsInRoot()
+        val last = compose.onNodeWithTag("MessageSent-30").getBoundsInRoot()
+        assertTrue(
+            "a gap of ${list.bottom - last.bottom} sits under the newest message with no reply button",
+            list.bottom - last.bottom < 24.dp,
+        )
+    }
+
     /** Round 1, item 5: recreation (rotation) must not throw a reader who scrolled up to the end. */
     @Test
     fun `recreating the screen keeps a reader who scrolled up where they were`() {

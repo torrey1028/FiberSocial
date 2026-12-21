@@ -1,6 +1,5 @@
 package com.myhobbyislearning.fibersocial.feed
 
-import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,9 +20,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.dp
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
@@ -63,7 +63,6 @@ class GroupDrawerTest {
 
     @After
     fun debugBuildOff() = DebugFlags.initDebugBuild(false)
-
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
@@ -295,6 +294,7 @@ class GroupDrawerTest {
                 onSettingsClick = {},
             )
         }
+        // The drawer fills the test window, so the root's right edge is the drawer edge.
         val width = compose.onRoot().fetchSemanticsNode().boundsInRoot.right
         val expected = width - with(compose.density) { 36.dp.toPx() }
         assertEquals(expected, compose.onNodeWithText("Edit").fetchSemanticsNode().boundsInRoot.right)

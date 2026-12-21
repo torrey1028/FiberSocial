@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -17,6 +20,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+private const val LONG_TITLE =
+    "A very long title that keeps going well past the width of any phone screen so it must wrap or be cut off"
 
 @RunWith(RobolectricTestRunner::class)
 class BackScaffoldTest {
@@ -24,12 +32,18 @@ class BackScaffoldTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun show(onBack: () -> Unit, backEnabled: Boolean = true) {
+    private fun show(
+        onBack: () -> Unit,
+        backEnabled: Boolean = true,
+        title: String = "My title",
+        singleLineTitle: Boolean = false,
+    ) {
         compose.setContent {
             BackScaffold(
-                title = "My title",
+                title = title,
                 onBack = onBack,
                 backEnabled = backEnabled,
+                singleLineTitle = singleLineTitle,
                 actions = { TextButton(onClick = {}) { Text("Action") } },
                 floatingActionButton = { Text("Fab") },
             ) { padding ->
@@ -72,7 +86,31 @@ class BackScaffoldTest {
         compose.runOnIdle {
             compose.activity.onBackPressedDispatcher.onBackPressed()
         }
-        compose.runOnIdle { assertEquals(0, backs) }
+        // Consumed, not just ignored: an unhandled Back would finish the activity.
+        compose.runOnIdle {
+            assertEquals(0, backs)
+            assertFalse(compose.activity.isFinishing)
+        }
+    }
+
+    @Test
+    fun `a long title stays on one line when singleLineTitle is set`() {
+        show(onBack = {}, title = LONG_TITLE, singleLineTitle = true)
+        assertEquals(1, titleLineCount())
+    }
+
+    @Test
+    fun `a long title wraps when singleLineTitle is not set`() {
+        // Proves the check above can tell the two apart.
+        show(onBack = {}, title = LONG_TITLE)
+        assertTrue(titleLineCount() > 1)
+    }
+
+    private fun titleLineCount(): Int {
+        val results = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(LONG_TITLE).fetchSemanticsNode().config
+            .getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
+        return results.single().lineCount
     }
 
     @Test

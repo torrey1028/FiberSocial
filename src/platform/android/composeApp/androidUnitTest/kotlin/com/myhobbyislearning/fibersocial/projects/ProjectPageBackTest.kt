@@ -90,6 +90,11 @@ class ProjectPageBackTest {
         }
     }
 
+    /**
+     * This drives the screen's state directly, so it checks only how the screen draws a state it
+     * is given. The real check of the Back flow is the view-model test below, which runs the
+     * real `ProjectRoute` and view models.
+     */
     @Test
     fun `Back from B shows A at once without a spinner`() {
         var state by mutableStateOf<ProjectPageState>(ProjectPageState.Loaded(linkB, projectB))

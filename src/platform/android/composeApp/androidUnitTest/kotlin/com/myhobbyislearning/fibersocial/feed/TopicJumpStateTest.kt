@@ -135,6 +135,26 @@ class TopicJumpStateTest {
     }
 
     @Test
+    fun `a jump to last read is ignored while a jump to newest scrolls even when it would load`() {
+        // 50 of 100 posts are loaded and more exist, so the last-read target (80) is past the
+        // loaded posts and jumpToLastRead would plan a load. Only the isJumping guard stops it.
+        setContent(hasMore = true, isLoadingMore = false, loadedPosts = 50)
+        compose.mainClock.autoAdvance = false
+
+        // jumpToNewest asks for every page (LoadFirst), and as nothing is loading the scroll to
+        // the last loaded post starts at once.
+        compose.runOnUiThread { jump.jumpToNewest() }
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        compose.runOnIdle {
+            assertTrue(jump.isJumping)
+            jump.jumpToLastRead()
+            assertFalse(jump.pendingJump)
+            assertEquals(listOf(Int.MAX_VALUE), loadRequests)
+        }
+    }
+
+    @Test
     fun `isJumping resets when a competing scroll cancels the jump`() {
         setContent(hasMore = false, isLoadingMore = false)
         compose.mainClock.autoAdvance = false
