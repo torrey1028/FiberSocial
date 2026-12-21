@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -14,16 +15,16 @@ class TopicDetailBlockedFilterTest {
 
     @Test
     fun `no blocked users returns every post unchanged`() {
-        val posts = listOf(Post(id = 1, user = RavelryUser(username = "alice")), Post(id = 2, user = RavelryUser(username = "bob")))
+        val posts = listOf(Post(id = 1, user = RavelryUser(username = Username("alice"))), Post(id = 2, user = RavelryUser(username = Username("bob"))))
         assertEquals(posts, filterBlockedPosts(posts, blockedUsernames = emptySet()))
     }
 
     @Test
     fun `a post from a blocked author is dropped`() {
-        val fromAlice = Post(id = 1, user = RavelryUser(username = "alice"))
-        val fromBob = Post(id = 2, user = RavelryUser(username = "bob"))
+        val fromAlice = Post(id = 1, user = RavelryUser(username = Username("alice")))
+        val fromBob = Post(id = 2, user = RavelryUser(username = Username("bob")))
 
-        val result = filterBlockedPosts(listOf(fromAlice, fromBob), blockedUsernames = setOf("alice"))
+        val result = filterBlockedPosts(listOf(fromAlice, fromBob), blockedUsernames = setOf(Username("alice")))
 
         assertEquals(listOf(fromBob), result)
     }
@@ -33,13 +34,13 @@ class TopicDetailBlockedFilterTest {
         val unattributed = Post(id = 1, user = null)
         assertEquals(
             listOf(unattributed),
-            filterBlockedPosts(listOf(unattributed), blockedUsernames = setOf("alice")),
+            filterBlockedPosts(listOf(unattributed), blockedUsernames = setOf(Username("alice"))),
         )
     }
 
     @Test
     fun `matching is case-insensitive`() {
-        val fromAlice = Post(id = 1, user = RavelryUser(username = "Alice"))
-        assertEquals(emptyList(), filterBlockedPosts(listOf(fromAlice), blockedUsernames = setOf("alice")))
+        val fromAlice = Post(id = 1, user = RavelryUser(username = Username("Alice")))
+        assertEquals(emptyList(), filterBlockedPosts(listOf(fromAlice), blockedUsernames = setOf(Username("alice"))))
     }
 }

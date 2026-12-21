@@ -1,9 +1,12 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.projects
 
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.feed.models.sameUsername
+import com.myhobbyislearning.fibersocial.ui.UiStrings
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.border
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,37 +37,33 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.myhobbyislearning.fibersocial.ui.LoadingBox
+import com.myhobbyislearning.fibersocial.ui.ErrorState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
@@ -76,11 +75,14 @@ import coil3.compose.AsyncImage
 import com.myhobbyislearning.fibersocial.feed.PostBody
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
 import com.myhobbyislearning.fibersocial.feed.html.MarkdownPostParser
-import com.myhobbyislearning.fibersocial.feed.relativeTime
+import com.myhobbyislearning.fibersocial.feed.html.safeImageUrl
+import com.myhobbyislearning.fibersocial.feed.relativeTimeOf
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
 import com.myhobbyislearning.fibersocial.ui.Avatar
 import com.myhobbyislearning.fibersocial.ui.DeleteConfirmDialog
 import com.myhobbyislearning.fibersocial.ui.MessageComposer
+import com.myhobbyislearning.fibersocial.ui.BackScaffold
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 
 /**
  * In-app page for a Ravelry project (issue #103): opened when a
@@ -89,7 +91,6 @@ import com.myhobbyislearning.fibersocial.ui.MessageComposer
  * notes, and the comment thread with a composer; an open-on-Ravelry escape hatch
  * covers everything the page doesn't show.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProjectPageScreen(
     state: ProjectPageState,
@@ -100,10 +101,11 @@ fun ProjectPageScreen(
     onPostComment: (String) -> Unit,
     onPostErrorShown: () -> Unit,
     pattern: PatternInfo? = null,
-    currentUsername: String? = null,
+    currentUsername: Username? = null,
     onDeleteComment: (ProjectComment) -> Unit = {},
     onPostAcknowledged: () -> Unit = {},
-    blockedUsernames: Set<String> = emptySet(),
+    blockedUsernames: Set<Username> = emptySet(),
+    onScrollChanged: (ProjectLink, Int) -> Unit = { _, _ -> },
 ) {
     if (state is ProjectPageState.Hidden) return
     val link = when (state) {
@@ -112,58 +114,43 @@ fun ProjectPageScreen(
         is ProjectPageState.Error -> state.link
         is ProjectPageState.Hidden -> return
     }
-    val uriHandler = LocalUriHandler.current
+    val linkOpener = rememberLinkOpener()
 
-    BackHandler(onBack = onBack)
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text((state as? ProjectPageState.Loaded)?.project?.name ?: "Project")
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
+    BackScaffold(
+        title = (state as? ProjectPageState.Loaded)?.project?.name ?: "Project",
+        onBack = onBack,
     ) { padding ->
         when (state) {
-            is ProjectPageState.Loading -> Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
-            ) { CircularProgressIndicator() }
+            is ProjectPageState.Loading -> LoadingBox(Modifier.padding(padding))
 
-            is ProjectPageState.Error -> Column(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = state.message.ifBlank { "Couldn't load the project." },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                Spacer(Modifier.height(16.dp))
-                TextButton(onClick = onRetry) { Text("Try again") }
-                TextButton(onClick = { uriHandler.openUri(link.webUrl) }) { Text("Open on Ravelry") }
-            }
+            is ProjectPageState.Error -> ErrorState(
+                message = state.message.ifBlank { "Couldn't load the project." },
+                onRetry = onRetry,
+                modifier = Modifier.padding(padding),
+                secondaryAction = {
+                    TextButton(onClick = { linkOpener.openSafely(link.webUrl) }) { Text(UiStrings.OPEN_ON_RAVELRY) }
+                },
+            )
 
-            is ProjectPageState.Loaded -> ProjectContent(
+            // Keyed by link: Back swaps one Loaded page for another with no Loading between,
+            // so without it the previous page's scroll, photo and comment draft would carry over.
+            is ProjectPageState.Loaded -> key(state.link) {
+                ProjectContent(
                 loaded = state,
                 pattern = pattern,
                 commentsState = commentsState,
                 postState = postState,
                 currentUsername = currentUsername,
-                onOpenOnRavelry = { uriHandler.openUri(link.webUrl) },
+                onOpenOnRavelry = { linkOpener.openSafely(link.webUrl) },
                 onPostComment = onPostComment,
                 onPostErrorShown = onPostErrorShown,
                 onDeleteComment = onDeleteComment,
                 onPostAcknowledged = onPostAcknowledged,
                 blockedUsernames = blockedUsernames,
+                onScrollChanged = { onScrollChanged(state.link, it) },
                 modifier = Modifier.padding(padding),
-            )
+                )
+            }
 
             is ProjectPageState.Hidden -> Unit
         }
@@ -176,17 +163,22 @@ private fun ProjectContent(
     pattern: PatternInfo?,
     commentsState: ProjectCommentsState,
     postState: CommentPostState,
-    currentUsername: String?,
+    currentUsername: Username?,
     onOpenOnRavelry: () -> Unit,
     onPostComment: (String) -> Unit,
     onPostErrorShown: () -> Unit,
     onDeleteComment: (ProjectComment) -> Unit,
     onPostAcknowledged: () -> Unit,
-    blockedUsernames: Set<String> = emptySet(),
+    blockedUsernames: Set<Username> = emptySet(),
+    onScrollChanged: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val project = loaded.project
-    val uriHandler = LocalUriHandler.current
+    // The host keeps the offset per stack entry (issue #580) and hands it back in
+    // loaded.scroll when Back returns here.
+    val scrollState = rememberScrollState(loaded.scroll)
+    LaunchedEffect(scrollState) { snapshotFlow { scrollState.value }.collect(onScrollChanged) }
+    val linkOpener = rememberLinkOpener()
     // rememberSaveable so an open full-screen photo survives rotation, matching the
     // composer text below (which is also saveable).
     var fullScreenPhoto by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -194,7 +186,7 @@ private fun ProjectContent(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(16.dp),
     ) {
         if (project.photos.isNotEmpty()) {
@@ -204,13 +196,16 @@ private fun ProjectContent(
                 items(project.photos.size) { index ->
                     val photo = project.photos[index]
                     AsyncImage(
-                        model = photo.mediumUrl ?: photo.gridUrl,
+                        model = safeImageUrl(photo.mediumUrl) ?: safeImageUrl(photo.gridUrl),
                         contentDescription = "Project photo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(220.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { fullScreenPhoto = index },
+                            .clickable(
+                                onClickLabel = "Open photo",
+                                role = Role.Button,
+                            ) { fullScreenPhoto = index },
                     )
                 }
             }
@@ -220,7 +215,7 @@ private fun ProjectContent(
         Text("by ${loaded.link.username}", style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.height(8.dp))
 
-        PatternRow(project = project, pattern = pattern, onOpenPattern = { uriHandler.openUri(it) })
+        PatternRow(project = project, pattern = pattern, onOpenPattern = { linkOpener.openSafely(it) })
         FactRow("Status", listOfNotNull(project.statusName, project.progress?.let { "$it%" }).joinToString(" · ").ifBlank { null })
         FactRow("Craft", project.craftName)
         FactRow("Started", project.started)
@@ -232,7 +227,15 @@ private fun ProjectContent(
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 project.tagNames.take(4).forEach { tag ->
-                    AssistChip(onClick = {}, label = { Text(tag) }, enabled = false)
+                    // A tag is a label, not a control: a disabled chip announced as a
+                    // dimmed button the user can never activate.
+                    Text(
+                        text = tag,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
             }
         }
@@ -269,7 +272,7 @@ private fun ProjectContent(
         )
 
         Spacer(Modifier.height(16.dp))
-        TextButton(onClick = onOpenOnRavelry) { Text("Open on Ravelry") }
+        TextButton(onClick = onOpenOnRavelry) { Text(UiStrings.OPEN_ON_RAVELRY) }
     }
 
     fullScreenPhoto?.let { index ->
@@ -306,7 +309,10 @@ private fun PatternRow(project: ProjectDetail, pattern: PatternInfo?, onOpenPatt
                 Text(
                     text = styled,
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.clickable { onOpenPattern(pattern.webUrl) },
+                    modifier = Modifier.clickable(
+                        onClickLabel = UiStrings.OPEN_PATTERN_ON_RAVELRY,
+                        role = Role.Button,
+                    ) { onOpenPattern(pattern.webUrl) },
                 )
             } else {
                 Text(text = name, style = MaterialTheme.typography.bodyMedium)
@@ -340,12 +346,12 @@ private fun FactRow(label: String, value: String?) {
 private fun CommentsSection(
     commentsState: ProjectCommentsState,
     postState: CommentPostState,
-    currentUsername: String?,
+    currentUsername: Username?,
     onPostComment: (String) -> Unit,
     onPostErrorShown: () -> Unit,
     onDeleteComment: (ProjectComment) -> Unit,
     onPostAcknowledged: () -> Unit,
-    blockedUsernames: Set<String> = emptySet(),
+    blockedUsernames: Set<Username> = emptySet(),
 ) {
     Text("Comments", style = MaterialTheme.typography.titleSmall)
     Spacer(Modifier.height(8.dp))
@@ -372,7 +378,7 @@ private fun CommentsSection(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     visibleComments.forEach { comment ->
                         val deletable = currentUsername != null &&
-                            comment.user?.username?.equals(currentUsername, ignoreCase = true) == true
+                            sameUsername(comment.user?.username, currentUsername)
                         CommentRow(
                             comment = comment,
                             onDelete = if (deletable) ({ onDeleteComment(comment) }) else null,
@@ -409,13 +415,13 @@ private fun CommentRow(comment: ProjectComment, onDelete: (() -> Unit)?) {
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "@${comment.user?.username ?: "unknown"}",
+                    text = comment.user?.username?.let { "@$it" } ?: UiStrings.UNKNOWN_USER_LABEL,
                     style = MaterialTheme.typography.labelMedium,
                 )
                 comment.createdAt?.let {
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = relativeTime(it),
+                        text = relativeTimeOf(it),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -514,7 +520,7 @@ private fun FullScreenPhoto(photos: List<ProjectPhoto>, initialIndex: Int, onDis
         // Pinch-to-zoom state for the photo on screen (issue #192). Hoisted so the pager
         // can lock horizontal paging while zoomed (handing drags to panning instead); reset
         // whenever the visible page changes so each photo opens fit-to-screen.
-        var scale by remember { mutableStateOf(1f) }
+        var scale by remember { mutableFloatStateOf(1f) }
         var offset by remember { mutableStateOf(Offset.Zero) }
         LaunchedEffect(pagerState.currentPage) {
             scale = 1f
@@ -541,7 +547,7 @@ private fun FullScreenPhoto(photos: List<ProjectPhoto>, initialIndex: Int, onDis
                     contentAlignment = Alignment.Center,
                 ) {
                     AsyncImage(
-                        model = photo.medium2Url ?: photo.mediumUrl ?: photo.smallUrl,
+                        model = listOf(photo.medium2Url, photo.mediumUrl, photo.smallUrl).firstNotNullOfOrNull(::safeImageUrl),
                         contentDescription = "Project photo ${page + 1}",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
@@ -599,7 +605,7 @@ private fun FullScreenPhoto(photos: List<ProjectPhoto>, initialIndex: Int, onDis
                 onClick = onDismiss,
                 modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
             ) {
-                Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                Icon(Icons.Default.Close, contentDescription = UiStrings.CLOSE, tint = Color.White)
             }
             if (photos.size > 1) {
                 Text(

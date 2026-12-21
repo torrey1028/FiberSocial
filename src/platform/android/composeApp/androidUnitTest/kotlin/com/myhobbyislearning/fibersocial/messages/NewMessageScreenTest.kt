@@ -12,7 +12,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -20,7 +20,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -31,7 +33,7 @@ import org.robolectric.annotation.Config
 
 private fun hit(username: String, displayName: String = username) = UserSearchResult(
     id = 7,
-    username = username,
+    username = Username(username),
     displayName = displayName,
     avatarUrl = null,
 )
@@ -144,7 +146,7 @@ class NewMessageScreenTest {
 
         compose.onNodeWithTag("SendMessageButton").performClick()
 
-        assertEquals("yarnbarn", sent?.recipient?.username)
+        assertEquals(Username("yarnbarn"), sent?.recipient?.username)
         assertEquals("Yarn swap", sent?.subject)
         assertEquals("Interested?", sent?.body)
     }
@@ -271,7 +273,7 @@ class NewMessageScreenTest {
         compose.onNodeWithTag("SendMessageButton").performClick()
 
         // create.json, addressed by the locked handle — not null the way a reply is.
-        assertEquals("yarnbarn", sent?.recipient?.username)
+        assertEquals(Username("yarnbarn"), sent?.recipient?.username)
         assertEquals("Yarn swap", sent?.subject)
         assertEquals("Interested?", sent?.body)
     }
@@ -322,6 +324,7 @@ class NewMessageScreenTest {
         compose.onNodeWithTag("MessageBodyField").performTextInput("Yes please")
         compose.onNodeWithTag("SendMessageButton").performClick()
 
+        assertNotNull("the send must have happened", sent)
         assertNull("reply.json derives its own recipient", sent?.recipient)
     }
 
@@ -446,5 +449,48 @@ class NewMessageScreenTest {
         compose.onNodeWithContentDescription("Back").performClick()
 
         compose.onNodeWithTag("MessageDiscardConfirm").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a whitespace only body is not a draft`() {
+        setScreen()
+        compose.onNodeWithTag("MessageBodyField").performTextInput("   ")
+
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        compose.onNodeWithTag("MessageDiscardConfirm").assertDoesNotExist()
+        assertEquals(1, backs)
+    }
+
+    @Test
+    fun `a subject alone counts as something worth confirming`() {
+        setScreen()
+        compose.onNodeWithTag("MessageSubjectField").performTextInput("Yarn swap")
+
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        compose.onNodeWithTag("MessageDiscardConfirm").assertIsDisplayed()
+        assertEquals(0, backs)
+    }
+
+    @Test
+    fun `a picked recipient alone counts as something worth confirming`() {
+        setScreen(searchState = RESULTS)
+        compose.onNodeWithTag("RecipientResult-yarnbarn").performClick()
+
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        compose.onNodeWithTag("MessageDiscardConfirm").assertIsDisplayed()
+        assertEquals(0, backs)
+    }
+
+    @Test
+    fun `a reply with an empty body leaves at once`() {
+        setScreen(replyTo = ReplyContext(counterpartName = "friend", subject = "Re: Yarn talk"))
+
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        compose.onNodeWithTag("MessageDiscardConfirm").assertDoesNotExist()
+        assertEquals(1, backs)
     }
 }

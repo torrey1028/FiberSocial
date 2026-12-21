@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,10 +26,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.ui.ErrorText
 import com.myhobbyislearning.fibersocial.ui.SendingSpinner
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 
 /**
  * Ravelry's own public "report a violation of the community guidelines" contact form —
@@ -67,7 +68,7 @@ internal fun ReportPostDialog(
     onReportToDeveloper: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val uriHandler = LocalUriHandler.current
+    val linkOpener = rememberLinkOpener()
     if (state !is ReportState.LoadingForm && state !is ReportState.Ready && state !is ReportState.LoadError) {
         return
     }
@@ -83,7 +84,7 @@ internal fun ReportPostDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Report post") },
+        title = { Text(UiStrings.REPORT_POST) },
         text = {
             // The reason list, an optional comment box, the escalate toggle and the
             // fallback links can together outgrow a short screen — without this the
@@ -162,8 +163,7 @@ internal fun ReportPostDialog(
                         ErrorText(text = state.message.ifBlank { "Couldn't load the report form." })
                         TextButton(
                             onClick = {
-                                runCatching { uriHandler.openUri(RAVELRY_REPORT_VIOLATION_URL) }
-                                    .onFailure { println("FiberSocial: openUri failed: ${it.message}") }
+                                linkOpener.openSafely(RAVELRY_REPORT_VIOLATION_URL)
                             },
                             contentPadding = PaddingValues(0.dp),
                         ) {
@@ -192,7 +192,7 @@ internal fun ReportPostDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(UiStrings.CANCEL) }
         },
     )
 }
@@ -218,6 +218,6 @@ internal fun OneShotDialog(title: String, message: String, onDismiss: () -> Unit
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(message) },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(UiStrings.OK) } },
     )
 }

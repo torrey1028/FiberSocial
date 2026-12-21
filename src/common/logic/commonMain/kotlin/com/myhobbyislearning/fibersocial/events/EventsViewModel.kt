@@ -1,9 +1,13 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -28,17 +32,26 @@ sealed class EventsState {
      * @property moderatedGroupIds [com.myhobbyislearning.fibersocial.feed.models.Group.id]s
      *   the current user moderates, from the same group-page scrape as [events] — drives
      *   whether a group's [EventsScreen] offers an "Add Event" entry point.
+     * @property failedGroupIds Groups whose page could not be read this load (issue #329).
+     *   Their events are missing from [events]; the others still show.
+     * @property refreshing Whether a pull-to-refresh is in flight over this content: the
+     *   events stay on screen under the pull spinner until the new result lands.
      */
     data class Loaded(
         val events: List<GroupEvent>,
-        val moderatedGroupIds: Set<Long> = emptySet(),
+        val moderatedGroupIds: Set<GroupId> = emptySet(),
+        val failedGroupIds: Set<GroupId> = emptySet(),
+        val refreshing: Boolean = false,
     ) : EventsState()
 
     /**
      * Loading failed.
      * @property message Human-readable error description.
+     * @property stale The events a failed refresh was showing, if it was one. The screen
+     *   shows the error, not these; a retry puts them back on screen under the spinner.
      */
-    data class Error(val message: String) : EventsState()
+    // Not a data class: each failure must be a new value, so two failures never compare equal.
+    class Error(val message: String, val stale: Loaded? = null) : EventsState()
 }
 
 /**
@@ -53,9 +66,12 @@ sealed class EventsState {
 class EventsViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<EventsState>(EventsState.Loading)
     private val sessionExpirySignal = SessionExpirySignal()
+
+    /** Counts account resets. A load that started before a reset is dropped when it ends. */
+    private var sessionGeneration = 0
 
     /** Observable events state. */
     val state: StateFlow<EventsState> = _state.asStateFlow()
@@ -66,17 +82,56 @@ class EventsViewModel(
     /**
      * Scrapes upcoming events for every group in [groups], replacing any previous state.
      * The caller supplies the groups (the feed has already resolved them).
+     *
+     * @param refresh `true` for a pull-to-refresh: loaded events stay in the state with
+     *   [EventsState.Loaded.refreshing] set while the scrape runs. Otherwise (or when
+     *   nothing is loaded yet) the state is [EventsState.Loading]. A failed refresh ends in
+     *   [EventsState.Error], which shows the error instead of the stale events but keeps them
+     *   for a retry ([EventsState.Error.stale]).
      */
-    fun load(groups: List<Group>) {
+    fun load(groups: List<Group>, refresh: Boolean = false) {
+        val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
+        val stale = if (refresh) {
+            when (val current = _state.value) {
+                is EventsState.Loaded -> current
+                is EventsState.Error -> current.stale
+                EventsState.Loading -> null
+            }
+        } else {
+            null
+        }
+        // Synchronously, not inside the coroutine: a host whose scope dispatches later (iOS)
+        // must not show one frame without the pull spinner.
+        _state.value = stale?.copy(refreshing = true) ?: EventsState.Loading
         scope.launch {
-            println("FiberSocial: EventsViewModel.load(${groups.size} groups)")
-            _state.value = EventsState.Loading
-            _state.value = try {
-                val perGroup = coroutineScope {
+            if (generation != sessionGeneration) return@launch
+            AppLog.d("EventsViewModel.load(${groups.size} groups)")
+            val result = try {
+                // One group's failed page skips only that group (issue #329). Session expiry
+                // and cancellation still propagate: they are not a per-group failure.
+                val outcomes = coroutineScope {
                     groups.map { group ->
-                        async { group to apiClient.getGroupPage(group.permalink) }
+                        async {
+                            group to try {
+                                Result.success(apiClient.getGroupPage(group.permalink))
+                            } catch (e: SessionExpiredException) {
+                                throw e
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                AppLog.error("EventsViewModel: skipping a group", e)
+                                Result.failure(e)
+                            }
+                        }
                     }.awaitAll()
                 }
+                // Every group failed: nothing to show, so keep the error state.
+                if (outcomes.isNotEmpty() && outcomes.all { it.second.isFailure }) {
+                    throw outcomes.first().second.exceptionOrNull()!!
+                }
+                val perGroup = outcomes.mapNotNull { (group, r) -> r.getOrNull()?.let { group to it } }
+                val failedGroupIds = outcomes.filter { it.second.isFailure }.mapTo(mutableSetOf()) { it.first.id }
                 val events = perGroup
                     .flatMap { (group, page) -> page.events.map { GroupEvent(group, it) } }
                     .distinctBy { it.event.permalink }
@@ -84,17 +139,30 @@ class EventsViewModel(
                 val moderatedGroupIds = perGroup
                     .filter { (_, page) -> page.isModerator }
                     .mapTo(mutableSetOf()) { (group, _) -> group.id }
-                println("FiberSocial: EventsViewModel loaded ${events.size} events, moderates ${moderatedGroupIds.size} groups")
-                EventsState.Loaded(events, moderatedGroupIds)
+                AppLog.d("EventsViewModel loaded ${events.size} events, moderates ${moderatedGroupIds.size} groups")
+                EventsState.Loaded(events, moderatedGroupIds, failedGroupIds)
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: EventsViewModel.load session expired")
-                sessionExpirySignal.signal()
+                if (generation != sessionGeneration) return@launch
+                AppLog.d("EventsViewModel.load session expired")
+                sessionExpirySignal.signal(expiryToken)
                 EventsState.Loading
             } catch (e: Exception) {
-                println("FiberSocial: EventsViewModel.load failed: ${e.message}")
-                EventsState.Error(e.message ?: "Couldn't load events")
+                AppLog.error("EventsViewModel.load failed", e)
+                EventsState.Error(e.message ?: "Couldn't load events", stale?.copy(refreshing = false))
             }
+            if (generation != sessionGeneration) return@launch
+            _state.value = result
         }
+    }
+
+    /**
+     * Drops the loaded events. A load still in flight is not cancelled, but its result is
+     * ignored. A [load] started after the reset is not affected.
+     */
+    override fun resetSession() {
+        sessionGeneration++
+        sessionExpirySignal.drain()
+        _state.value = EventsState.Loading
     }
 
     /**

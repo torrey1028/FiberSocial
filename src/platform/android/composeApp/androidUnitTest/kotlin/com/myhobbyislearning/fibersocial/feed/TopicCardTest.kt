@@ -2,17 +2,23 @@ package com.myhobbyislearning.fibersocial.feed
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
 
 /**
  * The forum-style card (issue #185): title, "Started by @starter", the author-written
@@ -33,14 +39,14 @@ class TopicCardTest {
         postCount: Int = 3,
         unreadCount: Int = 0,
         sticky: Boolean = false,
-        lastPostAt: String? = null,
-        createdAt: String? = null,
+        lastPostAt: Instant? = null,
+        createdAt: Instant? = null,
     ) = FeedItem(
-        id = 1L,
-        groupId = 10L,
+        id = TopicId(1L),
+        groupId = GroupId(10L),
         groupName = "KAL Hub",
         lastPostAt = lastPostAt,
-        author = RavelryUser(username = author),
+        author = RavelryUser(username = Username(author)),
         title = title,
         bodySummary = bodySummary,
         bodySummaryHtml = bodySummaryHtml,
@@ -55,6 +61,26 @@ class TopicCardTest {
         compose.setContent { TopicCard(item = item(author = "yarnie"), onClick = {}) }
         compose.onNodeWithText("Show us your WIPs").assertIsDisplayed()
         compose.onNodeWithText("Started by @yarnie").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a topic with no creator shows the unknown user label and no at sign`() {
+        // Ravelry sent no created_by_user, so the repository gave the card a stand-in author.
+        compose.setContent { TopicCard(item = item(author = UNKNOWN_AUTHOR_USERNAME.value), onClick = {}) }
+        compose.onNodeWithText("Started by (unknown user)").assertIsDisplayed()
+        compose.onNodeWithText("@unknown", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a topic with no creator and a start time shows the label after the time`() {
+        compose.setContent {
+            TopicCard(
+                // TopicCard has no now parameter, so a relative time is built from the real clock.
+                item = item(author = UNKNOWN_AUTHOR_USERNAME.value, createdAt = Clock.System.now() - 3.hours),
+                onClick = {},
+            )
+        }
+        compose.onNodeWithText("Started 3h ago by (unknown user)").assertIsDisplayed()
     }
 
     @Test
@@ -76,9 +102,25 @@ class TopicCardTest {
         // Issue #242: the card should surface the topic's original start time, not just
         // its last-reply time.
         compose.setContent {
-            TopicCard(item = item(author = "yarnie", createdAt = "2020/01/01 00:00:00 +0000"), onClick = {})
+            TopicCard(item = item(author = "yarnie", createdAt = Instant.parse("2020-01-01T00:00:00Z")), onClick = {})
         }
         compose.onNodeWithText("ago by @yarnie", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `shows the started time as relative text`() {
+        // TopicCard has no now parameter, so a relative time is built from the real clock.
+        compose.setContent {
+            TopicCard(item = item(author = "yarnie", createdAt = Clock.System.now() - 3.hours), onClick = {})
+        }
+        compose.onNodeWithText("Started 3h ago by @yarnie").assertIsDisplayed()
+    }
+
+    @Test
+    fun `shows the last post time as relative text`() {
+        // TopicCard has no now parameter, so a relative time is built from the real clock.
+        compose.setContent { TopicCard(item = item(lastPostAt = Clock.System.now() - 5.hours), onClick = {}) }
+        compose.onNodeWithText("Last post 5h ago").assertIsDisplayed()
     }
 
     @Test
@@ -92,7 +134,7 @@ class TopicCardTest {
         // Issue #242: once "Started ... ago" appears too, the bottom-row time must be
         // labeled so it isn't mistaken for the start time.
         compose.setContent {
-            TopicCard(item = item(lastPostAt = "2020/01/01 00:00:00 +0000"), onClick = {})
+            TopicCard(item = item(lastPostAt = Instant.parse("2020-01-01T00:00:00Z")), onClick = {})
         }
         compose.onNodeWithText("Last post", substring = true).assertIsDisplayed()
     }
@@ -104,7 +146,7 @@ class TopicCardTest {
         // simply be absent pre-reply).
         compose.setContent {
             TopicCard(
-                item = item(postCount = 1, lastPostAt = null, createdAt = "2020/01/01 00:00:00 +0000"),
+                item = item(postCount = 1, lastPostAt = null, createdAt = Instant.parse("2020-01-01T00:00:00Z")),
                 onClick = {},
             )
         }
@@ -119,8 +161,8 @@ class TopicCardTest {
             TopicCard(
                 item = item(
                     postCount = 1,
-                    lastPostAt = "2020/06/01 00:00:00 +0000",
-                    createdAt = "2020/01/01 00:00:00 +0000",
+                    lastPostAt = Instant.parse("2020-06-01T00:00:00Z"),
+                    createdAt = Instant.parse("2020-01-01T00:00:00Z"),
                 ),
                 onClick = {},
             )

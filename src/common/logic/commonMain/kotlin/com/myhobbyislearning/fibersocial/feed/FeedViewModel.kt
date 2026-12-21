@@ -1,9 +1,14 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.AccountSelection
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * Represents the group feed screen state emitted by [FeedViewModel].
@@ -97,6 +103,11 @@ sealed class JoinState {
  *   relaunch reopens where the user was instead of the first group. Defaulted to `null`
  *   (no persistence, today's behaviour) — the Messages leg of the restore lives in
  *   `FeedScreen`, which shares the same store.
+ * @param onUserKnown Called with the signed-in user right after the user is fetched and before
+ *   any feed state with that user is published. The hosts select the account of the blocked-users
+ *   store here, so the first frame of the feed is already filtered. The second argument is
+ *   [AccountSelection.generation] as read before the request for the user. Pass it to
+ *   [AccountSelection.selectIf], so a sign-out after the request refuses the select.
  * @param now Current epoch millis. Injectable so tests can drive the last-viewed
  *   comparison deterministically instead of racing the wall clock.
  */
@@ -106,8 +117,9 @@ class FeedViewModel(
     private val groupOrderStore: GroupOrderStore,
     private val groupLastViewedStore: GroupLastViewedStore,
     private val lastDestinationStore: LastDestinationStore? = null,
+    private val onUserKnown: suspend (RavelryUser, Long) -> Unit = { _, _ -> },
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<FeedState>(FeedState.Loading)
     private val sessionExpirySignal = SessionExpirySignal()
 
@@ -122,11 +134,11 @@ class FeedViewModel(
     /** Observable state of a "join the support group" action (see [joinSupportGroup]). */
     val joinState: StateFlow<JoinState> = _joinState.asStateFlow()
 
-    private val _leavingGroupId = MutableStateFlow<Long?>(null)
+    private val _leavingGroupId = MutableStateFlow<GroupId?>(null)
 
     /** Id of the group currently being left (see [leaveGroup]), or null — drives the
      *  leave confirmation's spinner (issue #231). */
-    val leavingGroupId: StateFlow<Long?> = _leavingGroupId.asStateFlow()
+    val leavingGroupId: StateFlow<GroupId?> = _leavingGroupId.asStateFlow()
 
     private val _leaveError = MutableStateFlow<String?>(null)
 
@@ -142,16 +154,27 @@ class FeedViewModel(
     private val _drawerUnread = MutableStateFlow(DrawerUnread())
     private var drawerUnreadJob: Job? = null
 
+    // The in-flight refresh or group/Posts switch. A new switch cancels it, so a late result
+    // cannot overwrite the destination the user chose last (issue #537).
+    private var switchJob: Job? = null
+
+    /**
+     * Counts account resets ([resetSession]). Every job that outlives the call that started
+     * it captures this when it starts and drops its result, and its store writes, when the
+     * value has changed: a request of the old account must not touch the next account.
+     */
+    private var sessionGeneration = 0
+
     // In-memory mirror of groupLastViewedStore, loaded on first use. Held here (rather
     // than re-read per call) so markGroupViewed and refreshDrawerUnread work off one
     // authoritative value instead of racing each other through the store.
-    private var groupLastViewed: Map<Long, Long>? = null
+    private var groupLastViewed: Map<GroupId, Long>? = null
 
     // Forum ids marked viewed since the in-flight refresh started. That refresh computed
     // its dots from the snapshot it began with, so when it lands it must not re-light a
     // group the user opened in the meantime — the persist-side equivalent is the merge in
     // persistGroupLastViewed.
-    private var forumsViewedDuringRefresh = emptySet<Long>()
+    private var forumsViewedDuringRefresh = emptySet<ForumId>()
 
     // One-shot latch for the issue #381 restore. load() is also the error-retry and
     // error-pull-to-refresh path, and those must keep today's behaviour (fall back to the
@@ -167,8 +190,18 @@ class FeedViewModel(
      */
     val drawerUnread: StateFlow<DrawerUnread> = _drawerUnread.asStateFlow()
 
-    private suspend fun loadGroupLastViewed(): Map<Long, Long> =
-        groupLastViewed ?: (groupLastViewedStore.load() ?: emptyMap()).also { groupLastViewed = it }
+    private suspend fun loadGroupLastViewed(generation: Int): Map<GroupId, Long> {
+        groupLastViewed?.let { return it }
+        // Read before the suspending load: an account that becomes known during the read
+        // does not make this (possibly empty) result the account's map.
+        val knownBeforeRead = accountKnown
+        val loaded = groupLastViewedStore.load() ?: emptyMap()
+        // A stale caller must not seed the new account's cache with the old account's map. Nor
+        // may a read before the account is known: the store reads nothing then, and an empty
+        // map in the cache would replace the account's real map on the next write.
+        if (generation == sessionGeneration && knownBeforeRead) groupLastViewed = loaded
+        return loaded
+    }
 
     /**
      * Records [destination] as the feed the user is now on (issue #381), so the next app
@@ -177,7 +210,57 @@ class FeedViewModel(
      */
     private fun persistLastDestination(destination: LastDestination) {
         val store = lastDestinationStore ?: return
-        scope.launch { store.save(destination) }
+        val generation = sessionGeneration
+        scope.launch {
+            if (generation == sessionGeneration) store.save(destination)
+        }
+    }
+
+    /** The destination a feed shows, or null for a feed with neither a group nor My Posts. */
+    private fun destinationOf(feed: FeedState.Loaded): LastDestination? = when {
+        feed.myPosts -> LastDestination.MyPosts
+        else -> feed.selectedGroup?.let { LastDestination.Group(it.id) }
+    }
+
+    /**
+     * Saves [destination] only while the store still holds [expected]. A switch writes the
+     * feed the user sees when it starts, and the target when it succeeds. If the user
+     * opened Messages in between, the store no longer holds [expected], so the success
+     * must not overwrite Messages (issue #381).
+     *
+     * The load and the save are two steps, so a Messages write by `FeedHome` (a different
+     * store instance over the same key) could land between them. That window is accepted:
+     * every [scope] that FeedScreenModels receives is main-confined (Android:
+     * `Dispatchers.Main.immediate` in FeedAndroidViewModel; iOS: `MainScope()` in
+     * MainViewController), so the two writes cannot run in parallel. On the same scope the
+     * start write and this check also keep their launch order.
+     */
+    private fun persistLastDestinationIfUnchanged(
+        expected: LastDestination,
+        destination: LastDestination,
+    ) {
+        val store = lastDestinationStore ?: return
+        val generation = sessionGeneration
+        scope.launch {
+            if (generation != sessionGeneration) return@launch
+            val current = store.load()
+            // load() can suspend: a reset during the read means the next account owns the store.
+            if (generation == sessionGeneration && current == expected) store.save(destination)
+        }
+    }
+
+    /**
+     * Persists the destination for a switch to [target] that starts from [fallback] (issue
+     * #381). The store names the feed the user sees now, never the target, until the
+     * target loads. Returns the destination written. A feed with no destination of its
+     * own writes [target] at once, as before. This is the case for a Loaded feed with no
+     * group and not My Posts (a user with no groups): the switch can still fail, and the
+     * store then keeps [target]. Accepted: there is no feed to restore on the next launch.
+     */
+    private fun persistSwitchStart(fallback: FeedState.Loaded, target: LastDestination): LastDestination {
+        val visible = destinationOf(fallback) ?: target
+        persistLastDestination(visible)
+        return visible
     }
 
     /**
@@ -189,8 +272,10 @@ class FeedViewModel(
      * refresh failed), and per the issue those paths keep today's default-group fallback.
      * The latch is set before the read so even a failed first load consumes the restore.
      */
-    private suspend fun consumeRestoredDestination(): LastDestination? {
-        if (lastDestinationRestored) return null
+    private suspend fun consumeRestoredDestination(generation: Int): LastDestination? {
+        // Before the account is known the store reads nothing: keep the restore for the load
+        // that knows the account.
+        if (lastDestinationRestored || generation != sessionGeneration || !accountKnown) return null
         lastDestinationRestored = true
         return lastDestinationStore?.load()
     }
@@ -206,7 +291,8 @@ class FeedViewModel(
      * Timestamps only ever move forward, so taking the max is exactly the right reconcile.
      * Keys come from [updated] alone, so pruning of departed groups still applies.
      */
-    private suspend fun persistGroupLastViewed(updated: Map<Long, Long>) {
+    private suspend fun persistGroupLastViewed(updated: Map<GroupId, Long>, generation: Int) {
+        if (generation != sessionGeneration) return
         val current = groupLastViewed ?: emptyMap()
         val merged = updated.mapValues { (id, timestamp) ->
             maxOf(timestamp, current[id] ?: Long.MIN_VALUE)
@@ -228,8 +314,10 @@ class FeedViewModel(
             unreadGroupForumIds = _drawerUnread.value.unreadGroupForumIds - group.forumId,
         )
         forumsViewedDuringRefresh = forumsViewedDuringRefresh + group.forumId
+        val generation = sessionGeneration
         scope.launch {
-            persistGroupLastViewed(loadGroupLastViewed() + (group.id to now()))
+            val loaded = loadGroupLastViewed(generation)
+            persistGroupLastViewed(loaded + (group.id to now()), generation)
         }
     }
 
@@ -242,25 +330,34 @@ class FeedViewModel(
     fun joinSupportGroup(permalink: String) {
         if (_joinState.value is JoinState.Joining) return
         _joinState.value = JoinState.Joining
+        val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             try {
                 repository.joinGroup(permalink)
+                if (generation != sessionGeneration) return@launch
                 // Re-scrape memberships so the just-joined group appears and the button
                 // flips to "Send feedback"; keep whatever feed the user was viewing
                 // (their group, or the My Posts view).
                 val viewing = (_state.value as? FeedState.Loaded)
                     ?: (_state.value as? FeedState.Refreshing)?.stale
-                _state.value = fetchFeed(
+                val fetched = fetchFeed(
                     selectedGroupId = viewing?.selectedGroup?.id,
                     myPosts = viewing?.myPosts ?: false,
+                    generation = generation,
+                    expiryToken = expiryToken,
                 )
+                if (generation != sessionGeneration) return@launch
+                _state.value = fetched
                 _joinState.value = JoinState.Idle
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: joinSupportGroup session expired")
+                if (generation != sessionGeneration) return@launch
+                AppLog.d("joinSupportGroup session expired")
                 _joinState.value = JoinState.Idle
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiryToken)
             } catch (e: Exception) {
-                println("FiberSocial: joinSupportGroup error: ${e.message}")
+                if (generation != sessionGeneration) return@launch
+                AppLog.error("joinSupportGroup error", e)
                 _joinState.value = JoinState.Error(e.message ?: "Couldn't join the group")
             }
         }
@@ -276,19 +373,31 @@ class FeedViewModel(
         if (_leavingGroupId.value != null) return
         _leaveError.value = null
         _leavingGroupId.value = group.id
+        val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             try {
                 repository.leaveGroup(group.permalink)
+                if (generation != sessionGeneration) return@launch
                 val newSelection = if (current.selectedGroup?.id == group.id) null else current.selectedGroup
-                _state.value = fetchFeed(selectedGroupId = newSelection?.id, myPosts = current.myPosts)
+                val fetched = fetchFeed(
+                    selectedGroupId = newSelection?.id,
+                    myPosts = current.myPosts,
+                    generation = generation,
+                    expiryToken = expiryToken,
+                )
+                if (generation != sessionGeneration) return@launch
+                _state.value = fetched
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: leaveGroup session expired")
-                sessionExpirySignal.signal()
+                if (generation != sessionGeneration) return@launch
+                AppLog.d("leaveGroup session expired")
+                sessionExpirySignal.signal(expiryToken)
             } catch (e: Exception) {
-                println("FiberSocial: leaveGroup error: ${e.message}")
+                if (generation != sessionGeneration) return@launch
+                AppLog.error("leaveGroup error", e)
                 _leaveError.value = e.message ?: "Couldn't leave the group"
             } finally {
-                _leavingGroupId.value = null
+                if (generation == sessionGeneration) _leavingGroupId.value = null
             }
         }
     }
@@ -304,7 +413,7 @@ class FeedViewModel(
     }
 
     /** Sets the session-expired signal. Call only from platform debug tooling. */
-    fun forceSessionExpiry() { sessionExpirySignal.signal() }
+    fun forceSessionExpiry() { sessionExpirySignal.signal(sessionExpirySignal.token()) }
 
     /** Drops the feed into [FeedState.Error]. Call only from platform debug tooling. */
     fun forceError() {
@@ -318,36 +427,118 @@ class FeedViewModel(
      * profile row before its own load() lands.
      */
     fun reset() {
+        sessionGeneration++
+        switchJob?.cancel()
+        switchJob = null
+        switchFallback = null
+        drawerUnreadJob?.cancel()
+        drawerUnreadJob = null
         _state.value = FeedState.Loading
+        _joinState.value = JoinState.Idle
+        _leavingGroupId.value = null
+        _leaveError.value = null
+        _drawerUnread.value = DrawerUnread()
+        // Per-account in-memory caches: the next account must reload its own last-viewed
+        // map and may restore its own last destination.
+        groupLastViewed = null
+        prefetchedUser = null
+        accountKnown = false
+        forumsViewedDuringRefresh = emptySet()
+        lastDestinationRestored = false
+    }
+
+    /**
+     * Also ignores every request that is still in flight (they are not cancelled): each
+     * one drops its result and its store writes, so nothing of the old account lands
+     * in the state or in the cleared stores. A request started after the reset is not
+     * affected.
+     */
+    override fun resetSession() {
+        reset()
+        sessionExpirySignal.drain()
+    }
+
+    // The user that [prefetchUser] fetched, for the next [fetchFeed] to use once.
+    private var prefetchedUser: RavelryUser? = null
+
+    // True once [onUserKnown] ran for the current session: the account stores are selected.
+    private var accountKnown = false
+
+    private suspend fun announceUser(user: RavelryUser, generation: Int, selectionGeneration: Long) {
+        if (generation != sessionGeneration) return
+        onUserKnown(user, selectionGeneration)
+        // A sign-out during the account select started a new session. Do not mark that one known.
+        if (generation != sessionGeneration) return
+        // The caches were filled (or left empty) before the account was selected.
+        if (!accountKnown) groupLastViewed = null
+        accountKnown = true
+    }
+
+    private suspend fun prefetchUser(generation: Int) {
+        // Read before the request: a select after a sign-out is refused.
+        val selectionGeneration = AccountSelection.generation
+        prefetchedUser = try {
+            repository.getCurrentUser().also { announceUser(it, generation, selectionGeneration) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
     }
 
     fun load() {
+        val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
-            println("FiberSocial: FeedViewModel.load() starting")
+            if (generation != sessionGeneration) return@launch
+            AppLog.d("FeedViewModel.load() starting")
             _state.value = FeedState.Loading
             // Restoring here — as part of the initial fetch — is what keeps notification
             // deep links safe (issue #381): FeedScreen's deep-link effect only routes once
             // the feed is loaded, so it always runs after this and the tap still wins.
-            val restored = consumeRestoredDestination()
-            println("FiberSocial: FeedViewModel.load() restored destination: $restored")
-            _state.value = when (restored) {
-                is LastDestination.Group -> fetchFeed(selectedGroupId = restored.id)
+            // The settings belong to the account, and the account is known only from the user:
+            // fetch the user first, so the stores read this account's last destination.
+            // A failure here is not handled: fetchFeed asks again and reports it.
+            prefetchUser(generation)
+            if (generation != sessionGeneration) return@launch
+            val restored = consumeRestoredDestination(generation)
+            if (generation != sessionGeneration) return@launch
+            AppLog.d("FeedViewModel.load() restored destination: $restored")
+            val result = when (restored) {
+                is LastDestination.Group -> fetchFeed(
+                    selectedGroupId = restored.id,
+                    generation = generation,
+                    expiryToken = expiryToken,
+                )
                 // myPostsNeedsGroups: a zero-groups user who once tapped Posts must not
                 // relaunch into the blank My Posts page forever (issue #456) — with no
                 // groups the restore falls back to the group feed, where the no-groups
                 // onboarding (#431) can show. Restore-only: in-session My Posts with zero
                 // groups stays reachable (posts in since-left groups are deliberate).
                 LastDestination.MyPosts ->
-                    fetchFeed(selectedGroupId = null, myPosts = true, myPostsNeedsGroups = true)
+                    fetchFeed(
+                        selectedGroupId = null,
+                        myPosts = true,
+                        myPostsNeedsGroups = true,
+                        generation = generation,
+                        expiryToken = expiryToken,
+                    )
                 // Messages is a screen-level flag restored by FeedScreen; the feed
                 // underneath it — like a missing/corrupt destination — opens the default
                 // group. markViewed only when that group is actually on screen: under a
                 // restored Messages overlay it isn't, and marking it would clear its
                 // activity dot for topics the user never saw.
                 LastDestination.Messages, null ->
-                    fetchFeed(selectedGroupId = null, markViewed = restored == null)
+                    fetchFeed(
+                        selectedGroupId = null,
+                        markViewed = restored == null,
+                        generation = generation,
+                        expiryToken = expiryToken,
+                    )
             }
-            println("FiberSocial: FeedViewModel.load() -> ${_state.value::class.simpleName}")
+            if (generation != sessionGeneration) return@launch
+            _state.value = result
+            AppLog.d("FeedViewModel.load() -> ${_state.value::class.simpleName}")
         }
     }
 
@@ -373,31 +564,36 @@ class FeedViewModel(
     fun refreshDrawerUnread() {
         drawerUnreadJob?.cancel()
         forumsViewedDuringRefresh = emptySet()
+        val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         drawerUnreadJob = scope.launch {
             try {
                 val groups = loadedGroups()
                 val result = repository.getDrawerUnread(
                     groups = groups,
-                    groupLastViewed = loadGroupLastViewed(),
+                    groupLastViewed = loadGroupLastViewed(generation),
                     now = now(),
                 )
+                if (generation != sessionGeneration) return@launch
                 // Subtract groups opened while this was in flight: their dots were already
                 // cleared, and this result predates the visit that cleared them.
                 val dots = result.unread.unreadGroupForumIds - forumsViewedDuringRefresh
                 _drawerUnread.value = result.unread.copy(unreadGroupForumIds = dots)
-                persistGroupLastViewed(result.groupLastViewed)
-                println(
-                    "FiberSocial: drawer unread -> ${dots.size} " +
+                persistGroupLastViewed(result.groupLastViewed, generation)
+                AppLog.d(
+                    "drawer unread -> ${dots.size} " +
                         "of ${groups.size} group(s), yourPosts=${result.unread.yourPostsHasUnread}, " +
-                        "messages=${result.unread.messagesHaveUnread}",
+                        "messages=${result.unread.messagesHaveUnread}, " +
+                        "messagesNeedSignIn=${result.unread.messagesNeedSignIn}",
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: drawer unread refresh session expired")
-                sessionExpirySignal.signal()
+                if (generation != sessionGeneration) return@launch
+                AppLog.d("drawer unread refresh session expired")
+                sessionExpirySignal.signal(expiryToken)
             } catch (e: Exception) {
-                println("FiberSocial: drawer unread refresh failed: ${e.message}")
+                AppLog.error("drawer unread refresh failed", e)
             }
         }
     }
@@ -415,11 +611,21 @@ class FeedViewModel(
      */
     fun refresh() {
         val current = _state.value as? FeedState.Loaded ?: return
-        scope.launch {
-            println("FiberSocial: FeedViewModel.refresh()")
+        val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
+        switchJob = scope.launch {
+            if (generation != sessionGeneration) return@launch
+            AppLog.d("FeedViewModel.refresh()")
             _state.value = FeedState.Refreshing(current)
-            _state.value = fetchFeed(selectedGroupId = current.selectedGroup?.id, myPosts = current.myPosts)
-            println("FiberSocial: FeedViewModel.refresh() -> ${_state.value::class.simpleName}")
+            val result = fetchFeed(
+                selectedGroupId = current.selectedGroup?.id,
+                myPosts = current.myPosts,
+                generation = generation,
+                expiryToken = expiryToken,
+            )
+            if (generation != sessionGeneration) return@launch
+            _state.value = result
+            AppLog.d("FeedViewModel.refresh() -> ${_state.value::class.simpleName}")
         }
     }
 
@@ -436,7 +642,7 @@ class FeedViewModel(
      * [refreshDrawerUnreadAfterReading], which has to run *after* Ravelry's marker has
      * actually advanced — see its doc.
      */
-    fun markTopicReadUpTo(topicId: Long, readUpTo: Int) {
+    fun markTopicReadUpTo(topicId: TopicId, readUpTo: Int) {
         val current = _state.value as? FeedState.Loaded ?: return
         val target = current.items.firstOrNull { it.id == topicId } ?: return
         val newUnread = (target.postCount - readUpTo).coerceAtLeast(0)
@@ -477,28 +683,16 @@ class FeedViewModel(
      * guessing yes would make the gate near-unconditional. It settles on the next
      * foreground activation or drawer pull-to-refresh instead.
      */
-    fun refreshDrawerUnreadAfterReading(topicId: Long) {
+    fun refreshDrawerUnreadAfterReading(topicId: TopicId) {
         val current = _state.value as? FeedState.Loaded ?: return
         if (current.items.none { it.id == topicId }) return
         if (!_drawerUnread.value.yourPostsHasUnread || !current.myPosts) return
-        scope.launch {
-            try {
-                _drawerUnread.value = _drawerUnread.value.copy(
-                    yourPostsHasUnread = repository.getYourPostsUnread(),
-                )
-                println(
-                    "FiberSocial: your-posts dot after reading -> " +
-                        "${_drawerUnread.value.yourPostsHasUnread}",
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SessionExpiredException) {
-                println("FiberSocial: your-posts dot refresh session expired")
-                sessionExpirySignal.signal()
-            } catch (e: Exception) {
-                println("FiberSocial: your-posts dot refresh failed: ${e.message}")
-            }
-        }
+        reprobeDot(
+            label = "your-posts",
+            probe = { repository.getYourPostsUnread() },
+            read = { it.yourPostsHasUnread },
+            write = { dots, unread -> dots.copy(yourPostsHasUnread = unread) },
+        )
     }
 
     /**
@@ -533,59 +727,92 @@ class FeedViewModel(
      */
     fun refreshMessagesUnreadAfterReading() {
         if (!_drawerUnread.value.messagesHaveUnread) return
+        reprobeDot(
+            label = "messages",
+            probe = { repository.getMessagesUnread() },
+            read = { it.messagesHaveUnread },
+            write = { dots, unread -> dots.copy(messagesHaveUnread = unread) },
+        )
+    }
+
+    /**
+     * Re-runs one drawer dot's probe and writes the answer into [_drawerUnread]. Shared by
+     * [refreshDrawerUnreadAfterReading] and [refreshMessagesUnreadAfterReading]; the gates
+     * stay with the callers. [label] prefixes the log lines. An answer or a session expiry
+     * from before an account reset is dropped. A failure keeps the dot as it is.
+     */
+    private fun reprobeDot(
+        label: String,
+        probe: suspend () -> Boolean,
+        read: (DrawerUnread) -> Boolean,
+        write: (DrawerUnread, Boolean) -> DrawerUnread,
+    ) {
+        val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
             try {
-                _drawerUnread.value = _drawerUnread.value.copy(
-                    messagesHaveUnread = repository.getMessagesUnread(),
-                )
-                println(
-                    "FiberSocial: messages dot after reading -> " +
-                        "${_drawerUnread.value.messagesHaveUnread}",
-                )
+                val unread = probe()
+                if (generation != sessionGeneration) return@launch
+                _drawerUnread.value = write(_drawerUnread.value, unread)
+                AppLog.d("$label dot after reading -> ${read(_drawerUnread.value)}")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: messages dot refresh session expired")
-                sessionExpirySignal.signal()
+                if (generation != sessionGeneration) return@launch
+                AppLog.d("$label dot refresh session expired")
+                sessionExpirySignal.signal(expiryToken)
             } catch (e: Exception) {
-                println("FiberSocial: messages dot refresh failed: ${e.message}")
+                AppLog.error("$label dot refresh failed", e)
             }
         }
     }
 
+    /** The feed to switch from: the loaded one, or the stale one under a fetch in flight. */
+    private fun switchableFeed(): FeedState.Loaded? = when (val s = _state.value) {
+        is FeedState.Loaded -> s
+        is FeedState.Refreshing -> s.stale
+        else -> null
+    }
+
     /**
-     * Shows [group]'s topics. No-ops if the feed is not in [FeedState.Loaded].
+     * The last real feed, kept while a group switch is in flight. The [FeedState.Refreshing]
+     * state of a switch holds a blank copy for the new selection, so a failed switch that
+     * was started from it must not fall back to that copy. Null when no switch is in flight.
+     */
+    private var switchFallback: FeedState.Loaded? = null
+
+    /** The feed to show again if the switch that starts now fails. */
+    private fun fallbackForSwitch(current: FeedState.Loaded): FeedState.Loaded =
+        (if (_state.value is FeedState.Loaded) current else switchFallback ?: current)
+            // A load-more the switch interrupts never lands (its snapshot is gone), so the
+            // feed shown again after a failed switch must not keep its spinner.
+            .let { if (it.loadingMore) it.copy(loadingMore = false) else it }
+
+    /**
+     * Shows [group]'s topics. While the feed is [FeedState.Refreshing] (a fetch is in
+     * flight), the switch cancels that fetch and starts from the stale feed, so the
+     * system Back action works at any time (issue #537). No-ops if the feed is
+     * [FeedState.Loading] or [FeedState.Error].
      */
     fun selectGroup(group: Group) {
-        // Persisted BEFORE the not-Loaded no-op below (issue #381): the drawer tap has
-        // already dismissed the Messages overlay at the screen level, so even when the
-        // content switch no-ops (Refreshing/Error underneath), the store must not keep
-        // saying Messages — the user just navigated out of it, and this group is where
-        // the next launch should land.
-        persistLastDestination(LastDestination.Group(group.id))
-        val current = _state.value as? FeedState.Loaded ?: return
-        println("FiberSocial: FeedViewModel.selectGroup(${group.name})")
-        // Opening a group is what clears its activity dot (issue #350 part 3).
-        markGroupViewed(group)
-        // Switch to the new group immediately (issue #214): show it selected in the chrome
-        // with a blank, loading content area rather than leaving the old group's topics
-        // under a spinner. Set synchronously (before launching the fetch) so the chrome —
-        // which reads title/drawer selection from stale — updates on this same frame; the
-        // empty items make the content show a spinner until the fetch lands.
-        _state.value = FeedState.Refreshing(
-            current.copy(
-                selectedGroup = group,
-                myPosts = false,
-                items = emptyList(),
-                hasMore = false,
-                loadingMore = false,
-                nextPage = 2,
-            ),
-        )
-        scope.launch {
-            _state.value = try {
-                val page = repository.getFeedItemsPage(group, page = 1)
-                println("FiberSocial: selectGroup loaded ${page.items.size} items")
+        // The store is written BEFORE every no-op below (issue #381): the drawer tap has
+        // already dismissed the Messages overlay at the screen level, so the store must
+        // not keep saying Messages. With no feed to fall back to (Loading/Error), the
+        // group is where the next launch should land. Otherwise the store names the feed
+        // the user sees; a switch that succeeds then moves it to the group.
+        switchFeed(
+            name = "selectGroup",
+            startLog = "FeedViewModel.selectGroup(${group.name})",
+            target = LastDestination.Group(group.id),
+            // A tap on the group that is already loading keeps the fetch in flight.
+            alreadyShowing = {
+                switchJob?.isActive == true && !it.myPosts && it.selectedGroup?.id == group.id
+            },
+            // Opening a group is what clears its activity dot (issue #350 part 3).
+            onSwitching = { markGroupViewed(group) },
+            blank = { it.copy(selectedGroup = group, myPosts = false) },
+            fetch = { repository.getFeedItemsPage(group, page = 1) },
+            loaded = { current, page ->
                 FeedState.Loaded(
                     user = current.user,
                     groups = current.groups,
@@ -593,48 +820,34 @@ class FeedViewModel(
                     items = page.items,
                     hasMore = page.hasMore,
                 )
-            } catch (e: SessionExpiredException) {
-                println("FiberSocial: selectGroup session expired")
-                sessionExpirySignal.signal()
-                current
-            } catch (e: Exception) {
-                println("FiberSocial: selectGroup error: ${e.message}")
-                current
-            }
-        }
+            },
+        )
     }
 
     /**
      * Shows the cross-group "My Posts" feed — topics the user has posted in, across all
      * groups (the drawer item above the group list). Mirrors [selectGroup]'s
      * switch-immediately shape: chrome flips to My Posts on this frame with a loading
-     * content area, then the fetch fills it in. No-ops if the feed is not in
-     * [FeedState.Loaded] or My Posts is already showing.
+     * content area, then the fetch fills it in. Like [selectGroup], it cancels a fetch in
+     * flight. No-ops if the feed is [FeedState.Loading] or [FeedState.Error], or if My
+     * Posts is already showing or loading.
      */
     fun selectMyPosts() {
-        // Persisted BEFORE both no-ops below (issue #381): tapping "Posts" while the
-        // Messages overlay covers an already-my-posts feed takes the already-showing
-        // return, and a tap while the feed is Refreshing/Error takes the not-Loaded one —
-        // in both cases the drawer tap already dismissed Messages at the screen level,
-        // so the user still navigated somewhere the next launch should reopen.
-        persistLastDestination(LastDestination.MyPosts)
-        val current = _state.value as? FeedState.Loaded ?: return
-        if (current.myPosts) return
-        println("FiberSocial: FeedViewModel.selectMyPosts()")
-        _state.value = FeedState.Refreshing(
-            current.copy(
-                selectedGroup = null,
-                myPosts = true,
-                items = emptyList(),
-                hasMore = false,
-                loadingMore = false,
-                nextPage = 2,
-            ),
-        )
-        scope.launch {
-            _state.value = try {
-                val page = repository.getMyPostsPage(current.groups, page = 1)
-                println("FiberSocial: selectMyPosts loaded ${page.items.size} items")
+        // The store is written BEFORE both no-ops below (issue #381): tapping "Posts" while
+        // the Messages overlay covers an already-my-posts feed takes the already-showing
+        // return, and a tap while the feed is Loading/Error takes the no-feed one — in
+        // both cases the drawer tap already dismissed Messages at the screen level, so the
+        // user still navigated somewhere the next launch should reopen. A switch that
+        // starts names the feed the user sees until My Posts loads.
+        switchFeed(
+            name = "selectMyPosts",
+            startLog = "FeedViewModel.selectMyPosts()",
+            target = LastDestination.MyPosts,
+            alreadyShowing = { it.myPosts },
+            onSwitching = {},
+            blank = { it.copy(selectedGroup = null, myPosts = true) },
+            fetch = { current -> repository.getMyPostsPage(current.groups, page = 1) },
+            loaded = { current, page ->
                 FeedState.Loaded(
                     user = current.user,
                     groups = current.groups,
@@ -643,14 +856,88 @@ class FeedViewModel(
                     items = page.items,
                     hasMore = page.hasMore,
                 )
+            },
+        )
+    }
+
+    /**
+     * The switch [selectGroup] and [selectMyPosts] share. Writes the store, then switches
+     * the chrome to the new selection at once with a blank, loading content area and
+     * fetches the first page.
+     *
+     * The store is written BEFORE every no-op (issue #381): the drawer tap has already
+     * dismissed the Messages overlay at the screen level, so the store must not keep saying
+     * Messages. With no feed to fall back to (Loading/Error), [target] is where the next
+     * launch should land. When the feed is [alreadyShowing] the target, the store names the
+     * feed the user sees. A switch that starts names the feed the user sees until the
+     * target loads, and a switch that succeeds then moves it to [target].
+     *
+     * @param name Prefix of the log lines.
+     * @param startLog Log line for a switch that starts.
+     * @param alreadyShowing True when the stale feed already is, or is loading, the target.
+     * @param onSwitching Runs once the switch is going ahead and the old fetch is cancelled.
+     * @param blank The blank copy of the stale feed that shows the new selection while loading.
+     * @param fetch Loads the first page. Gets the stale feed.
+     * @param loaded The loaded feed for the fetched page. Gets the stale feed.
+     */
+    private fun switchFeed(
+        name: String,
+        startLog: String,
+        target: LastDestination,
+        alreadyShowing: (FeedState.Loaded) -> Boolean,
+        onSwitching: () -> Unit,
+        blank: (FeedState.Loaded) -> FeedState.Loaded,
+        fetch: suspend (FeedState.Loaded) -> FeedItemsPage,
+        loaded: (FeedState.Loaded, FeedItemsPage) -> FeedState.Loaded,
+    ) {
+        val current = switchableFeed()
+        if (current == null) {
+            persistLastDestination(target)
+            return
+        }
+        val fallback = fallbackForSwitch(current)
+        if (alreadyShowing(current)) {
+            persistSwitchStart(fallback, target)
+            return
+        }
+        AppLog.d(startLog)
+        val written = persistSwitchStart(fallback, target)
+        switchFallback = fallback
+        switchJob?.cancel()
+        onSwitching()
+        // Set synchronously (before launching the fetch) so the chrome, which reads
+        // title/drawer selection from stale, updates on this same frame (issue #214). The
+        // empty items make the content show a spinner until the fetch lands.
+        _state.value = FeedState.Refreshing(
+            blank(current).copy(
+                items = emptyList(),
+                hasMore = false,
+                loadingMore = false,
+                nextPage = 2,
+            ),
+        )
+        val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
+        switchJob = scope.launch {
+            val result = try {
+                val page = fetch(current)
+                AppLog.d("$name loaded ${page.items.size} items")
+                loaded(current, page)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: selectMyPosts session expired")
-                sessionExpirySignal.signal()
-                current
+                if (generation != sessionGeneration) return@launch
+                AppLog.d("$name session expired")
+                sessionExpirySignal.signal(expiryToken)
+                fallback
             } catch (e: Exception) {
-                println("FiberSocial: selectMyPosts error: ${e.message}")
-                current
+                AppLog.error("$name error", e)
+                fallback
             }
+            if (generation != sessionGeneration) return@launch
+            switchFallback = null
+            if (result !== fallback) persistLastDestinationIfUnchanged(written, target)
+            _state.value = result
         }
     }
 
@@ -667,15 +954,17 @@ class FeedViewModel(
         if (group == null && !current.myPosts) return
         val loading = current.copy(loadingMore = true)
         _state.value = loading
+        val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
-            println("FiberSocial: FeedViewModel.loadMore() page=${current.nextPage}")
+            AppLog.d("FeedViewModel.loadMore() page=${current.nextPage}")
             val next = try {
                 val page = if (group != null) {
                     repository.getFeedItemsPage(group, page = current.nextPage)
                 } else {
                     repository.getMyPostsPage(current.groups, page = current.nextPage)
                 }
-                println("FiberSocial: loadMore appended ${page.items.size} items, hasMore=${page.hasMore}")
+                AppLog.d("loadMore appended ${page.items.size} items, hasMore=${page.hasMore}")
                 loading.copy(
                     items = loading.items + page.items,
                     hasMore = page.hasMore,
@@ -683,17 +972,18 @@ class FeedViewModel(
                     nextPage = loading.nextPage + 1,
                 )
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: loadMore session expired")
-                sessionExpirySignal.signal()
+                if (generation != sessionGeneration) return@launch
+                AppLog.d("loadMore session expired")
+                sessionExpirySignal.signal(expiryToken)
                 loading.copy(loadingMore = false)
             } catch (e: Exception) {
-                println("FiberSocial: loadMore error: ${e.message}")
+                AppLog.error("loadMore error", e)
                 loading.copy(loadingMore = false)
             }
             // The state may have moved on (group switch, refresh, another loadMore) while
             // this fetch was in flight — reference equality against the exact snapshot this
             // call installed catches ANY intervening change, not just a different group id.
-            if (_state.value === loading) _state.value = next
+            if (generation == sessionGeneration && _state.value === loading) _state.value = next
         }
     }
 
@@ -709,12 +999,15 @@ class FeedViewModel(
         val current = _state.value as? FeedState.Loaded ?: return
         val sameSize = orderedGroups.size == current.groups.size
         if (!sameSize || orderedGroups.map { it.id }.toSet() != current.groups.map { it.id }.toSet()) {
-            println("FiberSocial: FeedViewModel.reorderGroups ignored — not a permutation of the current groups")
+            AppLog.d("FeedViewModel.reorderGroups ignored — not a permutation of the current groups")
             return
         }
-        println("FiberSocial: FeedViewModel.reorderGroups(${orderedGroups.map { it.name }})")
+        AppLog.d("FeedViewModel.reorderGroups(${orderedGroups.map { it.name }})")
         _state.value = current.copy(groups = orderedGroups)
-        scope.launch { groupOrderStore.save(orderedGroups.map { it.id }) }
+        val generation = sessionGeneration
+        scope.launch {
+            if (generation == sessionGeneration) groupOrderStore.save(orderedGroups.map { it.id })
+        }
     }
 
     /**
@@ -727,7 +1020,7 @@ class FeedViewModel(
      *   (a refresh while it's selected, or a restored My Posts destination).
      */
     private suspend fun fetchFeed(
-        selectedGroupId: Long?,
+        selectedGroupId: GroupId?,
         myPosts: Boolean = false,
         // Restore-only (issue #456): fall back to the group feed when My Posts was
         // requested but the user has no groups. Never set on in-session paths — a
@@ -736,20 +1029,32 @@ class FeedViewModel(
         // False when the loaded group is hidden under a restored Messages overlay —
         // marking it viewed would clear its activity dot for topics never seen.
         markViewed: Boolean = true,
+        // The [sessionGeneration] of the caller. When the account was reset in the
+        // meantime, this writes nothing to the stores and does not signal an expiry.
+        generation: Int,
+        // Taken when fetchFeed starts, so a reset that runs later makes it stale.
+        expiryToken: SessionExpirySignal.Token,
     ): FeedState = try {
-        val user = repository.getCurrentUser()
-        println("FiberSocial: fetched user=${user.username}")
+        // A prefetched user was already announced to [onUserKnown] by [prefetchUser].
+        val prefetched = prefetchedUser?.also { prefetchedUser = null }
+        val selectionGeneration = AccountSelection.generation
+        val user = prefetched ?: repository.getCurrentUser()
+        AppLog.d("fetched user=${user.username}")
+        // Before any state with this user is published: the blocked-users list of this account
+        // must be in memory when the feed first renders, or the feed shows once unfiltered.
+        // Skipped when the account was reset meanwhile, so the old account cannot be selected.
+        if (prefetched == null) announceUser(user, generation, selectionGeneration)
         val fetched = repository.getUserGroups(user.username)
-        println("FiberSocial: fetched ${fetched.size} groups: ${fetched.map { it.name }}")
+        AppLog.d("fetched ${fetched.size} groups: ${fetched.map { it.name }}")
         val storedOrder = groupOrderStore.load()
         val groups = reconcileGroupOrder(fetched, storedOrder)
         // Persisting the reconciled result seeds the order on first run and applies the
         // issue #97 maintenance rules (joined groups appended, left groups pruned).
         val reconciledIds = groups.map { it.id }
-        if (reconciledIds != storedOrder) groupOrderStore.save(reconciledIds)
+        if (reconciledIds != storedOrder && generation == sessionGeneration) groupOrderStore.save(reconciledIds)
         if (myPosts && !(myPostsNeedsGroups && groups.isEmpty())) {
             val page = repository.getMyPostsPage(groups, page = 1)
-            println("FiberSocial: fetched ${page.items.size} my-posts items")
+            AppLog.d("fetched ${page.items.size} my-posts items")
             FeedState.Loaded(
                 user = user,
                 groups = groups,
@@ -766,10 +1071,10 @@ class FeedViewModel(
             // activity the user is looking at right now. With a restored group destination
             // (issue #381) this marks the RESTORED group, not the drawer's first; with a
             // restored Messages overlay the caller passes markViewed = false instead.
-            if (markViewed) selected?.let { markGroupViewed(it) }
+            if (markViewed && generation == sessionGeneration) selected?.let { markGroupViewed(it) }
             val page = selected?.let { repository.getFeedItemsPage(it, page = 1) }
             val items = page?.items ?: emptyList()
-            println("FiberSocial: fetched ${items.size} feed items")
+            AppLog.d("fetched ${items.size} feed items")
             FeedState.Loaded(
                 user = user,
                 groups = groups,
@@ -779,11 +1084,13 @@ class FeedViewModel(
             )
         }
     } catch (e: SessionExpiredException) {
-        println("FiberSocial: fetchFeed session expired — navigating to login")
-        sessionExpirySignal.signal()
+        AppLog.d("fetchFeed session expired — navigating to login")
+        if (generation == sessionGeneration) sessionExpirySignal.signal(expiryToken)
         FeedState.Loading
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
-        println("FiberSocial: fetchFeed error: ${e.message}")
+        AppLog.error("fetchFeed error", e)
         FeedState.Error(e.message ?: "Failed to load feed")
     }
 }

@@ -1,7 +1,9 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -50,10 +52,31 @@ class KeyValueNotificationStateStoreTest {
     }
 
     @Test
+    fun `state persisted before knownGroups existed still loads`() = runTest {
+        val fake = FakeKeyValueStore()
+        fake.putString(
+            "state",
+            """{"knownEvents":{"cozy-meetup":123},"scheduledReminders":[],"knownTopics":{}}""",
+        )
+        val state = KeyValueNotificationStateStore(fake).load()
+        assertEquals(emptyMap(), state?.knownGroups)
+    }
+
+    @Test
+    fun `knownGroups round-trips`() = runTest {
+        val store = KeyValueNotificationStateStore(FakeKeyValueStore())
+        val state = NotificationState(
+            knownGroups = mapOf(GroupId(1L) to KnownGroupPosts(latestActivityMs = 123L, lastSeenMs = 456L)),
+        )
+        store.save(state)
+        assertEquals(state, store.load())
+    }
+
+    @Test
     fun `knownTopics round-trips`() = runTest {
         val store = KeyValueNotificationStateStore(FakeKeyValueStore())
         val state = NotificationState(
-            knownTopics = mapOf(500L to KnownTopicActivity(postCount = 7, lastSeenMs = 123L)),
+            knownTopics = mapOf(TopicId(500L) to KnownTopicActivity(postCount = 7, lastSeenMs = 123L)),
         )
         store.save(state)
         assertEquals(state, store.load())
@@ -94,8 +117,8 @@ class KeyValueMutedTopicsStoreTest {
     @Test
     fun `save then load round-trips`() = runTest {
         val store = KeyValueMutedTopicsStore(FakeKeyValueStore())
-        store.save(setOf(500L, 731L))
-        assertEquals(setOf(500L, 731L), store.load())
+        store.save(setOf(TopicId(500L), TopicId(731L)))
+        assertEquals(setOf(TopicId(500L), TopicId(731L)), store.load())
     }
 
     @Test
@@ -111,13 +134,13 @@ class KeyValueMutedTopicsStoreTest {
         // distinct keys); saving one must not disturb the other.
         val backing = FakeKeyValueStore()
         KeyValueNotificationStateStore(backing).save(
-            NotificationState(knownTopics = mapOf(500L to KnownTopicActivity(7, 123L))),
+            NotificationState(knownTopics = mapOf(TopicId(500L) to KnownTopicActivity(7, 123L))),
         )
-        KeyValueMutedTopicsStore(backing).save(setOf(500L))
+        KeyValueMutedTopicsStore(backing).save(setOf(TopicId(500L)))
 
-        assertEquals(setOf(500L), KeyValueMutedTopicsStore(backing).load())
+        assertEquals(setOf(TopicId(500L)), KeyValueMutedTopicsStore(backing).load())
         assertEquals(
-            mapOf(500L to KnownTopicActivity(7, 123L)),
+            mapOf(TopicId(500L) to KnownTopicActivity(7, 123L)),
             KeyValueNotificationStateStore(backing).load()?.knownTopics,
         )
     }
@@ -125,12 +148,12 @@ class KeyValueMutedTopicsStoreTest {
     @Test
     fun `mutate applies the transform and persists the result`() = runTest {
         val store = KeyValueMutedTopicsStore(FakeKeyValueStore())
-        store.save(setOf(500L))
+        store.save(setOf(TopicId(500L)))
 
-        val result = store.mutate { it + 731L }
+        val result = store.mutate { it + TopicId(731L) }
 
-        assertEquals(setOf(500L, 731L), result)
-        assertEquals(setOf(500L, 731L), store.load())
+        assertEquals(setOf(TopicId(500L), TopicId(731L)), result)
+        assertEquals(setOf(TopicId(500L), TopicId(731L)), store.load())
     }
 
     @Test
@@ -146,11 +169,100 @@ class KeyValueMutedTopicsStoreTest {
         val storeB = KeyValueMutedTopicsStore(backing)
 
         coroutineScope {
-            launch { storeA.mutate { it + 500L } }
-            launch { storeB.mutate { it + 731L } }
+            launch { storeA.mutate { it + TopicId(500L) } }
+            launch { storeB.mutate { it + TopicId(731L) } }
         }
 
-        assertEquals(setOf(500L, 731L), storeA.load())
+        assertEquals(setOf(TopicId(500L), TopicId(731L)), storeA.load())
+    }
+}
+
+class KeyValueSubscribedGroupsStoreTest {
+
+    @Test
+    fun `nothing is subscribed before anything is saved`() = runTest {
+        val store = KeyValueSubscribedGroupsStore(FakeKeyValueStore())
+        store.load()
+        assertEquals(emptySet(), store.subscribedGroupIds.value)
+    }
+
+    @Test
+    fun `subscribing publishes immediately and survives a reload`() = runTest {
+        val backing = FakeKeyValueStore()
+        val store = KeyValueSubscribedGroupsStore(backing)
+        store.setSubscribed(GroupId(1L), subscribed = true)
+
+        assertEquals(setOf(GroupId(1L)), store.subscribedGroupIds.value)
+        val reloaded = KeyValueSubscribedGroupsStore(backing)
+        reloaded.load()
+        assertEquals(setOf(GroupId(1L)), reloaded.subscribedGroupIds.value)
+    }
+
+    @Test
+    fun `unsubscribing removes just that group`() = runTest {
+        val store = KeyValueSubscribedGroupsStore(FakeKeyValueStore())
+        store.setSubscribed(GroupId(1L), subscribed = true)
+        store.setSubscribed(GroupId(2L), subscribed = true)
+        store.setSubscribed(GroupId(1L), subscribed = false)
+
+        assertEquals(setOf(GroupId(2L)), store.subscribedGroupIds.value)
+    }
+
+    @Test
+    fun `retainAll drops subscriptions to groups the user has left`() = runTest {
+        val store = KeyValueSubscribedGroupsStore(FakeKeyValueStore())
+        store.setSubscribed(GroupId(1L), subscribed = true)
+        store.setSubscribed(GroupId(2L), subscribed = true)
+
+        store.retainAll(setOf(2L).map(::GroupId).toSet())
+
+        assertEquals(setOf(GroupId(2L)), store.subscribedGroupIds.value)
+    }
+
+    @Test
+    fun `corrupt data degrades to nothing subscribed`() = runTest {
+        val fake = FakeKeyValueStore()
+        fake.putString("subscribed_groups", "not json")
+        val store = KeyValueSubscribedGroupsStore(fake)
+        store.load()
+        assertEquals(emptySet(), store.subscribedGroupIds.value)
+    }
+
+    @Test
+    fun `it does not collide with the state or muted-topics stores`() = runTest {
+        // All three share one KeyValueStore in production, keyed apart.
+        val backing = FakeKeyValueStore()
+        KeyValueNotificationStateStore(backing).save(
+            NotificationState(knownGroups = mapOf(GroupId(1L) to KnownGroupPosts(123L, 456L))),
+        )
+        KeyValueMutedTopicsStore(backing).save(setOf(TopicId(500L)))
+        val store = KeyValueSubscribedGroupsStore(backing)
+        store.setSubscribed(GroupId(1L), subscribed = true)
+
+        assertEquals(setOf(GroupId(1L)), store.subscribedGroupIds.value)
+        assertEquals(setOf(TopicId(500L)), KeyValueMutedTopicsStore(backing).load())
+        assertEquals(
+            mapOf(GroupId(1L) to KnownGroupPosts(123L, 456L)),
+            KeyValueNotificationStateStore(backing).load()?.knownGroups,
+        )
+    }
+
+    @Test
+    fun `concurrent subscribes across separate instances do not clobber each other`() = runTest {
+        // Same shape as the muted-topics test above: the UI's bell tap and the sync's
+        // retainAll each hold their own instance over one backing store.
+        val backing = YieldingKeyValueStore(FakeKeyValueStore())
+        val storeA = KeyValueSubscribedGroupsStore(backing)
+        val storeB = KeyValueSubscribedGroupsStore(backing)
+
+        coroutineScope {
+            launch { storeA.setSubscribed(GroupId(1L), subscribed = true) }
+            launch { storeB.setSubscribed(GroupId(2L), subscribed = true) }
+        }
+
+        val reloaded = KeyValueSubscribedGroupsStore(backing)
+        reloaded.load()
+        assertEquals(setOf(GroupId(1L), GroupId(2L)), reloaded.subscribedGroupIds.value)
     }
 }
 

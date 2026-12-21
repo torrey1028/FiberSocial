@@ -2,28 +2,39 @@ package com.myhobbyislearning.fibersocial.settings
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
+import kotlin.test.assertEquals
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import kotlin.test.assertEquals
 
 @RunWith(RobolectricTestRunner::class)
 class SettingsScreenTest {
+    // The feature flags follow DebugFlags, which each app seeds at startup; a unit test is a debug build.
+    @Before
+    fun debugBuildOn() = DebugFlags.initDebugBuild(true)
+
+    @After
+    fun debugBuildOff() = DebugFlags.initDebugBuild(false)
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val user = RavelryUser(username = "knitwit")
+    private val user = RavelryUser(username = Username("knitwit"))
 
     @Test
     fun `shows the signed-in username`() {
@@ -57,6 +68,61 @@ class SettingsScreenTest {
         compose.onNodeWithTag("ConfirmSignOut").performClick()
         compose.runOnIdle { assertEquals(1, signOuts) }
         compose.onNodeWithText("Sign out of FiberSocial?").assertDoesNotExist()
+    }
+
+    @Test
+    fun `tapping sign out and erase settings asks first and then invokes only onSignOutAndErase`() {
+        var signOuts = 0
+        var erases = 0
+        compose.setContent {
+            SettingsScreen(user = user, onBack = {}, onSignOut = { signOuts++ }, onSignOutAndErase = { erases++ })
+        }
+        compose.onNodeWithText("Sign out and erase settings").performScrollTo().performClick()
+        compose.onNodeWithText("Sign out and erase settings?").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, erases) }
+
+        compose.onNodeWithTag("ConfirmSignOutAndErase").performClick()
+
+        compose.runOnIdle {
+            assertEquals(1, erases)
+            assertEquals(0, signOuts)
+        }
+        compose.onNodeWithText("Sign out and erase settings?").assertDoesNotExist()
+    }
+
+    @Test
+    fun `sign out and erase settings is off while no account is selected`() {
+        var erases = 0
+        compose.setContent {
+            SettingsScreen(
+                user = user, onBack = {}, onSignOut = {},
+                onSignOutAndErase = { erases++ }, signOutAndEraseEnabled = false,
+            )
+        }
+        compose.onNodeWithText("Sign out and erase settings").performScrollTo().assertIsNotEnabled().performClick()
+
+        compose.onNodeWithText("Sign out and erase settings?").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, erases) }
+    }
+
+    @Test
+    fun `canceling the sign out and erase dialog erases nothing`() {
+        var erases = 0
+        compose.setContent {
+            SettingsScreen(user = user, onBack = {}, onSignOut = {}, onSignOutAndErase = { erases++ })
+        }
+        compose.onNodeWithText("Sign out and erase settings").performScrollTo().performClick()
+        compose.onNodeWithText("Cancel").performClick()
+
+        compose.runOnIdle { assertEquals(0, erases) }
+        compose.onNodeWithText("Sign out and erase settings?").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the sign out dialog says that the settings stay`() {
+        compose.setContent { SettingsScreen(user = user, onBack = {}, onSignOut = {}) }
+        compose.onNodeWithText("Sign out").performClick()
+        compose.onNodeWithText("Your settings stay on this device", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -112,6 +178,45 @@ class SettingsScreenTest {
             compose.activity.onBackPressedDispatcher.onBackPressed()
         }
         compose.runOnIdle { assertEquals(1, backs) }
+    }
+
+    @Test
+    fun `a line about late reminders and a button show while exact alarms are not allowed`() {
+        var opened = 0
+        compose.setContent {
+            SettingsScreen(
+                user = user, onBack = {}, onSignOut = {}, pollCadence = PollCadence.A_FEW_TIMES_A_DAY,
+                exactAlarmAccess = ExactAlarmAccess(blocked = true, openSettings = { opened++ }),
+            )
+        }
+        compose.onNodeWithText("Reminders may arrive", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Open alarm settings").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1, opened) }
+    }
+
+    @Test
+    fun `no line about late reminders shows while event reminders are off`() {
+        compose.setContent {
+            SettingsScreen(
+                user = user, onBack = {}, onSignOut = {}, pollCadence = PollCadence.A_FEW_TIMES_A_DAY,
+                eventRemindersEnabled = false,
+                exactAlarmAccess = ExactAlarmAccess(blocked = true, openSettings = {}),
+            )
+        }
+        compose.onNodeWithText("Reminders may arrive", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Open alarm settings").assertDoesNotExist()
+    }
+
+    @Test
+    fun `no line about late reminders shows while exact alarms are allowed`() {
+        compose.setContent {
+            SettingsScreen(
+                user = user, onBack = {}, onSignOut = {}, pollCadence = PollCadence.A_FEW_TIMES_A_DAY,
+                exactAlarmAccess = ExactAlarmAccess(blocked = false, openSettings = {}),
+            )
+        }
+        compose.onNodeWithText("Reminders may arrive", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Open alarm settings").assertDoesNotExist()
     }
 
     @Test
@@ -275,6 +380,34 @@ class SettingsScreenTest {
         compose.onNodeWithText("New group events").assertIsDisplayed()
         compose.onNodeWithText("Replies to your topics").assertIsDisplayed()
         compose.onNodeWithText("New messages").assertIsDisplayed()
+        compose.onNodeWithText("New posts in subscribed groups").assertIsDisplayed()
+    }
+
+    @Test
+    fun `toggling group posts invokes its callback with the flipped value`() {
+        var groupPosts: Boolean? = null
+        compose.setContent {
+            SettingsScreen(
+                user = user, onBack = {}, onSignOut = {},
+                pollCadence = PollCadence.A_FEW_TIMES_A_DAY,
+                groupPostsEnabled = true,
+                onGroupPostsEnabledChange = { groupPosts = it },
+            )
+        }
+        compose.onNodeWithText("New posts in subscribed groups").performClick()
+        compose.runOnIdle { assertEquals(false, groupPosts) }
+    }
+
+    @Test
+    fun `the group posts row reflects a disabled setting`() {
+        compose.setContent {
+            SettingsScreen(
+                user = user, onBack = {}, onSignOut = {},
+                pollCadence = PollCadence.A_FEW_TIMES_A_DAY,
+                groupPostsEnabled = false,
+            )
+        }
+        compose.onNodeWithText("New posts in subscribed groups").assertIsOff()
     }
 
     @Test

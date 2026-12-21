@@ -5,7 +5,7 @@ import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 
 /**
  * [TokenStorage] backed by a [KeyValueStore]. Callers should pass a store backed by
- * secure storage (e.g. `EncryptedSharedPreferences` on Android, Keychain on iOS) since
+ * secure storage (e.g. the Android Keystore-backed store on Android, Keychain on iOS) since
  * this persists OAuth credentials.
  */
 class KeyValueTokenStorage(store: KeyValueStore) : TokenStorage {

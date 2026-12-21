@@ -1,14 +1,18 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
+import com.myhobbyislearning.fibersocial.debug.DebugLog
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -22,10 +26,6 @@ import kotlinx.serialization.json.Json
 // the test until the real IO work finishes — dispatcher-agnostic.
 @OptIn(ExperimentalCoroutinesApi::class)
 class AuthViewModelTest {
-
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     @Test
     fun `initial state is Unauthenticated`() = runTest(UnconfinedTestDispatcher()) {
         val vm = AuthViewModel(AuthRepository(mockOAuthClient(TOKEN_JSON), FakeTokenStorage()), this)
@@ -66,14 +66,16 @@ class AuthViewModelTest {
             )
             vm.onAuthCodeReceived("code", "verifier", "https://redirect")
             awaitChildren(coroutineContext[Job]!!)
-            assertEquals("Login failed", assertIs<AuthState.Error>(vm.state.value).message)
+            val message = assertIs<AuthState.Error>(vm.state.value).message
+            assertEquals("Sign-in failed. Please try again.", message)
+            assertFalse("connection" in message)
         }
 
     @Test
     fun `onAuthCodeReceived transitions to Error on network failure`() =
         runTest(UnconfinedTestDispatcher()) {
             val failClient = HttpClient(MockEngine {
-                throw io.ktor.utils.io.errors.IOException("Simulated network failure")
+                throw kotlinx.io.IOException("Simulated network failure")
             }) {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
@@ -105,6 +107,82 @@ class AuthViewModelTest {
             vm.checkStoredAuth()
             awaitChildren(coroutineContext[Job]!!)
             assertEquals(AuthState.Unauthenticated, vm.state.value)
+        }
+
+    private val oldLogin = AuthToken("old-access", "old-refresh", Long.MAX_VALUE, "sess=1")
+
+    private fun TestScope.checked(storage: FakeTokenStorage): AuthViewModel {
+        // A "launch" is a new view model over the same storage.
+        val vm = AuthViewModel(AuthRepository(mockOAuthClient(TOKEN_JSON), storage), this)
+        vm.checkStoredAuth()
+        return vm
+    }
+
+    @Test
+    fun `an upgrade with a login from before the message scope asks for one sign in`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val storage = FakeTokenStorage().apply { seedToken(oldLogin) }
+            val vm = checked(storage)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(AuthState.ReloginRequired, vm.state.value)
+            // The host signs the user out (this stands for it), then shows the notice.
+            storage.clear()
+            DebugLog.log("a line of the old session")
+            vm.noticeReloginForMessages()
+            val shown = assertIs<AuthState.Error>(vm.state.value)
+            assertEquals("Please sign in again to turn on Messages.", shown.message)
+            assertEquals(true, shown.isNotice)
+            assertEquals("", DebugLog.dump())
+        }
+
+    @Test
+    fun `the launch after the forced sign out does not ask again`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val storage = FakeTokenStorage().apply { seedToken(oldLogin) }
+            checked(storage)
+            storage.clear() // the one-time sign-out
+            val second = checked(storage)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(AuthState.Unauthenticated, second.state.value)
+        }
+
+    @Test
+    fun `a fresh install is never signed out`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = checked(FakeTokenStorage())
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals(AuthState.Unauthenticated, vm.state.value)
+    }
+
+    @Test
+    fun `a login made after the forced sign out is never signed out again`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val storage = FakeTokenStorage().apply { seedToken(oldLogin) }
+            checked(storage)
+            storage.clear()
+            val login = AuthViewModel(AuthRepository(mockOAuthClient(TOKEN_JSON), storage), this)
+            login.onAuthCodeReceived("code", "verifier", "https://redirect")
+            awaitChildren(coroutineContext[Job]!!)
+            assertIs<AuthState.Authenticated>(login.state.value)
+            // Later launches, including after a normal sign-out and sign-in, and a refresh.
+            assertIs<AuthState.Authenticated>(checked(storage).also { awaitChildren(coroutineContext[Job]!!) }.state.value)
+            login.logout()
+            awaitChildren(coroutineContext[Job]!!)
+            login.onAuthCodeReceived("code", "verifier", "https://redirect")
+            awaitChildren(coroutineContext[Job]!!)
+            AuthRepository(mockOAuthClient(TOKEN_JSON), storage).refreshToken()
+            assertIs<AuthState.Authenticated>(checked(storage).also { awaitChildren(coroutineContext[Job]!!) }.state.value)
+        }
+
+    @Test
+    fun `a later version with any recorded scope does not sign out`() =
+        runTest(UnconfinedTestDispatcher()) {
+            // A login that recorded an older or a newer scope string than today's.
+            for (recorded in listOf("forum-write offline", RavelryAuthManager.SCOPE + " future-scope")) {
+                val storage = FakeTokenStorage().apply { seedToken(oldLogin.copy(requestedScope = recorded)) }
+                val vm = checked(storage)
+                awaitChildren(coroutineContext[Job]!!)
+                assertIs<AuthState.Authenticated>(vm.state.value)
+            }
         }
 
     @Test

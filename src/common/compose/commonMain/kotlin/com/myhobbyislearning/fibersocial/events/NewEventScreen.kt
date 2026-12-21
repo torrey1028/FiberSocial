@@ -1,9 +1,11 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class)
 
 package com.myhobbyislearning.fibersocial.events
 
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
+import com.myhobbyislearning.fibersocial.ui.UiStrings
+import com.myhobbyislearning.fibersocial.ui.DiscardDraftDialog
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -21,18 +22,16 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.foundation.layout.Row
@@ -40,11 +39,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.models.Group
@@ -54,6 +51,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
+import com.myhobbyislearning.fibersocial.ui.BackScaffold
 
 /**
  * Full-screen composer for creating a new event in [group] — moderator-only (issue: no
@@ -103,7 +101,6 @@ fun NewEventScreen(
     var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
     val attemptBack = { if (hasProgress) showDiscardConfirm = true else onBack() }
 
-    BackHandler(enabled = !sending, onBack = attemptBack)
 
     val created = state as? NewEventState.Created
     LaunchedEffect(created) {
@@ -113,30 +110,6 @@ fun NewEventScreen(
     // A rejected venue step still created the event (see NewEventState.Created.venueWarning);
     // tell the user why it won't be listed before navigating into it.
     val venueWarning = created?.venueWarning
-    if (created != null && venueWarning != null) {
-        AlertDialog(
-            onDismissRequest = { onCreated(created.permalink) },
-            title = { Text("Event created") },
-            text = { Text(venueWarning) },
-            confirmButton = {
-                TextButton(onClick = { onCreated(created.permalink) }) { Text("OK") }
-            },
-        )
-    }
-
-    if (showDiscardConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDiscardConfirm = false },
-            title = { Text("Discard this event?") },
-            text = { Text("You'll lose everything you've entered.") },
-            confirmButton = {
-                TextButton(onClick = { showDiscardConfirm = false; onBack() }) { Text("Discard") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDiscardConfirm = false }) { Text("Keep editing") }
-            },
-        )
-    }
 
     val canSubmit = name.isNotBlank() && startDate.isNotBlank() && startTime.isNotBlank() &&
         categoryId != null &&
@@ -154,50 +127,43 @@ fun NewEventScreen(
             }
             )
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("New event") },
-                navigationIcon = {
-                    IconButton(onClick = attemptBack, enabled = !sending) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    if (sending) {
-                        SendingSpinner()
-                    } else if (state is NewEventState.Ready) {
-                        TextButton(
-                            enabled = canSubmit,
-                            onClick = {
-                                onCreate(
-                                    NewEventInput(
-                                        groupId = group.id,
-                                        name = name.trim(),
-                                        online = online,
-                                        categoryId = categoryId,
-                                        startDate = startDate,
-                                        startTime = startTime,
-                                        endDate = endDate.ifBlank { null },
-                                        endTime = endTime.ifBlank { null },
-                                        description = description.ifBlank { null },
-                                        url = url.ifBlank { null },
-                                        editorList = editorList.ifBlank { null },
-                                        startTimezone = if (online) timezone else null,
-                                        endTimezone = if (online) timezone else null,
-                                        countryId = if (online) null else countryId,
-                                        stateId = if (online) null else stateId,
-                                        city = if (online) null else city.ifBlank { null },
-                                        venueName = if (online) null else venueName.ifBlank { null },
-                                        address = if (online) null else address.ifBlank { null },
-                                        estimatedAttendance = if (online) null else estimatedAttendance,
-                                    ),
-                                )
-                            },
-                        ) { Text("Create") }
-                    }
-                },
-            )
+    BackScaffold(
+        title = "New event",
+        onBack = attemptBack,
+        backEnabled = !sending,
+        actions = {
+            if (sending) {
+                SendingSpinner()
+            } else if (state is NewEventState.Ready) {
+                TextButton(
+                    enabled = canSubmit,
+                    onClick = {
+                        onCreate(
+                            NewEventInput(
+                                groupId = group.id,
+                                name = name.trim(),
+                                online = online,
+                                categoryId = categoryId,
+                                startDate = startDate,
+                                startTime = startTime,
+                                endDate = endDate.ifBlank { null },
+                                endTime = endTime.ifBlank { null },
+                                description = description.ifBlank { null },
+                                url = url.ifBlank { null },
+                                editorList = editorList.ifBlank { null },
+                                startTimezone = if (online) timezone else null,
+                                endTimezone = if (online) timezone else null,
+                                countryId = if (online) null else countryId,
+                                stateId = if (online) null else stateId,
+                                city = if (online) null else city.ifBlank { null },
+                                venueName = if (online) null else venueName.ifBlank { null },
+                                address = if (online) null else address.ifBlank { null },
+                                estimatedAttendance = if (online) null else estimatedAttendance,
+                            ),
+                        )
+                    },
+                ) { Text("Create") }
+            }
         },
     ) { padding ->
         when (state) {
@@ -273,6 +239,7 @@ fun NewEventScreen(
                     Spacer(Modifier.width(8.dp))
                     TimeField(
                         label = "Start time",
+                        pickerLabel = "Pick start time",
                         value = startTime,
                         enabled = !sending,
                         modifier = Modifier.weight(1f),
@@ -291,6 +258,7 @@ fun NewEventScreen(
                     Spacer(Modifier.width(8.dp))
                     TimeField(
                         label = "End time (optional)",
+                        pickerLabel = "Pick end time",
                         value = endTime,
                         enabled = !sending,
                         modifier = Modifier.weight(1f),
@@ -398,6 +366,26 @@ fun NewEventScreen(
             }
         }
     }
+
+    if (created != null && venueWarning != null) {
+        AlertDialog(
+            onDismissRequest = { onCreated(created.permalink) },
+            title = { Text("Event created") },
+            text = { Text(venueWarning) },
+            confirmButton = {
+                TextButton(onClick = { onCreated(created.permalink) }) { Text(UiStrings.OK) }
+            },
+        )
+    }
+
+    if (showDiscardConfirm) {
+        DiscardDraftDialog(
+            title = "Discard this event?",
+            message = "You'll lose everything you've entered.",
+            onDiscard = { showDiscardConfirm = false; onBack() },
+            onKeepEditing = { showDiscardConfirm = false },
+        )
+    }
 }
 
 @Composable
@@ -423,7 +411,7 @@ private fun <T> DropdownField(
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth().menuAnchor(),
+            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { option ->
@@ -470,9 +458,9 @@ private fun DateField(
                         onSelected(date)
                     }
                     showPicker = false
-                }) { Text("OK") }
+                }) { Text(UiStrings.OK) }
             },
-            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showPicker = false }) { Text(UiStrings.CANCEL) } },
         ) { DatePicker(state = pickerState) }
     }
 }
@@ -481,6 +469,7 @@ private fun DateField(
 @Composable
 private fun TimeField(
     label: String,
+    pickerLabel: String,
     value: String,
     enabled: Boolean,
     modifier: Modifier = Modifier,
@@ -495,7 +484,7 @@ private fun TimeField(
         enabled = enabled,
         trailingIcon = {
             IconButton(onClick = { showPicker = true }, enabled = enabled) {
-                Icon(Icons.Default.DateRange, contentDescription = "Pick a time")
+                Icon(Icons.Default.DateRange, contentDescription = pickerLabel)
             }
         },
         modifier = modifier,
@@ -508,9 +497,9 @@ private fun TimeField(
                 TextButton(onClick = {
                     onSelected(pickerState.hour, pickerState.minute)
                     showPicker = false
-                }) { Text("OK") }
+                }) { Text(UiStrings.OK) }
             },
-            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showPicker = false }) { Text(UiStrings.CANCEL) } },
             text = { TimePicker(state = pickerState) },
         )
     }

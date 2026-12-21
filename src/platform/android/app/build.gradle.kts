@@ -1,10 +1,10 @@
 import java.util.Properties
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
+    // SDK levels, Java 17, the Kotlin and Compose plugins: build-logic/.../AndroidAppConventionPlugin.kt
+    id("fibersocial.android-app")
+    // Jacoco report of the debug unit tests (android-build.yml gates it): debugUnitTestCoverageReport.
+    id("fibersocial.android-coverage-report")
 }
 
 fun gitVersionName(): String {
@@ -46,17 +46,9 @@ val localProps = Properties().also { props ->
 
 android {
     namespace = "com.myhobbyislearning.fibersocial"
-    // 36 required by Coil 3.5; 35+ by the Compose 1.11 artifacts that Compose Multiplatform 1.11 pins.
-    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.myhobbyislearning.fibersocial"
-        minSdk = 26
-        // Matches compileSdk: targeting 36 opts into edge-to-edge enforcement (Android 15+,
-        // no opt-out), handled in MainActivity/SystemBarStyle. Predictive back is NOT opted
-        // into (no android:enableOnBackInvokedCallback, no custom OnBackPressedCallback to
-        // migrate) — this bump only affects edge-to-edge.
-        targetSdk = 36
         versionCode = releaseTag?.let { (major, minor, patch) -> major * 1_000_000 + minor * 1_000 + patch } ?: 1
         versionName = releaseTag?.let { (major, minor, patch) -> "$major.$minor.$patch" } ?: gitVersionName()
         buildConfigField("String", "RAVELRY_CLIENT_ID", "\"${localProps.getProperty("ravelry.client_id", "")}\"")
@@ -73,7 +65,46 @@ android {
         }
     } else null
 
+    // CI debug builds all share one committed, non-secret debug key, so a newer
+    // app-debug artifact updates the installed one (a fresh runner would
+    // otherwise generate a new ~/.android/debug.keystore every run). A debug key
+    // protects nothing: anyone can sign a debug build. Local builds keep the
+    // developer's own ~/.android/debug.keystore, so their installs are unaffected.
+    // GitHub Actions sets CI=true. Never reuse this for release signing.
+    val ciDebugSigningConfig = if (System.getenv("CI") == "true") {
+        signingConfigs.getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    } else null
+
     buildTypes {
+        debug {
+            ciDebugSigningConfig?.let { signingConfig = it }
+            // A distinct applicationId, so a debug build installs alongside the
+            // Play Store build instead of replacing it. Android scopes every
+            // per-app store to the applicationId, so this alone isolates all of
+            // the debug build's data — its own /data/data directory (both the
+            // plain and the Keystore-encrypted prefs files, the Android Keystore key
+            // behind them, WorkManager's database), its own notification
+            // channels, its own permission grants. Nothing is shared with the
+            // store build; the two are unrelated apps as far as the OS cares,
+            // and each has to be logged in separately.
+            //
+            // Safe because nothing in this app hard-codes the package name:
+            // the OAuth redirect (fibersocial://auth/callback) is intercepted
+            // inside the login WebView rather than by an intent-filter, so it
+            // needs no per-app scheme, and the notification deep links are
+            // explicit-component PendingIntents. The `namespace` above is
+            // deliberately NOT suffixed — it names the Kotlin/R/BuildConfig
+            // package, which stays the same in both builds.
+            applicationIdSuffix = ".debug"
+            // Surfaces in the feedback form's device context (DeviceContext.kt),
+            // so a report from the side-by-side debug install says so.
+            versionNameSuffix = "-debug"
+        }
         release {
             isMinifyEnabled = false
             // Signs both ./gradlew assembleRelease (APK) and bundleRelease (the .aab Play
@@ -84,26 +115,9 @@ android {
         }
     }
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
-    }
-
-    testOptions {
-        unitTests {
-            isIncludeAndroidResources = true
-        }
-    }
-}
-
-kotlin {
-    compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
@@ -112,17 +126,17 @@ dependencies {
     // Compose ui/material3/coil arrive as api() from :composeApp so both modules
     // stay on the single version set the multiplatform Compose plugin pins.
     implementation(project(":composeApp"))
-    implementation("androidx.activity:activity-compose:1.9.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.1")
-    implementation("androidx.security:security-crypto:1.0.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
-    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.ktx)
+    implementation(libs.androidx.security.crypto)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.work.runtime.ktx)
     // OkHttp-backed fetcher for the app-wide Coil ImageLoader (session-cookie interceptor).
-    implementation("io.coil-kt.coil3:coil-network-okhttp:3.5.0")
+    implementation(libs.coil.network.okhttp)
     testImplementation(kotlin("test"))
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.12.2")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
-    testImplementation("androidx.work:work-testing:2.9.1")
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.androidx.work.testing)
 }

@@ -1,9 +1,6 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.events
 
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -19,41 +16,36 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import com.myhobbyislearning.fibersocial.profile.UsernameLink
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.myhobbyislearning.fibersocial.ui.Avatar
+import androidx.compose.ui.unit.sp
+import com.myhobbyislearning.fibersocial.ui.AuthorRow
+import com.myhobbyislearning.fibersocial.ui.ErrorState
+import com.myhobbyislearning.fibersocial.ui.LoadingBox
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
 import com.myhobbyislearning.fibersocial.feed.PostBody
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
+import com.myhobbyislearning.fibersocial.ui.BackScaffold
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 
 /**
  * Full details of one event: when, where, the description (rendered like a forum post
@@ -71,59 +63,33 @@ fun EventDetailScreen(
     onToggleAttendance: () -> Unit,
     onRefresh: () -> Unit = {},
 ) {
-    // System back must mirror the top-bar back arrow instead of exiting the app
-    // (same contract as TopicDetailScreen; see issue #38 / PR #56).
-    BackHandler(onBack = onBack)
+    // Pull-to-refresh calls onRefresh(); the view model keeps the loaded event in its
+    // state with `refreshing` set (and keeps its attendee list on a reload of the same
+    // event), so the event stays on screen under the compact pull spinner instead of
+    // giving way to the full-screen loading indicator.
+    BackScaffold(title = "Event", onBack = onBack) { padding ->
+        when (state) {
+            is EventDetailState.Loading -> LoadingBox(Modifier.padding(padding))
 
-    // Pull-to-refresh calls onRefresh(), which re-triggers load(eventPermalink); that
-    // synchronously resets both state and attendees, briefly reporting Loading/null
-    // again. Falling back to the last good snapshots while isRefreshing is in flight
-    // keeps the event on screen under the compact pull spinner instead of replacing it
-    // with the full-screen loading indicator.
-    var isRefreshing by remember(eventPermalink) { mutableStateOf(false) }
-    var lastLoaded by remember(eventPermalink) { mutableStateOf<EventDetailState.Loaded?>(null) }
-    var lastAttendees by remember(eventPermalink) { mutableStateOf<List<EventAttendee>?>(null) }
-    LaunchedEffect(state) {
-        if (state is EventDetailState.Loaded) lastLoaded = state
-        if (state !is EventDetailState.Loading) isRefreshing = false
-    }
-    LaunchedEffect(attendees) {
-        if (attendees != null) lastAttendees = attendees
-    }
-    val displayState = if (state is EventDetailState.Loading && lastLoaded != null) lastLoaded!! else state
-    val displayAttendees = attendees ?: lastAttendees
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Event") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        when (displayState) {
-            is EventDetailState.Loading -> Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
-            ) { CircularProgressIndicator() }
-
-            is EventDetailState.Error -> Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
-            ) { Text(displayState.message, color = MaterialTheme.colorScheme.error) }
+            is EventDetailState.Error -> PullToRefreshBox(
+                refreshing = false,
+                onRefresh = onRefresh,
+                modifier = Modifier.padding(padding),
+            ) {
+                ErrorState(
+                    message = state.message,
+                    onRetry = onRefresh,
+                )
+            }
 
             is EventDetailState.Loaded -> PullToRefreshBox(
-                refreshing = isRefreshing,
-                onRefresh = { isRefreshing = true; onRefresh() },
+                refreshing = state.refreshing,
+                onRefresh = onRefresh,
                 modifier = Modifier.padding(padding),
             ) {
                 EventDetailContent(
-                    detail = displayState.detail,
-                    attendees = displayAttendees,
+                    detail = state.detail,
+                    attendees = attendees,
                     onToggleAttendance = onToggleAttendance,
                 )
             }
@@ -132,7 +98,7 @@ fun EventDetailScreen(
 }
 
 @Composable
-private fun EventDetailContent(
+internal fun EventDetailContent(
     detail: EventDetail,
     attendees: List<EventAttendee>?,
     onToggleAttendance: () -> Unit,
@@ -157,7 +123,8 @@ private fun EventDetailContent(
                     Icon(
                         Icons.Default.DateRange,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        // 16sp: the icon grows with the text beside it, same size at scale 1.0.
+                        modifier = Modifier.size(with(LocalDensity.current) { 16.sp.toDp() }),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(6.dp))
@@ -212,23 +179,32 @@ private fun EventDetailContent(
 
 @Composable
 private fun AttendeeRow(attendee: EventAttendee) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-    ) {
-        Avatar(url = attendee.avatarUrl, size = 36.dp)
-        Spacer(Modifier.width(10.dp))
-        UsernameLink(username = attendee.username, style = MaterialTheme.typography.bodyMedium)
-    }
+    AuthorRow(
+        avatarUrl = attendee.avatarUrl,
+        username = attendee.username,
+        nameStyle = MaterialTheme.typography.bodyMedium,
+        avatarSize = 36.dp,
+        avatarGap = 10.dp,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+    )
 }
 
 /** RSVP toggle — the site calls this saving an event ("save event" / "event saved"). */
 @Composable
-private fun AttendButton(attending: Boolean, onClick: () -> Unit) {
+internal fun AttendButton(attending: Boolean, onClick: () -> Unit) {
     if (attending) {
-        Button(onClick = onClick) { Text("✓ Going") }
+        Button(onClick = onClick) {
+            // 18sp: the old text check grew with the font. 18dp at scale 1.0 (the default icon size).
+            Icon(
+                Icons.Default.Check,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(with(LocalDensity.current) { 18.sp.toDp() })
+                    .testTag("GoingCheck"),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("Going")
+        }
     } else {
         OutlinedButton(onClick = onClick) { Text("RSVP") }
     }
@@ -237,7 +213,7 @@ private fun AttendButton(attending: Boolean, onClick: () -> Unit) {
 @Composable
 private fun VenueCard(venue: EventVenue) {
     val mapsUrl = venue.mapsUrl()
-    val uriHandler = LocalUriHandler.current
+    val linkOpener = rememberLinkOpener()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -246,13 +222,12 @@ private fun VenueCard(venue: EventVenue) {
             .let { base ->
                 if (mapsUrl != null) {
                     base.clickable(
-                        onClickLabel = "Open in Maps",
+                        onClickLabel = UiStrings.OPEN_IN_MAPS,
                         role = Role.Button,
                     ) {
                         // A device with no browser/Maps handler throws instead of
                         // opening; a dead tap beats a crash.
-                        runCatching { uriHandler.openUri(mapsUrl) }
-                            .onFailure { println("FiberSocial: openUri failed: ${it.message}") }
+                        linkOpener.openSafely(mapsUrl)
                     }
                 } else {
                     base
@@ -281,7 +256,7 @@ private fun VenueCard(venue: EventVenue) {
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    text = "Open in Maps",
+                    text = UiStrings.OPEN_IN_MAPS,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )

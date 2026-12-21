@@ -1,9 +1,12 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,11 +21,11 @@ class TopicDetailScreenBackTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val topic = FeedItem(
-        id = 1L,
-        groupId = 2L,
+        id = TopicId(1L),
+        groupId = GroupId(2L),
         groupName = "Test Group",
         lastPostAt = null,
-        author = RavelryUser(username = "tester"),
+        author = RavelryUser(username = Username("tester")),
         title = "A topic",
         bodySummary = "",
         postCount = 0,

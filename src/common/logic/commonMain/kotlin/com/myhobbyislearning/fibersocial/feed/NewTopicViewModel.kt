@@ -1,15 +1,15 @@
 package com.myhobbyislearning.fibersocial.feed
 
-import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Topic
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 /**
  * State of an in-flight topic creation. Mirrors [ReplyState]'s shape so the
@@ -45,9 +45,12 @@ sealed class NewTopicState {
 class NewTopicViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<NewTopicState>(NewTopicState.Idle)
     private val sessionExpirySignal = SessionExpirySignal()
+
+    /** Counts account resets. A send that started before a reset is dropped when it ends. */
+    private var sessionGeneration = 0
 
     /** Observable state of the current topic creation. */
     val state: StateFlow<NewTopicState> = _state.asStateFlow()
@@ -62,28 +65,30 @@ class NewTopicViewModel(
      * clamped to [MAX_TITLE_LENGTH] (Ravelry's limit) as a backstop; the UI enforces it
      * while typing. On failure the state carries the error and the composer keeps its fields.
      */
-    fun create(forumId: Long, title: String, body: String, summary: String? = null) {
+    fun create(forumId: ForumId, title: String, body: String, summary: String? = null) {
         val trimmedTitle = title.trim().take(MAX_TITLE_LENGTH)
         val trimmedBody = body.trim()
         val trimmedSummary = summary?.trim()?.takeIf { it.isNotEmpty() }
         if (trimmedTitle.isEmpty() || trimmedBody.isEmpty() || _state.value is NewTopicState.Sending) return
         _state.value = NewTopicState.Sending
-        scope.launch {
-            try {
-                val topic = apiClient.createTopic(forumId, trimmedTitle, trimmedBody, trimmedSummary)
-                println("FiberSocial: NewTopicViewModel created topic ${topic.id}")
+        val generation = sessionGeneration
+        scope.launchSubmit(
+            expirySignal = sessionExpirySignal,
+            isCurrent = { generation == sessionGeneration },
+            request = { apiClient.createTopic(forumId, trimmedTitle, trimmedBody, trimmedSummary) },
+            onSuccess = { topic ->
+                AppLog.d("NewTopicViewModel created topic ${topic.id}")
                 _state.value = NewTopicState.Created(topic)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SessionExpiredException) {
-                println("FiberSocial: NewTopicViewModel.create session expired")
+            },
+            onSessionExpired = {
+                AppLog.d("NewTopicViewModel.create session expired")
                 _state.value = NewTopicState.Idle
-                sessionExpirySignal.signal()
-            } catch (e: Exception) {
-                println("FiberSocial: NewTopicViewModel.create error: ${e.message}")
+            },
+            onError = { e ->
+                AppLog.error("NewTopicViewModel.create error", e)
                 _state.value = NewTopicState.Error(e.message ?: "Failed to create topic")
-            }
-        }
+            },
+        )
     }
 
     /** Resets [state] from [NewTopicState.Created] back to [NewTopicState.Idle] after the UI has navigated. */
@@ -97,6 +102,16 @@ class NewTopicViewModel(
      */
     fun reset() {
         if (_state.value !is NewTopicState.Sending) _state.value = NewTopicState.Idle
+    }
+
+    /**
+     * Unlike [reset], also drops a send that is still in flight: its account is gone.
+     * The request itself is not cancelled. Its result, success or failure, is ignored.
+     */
+    override fun resetSession() {
+        sessionGeneration++
+        sessionExpirySignal.drain()
+        _state.value = NewTopicState.Idle
     }
 
     companion object {

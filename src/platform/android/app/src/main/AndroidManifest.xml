@@ -3,25 +3,16 @@
 
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
-    <!-- USE_EXACT_ALARM exists only on API 33+; Android 12/12L needs the revocable
-         SCHEDULE_EXACT_ALARM or setExactAndAllowWhileIdle throws SecurityException. -->
-    <uses-permission
-        android:name="android.permission.SCHEDULE_EXACT_ALARM"
-        android:maxSdkVersion="32"/>
+    <!-- SCHEDULE_EXACT_ALARM on every Android version, not USE_EXACT_ALARM: the latter needs a
+         Play Console declaration. On Android 14+ the permission is off by default and the user
+         grants it under "Alarms & reminders"; until then ReminderScheduler falls back to an
+         inexact alarm and Settings offers a button to that page. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-
-    <!-- Required on API 30+ to query for browser apps that handle HTTPS URLs -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.VIEW"/>
-            <data android:scheme="https"/>
-        </intent>
-    </queries>
 
     <application
         android:name=".FiberSocialApplication"
-        android:label="FiberSocial"
+        android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -41,12 +32,10 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <!-- Sent when the user grants the exact-alarm permission. A revoke sends nothing: the system
+                     cancels the exact alarms and stops the app. -->
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
             </intent-filter>
         </receiver>
-        <!--
-            AppAuth's RedirectUriReceiverActivity is merged in from the appauth library
-            with the fibersocial:// scheme via the appAuthRedirectScheme manifest placeholder.
-            It receives the OAuth callback and delivers the result back to the launcher.
-        -->
     </application>
 </manifest>

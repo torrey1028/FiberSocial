@@ -9,6 +9,8 @@ Kotlin Multiplatform (Android + iOS) Ravelry client. Package root everywhere:
 `com.myhobbyislearning.fibersocial`. App id: `com.myhobbyislearning.fibersocial`. GitHub repo:
 `torrey1028/FiberSocial`. No npm / Node / TypeScript. No version catalog.
 
+**Android package ids differ by build type:** release is `com.myhobbyislearning.fibersocial` (the published app), debug is `com.myhobbyislearning.fibersocial.debug`. Before `adb shell pm clear` or `adb uninstall`, use the debug id unless you mean the published app — clearing the release id wipes its data.
+
 ## The one structural fact that trips everyone
 
 **The Gradle root is NOT the repo root.** Run every `./gradlew`, `./deploy.sh`,
@@ -29,7 +31,7 @@ KMP targets & source sets (both shared modules):
   source sets exist in the KMP hierarchy, but only `commonTest` holds test code).
   Exports XCFramework `FiberSocialCommon`.
 - `:composeApp`: `commonMain / androidMain / iosMain`; tests in `commonTest`,
-  `androidUnitTest` (Robolectric Compose UI), `iosTest`.
+  `androidHostTest` (Robolectric Compose UI), `iosTest`.
 
 ## Folder-structure convention (issue #217)
 
@@ -70,13 +72,18 @@ src/
 
 Each Gradle module's `build.gradle.kts` lives inside its own `projectDir` (a
 Gradle requirement — see `src/common/logic/build.gradle.kts` /
-`src/common/compose/build.gradle.kts`) and explicitly overrides every source
-set's `kotlin` directory to point at these locations, since none of them match
-Kotlin's `<projectDir>/src/<sourceSetName>/kotlin` convention. Use the additive
-`kotlin.srcDir(...)`, not `kotlin.setSrcDirs(...)` — the latter replaces the
-whole source-dir list and can silently wipe out generated directories other
-plugins register on the same source set (this bit `:composeApp`'s Compose
-Resources `Res` accessor generation once already).
+`src/common/compose/build.gradle.kts`). None of these locations match Kotlin's
+`<projectDir>/src/<sourceSetName>/kotlin` convention, so **every source root is listed once, in
+`src/platform/android/gradle/source-roots.properties`** (`<module>.<sourceSet>=<path from the
+repo root>`). To add or move a source root, change that file only. Three things read it:
+the `fibersocial.kmp-library` convention plugin (`src/platform/android/build-logic`) adds each
+root with `kotlin.srcDir(...)`; `:common`'s Jacoco report; and `scripts/check_module_collisions.py`.
+Do not call `kotlin.setSrcDirs(...)` in a module: it replaces the whole source-dir list and
+silently wipes generated directories other plugins register (this broke `:composeApp`'s Compose
+Resources `Res` accessors once). The default `src/<set>/kotlin` stays on the list and stays empty.
+
+The same `build-logic` included build holds the shared Android/Kotlin settings (compileSdk,
+minSdk, Java 17, iOS framework targets, Robolectric resources). Add a setting there, not in a module.
 
 **TRAP:** most `git worktree add` traps, secret handling, and background-build
 rules live in the sibling skills below and in `CLAUDE.md` — read them, don't guess.
@@ -93,19 +100,19 @@ looking for the library — it isn't there.
 - **No navigation library.** Navigation is hand-rolled `remember { mutableStateOf(...) }`
   flags inside `FeedScreen` (e.g. `selectedTopic`, `showSettings`, `composingTopic`,
   `eventsGroup`) switched with `when`. No NavHost, no routes.
-- **No single `App()` composable.** The post-auth root is DUPLICATED in Android
-  `MainActivity` (`setContent { ... }`) and iOS (the `IosApp` composable in
-  `MainViewController.kt`). The
-  shared post-login root both converge on is **`FeedScreen`**
-  (`src/common/compose/commonMain/.../feed/FeedScreen.kt`). Change post-login UI
-  wiring in one platform → check the other.
+- **One post-auth root: `App()`.** `app/App.kt` in `src/common/compose` holds the theme, the
+  terms gate, the login web view, session expiry and `FeedScreen`, for both platforms. The
+  platform files (`MainActivity.kt`, `MainViewController.kt`) only build the `AppHost` and
+  the models (`FeedScreenModels` and `AppStores`, from #638). Change post-login wiring in
+  `App.kt`; change a platform file only for a platform seam.
 
 ## Two headline API truths
 
 1. **Half real JSON API, half HTML scraping.** The single central client
-   `src/common/logic/.../feed/RavelryApiClient.kt` talks to TWO hosts:
-   `BASE_URL = https://api.ravelry.com` (JSON API, most reads) and
-   `WWW_URL = https://www.ravelry.com` (website HTML scraped with Ksoup, plus
+   `src/common/logic/.../feed/RavelryApiClient.kt` (a thin facade of one-line
+   delegates to the per-domain `*Api` classes) talks to TWO hosts:
+   `RAVELRY_API_BASE_URL = https://api.ravelry.com` (JSON API, most reads) and
+   `RAVELRY_WWW_URL = https://www.ravelry.com` (website HTML scraped with Ksoup, plus
    Rails "web-protocol" form POSTs with `_method=put|delete` + scraped
    `authenticity_token` for actions the JSON API doesn't expose — joins, leaves,
    deletes, events).
@@ -124,14 +131,15 @@ looking for the library — it isn't there.
 | `src/common/logic/build.gradle.kts` | KMP targets, coverage report tasks |
 | `src/common/compose/build.gradle.kts` | Compose MP source sets |
 | `src/common/logic/.../net/RavelryClients.kt` | manual DI factories |
-| `src/common/logic/.../feed/RavelryApiClient.kt` | THE central API client (~1100 lines; JSON + scraping) |
+| `src/common/logic/.../feed/RavelryApiClient.kt` | Public API facade: one-line delegates to the domain `internal class XApi` (`groups/`, `forum/`, `events/`, `messages/`, `projects/`, `profile/`, `upload/`) |
+| `src/common/logic/.../net/` | Shared transports (`RavelryJsonTransport`, `RavelryWebTransport`) and `RavelryEndpoints` (every path, once) |
 | `src/common/logic/.../feed/models/` | `@Serializable` domain models (`Topic`, `Post`, `Group`, ...) |
 | `src/common/logic/.../feed/html/` | `PostDocument` + `HtmlPostParser` / `MarkdownPostParser` |
 | `src/common/logic/.../auth/` | OAuth PKCE, `AuthRepository`, token storage |
-| `src/common/compose/.../feed/FeedScreen.kt` | shared post-login root + hand-rolled nav |
+| `src/common/compose/.../feed/FeedScreen.kt` | shared feed UI + hand-rolled nav (inside `App()`) |
 | `src/common/compose/.../feed/PostBody.kt` | rich renderer for card + full post |
-| `src/platform/android/app/.../MainActivity.kt` | Android entry / post-auth root |
-| `src/platform/ios/composeApp/iosMain/.../app/MainViewController.kt` | iOS entry / post-auth root |
+| `src/platform/android/app/.../MainActivity.kt` | Android entry: builds the `AppHost` and models, calls `App()` |
+| `src/platform/ios/composeApp/iosMain/.../app/MainViewController.kt` | iOS entry: builds `IosAppHost` and models, calls `App()` |
 | `src/platform/android/{deploy.sh, test.sh}` | device deploy / test entry points |
 | `scripts/compare_coverage.py`, `scripts/release.sh` | coverage gate / release tagging |
 
@@ -140,14 +148,14 @@ looking for the library — it isn't there.
 - **Build / install / run on device or simulator** (gradle from
   `src/platform/android`, `local.properties`, BuildConfig-inlining trap,
   background builds) → the **build-and-run** skill.
-- **Run tests / satisfy the coverage gate** (from `src/`: `bash common/test.sh &&
-  bash platform/android/test.sh`, mode-644 trap, Jacoco baseline, false
+- **Run tests / satisfy the coverage gate** (from `src/`: `./common/test.sh &&
+  ./platform/android/test.sh`, Jacoco baseline, false
   positives) → the **test-and-coverage** skill.
 - **Add a Ravelry endpoint or scraping action** (JSON recipe vs web-protocol
-  pattern, models, `authenticatedRequest`, `MockEngine` tests) → the
+  pattern, models, `RavelryJsonTransport` / `RavelryEndpoints`, `MockEngine` tests) → the
   **add-ravelry-endpoint** skill.
-- **Work on feed/post rendering** (`PostDocument`, the two-walker sync
-  invariant, `PostBody`, which HTML/Markdown source wins) → the
+- **Work on feed/post rendering** (`PostDocument`, the single `toPlainText()`
+  flattener, `PostBody`, which HTML/Markdown source wins) → the
   **feed-rendering** skill.
 - **Cut a versioned release** (`scripts/release.sh`, tag→CI, versionCode rules)
   → the **cut-release** skill.

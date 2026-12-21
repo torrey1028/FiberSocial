@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,7 +17,7 @@ class RouteLinkTapTest {
             openProject = { project = it },
             openBrowser = { browser = it },
         )
-        assertEquals(ProjectLink("yarnie", "autumn-socks"), project)
+        assertEquals(ProjectLink(Username("yarnie"), "autumn-socks"), project)
         assertNull(browser)
     }
 

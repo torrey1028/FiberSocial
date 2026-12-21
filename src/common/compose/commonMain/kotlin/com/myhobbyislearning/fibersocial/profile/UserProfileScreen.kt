@@ -1,9 +1,8 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.profile
 
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.feed.models.sameUsername
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,19 +24,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import com.myhobbyislearning.fibersocial.ui.BackScaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,8 +41,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.myhobbyislearning.fibersocial.ui.LoadingBox
+import com.myhobbyislearning.fibersocial.ui.ErrorState
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
@@ -62,15 +58,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import coil3.compose.AsyncImage
+import com.myhobbyislearning.fibersocial.feed.html.safeImageUrl
 import com.myhobbyislearning.fibersocial.ui.Avatar
 import com.myhobbyislearning.fibersocial.ui.GroupBadge
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 
 /**
  * In-app user profile (issue #194), opened by tapping a username: the user's header,
  * the projects they've made, and the groups they're in. Tapping a project opens the
- * in-app project page via [onOpenProject] (issue #244); tapping a group selects it in
- * the feed via [onGroupClick]; "Send message" opens the composer addressed to them via
- * [onSendMessage] (issue #373).
+ * in-app project page via [onOpenProject] (issue #244); tapping a group opens it on its
+ * own screen via [onGroupClick] (issue #538); "Send message" opens the composer addressed
+ * to them via [onSendMessage] (issue #373).
  *
  * ## Why the own-profile gate lives HERE and not at the call site
  *
@@ -85,8 +83,8 @@ import com.myhobbyislearning.fibersocial.ui.GroupBadge
  *   user yet) HIDES the action rather than showing it: offering "message yourself" is a
  *   worse failure than briefly omitting an affordance, and the profile is only reachable
  *   from screens the loaded feed already backs. Also hidden outright when
- *   [FeatureFlags.messagesEnabled] is false — Messages is compile-time gated out of
- *   release builds, and this is one of its entry points.
+ *   [FeatureFlags.messagesEnabled] is false (it is on in every build today), and this is one
+ *   of Messages' entry points.
  * @param onSendMessage Invoked with the profile owner's username.
  * @param isBlocked Whether the profile owner is on the local blocked-users list (issue
  *   #410). Drives the header's Block/Unblock action; like [onSendMessage] this is gated
@@ -98,7 +96,6 @@ import com.myhobbyislearning.fibersocial.ui.GroupBadge
  * @param onUnblockUser Invoked to reverse a block. No confirmation: unblocking only ever
  *   restores content, so it needs none of the caution blocking does.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UserProfileScreen(
     state: UserProfileState,
@@ -106,8 +103,8 @@ fun UserProfileScreen(
     onRetry: () -> Unit,
     onOpenProject: (ProjectLink) -> Unit = {},
     onGroupClick: (Group) -> Unit = {},
-    onSendMessage: (String) -> Unit = {},
-    currentUsername: String? = null,
+    onSendMessage: (Username) -> Unit = {},
+    currentUsername: Username? = null,
     isBlocked: Boolean = false,
     onBlockUser: (notifyDeveloper: Boolean) -> Unit = {},
     onUnblockUser: () -> Unit = {},
@@ -119,43 +116,22 @@ fun UserProfileScreen(
         is UserProfileState.Error -> state.username
         is UserProfileState.Hidden -> return
     }
-    val uriHandler = LocalUriHandler.current
+    val linkOpener = rememberLinkOpener()
 
-    BackHandler(onBack = onBack)
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("@$username") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+    BackScaffold(title = "@$username", onBack = onBack) { padding ->
+        when (state) {
+            is UserProfileState.Loading -> LoadingBox(Modifier.padding(padding))
+
+            is UserProfileState.Error -> ErrorState(
+                message = state.message.ifBlank { "Couldn't load the profile." },
+                onRetry = onRetry,
+                modifier = Modifier.padding(padding),
+                secondaryAction = {
+                    TextButton(onClick = { linkOpener.openSafely("https://www.ravelry.com/people/$username") }) {
+                        Text(UiStrings.OPEN_ON_RAVELRY)
                     }
                 },
             )
-        },
-    ) { padding ->
-        when (state) {
-            is UserProfileState.Loading -> Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
-            ) { CircularProgressIndicator() }
-
-            is UserProfileState.Error -> Column(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = state.message.ifBlank { "Couldn't load the profile." },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                Spacer(Modifier.height(16.dp))
-                TextButton(onClick = onRetry) { Text("Try again") }
-                TextButton(onClick = { uriHandler.openUri("https://www.ravelry.com/people/$username") }) {
-                    Text("Open on Ravelry")
-                }
-            }
 
             is UserProfileState.Loaded -> ProfileContent(
                 state = state,
@@ -169,7 +145,7 @@ fun UserProfileScreen(
                 onSendMessage = if (
                     FeatureFlags.messagesEnabled &&
                     currentUsername != null &&
-                    !currentUsername.equals(state.profile.username, ignoreCase = true)
+                    !sameUsername(currentUsername, state.profile.username)
                 ) {
                     { onSendMessage(state.profile.username) }
                 } else {
@@ -180,7 +156,7 @@ fun UserProfileScreen(
                 // throughout this app (see BlockedUsersStore.isBlocked).
                 onBlockUser = if (
                     currentUsername != null &&
-                    !currentUsername.equals(state.profile.username, ignoreCase = true)
+                    !sameUsername(currentUsername, state.profile.username)
                 ) {
                     onBlockUser
                 } else {
@@ -215,7 +191,7 @@ private fun ProfileContent(
     modifier: Modifier = Modifier,
 ) {
     val profile = state.profile
-    var showBlockConfirm by rememberSaveable(profile.username) { mutableStateOf(false) }
+    var showBlockConfirm by rememberSaveable(profile.username.value) { mutableStateOf(false) }
     if (showBlockConfirm) {
         BlockUserConfirmDialog(
             username = profile.username,
@@ -277,7 +253,7 @@ private fun ProfileContent(
                     ) {
                         BlockGlyph(modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (isBlocked) "Unblock" else "Block")
+                        Text(if (isBlocked) UiStrings.UNBLOCK else UiStrings.BLOCK)
                     }
                 }
             }
@@ -319,7 +295,7 @@ private fun ProfileContent(
             Spacer(Modifier.height(16.dp))
             HorizontalDivider()
             Spacer(Modifier.height(12.dp))
-            Text("Groups", style = MaterialTheme.typography.titleSmall)
+            Text(UiStrings.GROUPS, style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(8.dp))
             state.groups.forEach { group ->
                 Row(
@@ -362,7 +338,7 @@ private fun ProjectThumb(project: ProjectSummary, modifier: Modifier = Modifier)
         project.firstPhoto?.mediumUrl,
         project.firstPhoto?.smallUrl,
         project.firstPhoto?.squareUrl,
-    ).firstOrNull { !it.isNullOrBlank() }
+    ).firstNotNullOfOrNull { safeImageUrl(it) }
     Box(
         modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,

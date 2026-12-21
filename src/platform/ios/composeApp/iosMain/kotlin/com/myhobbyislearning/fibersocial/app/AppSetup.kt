@@ -1,21 +1,19 @@
 package com.myhobbyislearning.fibersocial.app
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
-import com.myhobbyislearning.fibersocial.notifications.EventSync
-import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_EVENT_GROUP_ID_KEY
-import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_EVENT_PERMALINK_KEY
-import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_MESSAGE_ID_KEY
-import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_MESSAGE_THREAD_ID_KEY
-import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_OPEN_MY_POSTS_KEY
-import com.myhobbyislearning.fibersocial.notifications.NOTIFICATION_TOPIC_ID_KEY
+import com.myhobbyislearning.fibersocial.notifications.NotificationPayload
+import com.myhobbyislearning.fibersocial.notifications.NotificationSync
+import kotlin.experimental.ExperimentalNativeApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIApplicationDidBecomeActiveNotification
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
+import platform.UserNotifications.UNNotification
 import platform.UserNotifications.UNNotificationPresentationOptionBanner
 import platform.UserNotifications.UNNotificationPresentationOptionSound
-import platform.UserNotifications.UNNotification
 import platform.UserNotifications.UNNotificationPresentationOptions
 import platform.UserNotifications.UNNotificationResponse
 import platform.UserNotifications.UNUserNotificationCenter
@@ -37,19 +35,23 @@ private val notificationDelegate = NotificationDelegate()
  * register the BGTaskScheduler handler (later registration throws) and to have the
  * notification delegate in place for a cold-start notification tap.
  */
+@OptIn(ExperimentalNativeApi::class)
 fun onAppLaunch() {
-    EventSync.registerBackgroundTask()
+    // A BGAppRefreshTask can launch the process with no scene, so MainViewController never
+    // runs. Set the debug gate here, the earliest point. It fails closed if it is missed.
+    DebugFlags.initDebugBuild(Platform.isDebugBinary)
+    NotificationSync.registerBackgroundTask()
     UNUserNotificationCenter.currentNotificationCenter().delegate = notificationDelegate
 
     val center = NSNotificationCenter.defaultCenter
-    // Sync on every foreground activation: with opportunistic background refresh this
-    // is the delivery path a user actually experiences (docs/planning/iOSPort.md §5).
+    // Sync on foreground activation (throttled to once per 15 min): with opportunistic
+    // background refresh this is the delivery path a user actually experiences (docs/planning/iOSPort.md §5).
     center.addObserverForName(
         UIApplicationDidBecomeActiveNotification,
         `object` = null,
         queue = NSOperationQueue.mainQueue,
     ) { _ ->
-        EventSync.runOnce()
+        NotificationSync.runOnceIfDue()
         // Same activation drives the drawer's unread dots (issue #350 part 1) — reuse
         // this observer rather than registering a second one for the same notification.
         ForegroundActivations.notifyForegrounded()
@@ -61,7 +63,7 @@ fun onAppLaunch() {
         `object` = null,
         queue = NSOperationQueue.mainQueue,
     ) { _ ->
-        EventSync.scheduleBackgroundRefresh()
+        NotificationSync.scheduleBackgroundRefresh()
     }
 }
 
@@ -74,38 +76,10 @@ private class NotificationDelegate : NSObject(), UNUserNotificationCenterDelegat
         withCompletionHandler: () -> Unit,
     ) {
         val userInfo = didReceiveNotificationResponse.notification.request.content.userInfo
-        val link = userInfo.toDeepLink()
-        println("FiberSocial: notification tapped, deep link = $link")
+        val link = NotificationPayload.toDeepLink(userInfo)
+        AppLog.d("notification tapped, deep link = $link")
         if (link != null) deepLink.value = link
         withCompletionHandler()
-    }
-
-    /**
-     * Reads a tapped notification's destination out of its userInfo, most-specific first.
-     *
-     * The bare My Posts key is still honoured last so a reply notification delivered by a
-     * pre-#351 build — one that may still be sitting in Notification Center across the
-     * upgrade — keeps working instead of tapping to nothing.
-     */
-    private fun Map<Any?, *>.toDeepLink(): DeepLink? {
-        (this[NOTIFICATION_EVENT_PERMALINK_KEY] as? String)?.let { permalink ->
-            return DeepLink.Event(
-                permalink = permalink,
-                groupId = (this[NOTIFICATION_EVENT_GROUP_ID_KEY] as? String)?.toLongOrNull(),
-            )
-        }
-        (this[NOTIFICATION_TOPIC_ID_KEY] as? String)?.toLongOrNull()?.let { return DeepLink.Topic(it) }
-        // Ids travel as decimal STRINGS through userInfo (see NOTIFICATION_EVENT_GROUP_ID_KEY),
-        // so these are parsed, not cast. iOS posts no group summary, so there is no bare
-        // "open Messages" key to fall through to the way Android's summary needs one.
-        (this[NOTIFICATION_MESSAGE_THREAD_ID_KEY] as? String)?.toLongOrNull()?.let { threadRootId ->
-            return DeepLink.Message(
-                threadRootId = threadRootId,
-                messageId = (this[NOTIFICATION_MESSAGE_ID_KEY] as? String)?.toLongOrNull() ?: 0L,
-            )
-        }
-        if (this[NOTIFICATION_OPEN_MY_POSTS_KEY] != null) return DeepLink.MyPosts
-        return null
     }
 
     /** Notifications arriving while the app is foregrounded still show as banners

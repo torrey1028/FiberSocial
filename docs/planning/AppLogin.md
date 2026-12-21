@@ -1,3 +1,5 @@
+> **Historical — superseded.** The app signs in through an in-app WebView, not AppAuth and a system browser. See [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
+
 # App Login — Implementation Plan
 
 ## Context

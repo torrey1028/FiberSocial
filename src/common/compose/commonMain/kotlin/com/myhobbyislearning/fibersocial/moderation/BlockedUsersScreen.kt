@@ -1,7 +1,7 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.moderation
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,24 +11,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.myhobbyislearning.fibersocial.ui.BackScaffold
 
 /**
  * Manage/unblock list, reached from Settings (issue #410's "manage blocked users" step).
@@ -42,26 +34,13 @@ import androidx.compose.ui.unit.dp
  *   stable order should sort before passing this in).
  * @param onUnblock Invoked with the username to unblock.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BlockedUsersScreen(
-    blockedUsernames: List<String>,
+    blockedUsernames: List<Username>,
     onBack: () -> Unit,
-    onUnblock: (String) -> Unit,
+    onUnblock: (Username) -> Unit,
 ) {
-    BackHandler(onBack = onBack)
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Blocked users") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
-    ) { padding ->
+    BackScaffold(title = UiStrings.BLOCKED_USERS, onBack = onBack) { padding ->
         if (blockedUsernames.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize().padding(padding).testTag("BlockedUsersEmpty"),
@@ -78,7 +57,7 @@ fun BlockedUsersScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding).testTag("BlockedUsersList"),
             ) {
-                items(blockedUsernames, key = { it }) { username ->
+                items(blockedUsernames, key = { it.value }) { username ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -95,7 +74,7 @@ fun BlockedUsersScreen(
                         TextButton(
                             onClick = { onUnblock(username) },
                             modifier = Modifier.testTag("Unblock-$username"),
-                        ) { Text("Unblock") }
+                        ) { Text(UiStrings.UNBLOCK) }
                     }
                     HorizontalDivider()
                 }

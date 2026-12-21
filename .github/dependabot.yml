@@ -1,0 +1,73 @@
+# Dependabot keeps the SHA-pinned GitHub Actions current (pinned in #572) and the Gradle
+# dependencies (#613). The iOS project has no package manager, so there is no entry for it.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    # "/" scans .github/workflows. The composite actions under
+    # .github/actions/<name>/action.yml are scanned only when listed.
+    directories:
+      - "/"
+      - "/.github/actions/*"
+    schedule:
+      interval: "monthly"
+    # One PR a month for all action updates.
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    ignore:
+      # Stay on setup-gradle v5: v6 moves caching under separate Gradle terms (#616).
+      - dependency-name: "gradle/actions*"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: "ci(deps)"
+    labels:
+      - "area:ci"
+
+  - package-ecosystem: "gradle"
+    # One directory is enough. It holds the settings, the wrapper properties and the only
+    # version catalog (gradle/libs.versions.toml). build-logic is an included build that reads
+    # that same catalog and declares no versions of its own.
+    directory: "/src/platform/android"
+    schedule:
+      interval: "monthly"
+    # One PR a month for minor and patch updates. A major bump arrives as its own PR, so it
+    # cannot block the group.
+    groups:
+      gradle:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # The owner reviews these major bumps by hand.
+      - dependency-name: "com.android.tools.build:gradle"
+        update-types: ["version-update:semver-major"]
+      # Kotlin majors. The Compose compiler plugin shares the Kotlin version.
+      - dependency-name: "org.jetbrains.kotlin:*"
+        update-types: ["version-update:semver-major"]
+      # Guard: the catalog has no [plugins] block today. This entry holds if one is added.
+      - dependency-name: "org.jetbrains.kotlin.*"
+        update-types: ["version-update:semver-major"]
+      # The pins below are on purpose. Each comment in gradle/libs.versions.toml says why.
+      # `datetime`: a different version splits the iOS framework link ("Instant" klib collision).
+      - dependency-name: "org.jetbrains.kotlinx:kotlinx-datetime"
+      # `ktor`: stay on 3.x minors. Ktor 4 is a separate migration.
+      - dependency-name: "io.ktor:*"
+        update-types: ["version-update:semver-major"]
+      # `composeAndroidx`: must match the version that Compose Multiplatform pins.
+      - dependency-name: "androidx.compose.ui:*"
+      # `composeMaterial3`: stays at 1.9.0 until the move to 1.13.0 gets its own visual check.
+      # A minor bump brings new Material defaults that change how the screens look.
+      - dependency-name: "org.jetbrains.compose.material3:material3"
+        update-types: ["version-update:semver-minor"]
+      # `navigationEvent`: must match the version that Compose Multiplatform pins.
+      - dependency-name: "org.jetbrains.androidx.navigationevent:navigationevent-compose"
+      # `composeMultiplatform`: tied to the Kotlin version.
+      - dependency-name: "org.jetbrains.compose*"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: "build(deps)"
+    labels:
+      - "area:ci"

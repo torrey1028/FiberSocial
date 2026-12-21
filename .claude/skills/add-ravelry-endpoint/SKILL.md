@@ -5,64 +5,64 @@ description: Add or modify a Ravelry API call end-to-end following FiberSocial's
 
 # Add a Ravelry endpoint
 
-There is ONE central client. Every Ravelry call lives on it — do not spin up a new Ktor client or scatter `httpClient.get` around feature code.
+There is ONE shared HTTP stack. Every Ravelry call goes through it — do not spin up a new Ktor client or scatter `httpClient.get` around feature code.
 
-- Client: `src/common/logic/commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/RavelryApiClient.kt` (~1100 lines).
+All paths below are under `src/common/logic/commonMain/kotlin/com/myhobbyislearning/fibersocial/`.
+
+- Facade: `feed/RavelryApiClient.kt` — one-line delegates only; callers use it.
+- Domain classes: `internal class XApi(json[, web])` in `groups/`, `forum/`, `events/`, `messages/`, `projects/`, `profile/`, `upload/` (e.g. `forum/ForumApi.kt`). Put the call here.
+- Transports: `net/RavelryJsonTransport.kt` (Bearer JSON) and `net/RavelryWebTransport.kt` (session cookie, scraping, web forms).
+- Paths: `net/RavelryEndpoints.kt` — every path once. Add yours there; never write a path string in a domain file.
 - Domain models: `src/common/logic/commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/models/*.kt`.
 - Tests: `src/common/logic/commonTest/kotlin/com/myhobbyislearning/fibersocial/feed/RavelryApiClientTest.kt` (+ shared fakes in `Fakes.kt`).
-- All gradle/test commands run from `src/platform/android/`. See the fibersocial-build-and-test skill.
+- All gradle/test commands run from `src/platform/android/`. See the build-and-run skill.
 
 ## Architecture (read before touching anything)
 
-Two base URLs, both `private const val` at the top of the client:
-- `BASE_URL = "https://api.ravelry.com"` — the JSON API.
-- `WWW_URL = "https://www.ravelry.com"` — the website, for capabilities the JSON API doesn't expose (join/leave group, delete post, events, RSVP, group memberships).
+Two hosts, `internal const val` in the transports:
+- `RAVELRY_API_BASE_URL = "https://api.ravelry.com"` — the JSON API. `RavelryEndpoints` JSON entries are paths relative to it.
+- `RAVELRY_WWW_URL = "https://www.ravelry.com"` — the website. `RavelryEndpoints` website entries are full URLs.
+  Use it for capabilities the JSON API doesn't expose (join/leave group, delete post, events, RSVP, group memberships).
 
-**Two auth mechanisms, both attached BY HAND — there is no Ktor Auth plugin:**
-1. OAuth Bearer, on every JSON call: `header(HttpHeaders.Authorization, "Bearer ${accessToken()}")`. `accessToken()` reads `tokenStorage.load()?.accessToken`.
-2. Session cookie, for `WWW_URL` scraping/actions: `header(HttpHeaders.Cookie, sessionCookie())`. The cookie was captured at WebView login.
+**Two auth mechanisms, both attached by the transports — a domain call never sets them:**
+1. OAuth Bearer, on every JSON call: `RavelryJsonTransport` adds `Authorization: Bearer <token>` (read from `tokenStorage`) on every attempt.
+2. Session cookie, for website scraping/actions: `RavelryWebTransport` adds the `Cookie` header captured at WebView login.
 
-You must add the right header yourself in each method. Forgetting the Bearer header = a 401 that "mysteriously" only fails your endpoint.
+### `RavelryJsonTransport` owns the token lifecycle
 
-### `authenticatedRequest { }` wraps every JSON call
-
-`private suspend fun authenticatedRequest(block: suspend () -> HttpResponse): String` does the token lifecycle. Wrap your `httpClient.get/post { }` in it and it returns the response body text:
+A domain call uses `json.get(path) { query }`, `json.post(path, form = …)` or `json.delete(path)`; each returns the response body text:
 
 - Proactive refresh: if the stored token expires in `< 60_000L` ms, it best-effort refreshes first.
 - **`403` → `ForbiddenException`. TRAP: a 403 is NEVER session expiry** — it's a valid token missing a scope or permission (issue #82). Do not "fix" it with a refresh or a re-login prompt. The message from `forbiddenMessage()` deliberately OMITS the literal string "403", because `FeedErrorState` pattern-matches "401"/"403" in error text to detect expired sessions — leaking "403" into the message would misroute a permission error into the session-expired UI.
-- `401` → `tryRefresh()` then retry the block ONCE. Second 401 → `SessionExpiredException`. (A 403 on the retry still → `ForbiddenException`.)
+- `401` → refresh then retry ONCE. Second 401 → `SessionExpiredException`. (A 403 on the retry still → `ForbiddenException`.)
+- Any other non-2xx → `HttpException`.
 
-Web-protocol (`WWW_URL`) methods do NOT go through `authenticatedRequest` — they use `scrapeHtml(...)` or handle status by hand (see below), because those flows key off redirects and the session cookie, not the Bearer token.
+Web-protocol (`RavelryWebTransport`) methods do NOT go through `RavelryJsonTransport` — they use `web.scrapeHtml(...)`, `web.postWebForm(...)` or `web.postWithAuthenticityToken(...)`, because those flows key off redirects and the session cookie, not the Bearer token.
 
 ## The method shape (normal JSON endpoint)
 
-Decode into a `private @Serializable` wrapper DTO declared at the BOTTOM of the client (inside the class), using the client's own `lenientJson`:
+Decode into a `private @Serializable` wrapper DTO declared in the domain file, using the shared `lenientJson`. In `ForumApi`:
 
 ```kotlin
 suspend fun getTopicDetail(topicId: Long): Topic {
-    val raw = authenticatedRequest {
-        httpClient.get("$BASE_URL/topics/$topicId.json") {
-            header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-        }
-    }
+    val raw = json.get(RavelryEndpoints.topic(topicId))
     return lenientJson.decodeFromString<TopicDetailResponse>(raw).topic
 }
-// ...at the bottom of the class:
+// ...in the same file:
 @Serializable private data class TopicDetailResponse(val topic: Topic)
 ```
 
-- `lenientJson = Json { ignoreUnknownKeys = true; coerceInputValues = true }` is the client's private instance. `coerceInputValues` maps an explicit JSON `null` back to a field default (kotlinx only applies a default when the key is ABSENT). Use it, don't roll your own `Json`.
-- Query params go through `url.parameters.append("key", "value")` (or `url.parameters.apply { ... }`) inside the request block.
+and in `RavelryApiClient` the one-line delegate: `suspend fun getTopicDetail(topicId: Long): Topic = forum.getTopicDetail(topicId)`. The path lives in `RavelryEndpoints` (`fun topic(topicId: Long) = "/topics/$topicId.json"`).
+
+- `lenientJson = Json { ignoreUnknownKeys = true; coerceInputValues = true }` is the shared instance in `RavelryJsonTransport.kt`. `coerceInputValues` maps an explicit JSON `null` back to a field default (kotlinx only applies a default when the key is ABSENT). Use it, don't roll your own `Json`.
+- Query params go in the trailing lambda: `json.get(path) { append("key", "value") }`.
 
 ### TRAP: free text MUST be a form body, not a query param
 
 A message / reply / topic body / comment is free text — it can be multi-KB and it lands in server access logs. Send it as a `FormDataContent` **body**, never a query parameter (URL request-line length → 414, plus logging leakage):
 
 ```kotlin
-httpClient.post("$BASE_URL/topics/$topicId/reply.json") {
-    header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
-    setBody(FormDataContent(Parameters.build { append("body", body) }))
-}
+json.post(RavelryEndpoints.topicReply(topicId), form = Parameters.build { append("body", body) })
 ```
 
 Optional form fields: only append when present, e.g. `summary?.takeIf { it.isNotBlank() }?.let { append("summary", it) }` (see `createTopic`).
@@ -90,7 +90,7 @@ Ravelry sort params are **ascending by default. A trailing `_` reverses to desce
 - `sort=created_` = NEWEST first ← what "most recent" UX almost always wants.
 - Same for `name` (A→Z) vs `name_` (Z→A).
 
-Confirmed live in `getProjects()`: `url.parameters.append("sort", "created_")`. When you add any sorted list, decide the direction explicitly and append the `_` if you want descending. (See also the reference_ravelry_sort_convention memory note.)
+Confirmed live in `ProjectsApi.getProjects()` (`projects/ProjectsApi.kt`): `append("sort", "created_")`. When you add any sorted list, decide the direction explicitly and append the `_` if you want descending. (See also the reference_ravelry_sort_convention memory note.)
 
 **THE INVERSION: check what the sort FIELD measures before appending `_`.** The
 ascending-default rule is consistent, but some endpoints sort on a "time since X" field
@@ -105,8 +105,9 @@ order they're displayed in.
 ## The 6-step recipe (normal authenticated JSON endpoint)
 
 1. **Model** — a public `@Serializable data class` in `feed/models/` (or the relevant feature package). Use `@SerialName("snake_case")` for every wire field that isn't already camelCase-identical. Give defaults so absent keys don't throw.
-2. **Wrapper DTO** — a `private @Serializable data class FooResponse(...)` at the bottom of `RavelryApiClient`, matching the JSON envelope (Ravelry wraps payloads, e.g. `{"topic": {...}}`, `{"topics": [...], "paginator": {...}}`).
-3. **`suspend fun`** on `RavelryApiClient` — `authenticatedRequest { httpClient.get/post(...) { Bearer header; params or FormDataContent } }` then `lenientJson.decodeFromString<FooResponse>(raw).foo`. Free-text writes → `FormDataContent`. Lists → a `...Page` struct.
+2. **Wrapper DTO** — a `private @Serializable data class FooResponse(...)` in the domain `XApi.kt`, matching the JSON envelope (Ravelry wraps payloads, e.g. `{"topic": {...}}`, `{"topics": [...], "paginator": {...}}`).
+3. **Path** — a constant or small function in `net/RavelryEndpoints.kt`.
+   **`suspend fun`** on the domain `XApi` — `json.get/post/delete(RavelryEndpoints.…)` then `lenientJson.decodeFromString<FooResponse>(raw).foo`; add the one-line delegate on `RavelryApiClient`. Free-text writes → `form = Parameters.build { … }`. Lists → a `...Page` struct.
 4. **Repository / ViewModel** — delegate from the feature repo (e.g. `FeedRepository`) or call from a `feed/*ViewModel.kt`. No DI framework: clients are assembled by hand in `net/RavelryClients.kt` and the platform models.
 5. **Compose screen** — render in a `:composeApp` screen (`src/common/compose/.../feed/`). No navigation library; screens toggle via `mutableStateOf` flags inside `FeedScreen`.
 6. **Test** — a `MockEngine` test in `RavelryApiClientTest.kt`. See the testing section.
@@ -118,38 +119,40 @@ Use this ONLY when Ravelry exposes no API endpoint: join/leave group, delete a f
 ### Reads → `scrapeHtml` + a Ksoup parser
 
 ```kotlin
-val html = scrapeHtml("$WWW_URL/groups/$permalink", "/groups/", "Group page for $permalink")
+val html = web.scrapeHtml(RavelryEndpoints.groupPage(permalink), RavelryEndpoints.GROUPS_GUARD, "Group page for $permalink")
 val events = GroupEventsParser.parse(html)     // Ksoup parser in feed/.../events/
 ```
 
-`private suspend fun scrapeHtml(url, expectedPathPrefix, what)` sends the session cookie + `Accept: text/html` and fails LOUDLY so an auth failure can't masquerade as "page just lacks the markup":
+`web.scrapeHtml(url, expectedPathPrefix, what)` (on `RavelryWebTransport`) sends the session cookie + `Accept: text/html` and fails LOUDLY so an auth failure can't masquerade as "page just lacks the markup":
 - `403` → `ForbiddenException` (permission, not expiry — same reasoning as above).
 - `401` → `SessionExpiredException`.
-- **Session-expiry detected by redirect inspection:** Ktor follows the redirect; if the landed `encodedPath` no longer starts with `expectedPathPrefix`, that's an expired-cookie bounce to the login page → `SessionExpiredException`. Redirects that STAY inside the prefix (permalink canonicalization) are fine. Pick `expectedPathPrefix` tight enough to catch a login bounce but loose enough to allow canonicalization (compare `getGroupEvents` using `/groups/` vs `getSavedEvents` using the exact `/events/saved`).
+- **Session-expiry detected by redirect inspection:** Ktor follows the redirect; if the landed `encodedPath` no longer starts with `expectedPathPrefix`, that's an expired-cookie bounce to the login page → `SessionExpiredException`. Redirects that STAY inside the prefix (permalink canonicalization) are fine. Pick `expectedPathPrefix` tight enough to catch a login bounce but loose enough to allow canonicalization (compare `getGroupPage` using `GROUPS_GUARD` vs `getSavedEvents` using the exact `EVENTS_SAVED_GUARD`).
 
-### Writes → `submitForm` with a Rails method override + scraped CSRF token
+### Writes → `web.postWithAuthenticityToken` with a Rails method override + CSRF token
 
 Ravelry's website buttons fire Prototype.js `Ajax.Request(url, {method:'put'|'delete'})`, which tunnels as a POST carrying `_method=put|delete`:
 
 ```kotlin
-val token = fetchAuthenticityToken()           // cached; scrapes <meta name="authenticity-token">
-httpClient.submitForm(
-    url = "$WWW_URL/groups/$permalink/$action", // e.g. join / leave
-    formParameters = parameters {
-        append("_method", "put")               // or "delete"
-        append("authenticity_token", token)
-    },
-) { header(HttpHeaders.Cookie, cookie) }
+val outcome = web.postWithAuthenticityToken(
+    RavelryEndpoints.groupMembership(permalink, action), // e.g. join / leave
+    what = "Join of group $permalink",
+) { append("_method", "put") }                           // or "delete"
+when (outcome) {                                          // WebFormOutcome
+    is WebFormOutcome.Rejected -> error("rejected: HTTP ${outcome.status.value}")
+    else -> Unit                                          // Ok / Redirected = success
+}
 ```
 
-- `fetchAuthenticityToken()` scrapes `<meta name="authenticity-token">` (selector also accepts `meta#authenticity-token` / `meta[name=csrf-token]`) via Ksoup and **caches it in `cachedAuthenticityToken`** (session-stable, so repeated writes don't re-fetch the homepage).
-- **Ktor does NOT follow redirects for POST**, so the 3xx surfaces directly. Both success and expired-session look like a redirect — the `Location` path is the only discriminator. **Use the shared `isLoginRedirect(response)` helper in `RavelryApiClient` — do NOT hand-inline the check** (`if (isLoginRedirect(response)) throw SessionExpiredException(...)`). The helper encodes the trap: it matches the redirect's URL `encodedPath` (starting with `/login` or `/account`), NOT a raw substring of the whole Location string — else a real permalink containing "login"/"account" (a group literally named `login-fanatics`) false-positives as expiry. A hand-inlined copy gets missed when the redirect shapes change. On a rejection, null out `cachedAuthenticityToken` so a retry re-scrapes a fresh one (only relevant for endpoints using the cached token).
+- `postWithAuthenticityToken` gets the cached token from `authenticityToken()` (scraped from `<meta name="authenticity-token">` via Ksoup; session-stable, so repeated writes don't re-fetch the homepage) and drops it on expiry or rejection, so a retry scrapes a fresh one.
+- **Never hand-roll `httpClient.submitForm` with a `Cookie` header.** It skips the transport's login-redirect → `SessionExpiredException` mapping, the 401/403 mapping and the stale-CSRF drop.
+- **Ktor does NOT follow redirects for POST**, so the 3xx surfaces as `WebFormOutcome.Redirected`. A login redirect is detected inside the transport with `isLoginRedirect(response)` (`net/RavelryWebTransport.kt`): it matches the redirect's URL `encodedPath` (starting with `/login` or `/account`), NOT a raw substring of the Location string — else a real permalink containing "login"/"account" (a group literally named `login-fanatics`) false-positives as expiry. Do not hand-inline that check.
+- Domain classes are `XApi(json[, web])`; only the upload's token-only multipart takes `httpClient`.
 
 See `joinGroup`/`leaveGroup` (`membershipAction`), `deletePost`, and `setEventAttendance` for the worked examples.
 
 ### GOTCHA: the session cookie does NOT auto-refresh (issue #61, open)
 
-`authenticatedRequest` transparently refreshes the OAuth Bearer token, but the **session cookie never refreshes** — `refreshAccessToken()` doesn't carry it and `AuthRepository.refreshToken()` just copies the old cookie forward. So any cookie-based (scraping/web-protocol) feature you add will hard-fail with `SessionExpiredException` once the cookie expires, forcing a full re-login — there is no silent recovery path like the Bearer token has. Factor that into any new scraping capability's error UX; don't assume a refresh will save it.
+`RavelryJsonTransport` transparently refreshes the OAuth Bearer token, but the **session cookie never refreshes** — `refreshAccessToken()` doesn't carry it and `AuthRepository.refreshToken()` just copies the old cookie forward. So any cookie-based (scraping/web-protocol) feature you add will hard-fail with `SessionExpiredException` once the cookie expires, forcing a full re-login — there is no silent recovery path like the Bearer token has. Factor that into any new scraping capability's error UX; don't assume a refresh will save it.
 
 ## Testing (`RavelryApiClientTest.kt` with `MockEngine`)
 
@@ -166,12 +169,12 @@ Patterns to copy:
 - **Form body assertion:** read the sent body with `(request.body as FormDataContent).formData.formUrlEncode()` and assert the url-encoded string (see `setEventAttendance` test — e.g. `authenticity_token=tok%2Ben%3D`).
 - **Cookie assertion:** `request.headers[HttpHeaders.Cookie]` should equal `"sess=test"`.
 
-Every gate-satisfying test must document a real invariant (a param you build, a default, an error path) — don't pad to hit coverage. Run tests per the fibersocial-build-and-test skill.
+Every gate-satisfying test must document a real invariant (a param you build, a default, an error path) — don't pad to hit coverage. Run tests per the test-and-coverage skill.
 
 ## Do / Don't
 
-- DO add the method to `RavelryApiClient`; DON'T create a second HTTP client or call Ravelry from feature code.
-- DO wrap JSON calls in `authenticatedRequest` and add the Bearer header yourself.
+- DO add the call to the domain `XApi` (plus a one-line `RavelryApiClient` delegate) and its path to `RavelryEndpoints`; DON'T create a second HTTP client or call Ravelry from feature code.
+- DO send JSON calls through `RavelryJsonTransport`; it adds the Bearer header.
 - DO send free text as `FormDataContent`; DON'T put it in the query string.
 - DO append `_` to a sort param when you want newest/descending first.
 - DON'T treat a 403 as expiry, and DON'T let "403"/"401" leak into a user-facing error string.

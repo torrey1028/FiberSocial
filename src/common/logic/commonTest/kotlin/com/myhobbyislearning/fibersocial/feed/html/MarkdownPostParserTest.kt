@@ -1,8 +1,11 @@
 package com.myhobbyislearning.fibersocial.feed.html
 
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -11,7 +14,7 @@ import kotlin.test.assertTrue
 /**
  * Markdown samples are drawn from live `posts.json` captures for issue #102 — Ravelry
  * spells post photos as reference-style linked images with site-relative URLs, e.g.
- * `[![Firewood Shawl](/attached/courtneyshannon/23807567)](http://www.ravelry.com/...)`.
+ * `[![Sample Shawl](/attached/sampleknitter/1001)](http://www.ravelry.com/...)`.
  */
 class MarkdownPostParserTest {
 
@@ -37,29 +40,59 @@ class MarkdownPostParserTest {
     @Test
     fun `linked reference image parses with the ravelry origin resolved`() {
         // The exact shape of the captured opening post of the issue #102 topic.
-        val markdown = "[![Firewood Shawl](/attached/courtneyshannon/23807567)]" +
-            "(http://www.ravelry.com/projects/courtneyshannon/no3)"
+        val markdown = "[![Sample Shawl](/attached/sampleknitter/1001)]" +
+            "(http://www.ravelry.com/projects/sampleknitter/sample-shawl)"
         val link = singleParagraph(markdown).filterIsInstance<Inline.Link>().single()
         val image = link.children.filterIsInstance<Inline.Image>().single()
-        assertEquals("https://www.ravelry.com/attached/courtneyshannon/23807567", image.url)
-        assertEquals("Firewood Shawl", image.alt)
+        assertEquals("https://www.ravelry.com/attached/sampleknitter/1001", image.url)
+        assertEquals("Sample Shawl", image.alt)
     }
 
     @Test
     fun `image dropped from the server rendering still parses from the source`() {
         // Regression for issue #102: Ravelry's body_html omitted this image entirely.
-        val markdown = "But here's a fully finished Gradient:\n\n" +
-            "[![Gradient](/attached/critterknits/23064226)](http://www.ravelry.com/projects/critterknits/gradient)"
+        val markdown = "Here is a fully finished sample:\n\n" +
+            "[![Sample](/attached/dyeworks/1002)](http://www.ravelry.com/projects/dyeworks/sample-gradient)"
         val doc = MarkdownPostParser.parse(
             markdown,
-            renderedHtml = "<p>But here&#8217;s a fully finished Gradient:</p>",
+            renderedHtml = "<p>Here is a fully finished sample:</p>",
         )
         val images = doc.blocks.filterIsInstance<PostBlock.Paragraph>()
             .flatMap { it.content }
             .filterIsInstance<Inline.Link>()
             .flatMap { it.children }
             .filterIsInstance<Inline.Image>()
-        assertEquals("https://www.ravelry.com/attached/critterknits/23064226", images.single().url)
+        assertEquals("https://www.ravelry.com/attached/dyeworks/1002", images.single().url)
+    }
+
+    private fun markdownImageUrls(src: String): List<String> =
+        singleParagraph("before ![alt]($src) after").filterIsInstance<Inline.Image>().map { it.url }
+
+    @Test
+    fun `markdown image sources keep https and upgrade http`() {
+        assertEquals(listOf("https://images.example/a.jpg"), markdownImageUrls("https://images.example/a.jpg"))
+        assertEquals(listOf("https://images.example/a.jpg"), markdownImageUrls("http://images.example/a.jpg"))
+        assertEquals(listOf("https://images.example/a.jpg"), markdownImageUrls("//images.example/a.jpg"))
+        assertEquals(listOf("https://www.ravelry.com/attached/u/1"), markdownImageUrls("/attached/u/1"))
+    }
+
+    @Test
+    fun `markdown image sources with other schemes are dropped`() {
+        listOf(
+            "file:///etc/passwd",
+            "content://media/external/images/1",
+            "data:image/png;base64,AAAA",
+            "javascript:alert(1)",
+        ).forEach { src -> assertEquals(emptyList(), markdownImageUrls(src), "src=$src") }
+    }
+
+    @Test
+    fun `emoji harvested from the rendering must also pass the scheme allow-list`() {
+        fun emo(src: String) = "<p><img alt=\"x\" title=\":x:\" class=\"emo\" src=\"$src\"></p>"
+        val kept = singleParagraph("hi :x:", renderedHtml = emo("http://cdn.example/x.png"))
+        assertEquals("https://cdn.example/x.png", kept.filterIsInstance<Inline.Image>().single().url)
+        val dropped = singleParagraph("hi :x:", renderedHtml = emo("data:image/png;base64,AAAA"))
+        assertTrue(dropped.none { it is Inline.Image })
     }
 
     // The exact emo markup Ravelry renders, from a live capture.
@@ -176,60 +209,6 @@ class MarkdownPostParserTest {
     }
 
     @Test
-    fun `plainText unwraps paired emphasis and links`() {
-        assertEquals(
-            "Please use this thread for patterns",
-            MarkdownPostParser.plainText("**Please use** this thread for [patterns](https://x.example)"),
-        )
-    }
-
-    @Test
-    fun `plainText drops the dangling emphasis of a truncated summary`() {
-        // Ravelry's raw summary field can lose its closing ** (issue #104).
-        assertEquals(
-            "Please use this thread. This is a NO CHAT thread!!",
-            MarkdownPostParser.plainText("**Please use this thread. This is a NO CHAT thread!!"),
-        )
-    }
-
-    @Test
-    fun `plainText keeps a literal asterisk used as punctuation rather than emphasis`() {
-        assertEquals("Rated C* and 3*4=12", MarkdownPostParser.plainText("Rated C* and 3*4=12"))
-    }
-
-    @Test
-    fun `plainText drops images and keeps surrounding text`() {
-        assertEquals(
-            "Here's mine:",
-            MarkdownPostParser.plainText("Here's mine:\n\n[![Alt](/attached/u/1)](https://www.ravelry.com/p)"),
-        )
-    }
-
-    @Test
-    fun `plainText flattens lists and quotes to their text`() {
-        assertEquals(
-            "first second third quoted",
-            MarkdownPostParser.plainText("- first\n- second\n\n1. third\n\n> quoted"),
-        )
-    }
-
-    @Test
-    fun `plainText flattens headings and code blocks and tables and dividers`() {
-        val markdown = "# Heading\n\n```\ncode()\n```\n\n---\n\n| a | b |\n| --- | --- |\n| c | d |"
-        assertEquals("Heading code() a b c d", MarkdownPostParser.plainText(markdown))
-    }
-
-    @Test
-    fun `plainText keeps inline code and turns hard breaks into spaces`() {
-        assertEquals("use ktor now", MarkdownPostParser.plainText("use `ktor`  \nnow"))
-    }
-
-    @Test
-    fun `plainText of empty input is empty`() {
-        assertEquals("", MarkdownPostParser.plainText(""))
-    }
-
-    @Test
     fun `parseBodyDocument prefers the markdown source over body_html`() {
         val post = Post(id = 1L, body = "from **markdown**", bodyHtml = "<p>from html</p>")
         val paragraph = assertIs<PostBlock.Paragraph>(post.parseBodyDocument().blocks.single())
@@ -245,11 +224,11 @@ class MarkdownPostParserTest {
     }
 
     private fun feedItem(bodySummary: String, bodySummaryHtml: String) = FeedItem(
-        id = 1L,
-        groupId = 1L,
+        id = TopicId(1L),
+        groupId = GroupId(1L),
         groupName = "G",
         lastPostAt = null,
-        author = RavelryUser(username = "u"),
+        author = RavelryUser(username = Username("u")),
         title = "T",
         bodySummary = bodySummary,
         bodySummaryHtml = bodySummaryHtml,

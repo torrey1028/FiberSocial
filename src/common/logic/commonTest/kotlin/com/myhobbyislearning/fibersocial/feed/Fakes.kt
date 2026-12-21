@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.feed
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -15,22 +16,25 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
+/** The group ids [ids], in order. Shortens the many `listOf(GroupId(1L), GroupId(2L))` in tests. */
+fun groupIds(vararg ids: Long): List<GroupId> = ids.map(::GroupId)
+
 /** In-memory [GroupOrderStore]; [stored] exposes what the code under test persisted. */
-class FakeGroupOrderStore(initial: List<Long>? = null) : GroupOrderStore {
-    var stored: List<Long>? = initial
+class FakeGroupOrderStore(initial: List<GroupId>? = null) : GroupOrderStore {
+    var stored: List<GroupId>? = initial
         private set
 
-    override suspend fun load(): List<Long>? = stored
-    override suspend fun save(order: List<Long>) { stored = order }
+    override suspend fun load(): List<GroupId>? = stored
+    override suspend fun save(order: List<GroupId>) { stored = order }
 }
 
 /** In-memory [GroupLastViewedStore]; [stored] exposes what the code under test persisted. */
-class FakeGroupLastViewedStore(initial: Map<Long, Long>? = null) : GroupLastViewedStore {
-    var stored: Map<Long, Long>? = initial
+class FakeGroupLastViewedStore(initial: Map<GroupId, Long>? = null) : GroupLastViewedStore {
+    var stored: Map<GroupId, Long>? = initial
         private set
 
-    override suspend fun load(): Map<Long, Long>? = stored
-    override suspend fun save(lastViewed: Map<Long, Long>) { stored = lastViewed }
+    override suspend fun load(): Map<GroupId, Long>? = stored
+    override suspend fun save(lastViewed: Map<GroupId, Long>) { stored = lastViewed }
 }
 
 /** In-memory [LastDestinationStore]; [stored] exposes what the code under test persisted. */
@@ -65,12 +69,13 @@ class FakeFeedTokenStorage(
 
 fun routingApiClient(
     storage: TokenStorage = FakeFeedTokenStorage(),
+    status: (path: String) -> HttpStatusCode = { HttpStatusCode.OK },
     route: (path: String) -> String,
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         respond(
             content = route(request.url.encodedPath),
-            status = HttpStatusCode.OK,
+            status = status(request.url.encodedPath),
             headers = headersOf("Content-Type", ContentType.Application.Json.toString()),
         )
     }
@@ -146,7 +151,7 @@ fun nullMessageApiClient(storage: TokenStorage = FakeFeedTokenStorage()): Ravelr
 }
 
 // Minimal fixture JSONs shared across test classes
-const val CURRENT_USER_JSON = """{"user":{"username":"yarnie","small_photo_url":"https://example.com/a.jpg"}}"""
+const val CURRENT_USER_JSON = """{"user":{"id":42,"username":"yarnie","small_photo_url":"https://example.com/a.jpg"}}"""
 const val GROUPS_JSON = """{"groups":[{"id":10,"name":"KAL Hub","permalink":"kal-hub","forum_id":42}]}"""
 const val MEMBERSHIPS_HTML = """<html><body>
 <a href="https://www.ravelry.com/groups/kal-hub">KAL Hub</a>
@@ -156,14 +161,14 @@ fun topicsJson(vararg ids: Long) = """{"topics":[${
 }]}"""
 fun postsJson(vararg ids: Long) = """{"posts":[${
     ids.joinToString(",") { id ->
-        """{"id":$id,"body_html":"<p>Reply $id</p>","body":"Reply $id","editable":true,"created_at":"2024-01-15T10:00:00Z","user":{"username":"user$id"}}"""
+        """{"id":$id,"body_html":"<p>Reply $id</p>","body":"Reply $id","editable":true,"created_at":"2024/01/15 10:00:00 +0000","user":{"username":"user$id"}}"""
     }
 }]}"""
 
 /** Like [postsJson] but carrying a paginator, so load-more pagination can be exercised. */
 fun postsPageJson(page: Int, pageCount: Int, vararg ids: Long) = """{"posts":[${
     ids.joinToString(",") { id ->
-        """{"id":$id,"body_html":"<p>Reply $id</p>","body":"Reply $id","editable":true,"created_at":"2024-01-15T10:00:00Z","user":{"username":"user$id"}}"""
+        """{"id":$id,"body_html":"<p>Reply $id</p>","body":"Reply $id","editable":true,"created_at":"2024/01/15 10:00:00 +0000","user":{"username":"user$id"}}"""
     }
 }],"paginator":{"page":$page,"page_count":$pageCount}}"""
 
@@ -176,7 +181,7 @@ fun topicDetailJson(
     id: Long,
     imagesCount: Int = 0,
     sticky: Boolean = false,
-    repliedAt: String? = "2024-01-${(id % 28 + 1).toString().padStart(2, '0')}",
+    repliedAt: String? = "2024/01/${(id % 28 + 1).toString().padStart(2, '0')} 00:00:00 +0000",
     createdAt: String? = null,
     summary: String? = "Summary for topic $id",
     postsCount: Int = 2,
@@ -203,15 +208,15 @@ fun topicCreateResponseJson(
     title: String = "My new topic",
     username: String = "yarnie",
 ) = """{"topic":{"id":$id,"title":"$title","forum_id":123,"forum_posts_count":1,
-    "created_at":"2026-07-03T10:00:00Z","created_by_user":{"username":"$username"},
+    "created_at":"2026/07/03 10:00:00 +0000","created_by_user":{"username":"$username"},
     "summary":"Opening post"},
-    "forum_post":{"id":9001,"body_html":"<p>Opening post</p>","created_at":"2026-07-03T10:00:00Z","user":{"username":"$username"}}}"""
+    "forum_post":{"id":9001,"body_html":"<p>Opening post</p>","created_at":"2026/07/03 10:00:00 +0000","user":{"username":"$username"}}}"""
 
 fun replyResponseJson(
     id: Long = 99L,
     username: String = "yarnie",
     bodyHtml: String = "<p>My new reply</p>",
-) = """{"forum_post":{"id":$id,"body_html":"$bodyHtml","created_at":"2024-01-17T10:00:00Z","user":{"username":"$username"}}}"""
+) = """{"forum_post":{"id":$id,"body_html":"$bodyHtml","created_at":"2024/01/17 10:00:00 +0000","user":{"username":"$username"}}}"""
 
 const val TOKEN_PAGE_HTML = """<html><head>
 <meta id="authenticity-token" name="csrf-token" content="tok-abc123"/>

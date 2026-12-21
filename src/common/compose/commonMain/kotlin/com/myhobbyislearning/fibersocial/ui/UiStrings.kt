@@ -1,0 +1,67 @@
+package com.myhobbyislearning.fibersocial.ui
+
+/**
+ * User-visible text that more than one screen shows. The app is English-only (owner decision,
+ * 2026-12-20), so text is plain Kotlin and not Android string resources. A string used in one
+ * place stays inline at that place; it moves here when a second place needs the same words, so
+ * the wording cannot drift.
+ */
+object UiStrings {
+    // --- Buttons and actions ---
+
+    const val CANCEL = "Cancel"
+    const val OK = "OK"
+    const val RETRY = "Retry"
+    const val DISMISS = "Dismiss"
+    const val CLOSE = "Close"
+    const val BACK = "Back"
+    const val JOIN = "Join"
+    const val JOINED = "Joined"
+    const val LOAD_MORE = "Load more"
+    const val OPEN_ON_RAVELRY = "Open on Ravelry"
+    const val OPEN_PATTERN_ON_RAVELRY = "Open pattern on Ravelry"
+    const val OPEN_IN_MAPS = "Open in Maps"
+    const val MORE_OPTIONS = "More options"
+    const val MUTE_NOTIFICATIONS = "Mute notifications"
+    const val UNMUTE_NOTIFICATIONS = "Unmute notifications"
+    const val BLOCK = "Block"
+    const val UNBLOCK = "Unblock"
+    const val REPLY = "Reply"
+    const val SEND_FEEDBACK = "Send feedback"
+    const val SIGN_OUT = "Sign out"
+    const val SIGN_OUT_AND_ERASE_SETTINGS = "Sign out and erase settings"
+    const val DELETE_ACCOUNT = "Delete account"
+
+    // --- Screen, section and field names ---
+
+    const val SETTINGS = "Settings"
+    const val ABOUT_FIBERSOCIAL = "About FiberSocial"
+    const val BLOCKED_USERS = "Blocked users"
+    const val POSTS = "Posts"
+    const val MESSAGES = "Messages"
+    const val GROUPS = "Groups"
+    const val FIND_GROUPS = "Find groups"
+    const val NEW_TOPIC = "New topic"
+    const val NEW_MESSAGE = "New message"
+    const val NEW_MESSAGES = "New messages"
+    const val REPORT_POST = "Report post"
+    const val TITLE = "Title"
+
+    // --- Messages and descriptions ---
+
+    /** Body of the "discard this draft?" dialog on every composer. */
+    const val DRAFT_WILL_BE_LOST = "What you've written will be lost."
+    const val SESSION_EXPIRED = "Session expired. Please log out and sign in again."
+    const val UNREAD_POSTS = "Unread posts"
+    const val UNREAD_MESSAGES = "Unread messages"
+    const val ALL_CAUGHT_UP = "You're all caught up"
+
+    /** Shown when nothing on the device can open a link (no browser, no mail app). */
+    const val NO_APP_FOR_LINK_MESSAGE = "No app found to open this link"
+
+    /**
+     * Shown where a person is expected but Ravelry named none (a deleted account, a system
+     * notice). One spelling for every screen, with no "@", because it is not a username.
+     */
+    const val UNKNOWN_USER_LABEL = "(unknown user)"
+}

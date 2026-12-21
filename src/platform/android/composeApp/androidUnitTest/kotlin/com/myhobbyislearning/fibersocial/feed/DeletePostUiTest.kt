@@ -7,15 +7,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,12 +33,12 @@ class DeletePostUiTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val ownPost = Post(id = 1L, bodyHtml = "<p>mine</p>", user = RavelryUser(username = "me"))
-    private val otherPost = Post(id = 2L, bodyHtml = "<p>theirs</p>", user = RavelryUser(username = "someone"))
+    private val ownPost = Post(id = 1L, bodyHtml = "<p>mine</p>", user = RavelryUser(username = Username("me")))
+    private val otherPost = Post(id = 2L, bodyHtml = "<p>theirs</p>", user = RavelryUser(username = Username("someone")))
 
     private val topic = FeedItem(
-        id = 10L, groupId = 1L, groupName = "G", lastPostAt = null,
-        author = RavelryUser(username = "someone"), title = "T",
+        id = TopicId(10L), groupId = GroupId(1L), groupName = "G", lastPostAt = null,
+        author = RavelryUser(username = Username("someone")), title = "T",
         bodySummary = "", postCount = 2,
     )
 
@@ -50,7 +53,7 @@ class DeletePostUiTest {
                 postsState = TopicDetailState.Loaded(listOf(post)),
                 onBack = {},
                 onVote = { _, _ -> },
-                currentUsername = "me",
+                currentUsername = Username("me"),
             )
         }
     }
@@ -98,27 +101,25 @@ class DeletePostUiTest {
 
     @Test
     fun `a pull-to-refresh mid-edit does not close the edit bar`() {
-        // Regression: editingPost used to resolve against the raw postsState instead of
-        // the pull-to-refresh fallback (displayState), so postsState briefly flipping to
-        // Loading during a refresh made the open post vanish from editingPost's lookup,
-        // silently swapping the edit bar back out for the reply composer mid-edit.
-        var postsState by mutableStateOf<TopicDetailState>(
-            TopicDetailState.Loaded(listOf(ownPost.copy(editable = true, body = "original text"))),
-        )
+        // Regression: a refresh must keep the open post in editingPost's lookup, or the edit
+        // bar is silently swapped back out for the reply composer mid-edit. A refresh keeps
+        // the loaded posts in the state with `refreshing` set.
+        val editable = listOf(ownPost.copy(editable = true, body = "original text"))
+        var postsState by mutableStateOf<TopicDetailState>(TopicDetailState.Loaded(editable))
         compose.setContent {
             TopicDetailScreen(
                 topic = topic,
                 postsState = postsState,
                 onBack = {},
                 onVote = { _, _ -> },
-                currentUsername = "me",
+                currentUsername = Username("me"),
             )
         }
         compose.onNodeWithContentDescription("Edit post").performClick()
         compose.onNodeWithContentDescription("Save edit").assertIsDisplayed()
 
-        // Pull-to-refresh: postsState briefly reports Loading again.
-        postsState = TopicDetailState.Loading
+        // Pull-to-refresh: the same posts, now flagged as refreshing.
+        postsState = TopicDetailState.Loaded(editable, refreshing = true)
 
         compose.onNodeWithContentDescription("Save edit").assertIsDisplayed()
         compose.onNode(hasText("original text") and hasSetTextAction()).assertIsDisplayed()
@@ -141,7 +142,7 @@ class DeletePostUiTest {
                 postsState = TopicDetailState.Loaded(listOf(ownPost.copy(editable = true, body = "original text"))),
                 onBack = {},
                 onVote = { _, _ -> },
-                currentUsername = "me",
+                currentUsername = Username("me"),
                 onEditPost = { post, body -> edited = post.id to body },
             )
         }
@@ -182,7 +183,7 @@ class DeletePostUiTest {
                 postsState = TopicDetailState.Loaded(listOf(ownPost, otherPost)),
                 onBack = {},
                 onVote = { _, _ -> },
-                currentUsername = "me",
+                currentUsername = Username("me"),
                 onDeletePost = { deleted = it },
             )
         }
@@ -202,7 +203,7 @@ class DeletePostUiTest {
                 postsState = TopicDetailState.Loaded(listOf(ownPost)),
                 onBack = {},
                 onVote = { _, _ -> },
-                currentUsername = "me",
+                currentUsername = Username("me"),
                 onDeletePost = { deleted = it },
             )
         }

@@ -1,16 +1,12 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.Message
+import com.myhobbyislearning.fibersocial.messages.MessageDirection
 import com.myhobbyislearning.fibersocial.messages.groupIntoThreads
-import kotlin.time.Duration.Companion.days
+import com.myhobbyislearning.fibersocial.messages.messageDirection
+import com.myhobbyislearning.fibersocial.messages.messagePreviewText
 import kotlinx.serialization.Serializable
-
-/**
- * How long the message high-water mark survives without a sync refreshing it. Matches
- * `KNOWN_EVENT_RETENTION` / `KNOWN_TOPIC_RETENTION` (both 60 days) — see [KnownMessages]
- * for what "retention" means for a mark rather than a map.
- */
-private val KNOWN_MESSAGE_RETENTION = 60.days
 
 /**
  * What the previous messages sync had already accounted for.
@@ -40,7 +36,7 @@ private val KNOWN_MESSAGE_RETENTION = 60.days
  * ## What retention means for a mark
  *
  * There is nothing to prune from a single id, so the 60-day window applies to the mark
- * as a whole: a mark not refreshed within [KNOWN_MESSAGE_RETENTION] (the app went unused
+ * as a whole: a mark not refreshed within [KNOWN_RETENTION] (the app went unused
  * for two months) is discarded and the next sync **re-seeds silently**. That is the
  * safe direction — the alternative, trusting a two-month-old mark, would announce every
  * message that arrived in the meantime in one burst. Note this is deliberately the
@@ -77,9 +73,10 @@ data class KnownMessages(
  * @property subject The message's own subject line.
  * @property preview First line of the body, or empty. Usually empty in practice: the
  *   list shape carries no body and the sync deliberately does not request the `full`
- *   shape (see [com.myhobbyislearning.fibersocial.feed.RavelryApiClient.getMessages]'s
- *   unresolved `output_format` ambiguity). Display copy therefore falls back to the
- *   subject, and previews light up for free if that call ever starts returning bodies.
+ *   shape (`output_format=full`, see
+ *   [com.myhobbyislearning.fibersocial.feed.RavelryApiClient.getMessages]). Display copy
+ *   therefore falls back to the subject, and previews light up if the sync ever asks for
+ *   bodies.
  */
 data class NewMessageNotification(
     val threadRootId: Long,
@@ -111,9 +108,8 @@ object MessageNotificationPlanner {
      * Plans the messages leg of one sync cycle.
      *
      * A message notifies only when ALL of these hold: its id is above the previous mark,
-     * it is still unread, it travelled INBOUND (the poll asks for the inbox, but a
-     * self-addressed message would otherwise announce itself), and its thread is not
-     * muted.
+     * it is still unread, it did not travel OUTBOUND, and its thread is not
+     * muted. A message with no sender still notifies.
      *
      * @param knownMessages Mark persisted by the previous sync; null before the first one.
      * @param inboxMessages One page of `folder=inbox&unread_only=1`, newest first.
@@ -129,7 +125,7 @@ object MessageNotificationPlanner {
     fun plan(
         knownMessages: KnownMessages?,
         inboxMessages: List<Message>,
-        currentUsername: String,
+        currentUsername: Username,
         nowMs: Long,
         mutedThreads: Set<Long> = emptySet(),
     ): MessagesPlan {
@@ -142,7 +138,13 @@ object MessageNotificationPlanner {
         } else {
             val rootIds = threadRootIdsByMessageId(inboxMessages, currentUsername)
             inboxMessages
-                .filter { it.id > mark && !it.readMessage && it.isInbound(currentUsername) }
+                .filter {
+                    // The poll asks for the inbox, but a self-addressed message would
+                    // otherwise announce itself, so the OUTBOUND rule applies here too.
+                    it.id > mark &&
+                        !it.readMessage &&
+                        messageDirection(it, currentUsername) != MessageDirection.OUTBOUND
+                }
                 .sortedBy { it.id }
                 .mapNotNull { message ->
                     val rootId = rootIds[message.id] ?: message.id
@@ -150,7 +152,7 @@ object MessageNotificationPlanner {
                     NewMessageNotification(
                         threadRootId = rootId,
                         messageId = message.id,
-                        senderName = message.sender?.username.orEmpty(),
+                        senderName = message.sender?.username?.value.orEmpty(),
                         subject = message.subject,
                         preview = previewOf(message),
                     )
@@ -174,7 +176,7 @@ object MessageNotificationPlanner {
     }
 
     private fun KnownMessages.isLiveAt(nowMs: Long): Boolean =
-        newestMessageId > 0L && nowMs - lastSeenMs < KNOWN_MESSAGE_RETENTION.inWholeMilliseconds
+        newestMessageId > 0L && nowMs - lastSeenMs < KNOWN_RETENTION.inWholeMilliseconds
 
     /**
      * Message id → the id of the thread it belongs to, over the supplied page only.
@@ -184,21 +186,11 @@ object MessageNotificationPlanner {
      */
     private fun threadRootIdsByMessageId(
         messages: List<Message>,
-        currentUsername: String,
+        currentUsername: Username,
     ): Map<Long, Long> = buildMap {
         for (thread in groupIntoThreads(messages, currentUsername)) {
             for (message in thread.messages) put(message.id, thread.rootId)
         }
-    }
-
-    /**
-     * A message is ours to announce when we did not send it. A null sender is treated as
-     * inbound: it arrived in our inbox, and staying quiet about it would be the worse
-     * failure of the two.
-     */
-    private fun Message.isInbound(currentUsername: String): Boolean {
-        val senderName = sender?.username ?: return true
-        return !senderName.equals(currentUsername, ignoreCase = true)
     }
 }
 
@@ -246,21 +238,13 @@ private const val PREVIEW_MAX_CHARS = 140
 /**
  * A one-line plain-text preview of [message]'s body, or empty when it has none.
  *
- * Deliberately a crude tag-strip rather than a trip through the app's HTML parser: this
- * runs in a background sync where the body is usually absent anyway, and a notification
- * line needs no structure, links, or images — only readable text.
+ * It uses [messagePreviewText], the same text as the conversation row in the app, so
+ * entities such as `&#39;` and `&#8217;` decode the same way in both places.
  */
 private fun previewOf(message: Message): String {
-    val body = message.content ?: message.contentHtml ?: return ""
-    val text = body
-        .replace(Regex("<br\\s*/?>|</p>|</div>", RegexOption.IGNORE_CASE), " ")
-        .replace(Regex("<[^>]*>"), "")
-        .replace("&nbsp;", " ")
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace(Regex("\\s+"), " ")
-        .trim()
+    // `content` is write-only on Ravelry's API; reads carry only `content_html` (#366).
+    // No read limit: collapsing whitespace can shrink the text below the budget, and a limit
+    // applied before the collapse could cut the text without an ellipsis.
+    val text = messagePreviewText(message.contentHtml, maxLength = Int.MAX_VALUE)
     return if (text.length <= PREVIEW_MAX_CHARS) text else text.take(PREVIEW_MAX_CHARS - 1).trimEnd() + "…"
 }

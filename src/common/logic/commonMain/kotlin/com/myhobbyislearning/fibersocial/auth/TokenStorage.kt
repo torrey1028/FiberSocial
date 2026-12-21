@@ -3,7 +3,7 @@ package com.myhobbyislearning.fibersocial.auth
 /**
  * Platform-agnostic contract for persisting and retrieving OAuth tokens.
  *
- * Implementations are expected to store tokens securely (e.g. `EncryptedSharedPreferences`
+ * Implementations are expected to store tokens securely (e.g. the Keystore-backed store
  * on Android). All methods are suspend to allow I/O on any dispatcher.
  */
 interface TokenStorage {

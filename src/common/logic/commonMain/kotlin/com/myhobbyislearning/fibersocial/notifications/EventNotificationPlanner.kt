@@ -1,14 +1,11 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.events.GroupEvent
-import kotlin.time.Duration.Companion.days
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import kotlin.time.Instant
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
-
-/** How long a known event is remembered after it was last seen before being pruned. */
-private val KNOWN_EVENT_RETENTION = 60.days
 
 /**
  * A "new event was added to your group" notification to post.
@@ -21,7 +18,7 @@ data class NewEventNotification(
     val eventPermalink: String,
     val eventTitle: String,
     val groupName: String,
-    val groupId: Long,
+    val groupId: GroupId,
     val whenText: String,
 )
 
@@ -48,17 +45,25 @@ data class SavedEventWithTime(
  * postponed after a reminder already fired, the reminder is re-armed for the new time
  * (the user hears "tomorrow" again — deliberate: the old fire no longer applies).
  */
-data class SyncPlan(
+data class NotificationSyncPlan(
     val newEventNotifications: List<NewEventNotification>,
     val remindersToSchedule: List<ScheduledReminder>,
     val remindersToCancel: List<ScheduledReminder>,
     val newState: NotificationState,
-    // Defaulted because EventNotificationPlanner plans events only; EventSyncRunner
-    // merges the My Posts leg ([MyPostsNotificationPlanner]) and the messages leg
-    // ([MessageNotificationPlanner]) in afterwards.
+    // Defaulted because EventNotificationPlanner plans events only; NotificationSyncRunner
+    // merges the My Posts leg ([MyPostsNotificationPlanner]), the messages leg
+    // ([MessageNotificationPlanner]) and the group-posts leg
+    // ([GroupPostsNotificationPlanner]) in afterwards.
     val newReplyNotifications: List<NewReplyNotification> = emptyList(),
     val newMessageNotifications: List<NewMessageNotification> = emptyList(),
+    val newGroupPostsNotifications: List<NewGroupPostsNotification> = emptyList(),
+    // Legs (or parts of a leg) that failed this cycle and kept their saved baseline. For
+    // logging only: a failed leg never fails the sync.
+    val failedLegs: Set<SyncLeg> = emptySet(),
 )
+
+/** The independent parts of one sync cycle, for [NotificationSyncPlan.failedLegs]. */
+enum class SyncLeg { SAVED_EVENTS, GROUP_EVENTS, MY_TOPICS, CURRENT_USER, MEMBERSHIPS, MESSAGES, GROUP_POSTS }
 
 /**
  * Pure planning logic for event notifications: given what a sync scraped and what the
@@ -74,8 +79,13 @@ object EventNotificationPlanner {
      *   which seeds [NotificationState.knownEvents] without notifying (a fresh install
      *   shouldn't announce every existing event). A non-null state with an empty known
      *   set seeds silently too — otherwise one glitchy scrape that persisted an empty
-     *   list would turn the next healthy sync into a notification storm. Callers must
-     *   not call plan()/save when a scrape failed; skip the cycle instead.
+     *   list would turn the next healthy sync into a notification storm. When a leg
+     *   fails, the caller passes no data for it and keeps that leg's saved baseline.
+     *   If a group's events page failed while no baseline existed, the caller saves the
+     *   partial seed and records that group in [NotificationState.unseededEventGroups].
+     *   The caller folds its events in silently when the page loads. Only an unknown or
+     *   partial membership list stops the caller from saving the seed: it then saves an
+     *   empty known set, so the next cycle seeds again.
      * @param upcoming All upcoming events scraped from the user's groups.
      * @param saved The user's RSVP'd events with start times ([SavedEventWithTime]).
      * @param now Current instant.
@@ -88,7 +98,7 @@ object EventNotificationPlanner {
         saved: List<SavedEventWithTime>,
         now: Instant,
         timeZone: TimeZone,
-    ): SyncPlan {
+    ): NotificationSyncPlan {
         val known = state?.knownEvents ?: emptyMap()
         val nowMs = now.toEpochMilliseconds()
 
@@ -110,9 +120,7 @@ object EventNotificationPlanner {
                 }
         }
 
-        val retainedKnown = known.filterValues { lastSeenMs ->
-            nowMs - lastSeenMs < KNOWN_EVENT_RETENTION.inWholeMilliseconds
-        }
+        val retainedKnown = known.pruneByLastSeen(nowMs) { it }
         // Every currently-visible event gets its last-seen stamp refreshed, so an event
         // that stays listed is never pruned; one unseen for the whole retention window
         // is forgotten and would be re-announced on return (deliberate: after 60 days
@@ -131,7 +139,7 @@ object EventNotificationPlanner {
             it.identity !in desiredIdentities && it.fireAtEpochMs > nowMs
         }
 
-        return SyncPlan(
+        return NotificationSyncPlan(
             newEventNotifications = newEventNotifications,
             remindersToSchedule = toSchedule,
             remindersToCancel = toCancel,

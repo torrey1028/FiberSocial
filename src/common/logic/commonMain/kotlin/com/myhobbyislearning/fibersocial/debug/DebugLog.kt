@@ -10,8 +10,8 @@ import kotlin.time.Clock
  *
  * On Android, `println` diagnostics land in logcat, reachable over `adb` from any dev
  * machine. On iOS they go to stdout, which is captured only when the app is launched from
- * Xcode — an OTA-installed build on a physical iPhone (docs/ios-debug-builds.md) has no
- * Mac in the loop, so those lines are unrecoverable exactly where login bugs are being
+ * Xcode — an iOS Debug build run on a physical iPhone without
+ * Xcode attached has no Mac in the loop, so those lines are unrecoverable exactly where login bugs are being
  * chased. [log] tees every line to `println` (keeping logcat/Xcode behavior identical)
  * and into a capped in-memory buffer that a debug build can export from the login screen
  * (long-press the branding block → share sheet).
@@ -72,10 +72,9 @@ object DebugLog {
  *
  * The release truncation to 120 chars is what hid the tail of Ravelry's OAuth
  * `error_description` (the generic prefix "The error is unrecognizable" fit; the specific
- * suffix naming the actual cause didn't). Debug builds log the whole URL — the only
- * sensitive query value a login-flow URL can carry is the one-time authorization code,
- * which is consumed within seconds of being logged and useless without the app's PKCE
- * verifier and client secret.
+ * suffix naming the actual cause didn't). Debug builds log the whole URL, so never pass
+ * an auth redirect (it carries the one-time authorization code) — use
+ * [describeNavigationForLog] for navigations.
  */
 fun describeUrlForLog(url: String): String =
     if (DebugFlags.debugToolsAvailable) url else url.take(120)

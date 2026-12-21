@@ -1,9 +1,15 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
+import io.ktor.client.engine.mock.respond
+import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 class AuthRepositoryTest {
@@ -26,6 +32,21 @@ class AuthRepositoryTest {
         val repo = makeRepo(storage = storage)
         val token = repo.login("code", "verifier", "https://redirect")
         assertEquals(token, storage.load())
+    }
+
+    @Test
+    fun `login records the requested scope and a refresh keeps it`() = runTest {
+        val storage = FakeTokenStorage()
+        val repo = makeRepo(storage = storage)
+        assertEquals(RavelryAuthManager.SCOPE, repo.login("code", "verifier", "https://redirect").requestedScope)
+        assertEquals(RavelryAuthManager.SCOPE, repo.refreshToken().requestedScope)
+        assertEquals(RavelryAuthManager.SCOPE, storage.load()?.requestedScope)
+    }
+
+    @Test
+    fun `a refresh does not add a scope to a login that predates it`() = runTest {
+        val storage = FakeTokenStorage().apply { seedToken(AuthToken("a", "r", 0L)) }
+        assertNull(makeRepo(storage = storage).refreshToken().requestedScope)
     }
 
     @Test
@@ -57,8 +78,8 @@ class AuthRepositoryTest {
     }
 
     @Test
-    fun `refreshToken throws when no stored token`() = runTest {
-        assertFailsWith<IllegalStateException> {
+    fun `refreshToken throws SessionExpired when no stored token`() = runTest {
+        assertFailsWith<SessionExpiredException> {
             makeRepo().refreshToken()
         }
     }
@@ -100,5 +121,83 @@ class AuthRepositoryTest {
 
         assertEquals("sess=abc", refreshed.sessionCookie)
         assertEquals("sess=abc", storage.load()?.sessionCookie)
+    }
+
+    @Test
+    fun `a refresh that finishes after logout does not re-save the token`() = runTest {
+        val storage = FakeTokenStorage()
+        storage.seedToken(AuthToken("old", "old-refresh", 1L))
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val reached = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val client = RavelryOAuthClient(
+            io.ktor.client.HttpClient(io.ktor.client.engine.mock.MockEngine {
+                reached.complete(Unit)
+                release.await()
+                respond(
+                    content = TOKEN_JSON,
+                    status = io.ktor.http.HttpStatusCode.OK,
+                    headers = io.ktor.http.headersOf("Content-Type", "application/json"),
+                )
+            }) {
+                install(io.ktor.client.plugins.contentnegotiation.ContentNegotiation) {
+                    json(kotlinx.serialization.json.Json { ignoreUnknownKeys = true })
+                }
+            },
+            "client-id",
+            "client-secret",
+        )
+        val repo = AuthRepository(client, storage)
+
+        val refresh = kotlinx.coroutines.CompletableDeferred<Result<AuthToken>>()
+        val job = launch {
+            refresh.complete(runCatching { repo.refreshToken() })
+        }
+        // Let the refresh reach the network call, then log out and let it finish.
+        reached.await()
+        repo.logout()
+        release.complete(Unit)
+        job.join()
+
+        assertNull(storage.load())
+        assertTrue(refresh.await().exceptionOrNull() is SessionExpiredException)
+    }
+
+    @Test
+    fun `a logout on one repository instance is not undone by a refresh on another`() = runTest {
+        // The app builds one AuthRepository per screen model, so logout and refresh run on
+        // different instances over the same storage. Hold the refresh inside its locked
+        // check-then-save, run logout on the other instance, then let the refresh go on.
+        val inner = FakeTokenStorage()
+        inner.seedToken(AuthToken("old", "old-refresh", 1L))
+        val insideLock = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val proceed = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val loads = RequestCounter()
+        val storage = object : TokenStorage {
+            override suspend fun save(token: AuthToken) = inner.save(token)
+            override suspend fun clear() = inner.clear()
+            override suspend fun load(): AuthToken? {
+                val value = inner.load()
+                // Load 1 is the refresh's own read; load 2 is the check inside the lock.
+                if (loads.increment() == 2) {
+                    insideLock.complete(Unit)
+                    proceed.await()
+                }
+                return value
+            }
+        }
+        val refresher = AuthRepository(mockOAuthClient(TOKEN_JSON), storage)
+        val loggerOut = AuthRepository(mockOAuthClient(TOKEN_JSON), storage)
+
+        val refresh = launch { runCatching { refresher.refreshToken() } }
+        insideLock.await()
+        val logout = launch { loggerOut.logout() }
+        // Run the logout until it suspends. If nothing made it wait for the refresh, it has
+        // cleared the storage by now, so the refresh would save over the cleared token.
+        runCurrent()
+        proceed.complete(Unit)
+        refresh.join()
+        logout.join()
+
+        assertNull(inner.load())
     }
 }

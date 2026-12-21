@@ -9,12 +9,86 @@ on:
   pull_request:
     branches: ["main"]
 
+# Cancel an older run on a branch or pull request. Do not cancel runs on
+# main: they publish the coverage baseline and the main-only artifacts.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# Least privilege: jobs that need more declare it themselves.
+permissions:
+  contents: read
+
 jobs:
+  # Decides whether a pull request touches anything besides docs and skills.
+  # A workflow-level `paths-ignore` is not used: it would leave required checks
+  # pending forever on docs-only pull requests. Here the heavy jobs below are
+  # skipped with `if:` instead, and a skipped job counts as passing.
+  # If these checks become required, keep the `if:` below fail-open.
+  # Pushes to main always run everything: the coverage baseline (the artifact of
+  # the latest successful main run) must exist after every main run.
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - name: Check for changes outside docs and skills
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "Not a pull request: run all jobs."
+            exit 0
+          fi
+          for attempt in 1 2 3; do
+            if gh api "repos/${{ github.repository }}/pulls/$PR_NUMBER/files?per_page=100" --paginate \
+                --jq '.[] | .filename, (.previous_filename // empty)' > files.raw; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Could not list the changed files after 3 attempts."
+              exit 1
+            fi
+            echo "gh api failed (attempt $attempt of 3); retry in 5 s"
+            sleep 5
+          done
+          sort -u files.raw > files.txt
+          # Stop workflow commands while the names print: a name that starts with
+          # "::" must not act as one. Indenting does not help, the runner trims it.
+          stop_token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$stop_token"
+          sed 's/^/  /' files.txt
+          echo "::$stop_token::"
+          # Docs-only paths: .claude/ (skills), docs/, legal/ and any Markdown file.
+          # An empty list is not docs-only: run the jobs.
+          if [ ! -s files.txt ] || grep -Evq '^(\.claude/|docs/|legal/)|\.md$' files.txt; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "Only docs and skills changed: skip build and test jobs."
+          fi
+
   common-jvm-tests:
     name: Common module JVM tests + coverage
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code != 'false') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # `gh run list` and `gh run download` fetch the coverage baseline
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # JDK + local.properties + Gradle from the shared composite action (#274).
       # No credentials are passed: the test jobs never needed real ones, and the
@@ -22,65 +96,38 @@ jobs:
       # have always written.
       - name: Set up Android build environment
         uses: ./.github/actions/setup-android-build
+
+      - name: Test the coverage scripts
+        run: python3 -m unittest scripts/test_compare_coverage.py scripts/test_coverage_summary.py
 
       - name: Run JVM tests and generate coverage report
         working-directory: src/platform/android
         run: ./gradlew :common:jvmCoverageReport
 
-      # On PRs: fetch the XML from the latest successful main run and compare.
-      # If no baseline exists yet (first-ever run) the comparison is skipped.
-      - name: Download JVM coverage baseline from latest main run
-        if: github.event_name == 'pull_request'
-        id: baseline-jvm
-        run: |
-          LATEST=$(gh run list \
-            --repo "${{ github.repository }}" \
-            --branch main \
-            --workflow tests.yml \
-            --status success \
-            --limit 1 \
-            --json databaseId \
-            --jq '.[0].databaseId // empty')
-          if [ -n "$LATEST" ]; then
-            gh run download "$LATEST" \
-              --repo "${{ github.repository }}" \
-              --name jvm-coverage-baseline \
-              --dir /tmp/jvm-baseline \
-            && echo "available=true" >> "$GITHUB_OUTPUT" \
-            || echo "Baseline artifact not found, skipping comparison"
-          fi
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Compare JVM coverage to baseline
-        if: github.event_name == 'pull_request' && steps.baseline-jvm.outputs.available == 'true'
-        run: |
-          python3 scripts/compare_coverage.py JVM \
-            src/common/logic/build/reports/jacoco/jvmCoverageReport/report.xml \
-            /tmp/jvm-baseline/report.xml
-
-      - name: Upload JVM coverage report
-        if: always()
-        uses: actions/upload-artifact@v4
+      # Floor check on every run; on PRs also the comparison against the latest
+      # main baseline. Uploads the HTML report and, on main, the next baseline.
+      - name: JVM coverage gate
+        uses: ./.github/actions/coverage-gate
         with:
-          name: jvm-coverage-report
-          path: src/common/logic/build/reports/jacoco/jvmCoverageReport/html/
-          retention-days: 7
+          label: JVM
+          report-xml: src/common/logic/build/reports/jacoco/jvmCoverageReport/report.xml
+          report-html: src/common/logic/build/reports/jacoco/jvmCoverageReport/html/
+          baseline-artifact: jvm-coverage-baseline
+          report-artifact: jvm-coverage-report
 
-      # Publish the XML on main so future PRs can download it as their baseline.
-      - name: Publish JVM coverage baseline
-        if: github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v4
-        with:
-          name: jvm-coverage-baseline
-          path: src/common/logic/build/reports/jacoco/jvmCoverageReport/report.xml
-          retention-days: 90
-
+  # :common has no Robolectric dependency and androidMain holds only a few
+  # lines, so this job runs the same commonTest suite as the JVM job, on the
+  # Android (debug unit test) target. It is a second test run, not a second
+  # coverage gate: the JVM job above owns coverage (the two reports differed by
+  # under 0.3 points), so there is no Android baseline or report any more.
   common-android-unit-tests:
-    name: Common module Android unit tests (Robolectric) + coverage
+    name: Common module Android unit tests
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code != 'false') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # JDK + local.properties + Gradle from the shared composite action (#274).
       # No credentials are passed: the test jobs never needed real ones, and the
@@ -89,84 +136,33 @@ jobs:
       - name: Set up Android build environment
         uses: ./.github/actions/setup-android-build
 
-      - name: Run Android unit tests and generate coverage report
+      - name: Run Android unit tests
         working-directory: src/platform/android
-        run: ./gradlew :common:createDebugUnitTestCoverageReport
-
-      - name: Download Android coverage baseline from latest main run
-        if: github.event_name == 'pull_request'
-        id: baseline-android
-        run: |
-          LATEST=$(gh run list \
-            --repo "${{ github.repository }}" \
-            --branch main \
-            --workflow tests.yml \
-            --status success \
-            --limit 1 \
-            --json databaseId \
-            --jq '.[0].databaseId // empty')
-          if [ -n "$LATEST" ]; then
-            gh run download "$LATEST" \
-              --repo "${{ github.repository }}" \
-              --name android-coverage-baseline \
-              --dir /tmp/android-baseline \
-            && echo "available=true" >> "$GITHUB_OUTPUT" \
-            || echo "Baseline artifact not found, skipping comparison"
-          fi
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Compare Android coverage to baseline
-        if: github.event_name == 'pull_request' && steps.baseline-android.outputs.available == 'true'
-        run: |
-          python3 scripts/compare_coverage.py Android \
-            src/common/logic/build/reports/coverage/test/debug/report.xml \
-            /tmp/android-baseline/report.xml
-
-      - name: Upload Android coverage report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-coverage-report
-          path: src/common/logic/build/reports/coverage/test/debug/
-          retention-days: 7
-
-      - name: Publish Android coverage baseline
-        if: github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-coverage-baseline
-          path: src/common/logic/build/reports/coverage/test/debug/report.xml
-          retention-days: 90
+        run: ./gradlew :common:testAndroidHostTest
 
   common-ios-tests:
     name: Common module iOS (Kotlin/Native) tests
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code != 'false') }}
     # Runs on PRs (and main), despite macOS runners costing ~10x and taking
     # ~6min: it catches Kotlin/Native regressions the ubuntu jobs can't, and
     # in practice has caught real failures before merge — worth the runner time.
     runs-on: macos-15
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Compose Multiplatform 1.11's ui-uikit links against iOS 26 SDK symbols
-      # (UIViewLayoutRegion / the UIUtilities framework); the runner's default
-      # Xcode 16.4 SDK lacks them and the framework link fails.
       - name: Select Xcode 26
-        run: |
-          ls -d /Applications/Xcode*.app
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
-          xcodebuild -version
+        uses: ./.github/actions/select-xcode
 
       # JDK + Android SDK + local.properties + Gradle from the shared composite
       # action (#274). The SDK install belongs inside it because $ANDROID_HOME
-      # has to exist before it's written into sdk.dir. Xcode selection stays
-      # here (macOS-only, unrelated to the Android toolchain); it now runs
-      # before the JDK install rather than after, which is inert — neither step
-      # reads anything the other produces.
+      # has to exist before it's written into sdk.dir.
       - name: Set up Android build environment
         uses: ./.github/actions/setup-android-build
         with:
-          android-sdk-packages: "platforms;android-34 platforms;android-36"
+          install-android-sdk: "true"
+          cache-konan: "true"
 
       - name: Run commonTest on the iOS simulator target
         working-directory: src/platform/android
@@ -184,25 +180,21 @@ jobs:
     # the build they need anyway.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-15
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # See the twin comment in common-ios-tests.
       - name: Select Xcode 26
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
-          xcodebuild -version
+        uses: ./.github/actions/select-xcode
 
       # JDK + Android SDK + local.properties + Gradle from the shared composite
       # action (#274). The SDK install belongs inside it because $ANDROID_HOME
-      # has to exist before it's written into sdk.dir. Xcode selection stays
-      # here (macOS-only, unrelated to the Android toolchain); it now runs
-      # before the JDK install rather than after, which is inert — neither step
-      # reads anything the other produces.
+      # has to exist before it's written into sdk.dir.
       - name: Set up Android build environment
         uses: ./.github/actions/setup-android-build
         with:
-          android-sdk-packages: "platforms;android-34 platforms;android-36"
+          install-android-sdk: "true"
+          cache-konan: "true"
 
       # Proves the standalone XCFramework export (#115) still links.
       - name: Assemble the XCFramework
@@ -210,9 +202,4 @@ jobs:
         run: ./gradlew :common:assembleFiberSocialCommonReleaseXCFramework
 
       - name: Build the iOS app and run hosted XCTests
-        working-directory: src/platform/ios
-        run: |
-          xcodebuild -project FiberSocial.xcodeproj -scheme FiberSocial \
-            -destination 'platform=iOS Simulator,name=iPhone 17' \
-            -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO test 2>&1 | tail -40
+        uses: ./.github/actions/run-ios-xctests

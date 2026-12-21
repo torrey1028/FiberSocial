@@ -5,20 +5,32 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.dp
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,6 +42,12 @@ import kotlin.test.assertTrue
 /** Top edge of a node in root coordinates, for asserting the vertical order of drawer rows. */
 private fun SemanticsNodeInteraction.topInRoot(): Float = fetchSemanticsNode().positionInRoot.y
 
+private fun SemanticsNodeInteraction.customActionLabels(): List<String> =
+    fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label }
+
+private fun SemanticsNodeInteraction.customAction(label: String) =
+    fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty().first { it.label == label }
+
 @RunWith(RobolectricTestRunner::class)
 // The default Robolectric screen is ~320x336dp. Since #347 pinned "Posts"/"Groups"
 // above the scrolling list, that leaves only ~174dp of pull area — and M3
@@ -39,11 +57,17 @@ private fun SemanticsNodeInteraction.topInRoot(): Float = fetchSemanticsNode().p
 // taller; this qualifier makes the test viewport representative of one.
 @Config(qualifiers = "w360dp-h800dp")
 class GroupDrawerTest {
+    // The feature flags follow DebugFlags, which each app seeds at startup; a unit test is a debug build.
+    @Before
+    fun debugBuildOn() = DebugFlags.initDebugBuild(true)
+
+    @After
+    fun debugBuildOff() = DebugFlags.initDebugBuild(false)
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val user = RavelryUser(username = "knitwit")
+    private val user = RavelryUser(username = Username("knitwit"))
 
     @Test
     fun `moveItem moves forward, backward, and ignores invalid indices`() {
@@ -53,6 +77,15 @@ class GroupDrawerTest {
         assertEquals(list, moveItem(list, 1, 1))
         assertEquals(list, moveItem(list, -1, 2))
         assertEquals(list, moveItem(list, 0, 3))
+    }
+
+    @Test
+    fun `scrollbarThumb tracks the first visible index and hides when nothing scrolls`() {
+        assertEquals(null, scrollbarThumb(total = 0, visible = 0, firstVisibleIndex = 0))
+        assertEquals(null, scrollbarThumb(total = 5, visible = 5, firstVisibleIndex = 0))
+        assertEquals(0.5f to 0f, scrollbarThumb(total = 10, visible = 5, firstVisibleIndex = 0))
+        assertEquals(0.5f to 0.6f, scrollbarThumb(total = 10, visible = 5, firstVisibleIndex = 3))
+        assertEquals(0.5f to 1f, scrollbarThumb(total = 10, visible = 5, firstVisibleIndex = 9))
     }
 
     @Test
@@ -219,6 +252,103 @@ class GroupDrawerTest {
     }
 
     @Test
+    fun `Groups header is a heading with no tab role and no click action`() {
+        compose.setContent {
+            GroupDrawer(
+                groups = twoGroups,
+                selectedGroup = twoGroups.first(),
+                eventCounts = emptyMap(),
+                user = user,
+                onGroupSelected = {},
+                onGroupEventsClick = {},
+                onSettingsClick = {},
+            )
+        }
+
+        val header = compose.onNodeWithText("Groups").fetchSemanticsNode().config
+        assertTrue(header.contains(SemanticsProperties.Heading), "Groups must be marked as a heading")
+        // The old NavigationDrawerItem(onClick = {}) announced as a tab and was a dead focus stop.
+        assertEquals(null, header.getOrNull(SemanticsProperties.Role))
+        assertEquals(null, header.getOrNull(SemanticsActions.OnClick))
+        // The label starts where the Posts and Messages labels start.
+        assertEquals(
+            compose.onNodeWithText("Posts", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left,
+            compose.onNodeWithText("Groups", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left,
+        )
+        // The Edit button beside it is still a reachable button.
+        val edit = compose.onNodeWithText("Edit").fetchSemanticsNode().config
+        assertEquals(Role.Button, edit.getOrNull(SemanticsProperties.Role))
+        assertTrue(edit.contains(SemanticsActions.OnClick))
+    }
+
+    @Test
+    fun `Edit and Done end 36dp from the drawer edge as they did in the old badge slot`() {
+        compose.setContent {
+            GroupDrawer(
+                groups = twoGroups,
+                selectedGroup = twoGroups.first(),
+                eventCounts = emptyMap(),
+                user = user,
+                onGroupSelected = {},
+                onGroupEventsClick = {},
+                onSettingsClick = {},
+            )
+        }
+        // The drawer fills the test window, so the root's right edge is the drawer edge.
+        val width = compose.onRoot().fetchSemanticsNode().boundsInRoot.right
+        val expected = width - with(compose.density) { 36.dp.toPx() }
+        assertEquals(expected, compose.onNodeWithText("Edit").fetchSemanticsNode().boundsInRoot.right)
+        compose.onNodeWithText("Edit").performClick()
+        assertEquals(expected, compose.onNodeWithText("Done").fetchSemanticsNode().boundsInRoot.right)
+    }
+
+    @Test
+    fun `events badge is a button that names the count and the group`() {
+        compose.setContent {
+            GroupDrawer(
+                groups = twoGroups,
+                selectedGroup = twoGroups.first(),
+                eventCounts = mapOf(GroupId(1L) to 3, GroupId(2L) to 1),
+                user = user,
+                onGroupSelected = {},
+                onGroupEventsClick = {},
+                onSettingsClick = {},
+            )
+        }
+        val many = compose.onNodeWithContentDescription("3 upcoming events in KAL Hub").fetchSemanticsNode().config
+        assertEquals(Role.Button, many.getOrNull(SemanticsProperties.Role))
+        assertTrue(many.contains(SemanticsActions.OnClick))
+        compose.onNodeWithContentDescription("1 upcoming event in Sock Society").assertExists()
+    }
+
+    @Test
+    fun `reorder rows offer move up and move down except at the edges`() {
+        setReorderableDrawer {}
+        // Outside edit mode the list is locked, so no actions.
+        assertEquals(emptyList(), compose.onNodeWithText("KAL Hub").customActionLabels())
+        compose.onNodeWithText("Edit").performClick()
+        assertEquals(listOf("Move down"), compose.onNodeWithText("KAL Hub").customActionLabels())
+        assertEquals(listOf("Move up"), compose.onNodeWithText("Sock Society").customActionLabels())
+    }
+
+    @Test
+    fun `move down action reorders the rows and persists like a drag`() {
+        val committed = mutableListOf<List<Long>>()
+        setReorderableDrawer { committed += it.map { g -> g.id.value } }
+        compose.onNodeWithText("Edit").performClick()
+        compose.runOnIdle { compose.onNodeWithText("KAL Hub").customAction("Move down").action() }
+        compose.waitForIdle()
+        // The same single commit a drag makes at drop.
+        assertEquals(listOf(listOf(2L, 1L)), committed)
+        assertTrue(compose.onNodeWithText("Sock Society").topInRoot() < compose.onNodeWithText("KAL Hub").topInRoot())
+        // The moved row now sits at the bottom: its Move down is gone and Move up appears.
+        assertEquals(listOf("Move up"), compose.onNodeWithText("KAL Hub").customActionLabels())
+        compose.runOnIdle { compose.onNodeWithText("KAL Hub").customAction("Move up").action() }
+        compose.waitForIdle()
+        assertEquals(listOf(listOf(2L, 1L), listOf(1L, 2L)), committed)
+    }
+
+    @Test
     fun `find groups row invokes onFindGroups`() {
         var found = 0
         compose.setContent {
@@ -242,8 +372,8 @@ class GroupDrawerTest {
         // Issue #97: the synthetic All Groups row is gone; the list order is the
         // caller's (stored) order, verbatim.
         val groups = listOf(
-            Group(id = 2L, name = "Sock Society", permalink = "sock", forumId = 43L),
-            Group(id = 1L, name = "KAL Hub", permalink = "kal-hub", forumId = 42L),
+            Group(id = GroupId(2L), name = "Sock Society", permalink = "sock", forumId = ForumId(43L)),
+            Group(id = GroupId(1L), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42L)),
         )
         var selected: Group? = null
         compose.setContent {
@@ -270,7 +400,7 @@ class GroupDrawerTest {
         compose.runOnIdle { assertEquals(positions, positions.sorted()) }
 
         compose.onNodeWithText("KAL Hub").performClick()
-        compose.runOnIdle { assertEquals(1L, selected?.id) }
+        compose.runOnIdle { assertEquals(GroupId(1L), selected?.id) }
     }
 
     // Unread indicators (unread dots) — the dot's semantics label; counted in the
@@ -287,7 +417,7 @@ class GroupDrawerTest {
             GroupDrawer(
                 groups = twoGroups, // KAL Hub forumId 42, Sock Society forumId 43
                 selectedGroup = twoGroups.first(),
-                unreadGroupForumIds = setOf(42L),
+                unreadGroupForumIds = setOf(42L).map(::ForumId).toSet(),
                 eventCounts = emptyMap(),
                 user = user,
                 onGroupSelected = {},
@@ -368,8 +498,8 @@ class GroupDrawerTest {
     }
 
     private val twoGroups = listOf(
-        Group(id = 1L, name = "KAL Hub", permalink = "kal-hub", forumId = 42L),
-        Group(id = 2L, name = "Sock Society", permalink = "sock", forumId = 43L),
+        Group(id = GroupId(1L), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42L)),
+        Group(id = GroupId(2L), name = "Sock Society", permalink = "sock", forumId = ForumId(43L)),
     )
 
     private fun setReorderableDrawer(onReorder: (List<Group>) -> Unit) {
@@ -402,7 +532,7 @@ class GroupDrawerTest {
             up()
         }
         compose.runOnIdle {
-            assertEquals(listOf(2L, 1L), reordered?.map { it.id })
+            assertEquals(listOf(GroupId(2L), GroupId(1L)), reordered?.map { it.id })
         }
     }
 
@@ -422,7 +552,7 @@ class GroupDrawerTest {
                 up()
             }
         compose.runOnIdle {
-            assertEquals(listOf(2L, 1L), reordered?.map { it.id })
+            assertEquals(listOf(GroupId(2L), GroupId(1L)), reordered?.map { it.id })
         }
     }
 
@@ -469,7 +599,7 @@ class GroupDrawerTest {
 
         compose.onNodeWithText("Done").performClick()
         compose.onNodeWithText("Sock Society").performClick()
-        compose.runOnIdle { assertEquals(2L, selected?.id) }
+        compose.runOnIdle { assertEquals(GroupId(2L), selected?.id) }
     }
 
     @Test
@@ -479,7 +609,7 @@ class GroupDrawerTest {
             GroupDrawer(
                 groups = twoGroups,
                 selectedGroup = twoGroups.first(),
-                eventCounts = mapOf(1L to 3),
+                eventCounts = mapOf(GroupId(1L) to 3),
                 user = user,
                 onGroupSelected = {},
                 onGroupEventsClick = { clicked = it },
@@ -488,12 +618,12 @@ class GroupDrawerTest {
         }
         // In edit mode the events badge yields the trailing slot to the leave control (#231).
         compose.onNodeWithText("Edit").performClick()
-        compose.onNodeWithContentDescription("Upcoming events", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("3 upcoming events in KAL Hub").assertDoesNotExist()
 
         // Done restores the events badge, clickable again.
         compose.onNodeWithText("Done").performClick()
-        compose.onNodeWithContentDescription("Upcoming events", useUnmergedTree = true).performClick()
-        compose.runOnIdle { assertEquals(1L, clicked?.id) }
+        compose.onNodeWithContentDescription("3 upcoming events in KAL Hub").performClick()
+        compose.runOnIdle { assertEquals(GroupId(1L), clicked?.id) }
     }
 
     @Test
@@ -515,14 +645,14 @@ class GroupDrawerTest {
         // Tap the first group's leave control, then confirm.
         compose.onNodeWithContentDescription("Leave KAL Hub", useUnmergedTree = true).performClick()
         compose.onNodeWithText("Leave").performClick()
-        compose.runOnIdle { assertEquals(1L, left?.id) }
+        compose.runOnIdle { assertEquals(GroupId(1L), left?.id) }
     }
 
     @Test
     fun `the leave dialog spins while leaving and auto-dismisses when it completes`() {
         // The VM sets leavingGroupId when the leave starts and clears it when done; drive
         // that transition to exercise the spinner + auto-dismiss (issue #231).
-        var leavingGroupId by mutableStateOf<Long?>(null)
+        var leavingGroupId by mutableStateOf<GroupId?>(null)
         compose.setContent {
             GroupDrawer(
                 groups = twoGroups,
@@ -555,7 +685,7 @@ class GroupDrawerTest {
     fun `a failed leave keeps the dialog open with the error and a Retry, instead of silently dismissing`() {
         // Issue #263: leaveError previously wasn't surfaced at all, so a non-session
         // failure looked identical to success — the dialog auto-dismissed either way.
-        var leavingGroupId by mutableStateOf<Long?>(null)
+        var leavingGroupId by mutableStateOf<GroupId?>(null)
         var leaveError by mutableStateOf<String?>(null)
         var attempts = 0
         var acknowledged = false
@@ -700,7 +830,7 @@ class GroupDrawerTest {
         compose.waitForIdle()
         compose.onNodeWithText("KAL Hub").assertIsDisplayed()
         compose.onNodeWithText("Sock Society").performClick()
-        compose.runOnIdle { assertEquals(2L, selected?.id) }
+        compose.runOnIdle { assertEquals(GroupId(2L), selected?.id) }
     }
 
     @Test

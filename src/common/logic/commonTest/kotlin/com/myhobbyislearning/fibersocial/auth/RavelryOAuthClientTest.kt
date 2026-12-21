@@ -20,6 +20,12 @@ class RavelryOAuthClientTest {
     }
 
     @Test
+    fun `exchangeAuthCode records the scope it was asked for`() = runTest {
+        val token = mockOAuthClient(TOKEN_JSON).exchangeAuthCode("code", "verifier", "https://redirect")
+        assertEquals(RavelryAuthManager.SCOPE, token.requestedScope)
+    }
+
+    @Test
     fun `exchangeAuthCode sets expiresAt in the future`() = runTest {
         val before = kotlin.time.Clock.System.now().toEpochMilliseconds()
         val client = mockOAuthClient(TOKEN_JSON)
@@ -74,6 +80,38 @@ class RavelryOAuthClientTest {
         val e = assertFailsWith<IllegalStateException> { client.refreshAccessToken("stale") }
         assertTrue(e.message!!.contains("400"), e.message)
         assertTrue(e.message!!.contains("invalid_grant"), e.message)
+    }
+
+    private suspend fun refreshWithStatus(status: HttpStatusCode): Throwable =
+        assertFailsWith<IllegalStateException> {
+            RavelryOAuthClient(mockHttpClient("""{"error":"x"}""", status), "id", "secret")
+                .refreshAccessToken("stale")
+        }
+
+    @Test
+    fun `400 and 401 from the token endpoint are an oauth rejection`() = runTest {
+        for (status in listOf(HttpStatusCode.BadRequest, HttpStatusCode.Unauthorized)) {
+            val e = assertFailsWith<OAuthRejectedException> {
+                RavelryOAuthClient(mockHttpClient("""{"error":"x"}""", status), "id", "secret")
+                    .refreshAccessToken("stale")
+            }
+            assertEquals(status.value, e.status)
+        }
+    }
+
+    @Test
+    fun `403 408 429 and 503 from the token endpoint are transient and not a rejection`() = runTest {
+        val statuses = listOf(
+            HttpStatusCode.Forbidden,
+            HttpStatusCode.RequestTimeout,
+            HttpStatusCode.TooManyRequests,
+            HttpStatusCode.ServiceUnavailable,
+        )
+        for (status in statuses) {
+            val e = refreshWithStatus(status)
+            assertTrue(e !is OAuthRejectedException, "status ${status.value} must not be a rejection")
+            assertTrue(e.message!!.contains(status.value.toString()), e.message)
+        }
     }
 
     @Test

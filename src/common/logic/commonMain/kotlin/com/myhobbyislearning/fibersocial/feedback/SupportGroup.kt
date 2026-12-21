@@ -1,5 +1,8 @@
 package com.myhobbyislearning.fibersocial.feedback
 
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
+
 /**
  * The Ravelry group in-app feedback is filed to: [FeedbackViewModel] posts feedback as a
  * topic in this group's forum. Settings offers a "Send feedback" entry point that links out
@@ -14,8 +17,11 @@ package com.myhobbyislearning.fibersocial.feedback
 object SupportGroup {
     const val PERMALINK = "fibersocial-app-support"
 
-    /** `forum_id` that feedback topics are created in. */
-    const val FORUM_ID = 50803L
+    /**
+     * `forum_id` that feedback topics are created in. A plain `val`, like [GROUP_ID]: a value
+     * class cannot be a `const val`.
+     */
+    val FORUM_ID = ForumId(50803L)
 
-    const val GROUP_ID = 50702L
+    val GROUP_ID = GroupId(50702L)
 }

@@ -1,19 +1,24 @@
 # iOS
 
 The iOS app shell (issue #117): a SwiftUI window hosting the shared Compose
-Multiplatform UI from `src/compose`, built as the static `ComposeApp` framework.
+Multiplatform UI from `src/common/compose`, built as the static `ComposeApp` framework.
 All screens, ViewModels, parsers, and networking are shared Kotlin; this directory
 contains only the Xcode project, the two-file Swift host, and configuration.
 
 ## Prerequisites
 
-- Xcode 15+ with an iOS 16+ simulator runtime
-- A JDK 17+ (the Xcode build phase probes `JAVA_HOME`, `/usr/libexec/java_home -v 17`,
+- A Mac with Xcode 26 (what CI uses; the Compose Multiplatform version needs its SDK) and an iOS 16+
+  simulator runtime (the deployment target is iOS 16)
+- The Android SDK (platform 37.1): the shared Gradle build also applies the Android
+  plugin. Put `sdk.dir=…` in `src/platform/android/local.properties` or export `ANDROID_HOME`
+- A JDK 17 or newer (the Xcode build phase probes `JAVA_HOME`, `/usr/libexec/java_home -v 17`,
   then homebrew's `openjdk@17`)
 
 ## Secrets
 
-OAuth credentials follow the same pattern as Android's `local.properties`: create a
+OAuth credentials follow the same pattern as Android's `local.properties`. Register your
+own Ravelry app (redirect URI `fibersocial://auth/callback`; see
+[CONTRIBUTING.md](../../../CONTRIBUTING.md#logging-in-with-your-own-ravelry-app)), then create a
 gitignored `Config.local.xcconfig` next to `Config.xcconfig` with
 
 ```
@@ -31,18 +36,24 @@ Open `FiberSocial.xcodeproj` and run, or from the command line:
 
 ```
 xcodebuild -project FiberSocial.xcodeproj -scheme FiberSocial \
-  -destination 'platform=iOS Simulator,name=iPhone 16' build
+  -destination 'platform=iOS Simulator,name=iPhone 17' build
 ```
+
+To run the hosted XCTests use `test` instead of `build`.
 
 The "Build ComposeApp framework" phase runs
 `./gradlew :composeApp:embedAndSignAppleFrameworkForXcode` in `src/platform/android`,
 so the Kotlin side rebuilds automatically on every Xcode build.
 
-**No Mac available?** `.github/workflows/ios-debug-build.yml` builds a Debug
-build on a GitHub Actions macOS runner and publishes an over-the-air install
-link for a registered iPhone — see `docs/ios-debug-builds.md`.
+There is no over-the-air debug channel: without a Mac, iOS testing goes through TestFlight.
+iOS changes need a Mac; otherwise ask a maintainer.
 
-## TestFlight & signing
+## Maintainers only
+
+Everything below is about releasing the app (TestFlight, signing, tester management). It needs
+Apple Developer and App Store Connect access and the repo's CI secrets; contributors never need it.
+
+### TestFlight & signing
 
 **Tagged releases build a release candidate automatically** — pushing a
 `vMAJOR.MINOR.PATCH` tag via `scripts/release.sh` (see the root `CLAUDE.md`'s
@@ -83,7 +94,7 @@ device or manual TestFlight build needs an Apple Developer Program membership
 4. Add yourself (and any testers) to the TestFlight internal group — internal
    testing needs no App Review.
 
-### Signing gotchas (first-archive)
+#### Signing gotchas (first-archive)
 
 Automatic signing needs **at least one registered device** on the team to
 generate the archive's provisioning profile — a fresh paid account with zero
@@ -104,24 +115,22 @@ must list all four orientations (iPad multitasking), and
 `ITSAppUsesNonExemptEncryption=false` declares the app's HTTPS-only encryption
 as exempt so uploads skip the "Missing Compliance" prompt.
 
-## TestFlight testers
+### TestFlight testers
 
-Anyone can test with a **free Apple ID** and the **TestFlight app** — no paid
+Testers need a **free Apple ID** and the **TestFlight app** — no paid
 Developer account required (that's only for whoever uploads). Every build goes
 to App Store Connect first; "internal" vs "external" is chosen there.
 
-Prospective testers sign up via the shared cross-platform form (root
-`README.md`'s **Become a tester** section):
-<https://forms.gle/FrQp4SMwbSVEj76o9> — it collects the Apple ID email needed
-to send the invite.
+The public tester sign-up is closed now that the app is on the App Store;
+QA testers are added directly by Apple ID.
 
 - **Internal** (no App Review, ≤100): testers must be members of the App Store
-  Connect team. Add each Apple ID from the form responses under **Users and
+  Connect team. Add each tester's Apple ID under **Users and
   Access**, then add them to the Internal Testing group. Trade-off: internal
   testers get a role (some visibility) in the App Store Connect account.
   Available minutes after a build finishes processing.
-- **External** (public self-serve link, ≤10,000): testers need only a free
-  Apple ID and get no account access. Add by email or share a public link; the
+- **External** (invite by email or link, ≤10,000; not used now): testers need only a free
+  Apple ID and get no account access. The
   **first build requires a one-time beta App Review** (lighter than full
   review, but it can surface third-party-content / "app-likeness" concerns).
 
@@ -131,8 +140,8 @@ the 100 internal cap is concurrent, not cumulative.
 
 **Contacting testers:** App Store Connect has no "email your testers" tool —
 only Apple's own invite / build-available notifications go out. To reach
-testers directly, use the emails collected via the sign-up form and send from
-your own account (especially external public-link testers, whose emails you
+testers directly, use the testers' Apple ID emails and send from
+your own account (especially external link testers, whose emails you
 otherwise never see).
 
 **Testing the delivery flow needs a real device:** the TestFlight app does not

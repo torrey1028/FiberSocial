@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.projects
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
+
 /**
  * A parsed `ravelry.com/projects/{username}/{permalink}` link (issue #103).
  *
@@ -7,7 +9,7 @@ package com.myhobbyislearning.fibersocial.projects
  * @property permalink The project's URL slug, usable as the `{id}` in
  *   `projects/{username}/{id}.json` (the endpoint accepts ID or permalink).
  */
-data class ProjectLink(val username: String, val permalink: String) {
+data class ProjectLink(val username: Username, val permalink: String) {
     /** The canonical web URL, for the open-on-Ravelry escape hatch. */
     val webUrl: String get() = "https://www.ravelry.com/projects/$username/$permalink"
 }
@@ -25,5 +27,5 @@ private val PROJECT_LINK = Regex(
 fun parseProjectLink(url: String): ProjectLink? {
     val match = PROJECT_LINK.find(url.trim()) ?: return null
     val (username, permalink) = match.destructured
-    return ProjectLink(username = username, permalink = permalink)
+    return ProjectLink(username = Username(username), permalink = permalink)
 }

@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed.models
 
+import com.myhobbyislearning.fibersocial.feed.RavelryTimestampSerializer
+import kotlin.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -18,10 +20,12 @@ import kotlinx.serialization.Serializable
  *   Deliberately unused for feed classification (issue #77: branching on it silently
  *   hid topics); retained as scrape-contract documentation and for a future
  *   image-preview feature.
- * @property repliedAt Ravelry API timestamp (`"yyyy/MM/dd HH:mm:ss Z"`, e.g.
- *   `"2026/07/08 17:30:00 -0700"` — see [relativeTime]) of the most recent reply.
- * @property createdAt Ravelry API timestamp (same `"yyyy/MM/dd HH:mm:ss Z"` shape as
- *   [repliedAt]) when the topic was first posted.
+ * @property repliedAt Time of the most recent reply: the decoded instant
+ *   (wire format `yyyy/MM/dd HH:mm:ss Z`, read by [RavelryTimestampSerializer]);
+ *   null when missing or unparseable.
+ * @property createdAt When the topic was first posted: the decoded instant
+ *   (wire format `yyyy/MM/dd HH:mm:ss Z`, read by [RavelryTimestampSerializer]);
+ *   null when missing or unparseable.
  * @property sticky Whether a moderator has pinned this topic to the top of the forum.
  * @property archived Whether the topic is closed for new replies.
  * @property createdByUser Author of the opening post. Only present in detail responses.
@@ -40,17 +44,31 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class Topic(
-    val id: Long,
+    val id: TopicId,
     val title: String,
-    @SerialName("forum_id") val forumId: Long = 0,
+    @SerialName("forum_id") val forumId: ForumId = ForumId(0),
     @SerialName("forum_posts_count") val postsCount: Int = 0,
     @SerialName("forum_images_count") val imagesCount: Int = 0,
-    @SerialName("replied_at") val repliedAt: String? = null,
-    @SerialName("created_at") val createdAt: String? = null,
+    @Serializable(with = RavelryTimestampSerializer::class)
+    @SerialName("replied_at") val repliedAt: Instant? = null,
+    @Serializable(with = RavelryTimestampSerializer::class)
+    @SerialName("created_at") val createdAt: Instant? = null,
     val sticky: Boolean = false,
     val archived: Boolean = false,
     @SerialName("created_by_user") val createdByUser: RavelryUser? = null,
     val summary: String? = null,
     @SerialName("summary_html") val summaryHtml: String? = null,
     @SerialName("last_read") val lastRead: Int = 0,
-)
+) {
+    /**
+     * Posts numbered `(lastRead, postsCount]`, so the posts the user has not read. Never
+     * negative: a read marker transiently ahead of the count gives 0.
+     */
+    val unreadCount: Int get() = (postsCount - lastRead).coerceAtLeast(0)
+
+    /**
+     * Whether any post lies beyond the user's read marker. True exactly when
+     * [unreadCount] > 0 (ignoring `Int` overflow).
+     */
+    val hasUnread: Boolean get() = postsCount > lastRead
+}

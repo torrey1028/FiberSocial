@@ -28,6 +28,14 @@ device-only.
       matches the documented limitation) and resumes after next manual open
 - [ ] New-event banner while the app is open (foreground presentation) —
       trigger: have another account add an event, then reopen the app
+- [ ] Group-posts subscriptions (#510): with "New posts in subscribed groups" on in
+      Settings, the bell FAB shows above the calendar on a group's feed; tap to
+      subscribe (it fills in). The first sync after subscribing only SEEDS state
+      and posts nothing (no backlog); after a new post lands in that group
+      following that sync, the next foreground sync posts "New posts in <group>",
+      and tapping it selects that
+      group's feed. Subscription survives a relaunch; the bell disappears when
+      the settings toggle is turned off.
 
 ## Composers & uploads
 - [ ] Attach image from your projects ✅(sim)
@@ -38,6 +46,7 @@ device-only.
       send button)
 
 ## Look & feel
+- [ ] 📱 With VoiceOver on, a link in a post can be found and opened
 - [ ] App icon on the home screen ✅(sim)
 - [ ] Light/dark theme + in-app override ✅(sim)
 - [ ] Safe areas on the notch/Dynamic Island device (top bar, drawer, FABs)

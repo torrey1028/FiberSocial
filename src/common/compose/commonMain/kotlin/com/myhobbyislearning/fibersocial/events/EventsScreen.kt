@@ -1,9 +1,5 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.events
 
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,32 +16,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.myhobbyislearning.fibersocial.ui.BackScaffold
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.ui.EmptyStateColumn
+import com.myhobbyislearning.fibersocial.ui.ErrorState
+import com.myhobbyislearning.fibersocial.ui.LoadingBox
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
 import kotlinx.datetime.LocalDateTime
 
@@ -63,35 +52,15 @@ fun EventsScreen(
     onRefresh: () -> Unit = {},
     onAddEvent: (() -> Unit)? = null,
 ) {
-    // System back must mirror the top-bar back arrow instead of exiting the app
-    // (same contract as TopicDetailScreen; see issue #38 / PR #56).
-    BackHandler(onBack = onBack)
-
-    // Pull-to-refresh calls onRefresh(), which re-triggers a full load(); that briefly
-    // reports EventsState.Loading again. Falling back to the last Loaded snapshot while
-    // isRefreshing is in flight keeps the list on screen under the compact pull spinner
-    // instead of replacing it with the full-screen loading indicator.
-    var isRefreshing by remember(group.id) { mutableStateOf(false) }
-    var lastLoaded by remember(group.id) { mutableStateOf<EventsState.Loaded?>(null) }
-    LaunchedEffect(state) {
-        if (state is EventsState.Loaded) lastLoaded = state
-        if (state !is EventsState.Loading) isRefreshing = false
-    }
-    val displayState = if (state is EventsState.Loading && lastLoaded != null) lastLoaded!! else state
+    // Pull-to-refresh calls onRefresh(); the view model keeps the loaded events in its
+    // state with `refreshing` set, so the list stays on screen under the compact pull
+    // spinner instead of giving way to the full-screen loading indicator.
     val canAddEvent = onAddEvent != null &&
-        (displayState as? EventsState.Loaded)?.moderatedGroupIds?.contains(group.id) == true
+        (state as? EventsState.Loaded)?.moderatedGroupIds?.contains(group.id) == true
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("${group.name} events") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
+    BackScaffold(
+        title = "${group.name} events",
+        onBack = onBack,
         floatingActionButton = {
             if (canAddEvent) {
                 FloatingActionButton(onClick = { onAddEvent?.invoke() }) {
@@ -100,42 +69,41 @@ fun EventsScreen(
             }
         },
     ) { padding ->
-        when (displayState) {
-            is EventsState.Loading -> Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
-            ) { CircularProgressIndicator() }
+        when (state) {
+            is EventsState.Loading -> LoadingBox(Modifier.padding(padding))
 
-            is EventsState.Error -> Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
+            is EventsState.Error -> PullToRefreshBox(
+                refreshing = false,
+                onRefresh = onRefresh,
+                modifier = Modifier.padding(padding),
             ) {
-                Text(
-                    "Couldn't load events. Check your connection and try again.",
-                    color = MaterialTheme.colorScheme.error,
+                ErrorState(
+                    message = "Couldn't load events. Check your connection and try again.",
+                    onRetry = onRefresh,
                 )
             }
 
             is EventsState.Loaded -> PullToRefreshBox(
-                refreshing = isRefreshing,
-                onRefresh = { isRefreshing = true; onRefresh() },
+                refreshing = state.refreshing,
+                onRefresh = onRefresh,
                 modifier = Modifier.padding(padding),
             ) {
-                val events = displayState.events.filter { it.group.id == group.id }
+                val events = state.events.filter { it.group.id == group.id }
                 if (events.isEmpty()) {
                     // Scrollable (like FeedScreen's FeedErrorState/UnreadFilterEmptyState) so
                     // the surrounding PullToRefreshBox still has a nested-scrolling child to
                     // engage pull-to-refresh on — a plain non-scrolling Box here left the pull
                     // gesture dead whenever the group has no events yet.
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                    EmptyStateColumn {
                         Text(
-                            "No upcoming events in this group.",
+                            if (group.id in state.failedGroupIds) {
+                                "Couldn't load this group's events. Pull down to try again."
+                            } else {
+                                "No upcoming events in this group."
+                            },
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 24.dp),
                         )
                     }
                 } else {

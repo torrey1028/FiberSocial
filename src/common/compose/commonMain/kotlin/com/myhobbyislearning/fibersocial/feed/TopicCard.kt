@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -76,13 +77,20 @@ fun TopicCard(
                     // Issue #242: show when the topic was started alongside who started it,
                     // in addition to the last-activity time in the bottom meta row. Falls
                     // back to the plain "Started by" line when createdAt is missing or the
-                    // timestamp can't be parsed (relativeTime returns "" in both cases).
-                    val startedRelative = relativeTime(item.createdAt)
+                    // timestamp can't be parsed (relativeTimeOf returns "" in both cases).
+                    val startedRelative = relativeTimeOf(item.createdAt)
+                    // A topic Ravelry sent with no creator carries a stand-in author. It is
+                    // not a username, so it gets the unknown-user label and no "@".
+                    val authorText = if (item.author.username == UNKNOWN_AUTHOR_USERNAME) {
+                        UiStrings.UNKNOWN_USER_LABEL
+                    } else {
+                        "@${item.author.username}"
+                    }
                     Text(
                         text = if (startedRelative.isNotBlank()) {
-                            "Started $startedRelative by @${item.author.username}"
+                            "Started $startedRelative by $authorText"
                         } else {
-                            "Started by @${item.author.username}"
+                            "Started by $authorText"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -131,7 +139,7 @@ fun TopicCard(
                 // there, regardless of what Ravelry's replied_at happens to report for an
                 // un-replied-to topic (its exact null-vs-populated behavior in that case
                 // isn't relied on here).
-                val lastPostRelative = relativeTime(
+                val lastPostRelative = relativeTimeOf(
                     if (item.postCount <= 1) item.createdAt else item.lastPostAt,
                 )
                 Text(

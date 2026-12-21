@@ -1,10 +1,21 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import kotlin.time.Instant
+import com.myhobbyislearning.fibersocial.net.redactedPath
+import com.myhobbyislearning.fibersocial.testing.requestMap
+import com.myhobbyislearning.fibersocial.testing.RequestMap
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
+import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
 import com.myhobbyislearning.fibersocial.events.EventState
 import com.myhobbyislearning.fibersocial.events.EventVenueException
+import com.myhobbyislearning.fibersocial.events.EventVenueSessionExpiredException
 import com.myhobbyislearning.fibersocial.events.NewEventForm
 import com.myhobbyislearning.fibersocial.events.NewEventInput
 import com.myhobbyislearning.fibersocial.feed.models.VoteType
@@ -15,6 +26,9 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestData
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.request.HttpResponseData
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
@@ -23,15 +37,25 @@ import io.ktor.http.formUrlEncode
 import io.ktor.http.headersOf
 import io.ktor.http.parseUrlEncodedParameters
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.io.IOException
+import com.myhobbyislearning.fibersocial.debug.DebugLog
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
@@ -43,7 +67,7 @@ class RavelryApiClientTest {
     fun `getCurrentUser returns user from response`() = runTest {
         val client = routingApiClient { CURRENT_USER_JSON }
         val user = client.getCurrentUser()
-        assertEquals("yarnie", user.username)
+        assertEquals(Username("yarnie"), user.username)
         assertEquals("https://example.com/a.jpg", user.avatarUrl)
     }
 
@@ -61,9 +85,9 @@ class RavelryApiClientTest {
                 "about_me_html":"<p>hi</p>","large_photo_url":"https://img/l.jpg",
                 "photo_url":"https://img/p.jpg","small_photo_url":"https://img/s.jpg"}}"""
         }
-        val profile = client.getUserProfile("yarnie")
+        val profile = client.getUserProfile(Username("yarnie"))
         assertEquals("/people/yarnie.json", captured?.encodedPath)
-        assertEquals("yarnie", profile.username)
+        assertEquals(Username("yarnie"), profile.username)
         assertEquals("Yarnie", profile.firstName)
         assertEquals("Seattle", profile.location)
         assertEquals("https://img/l.jpg", profile.avatarUrl)
@@ -72,12 +96,34 @@ class RavelryApiClientTest {
     @Test
     fun `getUserProfile avatar falls back through the photo sizes`() = runTest {
         val client = routingApiClient { """{"user":{"id":9,"username":"yarnie","small_photo_url":"https://img/s.jpg"}}""" }
-        assertEquals("https://img/s.jpg", client.getUserProfile("yarnie").avatarUrl)
+        assertEquals("https://img/s.jpg", client.getUserProfile(Username("yarnie")).avatarUrl)
     }
 
     @Test
     fun `getUserProfile fails loudly when the response is missing the user`() = runTest {
-        assertFailsWith<Exception> { routingApiClient { "{}" }.getUserProfile("yarnie") }
+        assertFailsWith<Exception> { routingApiClient { "{}" }.getUserProfile(Username("yarnie")) }
+    }
+
+    @Test
+    fun `getUserGroups logs a count but not the membership permalinks`() = runTest {
+        DebugLog.clear()
+        try {
+            val client = routingApiClient { path ->
+                when {
+                    path.contains("memberships") -> MEMBERSHIPS_HTML
+                    path.contains("groups/search") -> GROUPS_JSON
+                    else -> """{"groups":[]}"""
+                }
+            }
+            val groups = client.getUserGroups(Username("yarnie"))
+            val log = DebugLog.dump()
+            assertTrue("scraped 1 groups" in log)
+            assertFalse(groups.single().permalink in log)
+            assertFalse("yarnie" in log)
+            assertEquals(1, log.lines().count { it.isNotBlank() })
+        } finally {
+            DebugLog.clear()
+        }
     }
 
     @Test
@@ -89,10 +135,10 @@ class RavelryApiClientTest {
                 else -> """{"groups":[]}"""
             }
         }
-        val groups = client.getUserGroups("yarnie")
+        val groups = client.getUserGroups(Username("yarnie"))
         assertEquals(1, groups.size)
         assertEquals("KAL Hub", groups[0].name)
-        assertEquals(42L, groups[0].forumId)
+        assertEquals(ForumId(42L), groups[0].forumId)
     }
 
     @Test
@@ -107,7 +153,7 @@ class RavelryApiClientTest {
                 else -> """{"groups":[]}"""
             }
         }
-        assertEquals("https://img.example/kal.png", client.getUserGroups("yarnie").single().badgeUrl)
+        assertEquals("https://img.example/kal.png", client.getUserGroups(Username("yarnie")).single().badgeUrl)
     }
 
     @Test
@@ -125,7 +171,7 @@ class RavelryApiClientTest {
                     headersOf("Content-Type", ContentType.Text.Html.toString()))
             }
         })
-        assertFailsWith<SessionExpiredException> { client.getUserGroups("yarnie") }
+        assertFailsWith<SessionExpiredException> { client.getUserGroups(Username("yarnie")) }
     }
 
     @Test
@@ -133,7 +179,7 @@ class RavelryApiClientTest {
         val client = htmlApiClient(MockEngine { _ ->
             respond("", HttpStatusCode.Forbidden)
         })
-        val e = assertFailsWith<ForbiddenException> { client.getUserGroups("yarnie") }
+        val e = assertFailsWith<ForbiddenException> { client.getUserGroups(Username("yarnie")) }
         val message = e.message ?: ""
         assertFalse(message.contains("403"))
         assertFalse(message.contains("401"))
@@ -147,7 +193,7 @@ class RavelryApiClientTest {
                 else -> """{"groups":[]}"""
             }
         }
-        assertEquals(emptyList(), client.getUserGroups("yarnie"))
+        assertEquals(emptyList(), client.getUserGroups(Username("yarnie")))
     }
 
     @Test
@@ -161,7 +207,7 @@ class RavelryApiClientTest {
                 else -> """{"groups":[]}"""
             }
         }
-        val groups = client.getUserGroups("yarnie")
+        val groups = client.getUserGroups(Username("yarnie"))
         assertEquals(1, groups.size)
         assertTrue(groups.none { it.permalink == "unknown-group" })
     }
@@ -172,11 +218,11 @@ class RavelryApiClientTest {
         // an existing one, but that digit isn't part of the group's name and pollutes the
         // search query enough that a small/niche group can fall out of the top 25 results.
         val membershipsHtml = """<html><body>
-            <a href="https://www.ravelry.com/groups/kirkland-fiber-arts-circle-2">Kirkland Fiber Arts Circle</a>
+            <a href="https://www.ravelry.com/groups/example-fiber-circle-2">Example Fiber Circle</a>
         </body></html>"""
         val targetGroupJson =
-            """{"groups":[{"id":99,"name":"Kirkland Fiber Arts Circle","permalink":"kirkland-fiber-arts-circle-2","forum_id":77}]}"""
-        val queriesSeen = mutableListOf<String>()
+            """{"groups":[{"id":99,"name":"Example Fiber Circle","permalink":"example-fiber-circle-2","forum_id":77}]}"""
+        val queriesSeen = requestRecorder<String>()
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
             val body = when {
@@ -184,7 +230,7 @@ class RavelryApiClientTest {
                 path.contains("groups/search") -> {
                     val query = request.url.parameters["query"].orEmpty()
                     queriesSeen.add(query)
-                    if (query == "kirkland fiber arts circle") targetGroupJson else """{"groups":[]}"""
+                    if (query == "example fiber circle") targetGroupJson else """{"groups":[]}"""
                 }
                 else -> """{"groups":[]}"""
             }
@@ -195,11 +241,11 @@ class RavelryApiClientTest {
         }
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
 
-        val groups = client.getUserGroups("yarnie")
+        val groups = client.getUserGroups(Username("yarnie"))
 
         assertEquals(1, groups.size)
-        assertEquals(77L, groups[0].forumId)
-        assertEquals(listOf("kirkland fiber arts circle 2", "kirkland fiber arts circle"), queriesSeen)
+        assertEquals(ForumId(77L), groups[0].forumId)
+        assertEquals(listOf("example fiber circle 2", "example fiber circle"), queriesSeen)
     }
 
     @Test
@@ -229,7 +275,7 @@ class RavelryApiClientTest {
         }
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
 
-        val groups = client.getUserGroups("yarnie")
+        val groups = client.getUserGroups(Username("yarnie"))
 
         assertEquals(setOf("kal-hub", "sock-knitters"), groups.map { it.permalink }.toSet())
     }
@@ -243,7 +289,7 @@ class RavelryApiClientTest {
                 else -> """{"groups":[]}"""
             }
         }
-        assertEquals(emptyList(), client.getUserGroups("yarnie"))
+        assertEquals(emptyList(), client.getUserGroups(Username("yarnie")))
     }
 
     @Test
@@ -255,7 +301,7 @@ class RavelryApiClientTest {
                 else -> "{}"
             }
         }
-        assertEquals(emptyList(), client.getUserGroups("yarnie"))
+        assertEquals(emptyList(), client.getUserGroups(Username("yarnie")))
     }
 
     @Test
@@ -270,7 +316,7 @@ class RavelryApiClientTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
-        val result = runCatching { client.getUserGroups("yarnie") }
+        val result = runCatching { client.getUserGroups(Username("yarnie")) }
         assertTrue(result.isFailure)
     }
 
@@ -280,37 +326,37 @@ class RavelryApiClientTest {
             initial = com.myhobbyislearning.fibersocial.auth.AuthToken("tok", "ref", Long.MAX_VALUE, null)
         )
         val client = routingApiClient(storage = storage) { "" }
-        val result = runCatching { client.getUserGroups("yarnie") }
+        val result = runCatching { client.getUserGroups(Username("yarnie")) }
         assertTrue(result.isFailure)
     }
 
     @Test
     fun `getGroupTopics returns topics list`() = runTest {
         val client = routingApiClient { topicsJson(100L, 101L) }
-        val page = client.getGroupTopics(42L)
+        val page = client.getGroupTopics(ForumId(42L))
         assertEquals(2, page.topics.size)
-        assertEquals(100L, page.topics[0].id)
-        assertEquals(101L, page.topics[1].id)
+        assertEquals(TopicId(100L), page.topics[0].id)
+        assertEquals(TopicId(101L), page.topics[1].id)
     }
 
     @Test
     fun `getGroupTopics defaults to empty when the response omits the topics field`() = runTest {
         val client = routingApiClient { "{}" }
-        assertEquals(emptyList(), client.getGroupTopics(42L).topics)
+        assertEquals(emptyList(), client.getGroupTopics(ForumId(42L)).topics)
     }
 
     @Test
     fun `getGroupTopics tolerates a partial paginator object`() = runTest {
         val client = routingApiClient { """{"topics":[{"id":100,"title":"Topic 100"}],"paginator":{"page":2}}""" }
-        val page = client.getGroupTopics(42L)
+        val page = client.getGroupTopics(ForumId(42L))
         assertEquals(1, page.topics.size)
-        assertEquals(100L, page.topics[0].id)
+        assertEquals(TopicId(100L), page.topics[0].id)
     }
 
     @Test
     fun `getGroupTopics returns empty list when forum has no topics`() = runTest {
         val client = routingApiClient { """{"topics":[]}""" }
-        assertEquals(emptyList(), client.getGroupTopics(42L).topics)
+        assertEquals(emptyList(), client.getGroupTopics(ForumId(42L)).topics)
     }
 
     @Test
@@ -318,7 +364,7 @@ class RavelryApiClientTest {
         val client = routingApiClient {
             """{"topics":[{"id":100,"title":"Topic 100"}],"paginator":{"page":1,"page_count":3,"results":60}}"""
         }
-        val page = client.getGroupTopics(42L)
+        val page = client.getGroupTopics(ForumId(42L))
         assertTrue(page.hasMore)
         assertEquals(1, page.page)
     }
@@ -328,7 +374,7 @@ class RavelryApiClientTest {
         val client = routingApiClient {
             """{"topics":[{"id":100,"title":"Topic 100"}],"paginator":{"page":3,"page_count":3,"results":60}}"""
         }
-        val page = client.getGroupTopics(42L)
+        val page = client.getGroupTopics(ForumId(42L))
         assertFalse(page.hasMore)
         assertEquals(3, page.page)
     }
@@ -336,14 +382,14 @@ class RavelryApiClientTest {
     @Test
     fun `getGroupTopics reports hasMore false when the paginator is absent`() = runTest {
         val client = routingApiClient { topicsJson(100L) }
-        assertFalse(client.getGroupTopics(42L).hasMore)
+        assertFalse(client.getGroupTopics(ForumId(42L)).hasMore)
     }
 
     @Test
     fun `getGroupTopics sends the requested page and page size`() = runTest {
         var capturedUrl: io.ktor.http.Url? = null
         val client = routingApiClientCapturing(onRequest = { capturedUrl = it }) { topicsJson(100L) }
-        client.getGroupTopics(42L, page = 2, pageSize = 50)
+        client.getGroupTopics(ForumId(42L), page = 2, pageSize = 50)
         assertEquals("2", capturedUrl?.parameters?.get("page"))
         assertEquals("50", capturedUrl?.parameters?.get("page_size"))
     }
@@ -374,7 +420,7 @@ class RavelryApiClientTest {
             ],"paginator":{"page":1,"page_count":2,"results":30}}"""
         }
         val page = client.getMyTopics()
-        assertEquals(listOf(42L, 77L), page.topics.map { it.forumId })
+        assertEquals(listOf(ForumId(42L), ForumId(77L)), page.topics.map { it.forumId })
         assertTrue(page.hasMore)
     }
 
@@ -387,10 +433,10 @@ class RavelryApiClientTest {
     @Test
     fun `getTopicDetail returns full topic with author and summary`() = runTest {
         val client = routingApiClient { topicDetailJson(100L, imagesCount = 2, summary = "Great WIP!") }
-        val topic = client.getTopicDetail(100L)
-        assertEquals(100L, topic.id)
+        val topic = client.getTopicDetail(TopicId(100L))
+        assertEquals(TopicId(100L), topic.id)
         assertEquals(2, topic.imagesCount)
-        assertEquals("yarnie", topic.createdByUser?.username)
+        assertEquals(Username("yarnie"), topic.createdByUser?.username)
         assertEquals("Great WIP!", topic.summary)
     }
 
@@ -416,24 +462,24 @@ class RavelryApiClientTest {
     @Test
     fun `getTopicPosts returns posts list`() = runTest {
         val client = routingApiClient { postsJson(1L, 2L) }
-        val posts = client.getTopicPosts(42L).posts
+        val posts = client.getTopicPosts(TopicId(42L)).posts
         assertEquals(2, posts.size)
         assertEquals(1L, posts[0].id)
         assertEquals("<p>Reply 1</p>", posts[0].bodyHtml)
-        assertEquals("user1", posts[0].user?.username)
-        assertEquals("2024-01-15T10:00:00Z", posts[0].createdAt)
+        assertEquals(Username("user1"), posts[0].user?.username)
+        assertEquals(Instant.parse("2024-01-15T10:00:00Z"), posts[0].createdAt)
     }
 
     @Test
     fun `getTopicPosts returns empty list when topic has no posts`() = runTest {
         val client = routingApiClient { """{"posts":[]}""" }
-        assertEquals(emptyList(), client.getTopicPosts(42L).posts)
+        assertEquals(emptyList(), client.getTopicPosts(TopicId(42L)).posts)
     }
 
     @Test
     fun `getTopicPosts defaults to empty when the response omits the posts field entirely`() = runTest {
         val client = routingApiClient { "{}" }
-        assertEquals(emptyList(), client.getTopicPosts(42L).posts)
+        assertEquals(emptyList(), client.getTopicPosts(TopicId(42L)).posts)
     }
 
     @Test
@@ -447,7 +493,7 @@ class RavelryApiClientTest {
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        RavelryApiClient(httpClient, FakeFeedTokenStorage()).getTopicPosts(42L)
+        RavelryApiClient(httpClient, FakeFeedTokenStorage()).getTopicPosts(TopicId(42L))
         assertEquals("vote_totals user_votes", capturedInclude)
     }
 
@@ -460,7 +506,7 @@ class RavelryApiClientTest {
             """{"posts":[{"id":1,"body_html":"<p>Reply</p>","user":{"username":"user1"}}],
                 "vote_totals":{"1":{"love":3}},"user_votes":{"1":["love"]}}"""
         }
-        val posts = client.getTopicPosts(42L).posts
+        val posts = client.getTopicPosts(TopicId(42L)).posts
         assertEquals(mapOf("love" to 3), posts[0].voteTotals)
         assertEquals(listOf("love"), posts[0].userVotes)
     }
@@ -475,7 +521,7 @@ class RavelryApiClientTest {
                "vote_totals":{"1":{"interesting":1,"agree":2},"2":{"funny":1}},
                "user_votes":{"1":["agree"],"2":[]}}"""
         }
-        val posts = client.getTopicPosts(42L).posts
+        val posts = client.getTopicPosts(TopicId(42L)).posts
         assertEquals(mapOf("interesting" to 1, "agree" to 2), posts[0].voteTotals)
         assertEquals(listOf("agree"), posts[0].userVotes)
         assertEquals(mapOf("funny" to 1), posts[1].voteTotals)
@@ -485,7 +531,7 @@ class RavelryApiClientTest {
     @Test
     fun `getTopicPosts defaults vote fields to empty when absent`() = runTest {
         val client = routingApiClient { postsJson(1L) }
-        val posts = client.getTopicPosts(42L).posts
+        val posts = client.getTopicPosts(TopicId(42L)).posts
         assertEquals(emptyMap(), posts[0].voteTotals)
         assertEquals(emptyList(), posts[0].userVotes)
     }
@@ -503,7 +549,7 @@ class RavelryApiClientTest {
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        RavelryApiClient(httpClient, FakeFeedTokenStorage()).getTopicPosts(42L, page = 3, pageSize = 25)
+        RavelryApiClient(httpClient, FakeFeedTokenStorage()).getTopicPosts(TopicId(42L), page = 3, pageSize = 25)
         assertEquals("3", capturedPage)
         assertEquals("25", capturedPageSize)
     }
@@ -513,7 +559,7 @@ class RavelryApiClientTest {
         val client = routingApiClient {
             """{"posts":[{"id":1}],"paginator":{"page":1,"page_count":4}}"""
         }
-        val page = client.getTopicPosts(42L, page = 1)
+        val page = client.getTopicPosts(TopicId(42L), page = 1)
         assertEquals(1, page.page)
         assertTrue(page.hasMore)
     }
@@ -523,7 +569,7 @@ class RavelryApiClientTest {
         val client = routingApiClient {
             """{"posts":[{"id":9}],"paginator":{"page":4,"page_count":4}}"""
         }
-        val page = client.getTopicPosts(42L, page = 4)
+        val page = client.getTopicPosts(TopicId(42L), page = 4)
         assertEquals(4, page.page)
         assertFalse(page.hasMore)
     }
@@ -531,7 +577,7 @@ class RavelryApiClientTest {
     @Test
     fun `getTopicPosts reports no more when the response omits a paginator`() = runTest {
         val client = routingApiClient { postsJson(1L) }
-        assertFalse(client.getTopicPosts(42L).hasMore)
+        assertFalse(client.getTopicPosts(TopicId(42L)).hasMore)
     }
 
     @Test
@@ -608,23 +654,22 @@ class RavelryApiClientTest {
     }
 
     @Test
-    fun `getCurrentUser throws when no token stored`() = runTest {
+    fun `getCurrentUser throws SessionExpired when no token stored`() = runTest {
         val emptyStorage = FakeFeedTokenStorage(initial = null)
         val engine = MockEngine { respond("", HttpStatusCode.OK, headersOf()) }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        assertFailsWith<IllegalStateException> {
+        assertFailsWith<SessionExpiredException> {
             RavelryApiClient(httpClient, emptyStorage).getCurrentUser()
         }
     }
 
     @Test
     fun `on 401 retries request after successful token refresh`() = runTest {
-        var callCount = 0
+        val callCount = RequestCounter()
         val engine = MockEngine {
-            callCount++
-            if (callCount == 1) respond("", HttpStatusCode.Unauthorized, headersOf())
+            if (callCount.increment() == 1) respond("", HttpStatusCode.Unauthorized, headersOf())
             else respond(CURRENT_USER_JSON, HttpStatusCode.OK,
                 headersOf("Content-Type", ContentType.Application.Json.toString()))
         }
@@ -635,9 +680,9 @@ class RavelryApiClientTest {
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage(),
             refreshToken = { refreshCalled = true })
         val user = client.getCurrentUser()
-        assertEquals("yarnie", user.username)
+        assertEquals(Username("yarnie"), user.username)
         assertTrue(refreshCalled)
-        assertEquals(2, callCount)
+        assertEquals(2, callCount.count)
     }
 
     @Test
@@ -651,24 +696,82 @@ class RavelryApiClientTest {
         }
     }
 
-    @Test
-    fun `on 401 when refresh throws SessionExpiredException is propagated`() = runTest {
+    private fun unauthorizedClient(refresh: suspend () -> Unit): RavelryApiClient {
         val engine = MockEngine { respond("", HttpStatusCode.Unauthorized, headersOf()) }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val client = RavelryApiClient(httpClient, FakeFeedTokenStorage(),
-            refreshToken = { throw Exception("network error") })
-        assertFailsWith<SessionExpiredException> {
-            client.getCurrentUser()
+        return RavelryApiClient(httpClient, FakeFeedTokenStorage(), refreshToken = refresh)
+    }
+
+    @Test
+    fun `on 401 when refresh throws SessionExpiredException is propagated`() = runTest {
+        val client = unauthorizedClient { throw SessionExpiredException("gone") }
+        assertFailsWith<SessionExpiredException> { client.getCurrentUser() }
+    }
+
+    @Test
+    fun `on 401 when the token endpoint rejects the refresh the session is expired`() = runTest {
+        val client = unauthorizedClient {
+            throw com.myhobbyislearning.fibersocial.auth.OAuthRejectedException(400, "invalid_grant")
         }
+        assertFailsWith<SessionExpiredException> { client.getCurrentUser() }
+    }
+
+    @Test
+    fun `on 401 when the refresh fails on the network the session is not expired`() = runTest {
+        val client = unauthorizedClient { throw RuntimeException("network error") }
+        val e = assertFailsWith<RuntimeException> { client.getCurrentUser() }
+        assertEquals("network error", e.message)
+    }
+
+    @Test
+    fun `on 401 when the refresh is cancelled the cancellation is rethrown`() = runTest {
+        val client = unauthorizedClient { throw kotlinx.coroutines.CancellationException("cancelled") }
+        assertFailsWith<kotlinx.coroutines.CancellationException> { client.getCurrentUser() }
+    }
+
+    @Test
+    fun `a cancelled proactive refresh is rethrown rather than swallowed`() = runTest {
+        val storage = FakeFeedTokenStorage(AuthToken("a", "r", 0L, "sess=test"))
+        val engine = MockEngine { respond("{}", HttpStatusCode.OK, headersOf()) }
+        val httpClient = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val client = RavelryApiClient(httpClient, storage,
+            refreshToken = { throw kotlinx.coroutines.CancellationException("cancelled") })
+        assertFailsWith<kotlinx.coroutines.CancellationException> { client.getCurrentUser() }
+    }
+
+    @Test
+    fun `the csrf token is not reused after the session cookie changes`() = runTest {
+        val storage = FakeFeedTokenStorage()
+        val tokenGets = RequestCounter()
+        val engine = MockEngine { request ->
+            if (request.method.value == "POST") {
+                respond("ok", HttpStatusCode.OK, headersOf("Content-Type", "text/html"))
+            } else {
+                tokenGets.increment()
+                respond(TOKEN_PAGE_HTML, HttpStatusCode.OK, headersOf("Content-Type", "text/html"))
+            }
+        }
+        val httpClient = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val client = RavelryApiClient(httpClient, storage)
+        client.deletePost(1L)
+        client.deletePost(2L)
+        assertEquals(1, tokenGets.count)
+        storage.save(AuthToken("t2", "r2", Long.MAX_VALUE, "sess=other"))
+        client.deletePost(3L)
+        assertEquals(2, tokenGets.count)
     }
 
     @Test
     fun `on 403 throws ForbiddenException without refreshing or retrying`() = runTest {
-        var callCount = 0
+        val callCount = RequestCounter()
         val engine = MockEngine {
-            callCount++
+            callCount.increment()
             respond("", HttpStatusCode.Forbidden, headersOf())
         }
         val httpClient = HttpClient(engine) {
@@ -679,7 +782,7 @@ class RavelryApiClientTest {
             refreshToken = { refreshCalled = true })
         assertFailsWith<ForbiddenException> { client.getCurrentUser() }
         assertFalse(refreshCalled)
-        assertEquals(1, callCount)
+        assertEquals(1, callCount.count)
     }
 
     @Test
@@ -689,10 +792,9 @@ class RavelryApiClientTest {
         // the OAuth spec would suggest. It must be treated as a session-expiry signal and
         // retried after a refresh, same as a real 401 — not misclassified as a permission
         // problem a refresh can't fix.
-        var callCount = 0
+        val callCount = RequestCounter()
         val engine = MockEngine {
-            callCount++
-            if (callCount == 1) {
+            if (callCount.increment() == 1) {
                 respond("403 Forbidden. OAuth 2 token is not valid.", HttpStatusCode.Forbidden,
                     headersOf("Content-Type", ContentType.Text.Html.toString()))
             } else {
@@ -707,9 +809,9 @@ class RavelryApiClientTest {
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage(),
             refreshToken = { refreshCalled = true })
         val user = client.getCurrentUser()
-        assertEquals("yarnie", user.username)
+        assertEquals(Username("yarnie"), user.username)
         assertTrue(refreshCalled)
-        assertEquals(2, callCount)
+        assertEquals(2, callCount.count)
     }
 
     @Test
@@ -722,9 +824,9 @@ class RavelryApiClientTest {
             // says "is not valid"), so the match must not be a bare "oauth 2 token"
             // substring check or this would be misclassified as session expiry and routed
             // into the full forced-logout flow instead of the friendly in-context message.
-            var callCount = 0
+            val callCount = RequestCounter()
             val engine = MockEngine {
-                callCount++
+                callCount.increment()
                 respond(
                     """{"errors":["This OAuth 2 token doesn't have the required scope"]}""",
                     HttpStatusCode.Forbidden,
@@ -739,15 +841,14 @@ class RavelryApiClientTest {
                 refreshToken = { refreshCalled = true })
             assertFailsWith<ForbiddenException> { client.getCurrentUser() }
             assertFalse(refreshCalled)
-            assertEquals(1, callCount)
+            assertEquals(1, callCount.count)
         }
 
     @Test
     fun `on 403 with the invalid OAuth token body in a different case still retries after refresh`() = runTest {
-        var callCount = 0
+        val callCount = RequestCounter()
         val engine = MockEngine {
-            callCount++
-            if (callCount == 1) {
+            if (callCount.increment() == 1) {
                 respond("403 FORBIDDEN. OAUTH 2 TOKEN IS NOT VALID.", HttpStatusCode.Forbidden,
                     headersOf("Content-Type", ContentType.Text.Html.toString()))
             } else {
@@ -762,9 +863,9 @@ class RavelryApiClientTest {
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage(),
             refreshToken = { refreshCalled = true })
         val user = client.getCurrentUser()
-        assertEquals("yarnie", user.username)
+        assertEquals(Username("yarnie"), user.username)
         assertTrue(refreshCalled)
-        assertEquals(2, callCount)
+        assertEquals(2, callCount.count)
     }
 
     @Test
@@ -812,10 +913,9 @@ class RavelryApiClientTest {
 
     @Test
     fun `on 401 when retry returns 403 throws ForbiddenException`() = runTest {
-        var callCount = 0
+        val callCount = RequestCounter()
         val engine = MockEngine {
-            callCount++
-            if (callCount == 1) respond("", HttpStatusCode.Unauthorized, headersOf())
+            if (callCount.increment() == 1) respond("", HttpStatusCode.Unauthorized, headersOf())
             else respond("", HttpStatusCode.Forbidden, headersOf())
         }
         val httpClient = HttpClient(engine) {
@@ -867,9 +967,9 @@ class RavelryApiClientTest {
         // Issue #258: with no lock, N concurrent requests that all 401 at once would each
         // race their own doRefresh() call. Every request 401s until the token has actually
         // been swapped to "refreshed-token" — an unserialized refresh would let each of the
-        // 5 concurrent calls below run doRefresh() itself, since none of them would see the
+        // 2 concurrent calls below run doRefresh() itself, since none of them would see the
         // others' in-flight refresh.
-        var refreshCount = 0
+        val refreshCount = RequestCounter()
         val storage = FakeFeedTokenStorage()
         val first401Returned = CompletableDeferred<Unit>()
         val allowSecond401ToReturn = CompletableDeferred<Unit>()
@@ -892,7 +992,7 @@ class RavelryApiClientTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val client = RavelryApiClient(httpClient, storage, refreshToken = {
-            refreshCount++
+            refreshCount.increment()
             storage.save(AuthToken("refreshed-token", "test-refresh", Long.MAX_VALUE, "sess=test"))
             allowSecond401ToReturn.complete(Unit)
         })
@@ -901,18 +1001,18 @@ class RavelryApiClientTest {
             List(2) { async { client.getCurrentUser() } }.awaitAll()
         }
 
-        assertEquals(1, refreshCount)
+        assertEquals(1, refreshCount.count)
     }
 
     @Test
     fun `concurrent 401s across two separate client instances still serialize behind one refresh`() = runTest {
         // Issue #258 follow-up: the foreground UI and a background sync (EventSyncWorker
-        // on Android, EventSync on iOS) each construct their OWN RavelryApiClient against
+        // on Android, NotificationSync on iOS) each construct their OWN RavelryApiClient against
         // the SAME underlying token storage — e.g. toggling event attendance in the
         // foreground UI deliberately spins up a concurrent background sync. A mutex scoped
         // to a single instance wouldn't stop two SEPARATE instances from racing their own
         // doRefresh() calls against each other; it has to be shared across every instance.
-        var refreshCount = 0
+        val refreshCount = RequestCounter()
         val storage = FakeFeedTokenStorage()
         val first401Returned = CompletableDeferred<Unit>()
         val allowSecond401ToReturn = CompletableDeferred<Unit>()
@@ -935,7 +1035,7 @@ class RavelryApiClientTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val refreshToken: suspend () -> Unit = {
-            refreshCount++
+            refreshCount.increment()
             storage.save(AuthToken("refreshed-token", "test-refresh", Long.MAX_VALUE, "sess=test"))
             allowSecond401ToReturn.complete(Unit)
         }
@@ -949,7 +1049,7 @@ class RavelryApiClientTest {
             ).awaitAll()
         }
 
-        assertEquals(1, refreshCount)
+        assertEquals(1, refreshCount.count)
     }
 
     @Test
@@ -967,12 +1067,12 @@ class RavelryApiClientTest {
         }
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
 
-        val events = client.getGroupEvents("kirkland-fiber-arts-circle-2")
+        val events = client.getGroupEvents("example-fiber-circle-2")
 
-        assertEquals("https://www.ravelry.com/groups/kirkland-fiber-arts-circle-2", requestedUrl)
+        assertEquals("https://www.ravelry.com/groups/example-fiber-circle-2", requestedUrl)
         assertEquals("sess=test", sentCookie)
         assertEquals(2, events.size)
-        assertEquals("sunday-circle-at-postdoc-brewing-10", events[0].permalink)
+        assertEquals("sunday-circle-at-example-brewing-10", events[0].permalink)
         assertEquals(1, events[0].attendeeCount)
     }
 
@@ -1045,11 +1145,11 @@ class RavelryApiClientTest {
         }
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
 
-        val detail = client.getEvent("wednesday-hh-at-chainline-39")
+        val detail = client.getEvent("wednesday-hh-at-example-taproom-39")
 
-        assertEquals("https://www.ravelry.com/events/wednesday-hh-at-chainline-39", requestedUrl)
+        assertEquals("https://www.ravelry.com/events/wednesday-hh-at-example-taproom-39", requestedUrl)
         assertEquals("sess=test", sentCookie)
-        assertEquals("Wednesday HH at Chainline", detail?.title)
+        assertEquals("Wednesday HH at Example Taproom", detail?.title)
         assertEquals("Knitting/crochet group", detail?.eventType)
     }
 
@@ -1142,7 +1242,7 @@ class RavelryApiClientTest {
 
         assertEquals("https://www.ravelry.com/events/cozy-meetup/people", requestedUrl)
         assertEquals("sess=test", sentCookie)
-        assertEquals(listOf("knitwit"), attendees.map { it.username })
+        assertEquals(listOf(Username("knitwit")), attendees.map { it.username })
     }
 
     @Test
@@ -1234,7 +1334,7 @@ class RavelryApiClientTest {
         var requestedUrl = ""
         val engine = MockEngine { request ->
             requestedUrl = request.url.toString()
-            respond("nope", HttpStatusCode.Forbidden,
+            respond("nope", HttpStatusCode.UnprocessableEntity,
                 headersOf("Content-Type", "text/html"))
         }
         val httpClient = HttpClient(engine) {
@@ -1246,6 +1346,20 @@ class RavelryApiClientTest {
 
         assertEquals(false, ok)
         assertEquals("https://www.ravelry.com/events/cozy-meetup/unattend", requestedUrl)
+    }
+
+    @Test
+    fun `setEventAttendance throws Forbidden on a 403 and SessionExpired on a 401`() = runTest {
+        // Intended change (web transport unification): both used to read as a plain false.
+        for ((status, expected) in listOf(
+            HttpStatusCode.Forbidden to ForbiddenException::class,
+            HttpStatusCode.Unauthorized to SessionExpiredException::class,
+        )) {
+            val httpClient = HttpClient(MockEngine { respond("nope", status) })
+            val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
+            val e = assertFails { client.setEventAttendance("cozy-meetup", attending = true, csrfToken = "t") }
+            assertEquals(expected, e::class)
+        }
     }
 
     @Test
@@ -1277,10 +1391,75 @@ class RavelryApiClientTest {
     }
 
     @Test
+    fun `every web endpoint reads a 401 as session expiry`() = runTest {
+        // One POST per endpoint, answered by request (GET = token page, POST = 401), so each
+        // fails if its endpoint stopped going through postWebForm's status rules.
+        val calls: Map<String, suspend RavelryApiClient.() -> Unit> = mapOf(
+            "getStatesForCountry" to { getStatesForCountry(229L, "FORM_TOKEN") },
+            "createEvent" to { createEvent(NEW_EVENT_FORM, inPersonEventInput()) },
+            "membershipAction" to { joinGroup("cozy-group") },
+            "deletePost" to { deletePost(555L) },
+            "flagPost" to { flagPost(flagForm(), "spam", escalate = false) },
+        )
+        for ((name, call) in calls) {
+            val engine = MockEngine { request ->
+                if (request.method.value == "POST") respond("", HttpStatusCode.Unauthorized)
+                else respond(TOKEN_PAGE_HTML, HttpStatusCode.OK, headersOf("Content-Type", "text/html"))
+            }
+            val e = assertFails("$name must fail") { htmlApiClient(engine).call() }
+            assertEquals(SessionExpiredException::class, e::class, name)
+        }
+    }
+
+    @Test
+    fun `setEventVenue reads a 401 as session expiry`() = runTest {
+        // The venue POST is the second request of createEvent; the first (path /events)
+        // succeeds and serves the venue form.
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath == "/events") {
+                respond(EVENT_CREATE_RESPONSE_HTML, HttpStatusCode.OK,
+                    headersOf("Content-Type", ContentType.Text.Html.toString()))
+            } else {
+                respond("", HttpStatusCode.Unauthorized)
+            }
+        }
+        val e = assertFailsWith<EventVenueSessionExpiredException> {
+            htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
+        }
+        assertEquals("another-test-event", e.permalink)
+    }
+
+    @Test
+    fun `getStatesForCountry throws ForbiddenException on a 403`() = runTest {
+        // Old contract: a 403 body fed parseStateOptions and read as an empty list.
+        val engine = MockEngine { respond("no", HttpStatusCode.Forbidden) }
+        assertFailsWith<ForbiddenException> {
+            htmlApiClient(engine).getStatesForCountry(229L, "FORM_TOKEN")
+        }
+    }
+
+    @Test
+    fun `a 401 on a token post drops the cached CSRF token`() = runTest {
+        var tokenGets = 0
+        val engine = MockEngine { request ->
+            if (request.method.value == "POST") {
+                respond("", HttpStatusCode.Unauthorized)
+            } else {
+                tokenGets++
+                respond(TOKEN_PAGE_HTML, HttpStatusCode.OK, headersOf("Content-Type", "text/html"))
+            }
+        }
+        val client = htmlApiClient(engine)
+        assertFailsWith<SessionExpiredException> { client.deletePost(555L) }
+        assertFailsWith<SessionExpiredException> { client.deletePost(555L) }
+        assertEquals(2, tokenGets)
+    }
+
+    @Test
     fun `getTopicDetail parses the read marker from last_read`() = runTest {
         // Issue #185: the detail's last_read drives the feed's unread count.
         val client = routingApiClient { topicDetailJson(100L, postsCount = 8, lastRead = 3) }
-        val topic = client.getTopicDetail(100L)
+        val topic = client.getTopicDetail(TopicId(100L))
         assertEquals(8, topic.postsCount)
         assertEquals(3, topic.lastRead)
     }
@@ -1288,7 +1467,7 @@ class RavelryApiClientTest {
     @Test
     fun `getTopicDetail defaults last_read to zero when the field is absent`() = runTest {
         val client = routingApiClient { """{"topic":{"id":100,"title":"T"}}""" }
-        assertEquals(0, client.getTopicDetail(100L).lastRead)
+        assertEquals(0, client.getTopicDetail(TopicId(100L)).lastRead)
     }
 
     @Test
@@ -1310,7 +1489,7 @@ class RavelryApiClientTest {
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        RavelryApiClient(httpClient, FakeFeedTokenStorage()).markTopicRead(100L, 7)
+        RavelryApiClient(httpClient, FakeFeedTokenStorage()).markTopicRead(TopicId(100L), 7)
         assertEquals("/topics/100/read.json", capturedPath)
         assertEquals("POST", capturedMethod)
         assertEquals("7", capturedBody)
@@ -1323,14 +1502,14 @@ class RavelryApiClientTest {
         val client = routingApiClient { path ->
             if (path.contains("/reply.json")) "<html>down for maintenance</html>" else postsJson(1L)
         }
-        val failure = runCatching { client.postReply(42L, "hello") }.exceptionOrNull()
+        val failure = runCatching { client.postReply(TopicId(42L), "hello") }.exceptionOrNull()
         assertTrue(failure!!.message!!.contains("the reply may have posted"))
     }
 
     @Test
     fun `postReply raises a cautious error when valid JSON is missing the forum_post field`() = runTest {
         val client = routingApiClient { path -> if (path.contains("/reply.json")) "{}" else postsJson(1L) }
-        val failure = runCatching { client.postReply(42L, "hello") }.exceptionOrNull()
+        val failure = runCatching { client.postReply(TopicId(42L), "hello") }.exceptionOrNull()
         assertTrue(failure!!.message!!.contains("the reply may have posted"))
     }
 
@@ -1353,12 +1532,12 @@ class RavelryApiClientTest {
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val post = RavelryApiClient(httpClient, FakeFeedTokenStorage()).postReply(42L, "My new reply")
+        val post = RavelryApiClient(httpClient, FakeFeedTokenStorage()).postReply(TopicId(42L), "My new reply")
         assertEquals("/topics/42/reply.json", capturedPath)
         assertEquals("POST", capturedMethod)
         assertEquals("My new reply", capturedBody)
         assertEquals(99L, post.id)
-        assertEquals("yarnie", post.user?.username)
+        assertEquals(Username("yarnie"), post.user?.username)
         assertEquals("<p>My new reply</p>", post.bodyHtml)
     }
 
@@ -1381,7 +1560,7 @@ class RavelryApiClientTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val topic = RavelryApiClient(httpClient, FakeFeedTokenStorage())
-            .createTopic(123L, "Show us your WIPs", "Post a photo of what's on your needles!")
+            .createTopic(ForumId(123L), "Show us your WIPs", "Post a photo of what's on your needles!")
         assertEquals("/topics/create.json", capturedPath)
         assertEquals("POST", capturedMethod)
         assertEquals("123", capturedForm!!["forum_id"])
@@ -1389,9 +1568,9 @@ class RavelryApiClientTest {
         assertEquals("Post a photo of what's on your needles!", capturedForm!!["body"])
         // No summary passed → the field is omitted entirely, not sent blank.
         assertEquals(null, capturedForm!!["summary"])
-        assertEquals(7001L, topic.id)
+        assertEquals(TopicId(7001L), topic.id)
         assertEquals("Show us your WIPs", topic.title)
-        assertEquals("yarnie", topic.createdByUser?.username)
+        assertEquals(Username("yarnie"), topic.createdByUser?.username)
     }
 
     @Test
@@ -1409,7 +1588,7 @@ class RavelryApiClientTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         RavelryApiClient(httpClient, FakeFeedTokenStorage())
-            .createTopic(123L, "Show us your WIPs", "Photos please!", "A weekly photo thread")
+            .createTopic(ForumId(123L), "Show us your WIPs", "Photos please!", "A weekly photo thread")
         assertEquals("A weekly photo thread", capturedForm!!["summary"])
     }
 
@@ -1428,7 +1607,7 @@ class RavelryApiClientTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         RavelryApiClient(httpClient, FakeFeedTokenStorage())
-            .createTopic(123L, "Show us your WIPs", "Photos please!", "   ")
+            .createTopic(ForumId(123L), "Show us your WIPs", "Photos please!", "   ")
         assertEquals(null, capturedForm!!["summary"])
     }
 
@@ -1439,21 +1618,21 @@ class RavelryApiClientTest {
         val client = routingApiClient { path ->
             if (path.contains("/topics/create.json")) "<html>down for maintenance</html>" else postsJson(1L)
         }
-        val failure = runCatching { client.createTopic(123L, "title", "body") }.exceptionOrNull()
+        val failure = runCatching { client.createTopic(ForumId(123L), "title", "body") }.exceptionOrNull()
         assertTrue(failure!!.message!!.contains("the topic may have been created"))
     }
 
     @Test
     fun `createTopic raises a cautious error when valid JSON is missing the topic field`() = runTest {
         val client = routingApiClient { path -> if (path.contains("/topics/create.json")) "{}" else postsJson(1L) }
-        val failure = runCatching { client.createTopic(123L, "title", "body") }.exceptionOrNull()
+        val failure = runCatching { client.createTopic(ForumId(123L), "title", "body") }.exceptionOrNull()
         assertTrue(failure!!.message!!.contains("the topic may have been created"))
     }
 
     @Test
     fun `deletePost fetches csrf token then posts _method=delete override`() = runTest {
         data class Captured(val method: String, val path: String, val form: io.ktor.http.Parameters?)
-        val requests = mutableListOf<Captured>()
+        val requests = requestRecorder<Captured>()
         val engine = MockEngine { request ->
             val form = (request.body as? io.ktor.client.request.forms.FormDataContent)?.formData
             requests += Captured(request.method.value, request.url.encodedPath, form)
@@ -1602,7 +1781,7 @@ class RavelryApiClientTest {
     @Test
     fun `joinGroup fetches the csrf token then PUT-overrides to the group join endpoint`() = runTest {
         data class Captured(val method: String, val path: String, val form: io.ktor.http.Parameters?)
-        val requests = mutableListOf<Captured>()
+        val requests = requestRecorder<Captured>()
         val engine = MockEngine { request ->
             val form = (request.body as? io.ktor.client.request.forms.FormDataContent)?.formData
             requests += Captured(request.method.value, request.url.encodedPath, form)
@@ -1627,7 +1806,7 @@ class RavelryApiClientTest {
         // Issue #231: same web form as joinGroup but posted to /leave (per the group page's
         // "Leave group" control), not /join.
         data class Captured(val method: String, val path: String, val form: io.ktor.http.Parameters?)
-        val requests = mutableListOf<Captured>()
+        val requests = requestRecorder<Captured>()
         val engine = MockEngine { request ->
             val form = (request.body as? io.ktor.client.request.forms.FormDataContent)?.formData
             requests += Captured(request.method.value, request.url.encodedPath, form)
@@ -1637,11 +1816,11 @@ class RavelryApiClientTest {
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        RavelryApiClient(httpClient, FakeFeedTokenStorage()).leaveGroup("eastside-spinners-group")
+        RavelryApiClient(httpClient, FakeFeedTokenStorage()).leaveGroup("example-spinners-group")
         assertEquals(2, requests.size)
         assertEquals("GET", requests[0].method)
         assertEquals("POST", requests[1].method)
-        assertEquals("/groups/eastside-spinners-group/leave", requests[1].path)
+        assertEquals("/groups/example-spinners-group/leave", requests[1].path)
         assertEquals("put", requests[1].form?.get("_method"))
         assertEquals("tok-abc123", requests[1].form?.get("authenticity_token"))
     }
@@ -1815,12 +1994,12 @@ class RavelryApiClientTest {
 
     @Test
     fun `deletePost reuses the cached csrf token across deletes`() = runTest {
-        var tokenPageFetches = 0
+        val tokenPageFetches = RequestCounter()
         val engine = MockEngine { request ->
             if (request.method.value == "POST") {
                 respond("ok", HttpStatusCode.OK, headersOf("Content-Type", "text/html"))
             } else {
-                tokenPageFetches++
+                tokenPageFetches.increment()
                 respond(TOKEN_PAGE_HTML, HttpStatusCode.OK,
                     headersOf("Content-Type", "text/html"))
             }
@@ -1832,7 +2011,7 @@ class RavelryApiClientTest {
         client.deletePost(1L)
         client.deletePost(2L)
         // The token is session-stable; the homepage must not be re-downloaded per delete.
-        assertEquals(1, tokenPageFetches)
+        assertEquals(1, tokenPageFetches.count)
     }
 
     @Test
@@ -1915,6 +2094,26 @@ class RavelryApiClientTest {
         assertEquals(listOf("off_topic", "spam"), form.reasons.map { it.id })
         assertEquals("flag[comment]", form.commentFieldName)
         assertTrue(form.supportsEscalate)
+    }
+
+    @Test
+    fun `getFlagPostForm resolves a document-relative action against the prepare_flag page`() = runTest {
+        // Issue #471: a bare "flag" action used to resolve to /flag from the site root.
+        val html = flagFormHtml.replace("action=\"/flaggings\"", "action=\"flag\"")
+        val client = routingApiClient { html }
+
+        assertEquals(
+            "https://www.ravelry.com/forum_posts/555/flag",
+            client.getFlagPostForm(555L).submitUrl,
+        )
+    }
+
+    @Test
+    fun `getFlagPostForm rejects a form whose action points at a foreign host`() = runTest {
+        val html = flagFormHtml.replace("action=\"/flaggings\"", "action=\"https://evil.example/flaggings\"")
+        val client = routingApiClient { html }
+
+        assertFailsWith<UnexpectedResponseException> { client.getFlagPostForm(555L) }
     }
 
     @Test
@@ -2254,7 +2453,7 @@ class RavelryApiClientTest {
         val client = routingApiClient {
             """{"forum_post":{"id":5,"body_html":"<p>hi</p>","body":"hi","editable":null,"user":{"username":"me"}}}"""
         }
-        val post = client.postReply(42L, "hi")
+        val post = client.postReply(TopicId(42L), "hi")
         assertEquals(5L, post.id)
         assertEquals(null, post.editable)
     }
@@ -2266,16 +2465,17 @@ class RavelryApiClientTest {
     private fun uploadApiClient(
         uploadsJson: String = """{"uploads":{"file0":{"image_id":16}}}""",
         tokenStatus: HttpStatusCode = HttpStatusCode.OK,
+        tokenBody: String = """{"upload_token":"tok-abc"}""",
         uploadStatus: HttpStatusCode = HttpStatusCode.OK,
         attachmentStatus: HttpStatusCode = HttpStatusCode.OK,
         attachmentBody: String = """{"image_path":"/attached/yarnie/16.jpg"}""",
-        capture: MutableMap<String, HttpRequestData> = mutableMapOf(),
+        capture: RequestMap<String, HttpRequestData> = requestMap(),
     ): RavelryApiClient {
         val engine = MockEngine { request ->
             capture[request.url.encodedPath] = request
             when (request.url.encodedPath) {
                 "/upload/request_token.json" -> respond(
-                    """{"upload_token":"tok-abc"}""", tokenStatus,
+                    tokenBody, tokenStatus,
                     headersOf("Content-Type", ContentType.Application.Json.toString()),
                 )
                 "/upload/image.json" -> respond(
@@ -2297,7 +2497,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `uploadForumImage chains token then multipart upload then attachment`() = runTest {
-        val capture = mutableMapOf<String, HttpRequestData>()
+        val capture = requestMap<String, HttpRequestData>()
         val client = uploadApiClient(capture = capture)
         val imagePath = client.uploadForumImage("photo.jpg", "image/jpeg", byteArrayOf(1, 2, 3))
         assertEquals("/attached/yarnie/16.jpg", imagePath)
@@ -2313,7 +2513,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `uploadForumImage authenticates token and attachment requests but not the upload itself`() = runTest {
-        val capture = mutableMapOf<String, HttpRequestData>()
+        val capture = requestMap<String, HttpRequestData>()
         uploadApiClient(capture = capture).uploadForumImage("p.png", "image/png", byteArrayOf(1))
         assertEquals(
             "Bearer test-token",
@@ -2351,7 +2551,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `uploadForumImage strips quotes from the multipart filename`() = runTest {
-        val capture = mutableMapOf<String, HttpRequestData>()
+        val capture = requestMap<String, HttpRequestData>()
         uploadApiClient(capture = capture).uploadForumImage("""my "best" photo.jpg""", "image/jpeg", byteArrayOf(1))
         val multipart = capture.getValue("/upload/image.json").body.toByteArray().decodeToString()
         assertTrue("filename=\"my best photo.jpg\"" in multipart, "quotes not stripped: $multipart")
@@ -2362,7 +2562,7 @@ class RavelryApiClientTest {
         // A hostile provider's DISPLAY_NAME with CR/LF would make Ktor's header
         // validation throw before any request is made; backslashes would escape the
         // quoted header parameter.
-        val capture = mutableMapOf<String, HttpRequestData>()
+        val capture = requestMap<String, HttpRequestData>()
         uploadApiClient(capture = capture).uploadForumImage("bad\r\nname\\photo.jpg", "image/jpeg", byteArrayOf(1))
         val multipart = capture.getValue("/upload/image.json").body.toByteArray().decodeToString()
         assertTrue("filename=\"badnamephoto.jpg\"" in multipart, "control chars not stripped: $multipart")
@@ -2380,17 +2580,38 @@ class RavelryApiClientTest {
     }
 
     @Test
-    fun `uploadForumImage turns a garbage create_attachment body into a readable error`() = runTest {
-        // authenticatedRequest passes non-401/403 error bodies through; the decode
-        // failure must not leak raw SerializationException text into the UI.
+    fun `uploadForumImage throws HttpException when create_attachment answers 500`() = runTest {
+        // A non-2xx status is a typed HttpException before any decode, so no raw
+        // SerializationException text reaches the UI.
         val client = uploadApiClient(
             attachmentStatus = HttpStatusCode.InternalServerError,
             attachmentBody = "<html>Server Error</html>",
         )
-        val e = assertFailsWith<IllegalStateException> {
+        val e = assertFailsWith<com.myhobbyislearning.fibersocial.auth.HttpException> {
             client.uploadForumImage("p.jpg", "image/jpeg", byteArrayOf(1))
         }
         assertTrue("Ravelry" in e.message.orEmpty(), "unexpected message: ${e.message}")
+    }
+
+    @Test
+    fun `uploadForumImage turns a garbage 2xx create_attachment body into a readable error`() = runTest {
+        // Fails if the getOrElse around the decode is removed: the raw SerializationException
+        // text would reach the composer instead.
+        val client = uploadApiClient(attachmentBody = "<html>Not JSON</html>")
+        val e = assertFailsWith<IllegalStateException> {
+            client.uploadForumImage("p.jpg", "image/jpeg", byteArrayOf(1))
+        }
+        assertEquals("Unexpected Ravelry response creating the attachment.", e.message)
+    }
+
+    @Test
+    fun `uploadForumImage turns a garbage 2xx upload_token body into a readable error`() = runTest {
+        // Fails if the upload_token decode guard is removed.
+        val client = uploadApiClient(tokenBody = "<html>Not JSON</html>")
+        val e = assertFailsWith<IllegalStateException> {
+            client.uploadForumImage("p.jpg", "image/jpeg", byteArrayOf(1))
+        }
+        assertEquals("Unexpected Ravelry response requesting an upload token.", e.message)
     }
 
     @Test
@@ -2427,7 +2648,7 @@ class RavelryApiClientTest {
                  "first_photo":{"id":901,"square_url":"https://img.example/sq.jpg"},"photos_count":2}
             ]}"""
         }
-        val projects = client.getProjects("yarnie")
+        val projects = client.getProjects(Username("yarnie"))
         assertEquals("/projects/yarnie/list.json", captured?.encodedPath)
         // "created_" (trailing underscore) is Ravelry's descending sort — newest first.
         // Plain "created" would return oldest first, burying recent projects.
@@ -2441,7 +2662,7 @@ class RavelryApiClientTest {
     @Test
     fun `getProjects defaults to empty when the response omits the projects field`() = runTest {
         val client = routingApiClient { "{}" }
-        assertEquals(emptyList(), client.getProjects("yarnie"))
+        assertEquals(emptyList(), client.getProjects(Username("yarnie")))
     }
 
     @Test
@@ -2453,7 +2674,7 @@ class RavelryApiClientTest {
                 {"id":902,"medium_url":"https://img.example/m2.jpg"}
             ]}}"""
         }
-        val photos = client.getProjectPhotos("yarnie", 7L)
+        val photos = client.getProjectPhotos(Username("yarnie"), 7L)
         assertEquals("/projects/yarnie/7.json", captured?.encodedPath)
         assertEquals(listOf(901L, 902L), photos.map { it.id })
     }
@@ -2468,7 +2689,7 @@ class RavelryApiClientTest {
                 "notes":"So *cozy*","notes_html":"<p>So <em>cozy</em></p>","tag_names":["socks","gift"],
                 "photos":[{"id":901,"medium_url":"https://img.example/m1.jpg"}]}}"""
         }
-        val project = client.getProjectDetail("yarnie", "autumn-socks")
+        val project = client.getProjectDetail(Username("yarnie"), "autumn-socks")
         assertEquals("/projects/yarnie/autumn-socks.json", captured?.encodedPath)
         assertEquals("Autumn Socks", project.name)
         assertEquals("Vanilla Socks", project.patternName)
@@ -2484,7 +2705,7 @@ class RavelryApiClientTest {
     @Test
     fun `getProjectDetail fails loudly when the response is missing the project`() = runTest {
         val client = routingApiClient { "{}" }
-        assertFailsWith<Exception> { client.getProjectDetail("yarnie", "autumn-socks") }
+        assertFailsWith<Exception> { client.getProjectDetail(Username("yarnie"), "autumn-socks") }
     }
 
     @Test
@@ -2497,7 +2718,7 @@ class RavelryApiClientTest {
                 "tag_names":["socks","gift"],
                 "photos":[{"id":901,"medium_url":"https://img.example/m1.jpg"}]}}"""
         }
-        val p = client.getProjectDetail("yarnie", "autumn-socks")
+        val p = client.getProjectDetail(Username("yarnie"), "autumn-socks")
         assertEquals(42L, p.patternId)
         assertEquals("In progress", p.statusName)
         assertEquals(60, p.progress)
@@ -2520,19 +2741,19 @@ class RavelryApiClientTest {
                 {"id":2,"comment_html":"<p>thanks</p>"}
             ]}"""
         }
-        val comments = client.getProjectComments("yarnie", 7L)
+        val comments = client.getProjectComments(Username("yarnie"), 7L)
         assertEquals("/projects/yarnie/7/comments.json", captured?.encodedPath)
         // Ask for the max page (Ravelry defaults to 25) so short threads aren't truncated.
         assertEquals("100", captured?.parameters?.get("page_size"))
         assertEquals(listOf(1L, 2L), comments.map { it.id })
-        assertEquals("fan", comments[0].user?.username)
+        assertEquals(Username("fan"), comments[0].user?.username)
         assertEquals("https://img/f.jpg", comments[0].user?.avatarUrl)
         assertEquals(null, comments[1].user)
     }
 
     @Test
     fun `getProjectComments defaults to empty when the field is absent`() = runTest {
-        assertEquals(emptyList(), routingApiClient { "{}" }.getProjectComments("yarnie", 7L))
+        assertEquals(emptyList(), routingApiClient { "{}" }.getProjectComments(Username("yarnie"), 7L))
     }
 
     @Test
@@ -2616,19 +2837,19 @@ class RavelryApiClientTest {
     @Test
     fun `getProjectPhotos defaults to empty when the project has no photos field`() = runTest {
         val client = routingApiClient { """{"project":{"id":7,"name":"Autumn Socks"}}""" }
-        assertEquals(emptyList(), client.getProjectPhotos("yarnie", 7L))
+        assertEquals(emptyList(), client.getProjectPhotos(Username("yarnie"), 7L))
     }
 
     @Test
     fun `getProjects fails loudly when a project is missing its id`() = runTest {
         val client = routingApiClient { """{"projects":[{}]}""" }
-        assertFailsWith<Exception> { client.getProjects("yarnie") }
+        assertFailsWith<Exception> { client.getProjects(Username("yarnie")) }
     }
 
     @Test
     fun `getProjectPhotos fails loudly when the response is missing the project`() = runTest {
         val client = routingApiClient { "{}" }
-        assertFailsWith<Exception> { client.getProjectPhotos("yarnie", 7L) }
+        assertFailsWith<Exception> { client.getProjectPhotos(Username("yarnie"), 7L) }
     }
 
     @Test
@@ -2653,8 +2874,8 @@ class RavelryApiClientTest {
 
     @Test
     fun `createEvent completes the venue step by replaying the response's embedded form`() = runTest {
-        val paths = mutableListOf<String>()
-        val bodies = mutableListOf<String>()
+        val paths = requestRecorder<String>()
+        val bodies = requestRecorder<String>()
         val engine = MockEngine { request ->
             paths.add(request.url.encodedPath)
             bodies.add(request.body.toByteArray().decodeToString())
@@ -2683,16 +2904,49 @@ class RavelryApiClientTest {
         // The venue POST must carry the creation response's own hidden token, not the
         // original new-event form's — proving the embedded form is replayed verbatim.
         assertEquals("RESPONSE_TOKEN_xyz", venueParams["authenticity_token"])
-        assertEquals("Chainline Brewing", venueParams["event[venue_name]"])
+        assertEquals("Example Taproom", venueParams["event[venue_name]"])
         assertEquals("229", venueParams["event[country_id]"])
         assertEquals("3651", venueParams["event[state_id]"])
         assertEquals("Redmond", venueParams["event[city]"])
-        assertEquals("503 6th St S", venueParams["event[address]"])
+        assertEquals("100 Example St Ste 2", venueParams["event[address]"])
+    }
+
+    @Test
+    fun `createEvent never posts the venue step to a foreign host`() = runTest {
+        val hosts = requestRecorder<String>()
+        val engine = MockEngine { request ->
+            hosts.add(request.url.host)
+            when (request.url.encodedPath) {
+                "/events" -> respond(
+                    EVENT_CREATE_RESPONSE_HTML.replace(
+                        "action=\"/events/another-test-event\"",
+                        "action=\"https://evil.example/events/another-test-event\"",
+                    ),
+                    HttpStatusCode.OK,
+                    headersOf("Content-Type", ContentType.Text.Html.toString()),
+                )
+                else -> error("unexpected request to ${request.url}")
+            }
+        }
+
+        val e = assertFailsWith<EventVenueException> {
+            htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
+        }
+        assertEquals("another-test-event", e.permalink)
+        assertEquals(1, hosts.size)
+        assertEquals("www.ravelry.com", hosts[0])
+    }
+
+    @Test
+    fun `redactedPath hides the username in a people path`() {
+        assertEquals("/people/<user>/groups/memberships", redactedPath("/people/yarnie/groups/memberships"))
+        assertEquals("/projects/<user>/12345.json", redactedPath("/projects/yarnie/12345.json"))
+        assertEquals("/groups/search.json", redactedPath("/groups/search.json"))
     }
 
     @Test
     fun `createEvent skips the venue step for online events`() = runTest {
-        val paths = mutableListOf<String>()
+        val paths = requestRecorder<String>()
         val engine = MockEngine { request ->
             paths.add(request.url.encodedPath)
             respond(
@@ -2705,7 +2959,7 @@ class RavelryApiClientTest {
         val permalink = htmlApiClient(engine).createEvent(
             NEW_EVENT_FORM,
             NewEventInput(
-                groupId = 50697L,
+                groupId = GroupId(50697L),
                 name = "Online Test",
                 online = true,
                 categoryId = 16L,
@@ -2722,7 +2976,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `createEvent falls back to the documented venue-form shape when the response lacks one`() = runTest {
-        val bodies = mutableListOf<String>()
+        val bodies = requestRecorder<String>()
         val engine = MockEngine { request ->
             bodies.add(request.body.toByteArray().decodeToString())
             when (request.url.encodedPath) {
@@ -2793,22 +3047,80 @@ class RavelryApiClientTest {
         }
     }
 
-    @Test
-    fun `createEvent venue step throws ForbiddenException on 403 rather than bouncing to login`() = runTest {
-        val engine = MockEngine { request ->
+    /** Client whose creation POST succeeds and whose venue POST runs [venue]. Routes by path. */
+    private fun venueStepEngine(venue: suspend MockRequestHandleScope.() -> HttpResponseData) =
+        MockEngine { request ->
             when (request.url.encodedPath) {
                 "/events" -> respond(
                     EVENT_CREATE_RESPONSE_HTML,
                     HttpStatusCode.OK,
                     headersOf("Content-Type", ContentType.Text.Html.toString()),
                 )
-                else -> respond("", HttpStatusCode.Forbidden)
+                else -> venue()
             }
         }
-        val e = assertFailsWith<ForbiddenException> {
+
+    @Test
+    fun `createEvent maps a venue step 403 to EventVenueException and never to session expiry`() = runTest {
+        val engine = venueStepEngine { respond("", HttpStatusCode.Forbidden) }
+        val e = assertFailsWith<EventVenueException> {
             htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
         }
-        assertFalse(e.message!!.contains("403"))
+        assertEquals("another-test-event", e.permalink)
+        assertIs<ForbiddenException>(e.cause)
+    }
+
+    @Test
+    fun `createEvent maps a venue step network error to EventVenueException`() = runTest {
+        val engine = venueStepEngine { throw IOException("connection reset") }
+        val e = assertFailsWith<EventVenueException> {
+            htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
+        }
+        assertEquals("another-test-event", e.permalink)
+        assertIs<IOException>(e.cause)
+        assertTrue(e.message!!.contains("could not confirm that its venue was saved"))
+    }
+
+    @Test
+    fun `createEvent keeps the existing rejected message for a venue step 500`() = runTest {
+        val engine = venueStepEngine { respond("", HttpStatusCode.InternalServerError) }
+        val e = assertFailsWith<EventVenueException> {
+            htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
+        }
+        assertEquals("another-test-event", e.permalink)
+        assertTrue(e.message!!.contains("didn't accept its venue details (HTTP 500)"))
+        assertNull(e.cause)
+    }
+
+    @Test
+    fun `createEvent maps a venue step request timeout to a could not confirm message`() = runTest {
+        val engine = venueStepEngine { throw HttpRequestTimeoutException("https://www.ravelry.com/events/x", 1000L) }
+        val e = assertFailsWith<EventVenueException> {
+            htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
+        }
+        assertEquals("another-test-event", e.permalink)
+        assertIs<HttpRequestTimeoutException>(e.cause)
+        assertEquals(
+            "The event was created, but the app could not confirm that its venue was saved. " +
+                "Check the event on ravelry.com and add a venue if it has none.",
+            e.message,
+        )
+    }
+
+    @Test
+    fun `createEvent lets cancellation at the venue step propagate`() = runTest {
+        val engine = venueStepEngine { throw CancellationException("cancelled") }
+        assertFailsWith<CancellationException> {
+            htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
+        }
+    }
+
+    @Test
+    fun `createEvent lets a kotlinx timeout at the venue step propagate`() = runTest {
+        val engine = venueStepEngine { withTimeout(1) { awaitCancellation() } }
+        assertFailsWith<TimeoutCancellationException> {
+            htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
+        }
     }
 
     @Test
@@ -2857,7 +3169,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `createEvent posts optional fields when set and omits them when blank`() = runTest {
-        val bodies = mutableListOf<String>()
+        val bodies = requestRecorder<String>()
         val engine = MockEngine { request ->
             bodies.add(request.body.toByteArray().decodeToString())
             when (request.url.encodedPath) {
@@ -2935,9 +3247,10 @@ class RavelryApiClientTest {
                 )
             }
         }
-        assertFailsWith<SessionExpiredException> {
+        val e = assertFailsWith<EventVenueSessionExpiredException> {
             htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
         }
+        assertEquals("another-test-event", e.permalink)
     }
 
     @Test
@@ -2965,7 +3278,7 @@ class RavelryApiClientTest {
     @Test
     fun `getNewEventForm fails loudly when the page lacks the form`() = runTest {
         val client = routingApiClient { "<html><body>not the form</body></html>" }
-        assertFailsWith<IllegalStateException> { client.getNewEventForm(1L) }
+        assertFailsWith<IllegalStateException> { client.getNewEventForm(GroupId(1L)) }
     }
 
     @Test
@@ -2979,7 +3292,7 @@ class RavelryApiClientTest {
             </form>
             """
         }
-        val form = client.getNewEventForm(1L)
+        val form = client.getNewEventForm(GroupId(1L))
         assertEquals("TOK", form.authenticityToken)
         assertEquals("42", form.creationId)
         assertEquals(listOf(229L), form.countries.map { it.id })
@@ -2987,7 +3300,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `createEvent surfaces creation validation errors without attempting the venue step`() = runTest {
-        val paths = mutableListOf<String>()
+        val paths = requestRecorder<String>()
         val engine = MockEngine { request ->
             paths.add(request.url.encodedPath)
             respond(
@@ -3017,9 +3330,9 @@ class RavelryApiClientTest {
         assertEquals(listOf(1001L, 1002L), page.messages.map { it.id })
         val first = page.messages.first()
         assertEquals("Hello there", first.subject)
-        assertEquals("yarnie", first.sender?.username)
-        assertEquals("me", first.recipient?.username)
-        assertEquals("2026/07/18 09:00:00 -0700", first.sentAt)
+        assertEquals(Username("yarnie"), first.sender?.username)
+        assertEquals(Username("me"), first.recipient?.username)
+        assertEquals(Instant.parse("2026-07-18T16:00:00Z"), first.sentAt)
         assertFalse(first.readMessage)
         assertNull(first.contentHtml)
         // parent_message_id is the ONLY thread link Ravelry provides (#368 groups on it).
@@ -3069,16 +3382,10 @@ class RavelryApiClientTest {
 
     @Test
     fun `getMessages asks for full bodies via output_format and never sends Rails-reserved format`() = runTest {
-        // UNRESOLVED (#366): the docs' parameter table says output_format, their own
-        // example says format. With no live token to settle it we send only the name the
-        // parameter table documents.
-        //
-        // `format` is deliberately NOT sent as a hedge: this API is Rails and every path
-        // ends in .json, where params[:format] is the reserved response-format selector.
-        // The path extension probably wins, but the plausible bad outcome is a 406 on the
-        // whole request — strictly worse than the silent degrade to a body-less list that
-        // the hedge would protect against. This test pins that one-sided choice so a
-        // future "let's send both to be safe" edit has to argue with it first.
+        // #366: the docs' table says output_format, their example says format. A live
+        // check (#474, 2026-08-06) found output_format delivers bodies and format is
+        // silently ignored. `format` is also Rails' reserved response-format selector, so
+        // this pins that it is never sent, hedge or otherwise.
         var url: io.ktor.http.Url? = null
         val client = routingApiClientCapturing(onRequest = { url = it }) { MESSAGES_LIST_JSON }
 
@@ -3138,29 +3445,20 @@ class RavelryApiClientTest {
         assertEquals("inbox", message.folderName)
         assertTrue(message.readMessage)
         assertTrue(message.replied)
-        assertEquals("2026/07/18 10:00:00 -0700", message.repliedAt)
+        assertEquals(Instant.parse("2026-07-18T17:00:00Z"), message.repliedAt)
     }
 
     @Test
-    fun `getMessage decodes a full message that has no plain-text content field`() = runTest {
-        // UNRESOLVED (#366): Ravelry's field table lists only content_html on reads, but
-        // third-party clients mention a plain-text content. The model must decode either
-        // shape, so absence yields null rather than a MissingFieldException — otherwise a
-        // wrong guess would break every message detail fetch.
-        val client = routingApiClient { MESSAGE_FULL_JSON }
-
-        assertNull(client.getMessage(1001L).content)
-    }
-
-    @Test
-    fun `getMessage decodes a full message that does carry plain-text content`() = runTest {
-        // The other half of the same ambiguity: if the field does exist we must keep it,
-        // not drop it on the floor.
+    fun `getMessage ignores a plain-text content key and reads the body from content_html`() = runTest {
+        // #366 / #474: `content` is write-only on Ravelry, so the model has no such field.
+        // If Ravelry ever echoes it, decoding must not fail the whole fetch.
         val client = routingApiClient {
             """{"message":{"id":1001,"content":"Hi!","content_html":"<p>Hi!</p>"}}"""
         }
 
-        assertEquals("Hi!", client.getMessage(1001L).content)
+        val message = client.getMessage(1001L)
+        assertEquals(1001L, message.id)
+        assertEquals("<p>Hi!</p>", message.contentHtml)
     }
 
     @Test
@@ -3205,8 +3503,8 @@ class RavelryApiClientTest {
 
     @Test
     fun `message calls send the bearer token`() = runTest {
-        // Reading messages needs no extra OAuth scope, but it still needs the header —
-        // forgetting it 401s only this endpoint.
+        // Reading messages needs the message-read OAuth scope, and the request still needs
+        // the header — forgetting it 401s only this endpoint.
         var auth: String? = null
         val engine = MockEngine { request ->
             auth = request.headers[HttpHeaders.Authorization]
@@ -3256,7 +3554,7 @@ class RavelryApiClientTest {
         }
 
         RavelryApiClient(httpClient, FakeFeedTokenStorage())
-            .sendMessage("yarnie", "Yarn swap?", "Do you still have that skein?")
+            .sendMessage(Username("yarnie"), "Yarn swap?", "Do you still have that skein?")
 
         assertEquals("/messages/create.json", path)
         assertEquals("POST", method)
@@ -3278,7 +3576,7 @@ class RavelryApiClientTest {
         // optimistically reusing its own input.
         val client = routingApiClient { MESSAGE_CREATED_JSON }
 
-        val message = client.sendMessage("yarnie", "Yarn swap?", "Do you still have that skein?")
+        val message = client.sendMessage(Username("yarnie"), "Yarn swap?", "Do you still have that skein?")
 
         assertEquals(2001L, message.id)
         assertEquals("Yarn swap?", message.subject)
@@ -3345,10 +3643,10 @@ class RavelryApiClientTest {
         // out to "fix" something logging out cannot fix. Issue #82 put this rule in
         // authenticatedRequest; this asserts it still holds on the messaging path, and that
         // no refresh or retry is attempted.
-        var callCount = 0
+        val callCount = RequestCounter()
         var refreshCalled = false
         val engine = MockEngine {
-            callCount++
+            callCount.increment()
             respond("""{"errors":["messaging is disabled"]}""", HttpStatusCode.Forbidden, headersOf())
         }
         val httpClient = HttpClient(engine) {
@@ -3358,11 +3656,11 @@ class RavelryApiClientTest {
             refreshToken = { refreshCalled = true })
 
         val e = assertFailsWith<ForbiddenException> {
-            client.sendMessage("yarnie", "Hi", "Hello")
+            client.sendMessage(Username("yarnie"), "Hi", "Hello")
         }
 
         assertFalse(refreshCalled)
-        assertEquals(1, callCount)
+        assertEquals(1, callCount.count)
         val message = e.message ?: ""
         // FeedErrorState pattern-matches "401"/"403" in error text to detect expiry, so
         // leaking the digits here would route a permission error into the logout UI.
@@ -3393,12 +3691,81 @@ class RavelryApiClientTest {
         assertFalse(message.contains("Permission denied"))
     }
 
+    private fun scope403Client(body: String, onRequest: (String) -> Unit = {}): RavelryApiClient {
+        val engine = MockEngine { request ->
+            onRequest(request.url.encodedPath)
+            respond(body, HttpStatusCode.Forbidden, headersOf("Content-Type", ContentType.Application.Json.toString()))
+        }
+        val httpClient = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        return RavelryApiClient(httpClient, FakeFeedTokenStorage())
+    }
+
+    private val messageReadScopeBody = """{"error":"message-read scope is required for this action"}"""
+
+    @Test
+    fun `message list 403 for a missing message-read scope tells the user to sign in again`() = runTest {
+        var refreshCalled = false
+        val client = scope403Client(messageReadScopeBody) { if (it.contains("token")) refreshCalled = true }
+
+        val e = assertFailsWith<MessageReadScopeRequiredException> {
+            client.getMessages(MessageFolder.INBOX)
+        }
+
+        // A 403 is never session expiry (#82): no refresh, and no digits that FeedErrorState matches.
+        assertFalse(refreshCalled)
+        val message = e.message ?: ""
+        assertTrue(message.contains("Sign out and back in"), message)
+        assertFalse(message.contains("Permission denied"))
+        assertFalse(message.contains("403"))
+        assertFalse(message.contains("401"))
+    }
+
+    @Test
+    fun `show and mark read and mark unread get the same sign-in copy`() = runTest {
+        val client = scope403Client(messageReadScopeBody)
+
+        assertFailsWith<MessageReadScopeRequiredException> { client.getMessage(1001L) }
+        assertFailsWith<MessageReadScopeRequiredException> { client.markMessageRead(1001L) }
+        assertFailsWith<MessageReadScopeRequiredException> { client.markMessageUnread(1001L) }
+    }
+
+    @Test
+    fun `a message 403 for another reason stays a plain forbidden error`() = runTest {
+        // Sign-in advice would be wrong here: for example an ownership refusal.
+        val client = scope403Client("""{"error":"You do not have access to this message"}""")
+
+        val e = assertFailsWith<ForbiddenException> { client.getMessage(1001L) }
+
+        assertFalse(e is MessageReadScopeRequiredException)
+        assertTrue((e.message ?: "").contains("Permission denied"))
+    }
+
+    @Test
+    fun `a dead token on a messages call is still session expiry not scope copy`() = runTest {
+        // Both failures are a 403 on the same call. Only the body tells them apart.
+        val engine = MockEngine {
+            respond(
+                "403 Forbidden. OAuth 2 token is not valid.",
+                HttpStatusCode.Forbidden,
+                headersOf("Content-Type", ContentType.Text.Html.toString()),
+            )
+        }
+        val httpClient = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
+
+        assertFailsWith<SessionExpiredException> { client.getMessages(MessageFolder.INBOX) }
+    }
+
     @Test
     fun `archiveMessage and unarchiveMessage post to their own paths`() = runTest {
         // Distinct endpoints rather than one toggle: posting archive twice is not an
         // unarchive, so mixing them up leaves a message stuck out of the inbox.
-        val paths = mutableListOf<String>()
-        val methods = mutableListOf<String>()
+        val paths = requestRecorder<String>()
+        val methods = requestRecorder<String>()
         val engine = MockEngine { request ->
             paths += request.url.encodedPath
             methods += request.method.value
@@ -3454,7 +3821,7 @@ class RavelryApiClientTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
 
-        RavelryApiClient(httpClient, FakeFeedTokenStorage()).sendMessage("yarnie", "Hi", "Hello")
+        RavelryApiClient(httpClient, FakeFeedTokenStorage()).sendMessage(Username("yarnie"), "Hi", "Hello")
 
         assertEquals("Bearer test-token", auth)
     }
@@ -3477,7 +3844,7 @@ class RavelryApiClientTest {
         val first = results.first()
         // permalink, not title, is the addressable handle that /people/{username} and
         // recipient_username both take.
-        assertEquals("yarnie", first.username)
+        assertEquals(Username("yarnie"), first.username)
         assertEquals("Yarnie McKnits", first.displayName)
         assertEquals(4242L, first.id)
         // tiny_image_url is ~24x24 and sized for a picker row; image_url is ~500px.
@@ -3522,7 +3889,7 @@ class RavelryApiClientTest {
             ]}"""
         }
 
-        assertEquals(listOf("notype", "odd"), client.searchUsers("x").map { it.username })
+        assertEquals(listOf(Username("notype"), Username("odd")), client.searchUsers("x").map { it.username })
     }
 
     @Test
@@ -3536,7 +3903,7 @@ class RavelryApiClientTest {
             ]}"""
         }
 
-        assertEquals(listOf("yarnie"), client.searchUsers("yarn").map { it.username })
+        assertEquals(listOf(Username("yarnie")), client.searchUsers("yarn").map { it.username })
     }
 
     @Test
@@ -3573,7 +3940,7 @@ class RavelryApiClientTest {
 
         val result = client.searchUsers("quiet").single()
 
-        assertEquals("quietone", result.username)
+        assertEquals(Username("quietone"), result.username)
         assertEquals("quietone", result.displayName)
     }
 
@@ -3586,7 +3953,7 @@ class RavelryApiClientTest {
 
         val result = client.searchUsers("lonely").single()
 
-        assertEquals("lonelytitle", result.username)
+        assertEquals(Username("lonelytitle"), result.username)
         assertNull(result.id)
         assertNull(result.avatarUrl)
     }
@@ -3598,16 +3965,83 @@ class RavelryApiClientTest {
 
         assertTrue(client.searchUsers("zzzz").isEmpty())
     }
+
+    // --- searchGroups: the in-app group browser's data source (issue #232) ---
+
+    @Test
+    fun `searchGroups returns the directory page and its pagination`() = runTest {
+        val client = routingApiClient {
+            """{"groups":[{"id":1,"name":"Lace","permalink":"lace","forum_id":11}],
+                "paginator":{"page":1,"page_count":3}}"""
+        }
+        val page = client.searchGroups(query = "lace")
+        assertEquals(1, page.groups.size)
+        assertEquals("Lace", page.groups[0].name)
+        assertEquals(1, page.page)
+        assertTrue(page.hasMore)
+    }
+
+    @Test
+    fun `searchGroups omits a blank query so the directory itself comes back`() = runTest {
+        // What makes the browser useful before the user has typed anything: Ravelry treats
+        // a missing query as "no filter", so sending an empty one buys nothing.
+        var seen: io.ktor.http.Url? = null
+        val client = suspendableRoutingApiClient { url ->
+            seen = url
+            """{"groups":[]}"""
+        }
+        client.searchGroups(query = "", sort = "favorites", page = 2, pageSize = 30)
+        assertEquals(null, seen?.parameters?.get("query"))
+        assertEquals("favorites", seen?.parameters?.get("sort"))
+        assertEquals("2", seen?.parameters?.get("page"))
+        assertEquals("30", seen?.parameters?.get("page_size"))
+    }
+
+    @Test
+    fun `searchGroups omits a blank sort`() = runTest {
+        var seen: io.ktor.http.Url? = null
+        val client = suspendableRoutingApiClient { url ->
+            seen = url
+            """{"groups":[]}"""
+        }
+        client.searchGroups(query = "socks")
+        assertEquals("socks", seen?.parameters?.get("query"))
+        assertEquals(null, seen?.parameters?.get("sort"))
+    }
+
+    @Test
+    fun `searchGroups reports no further pages on the last one`() = runTest {
+        val client = routingApiClient {
+            """{"groups":[{"id":2,"name":"Socks","permalink":"socks","forum_id":12}],
+                "paginator":{"page":3,"page_count":3}}"""
+        }
+        val page = client.searchGroups(query = "socks", page = 3)
+        assertEquals(3, page.page)
+        assertTrue(!page.hasMore)
+    }
+
+    @Test
+    fun `searchGroups tolerates a response with no paginator`() = runTest {
+        // Falls back to the requested page and stops paging, rather than looping forever
+        // on a response shape Ravelry might return for a single-page result.
+        val client = routingApiClient {
+            """{"groups":[{"id":3,"name":"Tiny","permalink":"tiny","forum_id":13}]}"""
+        }
+        val page = client.searchGroups(query = "tiny", page = 2)
+        assertEquals(2, page.page)
+        assertTrue(!page.hasMore)
+    }
+
 }
 
 private val MESSAGES_LIST_JSON = """
 {"messages":[
-  {"id":1001,"subject":"Hello there","message_type_name":"message","read_message":false,
+  {"id":1001,"subject":"Hello there","message_type_name":"simple_message","read_message":false,
    "replied":false,"replied_at":null,"parent_message_id":null,
    "sent_at":"2026/07/18 09:00:00 -0700",
    "sender":{"username":"yarnie","small_photo_url":"https://example.com/y.jpg"},
    "recipient":{"username":"me"}},
-  {"id":1002,"subject":"Hello there","message_type_name":"message","read_message":true,
+  {"id":1002,"subject":"Hello there","message_type_name":"sent_message","read_message":true,
    "replied":false,"parent_message_id":1001,
    "sent_at":"2026/07/18 10:00:00 -0700",
    "sender":{"username":"me"},"recipient":{"username":"yarnie"}}
@@ -3667,7 +4101,7 @@ private val NEW_EVENT_FORM = NewEventForm(
 )
 
 private fun inPersonEventInput() = NewEventInput(
-    groupId = 50697L,
+    groupId = GroupId(50697L),
     name = "Another Test event!",
     online = false,
     categoryId = 16L,
@@ -3676,8 +4110,8 @@ private fun inPersonEventInput() = NewEventInput(
     countryId = 229L,
     stateId = 3651L,
     city = "Redmond",
-    venueName = "Chainline Brewing",
-    address = "503 6th St S",
+    venueName = "Example Taproom",
+    address = "100 Example St Ste 2",
     estimatedAttendance = 5L,
 )
 
@@ -3712,7 +4146,7 @@ private fun htmlApiClient(engine: MockEngine): RavelryApiClient {
 
 private val EVENT_PAGE_HTML_SNIPPET = """
 <div class="page_title"><div class="page_title__supertitle"><a href="https://www.ravelry.com/events">events</a></div>
-Wednesday HH at Chainline
+Wednesday HH at Example Taproom
 </div>
 <div class="event__detail">
 <div class="event__type">Knitting/crochet group</div>
@@ -3723,14 +4157,14 @@ Wednesday HH at Chainline
 private val GROUP_PAGE_EVENTS_HTML = """
 <div class="box" id="upcoming_events"><div id="events">
 <div class="event">
-<div class="what"><a href="https://www.ravelry.com/events/sunday-circle-at-postdoc-brewing-10">Sunday Circle at Postdoc Brewing</a></div>
+<div class="what"><a href="https://www.ravelry.com/events/sunday-circle-at-example-brewing-10">Sunday Circle at Example Brewing</a></div>
 <div class="when">July  5, 2026 @ 1:00 PM</div>
-<div class="who"><a href="https://www.ravelry.com/events/sunday-circle-at-postdoc-brewing-10/people">1 person</a></div>
+<div class="who"><a href="https://www.ravelry.com/events/sunday-circle-at-example-brewing-10/people">1 person</a></div>
 </div>
 <div class="event">
-<div class="what"><a href="https://www.ravelry.com/events/wednesday-hh-at-chainline-39">Wednesday HH at Chainline</a></div>
+<div class="what"><a href="https://www.ravelry.com/events/wednesday-hh-at-example-taproom-39">Wednesday HH at Example Taproom</a></div>
 <div class="when">July  8, 2026 @ 5:30 PM</div>
-<div class="who"><a href="https://www.ravelry.com/events/wednesday-hh-at-chainline-39/people">0 people</a></div>
+<div class="who"><a href="https://www.ravelry.com/events/wednesday-hh-at-example-taproom-39/people">0 people</a></div>
 </div>
 </div></div>
 """

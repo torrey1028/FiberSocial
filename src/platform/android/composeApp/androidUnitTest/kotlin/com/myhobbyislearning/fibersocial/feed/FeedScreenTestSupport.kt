@@ -1,0 +1,267 @@
+package com.myhobbyislearning.fibersocial.feed
+
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import com.myhobbyislearning.fibersocial.auth.AuthToken
+import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.events.EventDetailViewModel
+import com.myhobbyislearning.fibersocial.events.EventsViewModel
+import com.myhobbyislearning.fibersocial.events.NewEventViewModel
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feedback.FeedbackViewModel
+import com.myhobbyislearning.fibersocial.feedback.SupportGroup
+import com.myhobbyislearning.fibersocial.messages.MessagesViewModel
+import com.myhobbyislearning.fibersocial.profile.UserProfileViewModel
+import com.myhobbyislearning.fibersocial.projects.ProjectPageViewModel
+import com.myhobbyislearning.fibersocial.projects.ProjectPhotoPickerViewModel
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.serialization.json.Json
+
+/** Shared by the FeedScreen tests: real view models over one API client, no network. */
+class MemoryTokens : TokenStorage {
+    private var token: AuthToken? = AuthToken("t", "r", Long.MAX_VALUE, "sess=test")
+    override suspend fun save(token: AuthToken) { this.token = token }
+    override suspend fun load(): AuthToken? = token
+    override suspend fun clear() { token = null }
+}
+
+class MemoryOrder : GroupOrderStore {
+    private var order: List<GroupId>? = null
+    override suspend fun load() = order
+    override suspend fun save(order: List<GroupId>) { this.order = order }
+}
+
+class MemoryLastViewed : GroupLastViewedStore {
+    private var map: Map<GroupId, Long>? = null
+    override suspend fun load() = map
+    override suspend fun save(lastViewed: Map<GroupId, Long>) { map = lastViewed }
+}
+
+class FakeFeedScreenModel(
+    api: RavelryApiClient,
+    scope: CoroutineScope,
+    messagesEnabled: Boolean = true,
+) : FeedScreenModel {
+    private val repository = FeedRepository(api, messagesEnabled = messagesEnabled)
+    override val feed = FeedViewModel(repository, scope, MemoryOrder(), MemoryLastViewed())
+    override val groupSearch = GroupSearchViewModel(repository, scope)
+    override val groupPreview = GroupPreviewViewModel(repository, scope)
+    override val topicDetail = TopicDetailViewModel(api, scope)
+    override val newTopic = NewTopicViewModel(api, scope)
+    override val newTopicImage = ImageAttachmentViewModel(api, scope)
+    override val replyImage = ImageAttachmentViewModel(api, scope)
+    override val projectPicker = ProjectPhotoPickerViewModel(api, scope)
+    override val projectPage = ProjectPageViewModel(api, scope)
+    override val userProfile = UserProfileViewModel(api, scope)
+    override val feedback = FeedbackViewModel(api, scope)
+    override val feedbackImage = ImageAttachmentViewModel(api, scope)
+    override val events = EventsViewModel(api, scope)
+    override val eventDetail = EventDetailViewModel(api, scope)
+    override val newEvent = NewEventViewModel(api, scope)
+    override val messages = MessagesViewModel(api, scope)
+    override val persistenceScope: CoroutineScope = scope
+
+    override fun attachNewTopicImage(uri: String) = Unit
+    override fun attachReplyImage(uri: String) = Unit
+    override fun attachFeedbackImage(uri: String) = Unit
+    override suspend fun ravelrySessionCookie(): String? = null
+    override fun debugForceSessionExpiry() = Unit
+    override fun debugForceFeedError() = Unit
+}
+
+// The ISO `sent_at` values below are deliberately unparseable (not the Ravelry wire format);
+// the navigation tests do not depend on message times.
+/** The message list the navigation tests start with: one thread, id 7. */
+const val NAV_MESSAGES_JSON =
+    """{"messages":[{"id":7,"subject":"Hello there","sender":{"id":5,"username":"pal"},""" +
+        """"recipient":{"id":42,"username":"yarnie"},"sent_at":"2026-01-01T10:00:00Z",""" +
+        """"read_message":true,"content_html":"<p>Hi</p>"}]}"""
+
+/** [NAV_MESSAGES_JSON] plus a newer thread, id 8, that only a later fetch can see. */
+const val NAV_MESSAGES_WITH_NEW_JSON =
+    """{"messages":[{"id":8,"subject":"Brand new","sender":{"id":6,"username":"pen"},""" +
+        """"recipient":{"id":42,"username":"yarnie"},"sent_at":"2026-01-02T10:00:00Z",""" +
+        """"read_message":false,"content_html":"<p>New</p>"},""" +
+        """{"id":7,"subject":"Hello there","sender":{"id":5,"username":"pal"},""" +
+        """"recipient":{"id":42,"username":"yarnie"},"sent_at":"2026-01-01T10:00:00Z",""" +
+        """"read_message":true,"content_html":"<p>Hi</p>"}]}"""
+
+/**
+ * One API client for the FeedScreen navigation tests. The mock routes by HTTP method and
+ * path, never by arrival order. Everything is invented data: the user "yarnie" belongs to
+ * "KAL Hub" (first, so it is the default group) and to the support group, which makes the
+ * drawer offer "Send feedback". Any route not listed answers an empty JSON object.
+ *
+ * [myPostsGate] holds a request only when its `page_size` equals [DEFAULT_FEED_PAGE_SIZE], the
+ * size the My Posts page asks for. The drawer's unread probe asks for a larger page (100) on
+ * the same path, so it is never held, whatever the gate does.
+ */
+fun navTestApiClient(
+    myPostsGate: CompletableDeferred<Unit>? = null,
+    // While it returns true, every forum request answers 401: an expired session.
+    sessionExpired: () -> Boolean = { false },
+    // Gets "METHOD /path" of every request, so a test can count the loads a screen made.
+    requestLog: MutableList<String>? = null,
+    // The body of every message list request. A test swaps it to model a mailbox that gains a message.
+    messagesBody: () -> String = { NAV_MESSAGES_JSON },
+    // While it returns true, every message list request answers 500.
+    messagesFailing: () -> Boolean = { false },
+    // Holds every message list request until the test completes it.
+    messagesGate: CompletableDeferred<Unit>? = null,
+    // While it returns true, every group join request answers 500.
+    joinFailing: () -> Boolean = { false },
+    // The body of the topic posts request. Null answers the plain topic body, with no posts.
+    topicPostsBody: String? = null,
+    // Holds every request for a group's topic list while it returns a gate, so a test can look
+    // at the screen while a feed refresh is in flight. Read per request: set it after the load.
+    groupFeedHold: () -> CompletableDeferred<Unit>? = { null },
+    // While it returns true, every group topic list request answers 500.
+    groupFeedFailing: () -> Boolean = { false },
+    // Holds every group page request (the events scrape) while it returns a gate. Read per request.
+    groupPageHold: () -> CompletableDeferred<Unit>? = { null },
+    // While it returns true, the signed-in user's memberships also list Moss Club.
+    mossClubMember: () -> Boolean = { false },
+): RavelryApiClient {
+    val engine = MockEngine { request ->
+        val path = request.url.encodedPath
+        requestLog?.add("${request.method.value} $path")
+        if (sessionExpired() && path.contains("/forums/")) {
+            return@MockEngine respond(content = "{}", status = HttpStatusCode.Unauthorized)
+        }
+        // Holds the My Posts feed page until the test opens the gate. The group feed and the
+        // drawer's unread probe (same path, a larger page size) are not held.
+        if (path.contains("/forums/filtered_topics") &&
+            request.url.parameters["page_size"] == DEFAULT_FEED_PAGE_SIZE.toString()
+        ) {
+            myPostsGate?.await()
+        }
+        if (path.contains("/messages/list")) messagesGate?.await()
+        if (path.contains("/forums/") && !path.contains("filtered_topics")) {
+            groupFeedHold()?.await()
+            if (groupFeedFailing()) return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
+        }
+        if (request.method == HttpMethod.Get && path.startsWith("/groups/") && !path.contains("/groups/search")) {
+            groupPageHold()?.await()
+        }
+        if (messagesFailing() && path.contains("/messages/list")) {
+            return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
+        }
+        if (joinFailing() && request.method == HttpMethod.Post && path.endsWith("/join")) {
+            return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
+        }
+        val get = request.method == HttpMethod.Get
+        val body = when {
+            // Keyed on method and path, never on arrival order.
+            request.method == HttpMethod.Post && path.endsWith("/topics/create.json") ->
+                """{"topic":{"id":200,"title":"Freshly posted","forum_posts_count":1,""" +
+                    """"created_by_user":{"username":"yarnie"}}}"""
+            request.method == HttpMethod.Post && path.endsWith("/messages/create.json") ->
+                """{"message":{"id":900,"subject":"Hi","recipient":{"username":"sam"}}}"""
+            !get -> "{}"
+            path.contains("/current_user") -> """{"user":{"id":42,"username":"yarnie"}}"""
+            path == "/people/sam.json" -> """{"user":{"id":9,"username":"sam","first_name":"Sam"}}"""
+            // The page the CSRF token is read from, so a join can post.
+            path.isEmpty() || path == "/" -> """<html><head><meta name="authenticity-token" content="nav-test-token"></head></html>"""
+            path == "/people/pat.json" -> """{"user":{"id":19,"username":"pat","first_name":"Pat"}}"""
+            // A profile whose only group the signed-in user has not joined (issue #538).
+            path == "/people/pat/groups/memberships" ->
+                """<html><body><a href="https://www.ravelry.com/groups/moss-club">Moss Club</a></body></html>"""
+            path.contains("memberships") ->
+                """<html><body><a href="https://www.ravelry.com/groups/kal-hub">KAL Hub</a>""" +
+                    """<a href="https://www.ravelry.com/groups/${SupportGroup.PERMALINK}">Support</a>""" +
+                    (if (mossClubMember()) """<a href="https://www.ravelry.com/groups/moss-club">Moss Club</a>""" else "") +
+                    """</body></html>"""
+            // The group page the events scrape reads: the "edit" link marks a moderator, which is
+            // what shows the events list's "Add event" button.
+            path == "/groups/kal-hub" ->
+                """<html><body><span class="breadcrumbs__tools"><a href="/groups/kal-hub/edit">Edit</a></span>""" +
+                    // One upcoming event, so the drawer shows the group's events badge.
+                    """<div id="upcoming_events"><div id="events"><div class="event">""" +
+                    """<div class="what"><a href="https://www.ravelry.com/events/spring-meetup">Spring meetup</a></div>""" +
+                    """<div class="when">July  8, 2099 @ 5:30 PM</div>""" +
+                    """<div class="who"><a href="https://www.ravelry.com/events/spring-meetup/people">2 people</a></div>""" +
+                    """</div></div></div></body></html>"""
+            path.contains("/groups/search") ->
+                if (request.url.parameters["query"] == "moss club") {
+                    """{"groups":[{"id":12,"name":"Moss Club","permalink":"moss-club","forum_id":44}]}"""
+                } else if (request.url.parameters["query"] == SupportGroup.PERMALINK.replace("-", " ")) {
+                    """{"groups":[{"id":11,"name":"Support","permalink":"${SupportGroup.PERMALINK}","forum_id":43}]}"""
+                } else {
+                    """{"groups":[{"id":10,"name":"KAL Hub","permalink":"kal-hub","forum_id":42}]}"""
+                }
+            path.contains("/messages/list") -> messagesBody()
+            topicPostsBody != null && path.endsWith("/posts.json") -> topicPostsBody
+            path.contains("/forums/") ->
+                """{"topics":[{"id":100,"title":"Topic 100"}]}"""
+            path.contains("/topics/") ->
+                """{"topic":{"id":100,"title":"Topic 100","forum_posts_count":1,"created_by_user":{"username":"yarnie"}}}"""
+            else -> "{}"
+        }
+        respond(
+            content = body,
+            status = HttpStatusCode.OK,
+            headers = headersOf("Content-Type", ContentType.Application.Json.toString()),
+        )
+    }
+    val client = HttpClient(engine) {
+        install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+    }
+    return RavelryApiClient(client, MemoryTokens())
+}
+
+/**
+ * Waits for the frame to show [text]. The wait ends on the condition, never on a sleep.
+ *
+ * It waits for at least one match. A following `onNodeWithText(text)` needs exactly one, so
+ * where the text can show twice (a title and a drawer row) use `onAllNodesWithText(text).onFirst()`
+ * for the tap instead.
+ */
+fun ComposeTestRule.awaitText(text: String) = waitUntil(timeoutMillis = 10_000) {
+    onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+}
+
+fun ComposeTestRule.awaitNoText(text: String) = waitUntil(timeoutMillis = 10_000) {
+    onAllNodes(hasText(text)).fetchSemanticsNodes().isEmpty()
+}
+
+fun ComposeTestRule.awaitDescription(description: String) = waitUntil(timeoutMillis = 10_000) {
+    onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isNotEmpty()
+}
+
+fun ComposeTestRule.awaitNoDescription(description: String) = waitUntil(timeoutMillis = 10_000) {
+    onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isEmpty()
+}
+
+/** Waits for the group screen: its Join button, or "Joined" where the user is a member or has joined. */
+fun ComposeTestRule.awaitGroupScreen() = waitUntil(timeoutMillis = 10_000) {
+    onAllNodes(hasTestTag("PreviewJoin") or hasText("Joined")).fetchSemanticsNodes().isNotEmpty()
+}
+
+fun ComposeTestRule.awaitNoGroupScreen() = waitUntil(timeoutMillis = 10_000) {
+    onAllNodes(hasTestTag("PreviewJoin") or hasText("Joined")).fetchSemanticsNodes().isEmpty()
+}
+
+fun ComposeTestRule.awaitTag(tag: String) = waitUntil(timeoutMillis = 10_000) {
+    onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+}
+
+/**
+ * Waits for [condition] over view model state. It lets the main looper run between checks, so
+ * results the mock engine delivers from another thread land before the next look.
+ */
+fun ComposeTestRule.awaitState(condition: () -> Boolean) = waitUntil(timeoutMillis = 10_000) {
+    waitForIdle()
+    condition()
+}

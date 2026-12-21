@@ -1,10 +1,28 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
+import com.myhobbyislearning.fibersocial.feed.RequestGate
+import com.myhobbyislearning.fibersocial.feed.gatedApiClient
+import io.ktor.http.ContentType
+import kotlinx.coroutines.CompletableDeferred
+import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.nullMessageApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -12,11 +30,12 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDateTime
 
 private fun group(permalink: String, name: String = permalink) =
-    Group(id = permalink.hashCode().toLong(), name = name, permalink = permalink, forumId = 1L)
+    Group(id = GroupId(permalink.hashCode().toLong()), name = name, permalink = permalink, forumId = ForumId(1L))
 
 private fun eventBox(vararg events: Triple<String, String, String>) = buildString {
     append("""<div id="upcoming_events"><div id="events">""")
@@ -34,9 +53,6 @@ private fun eventBox(vararg events: Triple<String, String, String>) = buildStrin
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EventsViewModelTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     @Test
     fun `initial state is Loading`() = runTest(UnconfinedTestDispatcher()) {
         val vm = EventsViewModel(routingApiClient { eventBox() }, this)
@@ -110,6 +126,88 @@ class EventsViewModelTest {
         assertIs<EventsState.Error>(vm.state.value)
     }
 
+    private val unexpectedRequests = requestRecorder<String>()
+
+    /** A request [partialClient] did not expect fails the test here, not inside the engine. */
+    @AfterTest
+    fun noUnexpectedRequests() = assertEquals(emptyList(), unexpectedRequests.toList())
+
+    /**
+     * Group page per permalink segment; [failing] ones answer with [status]. [failing] is read on
+     * every request, so a test can change it between loads.
+     */
+    private fun partialClient(failing: Set<String>, status: HttpStatusCode = HttpStatusCode.Forbidden): RavelryApiClient {
+        val engine = MockEngine { request ->
+            val path = request.url.encodedPath
+            if (request.method != HttpMethod.Get) unexpectedRequests += "${request.method} $path"
+            if (failing.any { path == "/groups/$it" }) {
+                respond("denied", status, headersOf("Content-Type", "text/html"))
+            } else {
+                respond(
+                    eventBox(Triple("${path.substringAfterLast('/')}-event", "Ev", "July 3, 2026 @ 9:00 AM")),
+                    HttpStatusCode.OK,
+                    headersOf("Content-Type", "text/html"),
+                )
+            }
+        }
+        return RavelryApiClient(HttpClient(engine), FakeFeedTokenStorage())
+    }
+
+    @Test
+    fun `one failing group page keeps the events of the other groups`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = EventsViewModel(partialClient(failing = setOf("spinners")), this)
+        val knitters = group("knitters")
+        val spinners = group("spinners")
+        vm.load(listOf(knitters, spinners))
+        awaitChildren(coroutineContext[Job]!!)
+
+        val state = assertIs<EventsState.Loaded>(vm.state.value)
+        assertEquals(listOf("knitters-event"), state.events.map { it.event.permalink })
+        assertEquals(setOf(spinners.id), state.failedGroupIds)
+    }
+
+    @Test
+    fun `a clean load reports no failed groups`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = EventsViewModel(partialClient(failing = emptySet()), this)
+        vm.load(listOf(group("knitters")))
+        awaitChildren(coroutineContext[Job]!!)
+        assertTrue(assertIs<EventsState.Loaded>(vm.state.value).failedGroupIds.isEmpty())
+    }
+
+    @Test
+    fun `a successful refresh clears the failed groups`() = runTest(UnconfinedTestDispatcher()) {
+        val failing = mutableSetOf("spinners")
+        val vm = EventsViewModel(partialClient(failing), this)
+        val groups = listOf(group("knitters"), group("spinners"))
+        vm.load(groups)
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals(1, assertIs<EventsState.Loaded>(vm.state.value).failedGroupIds.size)
+
+        failing.clear()
+        vm.load(groups)
+        awaitChildren(coroutineContext[Job]!!)
+        val state = assertIs<EventsState.Loaded>(vm.state.value)
+        assertTrue(state.failedGroupIds.isEmpty())
+        assertEquals(2, state.events.size)
+    }
+
+    @Test
+    fun `every group failing still ends in the error state`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = EventsViewModel(partialClient(failing = setOf("knitters", "spinners")), this)
+        vm.load(listOf(group("knitters"), group("spinners")))
+        awaitChildren(coroutineContext[Job]!!)
+        assertIs<EventsState.Error>(vm.state.value)
+    }
+
+    @Test
+    fun `session expiry in one group still ends the whole load`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = EventsViewModel(partialClient(failing = setOf("spinners"), status = HttpStatusCode.Unauthorized), this)
+        vm.load(listOf(group("knitters"), group("spinners")))
+        awaitChildren(coroutineContext[Job]!!)
+        assertIs<EventsState.Loading>(vm.state.value)
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
+    }
+
     @Test
     fun `error without a message falls back to a generic description`() = runTest(UnconfinedTestDispatcher()) {
         val vm = EventsViewModel(nullMessageApiClient(), this)
@@ -126,7 +224,7 @@ class EventsViewModelTest {
         // Loading, not Error: the app is about to navigate to login, so an error
         // flash would be misleading (matches FeedViewModel/TopicDetailViewModel).
         assertIs<EventsState.Loading>(vm.state.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     private suspend fun kotlinx.coroutines.CoroutineScope.loadedVm(): EventsViewModel {
@@ -182,4 +280,126 @@ class EventsViewModelTest {
         assertEquals(1, countOf(vm, "meetup"))
         assertEquals(1, countOf(vm, "festival"))
     }
+
+    private fun refreshableVm(gate: RequestGate, scope: kotlinx.coroutines.CoroutineScope) = EventsViewModel(
+        gatedApiClient(gate, ContentType.Text.Html) {
+            eventBox(Triple("meetup", "Meetup", "July 3, 2026 @ 9:00 AM"))
+        },
+        scope,
+    )
+
+    @Test
+    fun `a refresh keeps the loaded events with refreshing set until the new result lands`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = refreshableVm(gate, this)
+            val groups = listOf(group("g"))
+            vm.load(groups)
+            awaitChildren(coroutineContext[Job]!!)
+            val before = assertIs<EventsState.Loaded>(vm.state.value)
+            assertEquals(false, before.refreshing)
+
+            gate.hold = CompletableDeferred()
+            vm.load(groups, refresh = true)
+            yield()
+            val during = assertIs<EventsState.Loaded>(vm.state.value)
+            assertTrue(during.refreshing)
+            assertEquals(before.events, during.events)
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            val after = assertIs<EventsState.Loaded>(vm.state.value)
+            assertEquals(false, after.refreshing)
+            assertEquals(before.events, after.events)
+        }
+
+    @Test
+    fun `a load that is not a refresh drops the loaded events for Loading`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = refreshableVm(gate, this)
+            val groups = listOf(group("g"))
+            vm.load(groups)
+            awaitChildren(coroutineContext[Job]!!)
+            assertIs<EventsState.Loaded>(vm.state.value)
+
+            gate.hold = CompletableDeferred()
+            vm.load(groups)
+            yield()
+            assertIs<EventsState.Loading>(vm.state.value)
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+        }
+
+    @Test
+    fun `a refresh with nothing loaded yet shows Loading`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = RequestGate()
+        val vm = refreshableVm(gate, this)
+        gate.hold = CompletableDeferred()
+        vm.load(listOf(group("g")), refresh = true)
+        yield()
+        assertIs<EventsState.Loading>(vm.state.value)
+
+        gate.hold!!.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+    }
+
+    @Test
+    fun `a failed refresh shows the error and a retry puts the stale events back under the spinner`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = refreshableVm(gate, this)
+            val groups = listOf(group("g"))
+            vm.load(groups)
+            awaitChildren(coroutineContext[Job]!!)
+            val loaded = assertIs<EventsState.Loaded>(vm.state.value)
+
+            gate.failing = true
+            vm.load(groups, refresh = true)
+            awaitChildren(coroutineContext[Job]!!)
+            val error = assertIs<EventsState.Error>(vm.state.value)
+            assertEquals(loaded.events, error.stale?.events)
+            assertEquals(false, error.stale?.refreshing)
+
+            gate.failing = false
+            gate.hold = CompletableDeferred()
+            vm.load(groups, refresh = true)
+            yield()
+            val retrying = assertIs<EventsState.Loaded>(vm.state.value)
+            assertTrue(retrying.refreshing)
+            assertEquals(loaded.events, retrying.events)
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(false, assertIs<EventsState.Loaded>(vm.state.value).refreshing)
+        }
+
+    @Test
+    fun `an error from a load that is not a refresh keeps no stale events`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = refreshableVm(gate, this)
+            val groups = listOf(group("g"))
+            vm.load(groups)
+            awaitChildren(coroutineContext[Job]!!)
+            gate.failing = true
+            vm.load(groups)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(null, assertIs<EventsState.Error>(vm.state.value).stale)
+        }
+
+    @Test
+    fun `the refreshing flag is set before the scrape can run`() =
+        runTest(kotlinx.coroutines.test.StandardTestDispatcher()) {
+            val vm = refreshableVm(RequestGate(), this)
+            val groups = listOf(group("g"))
+            vm.load(groups)
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.load(groups, refresh = true)
+            // The coroutine has not started: the screen must already show the spinner.
+            assertTrue(assertIs<EventsState.Loaded>(vm.state.value).refreshing)
+            awaitChildren(coroutineContext[Job]!!)
+        }
 }

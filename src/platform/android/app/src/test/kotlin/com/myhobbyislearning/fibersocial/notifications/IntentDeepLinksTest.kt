@@ -1,6 +1,8 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import android.content.Intent
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -16,7 +18,7 @@ class IntentDeepLinksTest {
         val intent = Intent()
             .putExtra(EXTRA_EVENT_PERMALINK, "cozy-meetup")
             .putExtra(EXTRA_EVENT_GROUP_ID, 4242L)
-        assertEquals(DeepLink.Event("cozy-meetup", 4242L), intent.toDeepLink())
+        assertEquals(DeepLink.Event("cozy-meetup", GroupId(4242L)), intent.toDeepLink())
     }
 
     @Test
@@ -29,7 +31,18 @@ class IntentDeepLinksTest {
 
     @Test
     fun `a reply child maps to its topic`() {
-        assertEquals(DeepLink.Topic(7L), Intent().putExtra(EXTRA_TOPIC_ID, 7L).toDeepLink())
+        assertEquals(DeepLink.Topic(TopicId(7L)), Intent().putExtra(EXTRA_TOPIC_ID, 7L).toDeepLink())
+    }
+
+    @Test
+    fun `a group-posts notification maps to its group`() {
+        assertEquals(DeepLink.Group(GroupId(1L)), Intent().putExtra(EXTRA_GROUP_ID, 1L).toDeepLink())
+    }
+
+    @Test
+    fun `a group-posts id loses to the more specific topic destination`() {
+        val intent = Intent().putExtra(EXTRA_GROUP_ID, 1L).putExtra(EXTRA_TOPIC_ID, 7L)
+        assertEquals(DeepLink.Topic(TopicId(7L)), intent.toDeepLink())
     }
 
     @Test
@@ -85,7 +98,7 @@ class IntentDeepLinksTest {
                 .toDeepLink(),
         )
         assertEquals(
-            DeepLink.Topic(7L),
+            DeepLink.Topic(TopicId(7L)),
             Intent()
                 .putExtra(EXTRA_TOPIC_ID, 7L)
                 .putExtra(EXTRA_MESSAGE_THREAD_ID, 9L)
@@ -114,7 +127,7 @@ class IntentDeepLinksTest {
             .putExtra(EXTRA_OPEN_MY_POSTS, true)
         assertEquals(DeepLink.Event("cozy-meetup", null), intent.toDeepLink())
         assertEquals(
-            DeepLink.Topic(7L),
+            DeepLink.Topic(TopicId(7L)),
             Intent().putExtra(EXTRA_TOPIC_ID, 7L).putExtra(EXTRA_OPEN_MY_POSTS, true).toDeepLink(),
         )
     }

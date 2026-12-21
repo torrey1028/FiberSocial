@@ -1,9 +1,7 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.settings
 
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,17 +14,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.myhobbyislearning.fibersocial.ui.BackScaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.materialIcon
@@ -67,12 +62,21 @@ import com.myhobbyislearning.fibersocial.ui.UserAvatar
  * @param onThemeModeSelected Invoked with the chosen theme mode.
  * @param eventRemindersEnabled Whether reminders for RSVP'd events are on (issue #335).
  * @param onEventRemindersEnabledChange Invoked with the new value when toggled.
+ * @param exactAlarmAccess Whether the app may set exact alarms. While it may not and event reminders are on, a line under
+ *   the event reminders switch says reminders can arrive late, with a button to the system page.
  * @param newGroupEventsEnabled Whether "new group event" notifications are on.
  * @param onNewGroupEventsEnabledChange Invoked with the new value when toggled.
  * @param topicRepliesEnabled Whether reply notifications (My Posts) are on.
  * @param onTopicRepliesEnabledChange Invoked with the new value when toggled.
  * @param newMessagesEnabled Whether new private-message notifications are on (issue #376).
  * @param onNewMessagesEnabledChange Invoked with the new value when toggled.
+ * @param groupPostsEnabled Whether group-posts notifications are on (issue #510).
+ *   The master switch over the feed's per-group subscribe control — see
+ *   [com.myhobbyislearning.fibersocial.notifications.SubscribedGroupsStore].
+ * @param onGroupPostsEnabledChange Invoked with the new value when toggled.
+ * @param onSignOut Signs out. The settings of every account stay on the device, so the
+ *   same account gets them back at its next login.
+ * @param onSignOutAndErase Signs out and deletes the stored settings of this account.
  * @param onOpenAbout Opens the "About FiberSocial" disclosure screen (issue #289).
  * @param onOpenBlockedUsers Opens the blocked-users manage/unblock list (issue #410).
  * @param onDeleteAccount Opens Ravelry's profile editor, where the account-deletion link
@@ -81,24 +85,32 @@ import com.myhobbyislearning.fibersocial.ui.UserAvatar
  *   Required by App Store guideline 5.1.1(v); see `ravelryAccountDeletionUrl` for why
  *   it's a link out rather than an in-app flow. The dialog in front of it says both.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     user: RavelryUser?,
     onBack: () -> Unit,
     onSignOut: () -> Unit,
+    // Signs out AND deletes the stored settings of this account (queue item 8). The other
+    // accounts on the device keep theirs.
+    onSignOutAndErase: () -> Unit = {},
+    // False while no account is selected (the feed has not loaded yet): the erase would find
+    // nothing to delete, so the row is off.
+    signOutAndEraseEnabled: Boolean = true,
     pollCadence: PollCadence? = null,
     onPollCadenceSelected: (PollCadence) -> Unit = {},
     themeMode: ThemeMode? = null,
     onThemeModeSelected: (ThemeMode) -> Unit = {},
     eventRemindersEnabled: Boolean = true,
     onEventRemindersEnabledChange: (Boolean) -> Unit = {},
+    exactAlarmAccess: ExactAlarmAccess = ExactAlarmAccess.Allowed,
     newGroupEventsEnabled: Boolean = true,
     onNewGroupEventsEnabledChange: (Boolean) -> Unit = {},
     topicRepliesEnabled: Boolean = true,
     onTopicRepliesEnabledChange: (Boolean) -> Unit = {},
     newMessagesEnabled: Boolean = true,
     onNewMessagesEnabledChange: (Boolean) -> Unit = {},
+    groupPostsEnabled: Boolean = true,
+    onGroupPostsEnabledChange: (Boolean) -> Unit = {},
     // Non-null on debug builds only: shows a "Debug panel" entry (issue #207).
     onOpenDebugPanel: (() -> Unit)? = null,
     onOpenAbout: () -> Unit = {},
@@ -114,84 +126,17 @@ fun SettingsScreen(
     // off to an external browser, and guideline 5.1.1(v) explicitly permits (and this
     // being irreversible, invites) a confirmation step in front of that.
     var confirmingDeleteAccount by rememberSaveable { mutableStateOf(false) }
-    // Disabled while the dialog is up (matching NewTopicScreen/FeedbackScreen's
-    // enabled = !sending idiom): a back press otherwise still reaches this screen-level
-    // handler and navigates out of Settings with the dialog left dangling open, instead
-    // of the dialog's own dismiss-on-back consuming it.
-    BackHandler(enabled = !confirmingSignOut && !confirmingDeleteAccount, onBack = onBack)
-    if (confirmingDeleteAccount) {
-        AlertDialog(
-            onDismissRequest = { confirmingDeleteAccount = false },
-            title = { Text("Delete your Ravelry account?") },
-            text = {
-                // Spells out all three surprises before the hand-off: that this deletes
-                // the Ravelry account itself (FiberSocial has no separate account to
-                // delete), that the last step happens on Ravelry's site — including
-                // *where* on that page to look, since Ravelry has no deeper URL to link
-                // to — and that the app signs itself out on the way (see onDeleteAccount's
-                // call site), which would otherwise read as having been logged out at
-                // random by a tap that "only" opened a browser.
-                Text(
-                    "FiberSocial doesn't have its own accounts — you sign in with Ravelry, " +
-                        "so deleting your account means deleting your Ravelry account and " +
-                        "everything in it. This can't be undone.\n\n" +
-                        "We'll open your Ravelry profile settings in your browser. Sign in " +
-                        "if you're asked to, then use the \"delete Ravelry account\" link at " +
-                        "the bottom of that page to finish.\n\n" +
-                        "You'll be signed out of FiberSocial here. If you change your mind, " +
-                        "nothing is deleted until you finish on Ravelry — just sign back in.",
-                )
-            },
-            confirmButton = {
-                // Tagged for the same reason as ConfirmSignOut: the row that opened this
-                // dialog stays in the semantics tree behind it, so a text match on
-                // "Delete account" alone would be ambiguous.
-                TextButton(
-                    onClick = {
-                        confirmingDeleteAccount = false
-                        onDeleteAccount()
-                    },
-                    modifier = Modifier.testTag("ConfirmDeleteAccount"),
-                ) { Text("Continue to Ravelry") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmingDeleteAccount = false }) { Text("Cancel") }
-            },
-        )
-    }
-    if (confirmingSignOut) {
-        AlertDialog(
-            onDismissRequest = { confirmingSignOut = false },
-            title = { Text("Sign out of FiberSocial?") },
-            text = { Text("You'll need to log in again to use the app.") },
-            confirmButton = {
-                // Tagged (rather than matched by its "Sign out" text alone) since the row
-                // that opened this dialog shares the same label and stays in the semantics
-                // tree behind the dialog, which would otherwise make the two ambiguous.
-                TextButton(
-                    onClick = {
-                        confirmingSignOut = false
-                        onSignOut()
-                    },
-                    modifier = Modifier.testTag("ConfirmSignOut"),
-                ) { Text("Sign out") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmingSignOut = false }) { Text("Cancel") }
-            },
-        )
-    }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Settings") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
+    // The erase also has no undo: it deletes the group order, the subscriptions, the mutes and
+    // the blocked users of this account from the device. Confirmed first, like the others.
+    var confirmingSignOutAndErase by rememberSaveable { mutableStateOf(false) }
+    // BackScaffold's backEnabled is off while a dialog is up: a back press otherwise would
+    // navigate out of Settings with the dialog left dangling open, instead of the dialog's
+    // own dismiss-on-back consuming it. The dialogs are composed after the scaffold so their
+    // back handling registers later and wins.
+    BackScaffold(
+        title = UiStrings.SETTINGS,
+        onBack = onBack,
+        backEnabled = !confirmingSignOut && !confirmingDeleteAccount && !confirmingSignOutAndErase,
     ) { padding ->
         Column(
             modifier = Modifier
@@ -211,7 +156,7 @@ fun SettingsScreen(
                 Spacer(Modifier.width(16.dp))
                 Column {
                     Text(
-                        text = user?.username ?: "Signed in",
+                        text = user?.username?.value ?: "Signed in",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
@@ -260,6 +205,18 @@ fun SettingsScreen(
                     checked = eventRemindersEnabled,
                     onCheckedChange = onEventRemindersEnabledChange,
                 )
+                if (eventRemindersEnabled && exactAlarmAccess.blocked) {
+                    Column(modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp)) {
+                        Text(
+                            text = "Reminders may arrive a few minutes late. Allow \"Alarms & reminders\" for FiberSocial to get them on time.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = exactAlarmAccess.openSettings) {
+                            Text("Open alarm settings")
+                        }
+                    }
+                }
                 SwitchSettingRow(
                     title = "New group events",
                     subtitle = "When one of your groups adds an event",
@@ -272,12 +229,22 @@ fun SettingsScreen(
                     checked = topicRepliesEnabled,
                     onCheckedChange = onTopicRepliesEnabledChange,
                 )
-                // Messages is compile-time gated out of release builds (see FeatureFlags) —
-                // this toggle would otherwise control notifications for a destination the
-                // user has no way to open.
+                // Unlike its siblings, this switch notifies about nothing on its own: it
+                // decides whether the feed offers the per-group subscribe control at all,
+                // and the subscription itself is opt-in per group (issue #510). Hence the
+                // subtitle naming where the opt-in lives, rather than describing an effect
+                // flipping this alone would have.
+                SwitchSettingRow(
+                    title = "New posts in subscribed groups",
+                    subtitle = "For groups you subscribe to from the group's feed",
+                    checked = groupPostsEnabled,
+                    onCheckedChange = onGroupPostsEnabledChange,
+                )
+                // Gated by FeatureFlags.messagesEnabled (on in every build) — when off, this
+                // toggle would control notifications for a destination the user cannot open.
                 if (FeatureFlags.messagesEnabled) {
                     SwitchSettingRow(
-                        title = "New messages",
+                        title = UiStrings.NEW_MESSAGES,
                         subtitle = "When someone sends you a private message",
                         checked = newMessagesEnabled,
                         onCheckedChange = onNewMessagesEnabledChange,
@@ -302,25 +269,25 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onOpenBlockedUsers, onClickLabel = "Blocked users", role = Role.Button)
+                    .clickable(onClick = onOpenBlockedUsers, onClickLabel = UiStrings.BLOCKED_USERS, role = Role.Button)
                     .padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BlockGlyph()
                 Spacer(Modifier.width(16.dp))
-                Text(text = "Blocked users", style = MaterialTheme.typography.bodyLarge)
+                Text(text = UiStrings.BLOCKED_USERS, style = MaterialTheme.typography.bodyLarge)
             }
             HorizontalDivider()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onOpenAbout, onClickLabel = "About FiberSocial", role = Role.Button)
+                    .clickable(onClick = onOpenAbout, onClickLabel = UiStrings.ABOUT_FIBERSOCIAL, role = Role.Button)
                     .padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Default.Info, contentDescription = null)
                 Spacer(Modifier.width(16.dp))
-                Text(text = "About FiberSocial", style = MaterialTheme.typography.bodyLarge)
+                Text(text = UiStrings.ABOUT_FIBERSOCIAL, style = MaterialTheme.typography.bodyLarge)
             }
             HorizontalDivider()
             Row(
@@ -328,7 +295,7 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .clickable(
                         onClick = { confirmingSignOut = true },
-                        onClickLabel = "Sign out",
+                        onClickLabel = UiStrings.SIGN_OUT,
                         role = Role.Button,
                     )
                     .padding(horizontal = 16.dp, vertical = 16.dp),
@@ -341,21 +308,46 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.width(16.dp))
                 Text(
-                    text = "Sign out",
+                    text = UiStrings.SIGN_OUT,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.error,
                 )
             }
             HorizontalDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        enabled = signOutAndEraseEnabled,
+                        onClick = { confirmingSignOutAndErase = true },
+                        onClickLabel = UiStrings.SIGN_OUT_AND_ERASE_SETTINGS,
+                        role = Role.Button,
+                    )
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Default.Clear,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error.copy(alpha = if (signOutAndEraseEnabled) 1f else 0.38f),
+                )
+                Spacer(Modifier.width(16.dp))
+                Text(
+                    text = UiStrings.SIGN_OUT_AND_ERASE_SETTINGS,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.error.copy(alpha = if (signOutAndEraseEnabled) 1f else 0.38f),
+                )
+            }
+            HorizontalDivider()
             // App Store guideline 5.1.1(v) — the 2026-08-07 rejection of 1.0 (3001).
-            // Last row on the screen and directly under Sign out, where the destructive
+            // Last row on the screen and directly under the two Sign out rows, where the destructive
             // account actions belong together and a reviewer looking for it will find it.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(
                         onClick = { confirmingDeleteAccount = true },
-                        onClickLabel = "Delete account",
+                        onClickLabel = UiStrings.DELETE_ACCOUNT,
                         role = Role.Button,
                     )
                     .padding(horizontal = 16.dp, vertical = 16.dp),
@@ -368,12 +360,109 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.width(16.dp))
                 Text(
-                    text = "Delete account",
+                    text = UiStrings.DELETE_ACCOUNT,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.error,
                 )
             }
         }
+    }
+
+    if (confirmingDeleteAccount) {
+        AlertDialog(
+            onDismissRequest = { confirmingDeleteAccount = false },
+            title = { Text("Delete your Ravelry account?") },
+            text = {
+                // Spells out all three surprises before the hand-off: that this deletes
+                // the Ravelry account itself (FiberSocial has no separate account to
+                // delete), that the last step happens on Ravelry's site — including
+                // *where* on that page to look, since Ravelry has no deeper URL to link
+                // to — and that the app signs itself out on the way (see onDeleteAccount's
+                // call site), which would otherwise read as having been logged out at
+                // random by a tap that "only" opened a browser.
+                Text(
+                    "FiberSocial doesn't have its own accounts — you sign in with Ravelry, " +
+                        "so deleting your account means deleting your Ravelry account and " +
+                        "everything in it. This can't be undone.\n\n" +
+                        "We'll open your Ravelry profile settings. Sign in if you're asked " +
+                        "to, then use the \"delete Ravelry account\" link at the bottom of " +
+                        "that page to finish.\n\n" +
+                        "You'll be signed out of FiberSocial here. If you change your mind, " +
+                        "nothing is deleted until you finish on Ravelry — just sign back in.",
+                )
+            },
+            confirmButton = {
+                // Tagged for the same reason as ConfirmSignOut: the row that opened this
+                // dialog stays in the semantics tree behind it, so a text match on
+                // "Delete account" alone would be ambiguous.
+                TextButton(
+                    onClick = {
+                        confirmingDeleteAccount = false
+                        onDeleteAccount()
+                    },
+                    modifier = Modifier.testTag("ConfirmDeleteAccount"),
+                ) { Text("Continue to Ravelry") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingDeleteAccount = false }) { Text(UiStrings.CANCEL) }
+            },
+        )
+    }
+
+    if (confirmingSignOutAndErase) {
+        AlertDialog(
+            onDismissRequest = { confirmingSignOutAndErase = false },
+            title = { Text("Sign out and erase settings?") },
+            text = {
+                Text(
+                    "This signs you out and deletes this account's settings from this device: " +
+                        "your group order, group notifications, muted topics, blocked users and " +
+                        "last viewed times. This can't be undone. Settings of other accounts on " +
+                        "this device and the app's theme and notification options stay.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmingSignOutAndErase = false
+                        onSignOutAndErase()
+                    },
+                    modifier = Modifier.testTag("ConfirmSignOutAndErase"),
+                ) { Text("Sign out and erase") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingSignOutAndErase = false }) { Text(UiStrings.CANCEL) }
+            },
+        )
+    }
+
+    if (confirmingSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmingSignOut = false },
+            title = { Text("Sign out of FiberSocial?") },
+            text = {
+                Text(
+                    "You'll need to log in again to use the app. Your settings stay on this " +
+                        "device: your group order, group notifications, muted topics and blocked " +
+                        "users come back when you log in again.",
+                )
+            },
+            confirmButton = {
+                // Tagged (rather than matched by its "Sign out" text alone) since the row
+                // that opened this dialog shares the same label and stays in the semantics
+                // tree behind the dialog, which would otherwise make the two ambiguous.
+                TextButton(
+                    onClick = {
+                        confirmingSignOut = false
+                        onSignOut()
+                    },
+                    modifier = Modifier.testTag("ConfirmSignOut"),
+                ) { Text(UiStrings.SIGN_OUT) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingSignOut = false }) { Text(UiStrings.CANCEL) }
+            },
+        )
     }
 }
 
@@ -452,7 +541,7 @@ private fun <T> ChoiceSettingRow(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showDialog = false }) { Text(UiStrings.CANCEL) }
             },
         )
     }

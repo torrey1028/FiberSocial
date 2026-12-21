@@ -5,11 +5,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performScrollToIndex
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,11 +33,11 @@ class TopicDetailRouteTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val topic = FeedItem(
-        id = 1L,
-        groupId = 2L,
+        id = TopicId(1L),
+        groupId = GroupId(2L),
         groupName = "Test Group",
         lastPostAt = null,
-        author = RavelryUser(username = "tester"),
+        author = RavelryUser(username = Username("tester")),
         title = "A topic",
         bodySummary = "",
         postCount = 0,
@@ -45,7 +48,7 @@ class TopicDetailRouteTest {
         assertFalse(trackReplySent(repliedThisVisit = false, replyState = ReplyState.Idle))
         assertFalse(trackReplySent(repliedThisVisit = false, replyState = ReplyState.Sending))
         assertFalse(trackReplySent(repliedThisVisit = false, replyState = ReplyState.Error("boom")))
-        assertTrue(trackReplySent(repliedThisVisit = false, replyState = ReplyState.Sent))
+        assertTrue(trackReplySent(repliedThisVisit = false, replyState = ReplyState.Sent()))
     }
 
     @Test
@@ -75,7 +78,7 @@ class TopicDetailRouteTest {
             )
         }
 
-        compose.runOnIdle { replyState = ReplyState.Sent }
+        compose.runOnIdle { replyState = ReplyState.Sent() }
         // The composer acknowledges Sent and flips it back to Idle almost immediately —
         // the refresh decision must survive that flip.
         compose.waitForIdle()

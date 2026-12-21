@@ -1,7 +1,9 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * Parses an event page (`www.ravelry.com/events/{permalink}`) into an [EventDetail].
@@ -38,7 +40,7 @@ object EventPageParser {
             discussions = parseDiscussions(detail),
             // The attend button label toggles between "save event" and "event saved".
             attending = doc.selectFirst("#attend_button")?.text().orEmpty().contains("saved"),
-            csrfToken = doc.selectFirst("meta#authenticity-token")?.attr("content"),
+            csrfToken = ScrapedForm.csrfToken(doc),
         )
     }
 
@@ -77,7 +79,7 @@ object EventPageParser {
         // href shape: https://www.ravelry.com/discuss/{groupPermalink}/{topicId}
         val path = link.attr("href").substringAfter("/discuss/", missingDelimiterValue = "")
         val groupPermalink = path.substringBefore('/')
-        val topicId = path.substringAfter('/', missingDelimiterValue = "").toLongOrNull()
+        val topicId = path.substringAfter('/', missingDelimiterValue = "").toLongOrNull()?.let(::TopicId)
         if (groupPermalink.isEmpty() || topicId == null) return null
 
         val cells = tr.children().filter { it.tagName() == "td" }

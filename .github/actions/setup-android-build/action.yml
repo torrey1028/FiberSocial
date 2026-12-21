@@ -15,21 +15,45 @@ inputs:
     description: Temurin JDK major version to install.
     required: false
     default: "17"
-  android-sdk-packages:
+  install-android-sdk:
     description: >-
-      Space-separated sdkmanager package list. When non-empty, installs the
-      Android SDK (android-actions/setup-android) after the JDK and before
-      local.properties is written — $ANDROID_HOME has to exist before it's
-      baked into sdk.dir. Needed by the macOS jobs: their runner images don't
-      ship an Android SDK, and the build applies AGP even for Native-only
-      tasks (:common is also an Android library). Leave empty on ubuntu
-      runners, which already have one.
+      "true" installs the Android SDK (android-actions/setup-android) after the
+      JDK and before local.properties is written — $ANDROID_HOME has to exist
+      before it's baked into sdk.dir. Needed by the macOS jobs: their runner
+      images don't ship an Android SDK, and the build applies AGP even for
+      Native-only tasks (:common is also an Android library). Leave "false" on
+      ubuntu runners, which already have one. The package list is the one
+      literal below, so a platform bump is a one-line change.
     required: false
-    default: ""
+    default: "false"
+  write-local-properties:
+    description: >-
+      "false" skips writing local.properties (and the release signing block).
+      For jobs that need neither the SDK path nor Ravelry credentials in it,
+      such as release-ios.yml, whose Ravelry values go into an xcconfig.
+    required: false
+    default: "true"
   setup-gradle:
     description: Whether to run gradle/actions/setup-gradle. Set to "false" to skip.
     required: false
     default: "true"
+  cache-robolectric:
+    description: >-
+      Cache the Robolectric android-all jars (~/.m2/repository/org/robolectric)
+      so test runs stop downloading them from Maven Central (HTTP 429s).
+      "true" restores everywhere and saves only on main (the repo's 10 GB cache
+      budget is nearly full, so PR and tag runs never write entries);
+      "restore-only" never saves; "false" does nothing. Key: OS + every Robolectric
+      version + every SDK level the tests ask for.
+    required: false
+    default: "false"
+  cache-konan:
+    description: >-
+      Cache the Kotlin/Native toolchain and its dependencies (~/.konan, about
+      1 GB) for the macOS jobs. Same "true" / "restore-only" / "false" values
+      and main-only saving as cache-robolectric. Key: OS + CPU + Kotlin version.
+    required: false
+    default: "false"
   ravelry-client-id:
     description: Ravelry OAuth client id. Empty writes a blank value (supported end to end).
     required: false
@@ -65,16 +89,16 @@ runs:
   using: composite
   steps:
     - name: Set up JDK ${{ inputs.java-version }}
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         java-version: ${{ inputs.java-version }}
         distribution: "temurin"
 
     - name: Set up Android SDK
-      if: inputs.android-sdk-packages != ''
-      uses: android-actions/setup-android@v3
+      if: inputs.install-android-sdk == 'true'
+      uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       with:
-        packages: ${{ inputs.android-sdk-packages }}
+        packages: "platforms;android-37.1"
 
     # Secrets go through env + printf %s, never ${{ }} inside the script: the
     # expression is substituted textually before the shell runs, so a secret
@@ -86,6 +110,7 @@ runs:
     # present, is appended with `>>`, reproducing byte for byte what each
     # caller wrote before this action existed.
     - name: Write local.properties
+      if: inputs.write-local-properties == 'true'
       shell: bash
       env:
         RAVELRY_CLIENT_ID: ${{ inputs.ravelry-client-id }}
@@ -113,4 +138,62 @@ runs:
 
     - name: Setup Gradle
       if: inputs.setup-gradle == 'true'
-      uses: gradle/actions/setup-gradle@v4
+      uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      # No `cache-read-only` input: the action's default lets only the default
+      # branch (main) write Gradle caches. PR and tag runs still restore main's.
+
+    # Cache keys are computed in the shell so they follow the exact inputs that
+    # decide what gets downloaded, not whole build files that change daily.
+    # Caches hold only public toolchain files, never local.properties,
+    # keystores or xcconfig. GitHub scopes caches by ref: PR runs read main's
+    # caches but write their own; a tag run can read main's caches, and what it
+    # saves stays invisible to main and to PRs.
+    - name: Compute cache keys
+      id: cache-keys
+      if: inputs.cache-robolectric != 'false' || inputs.cache-konan != 'false'
+      shell: bash
+      run: |
+        robolectric=$(
+          {
+            grep -hE '^robolectric = ' src/platform/android/gradle/libs.versions.toml
+            grep -rhE --include=robolectric.properties '^sdk' src
+            grep -rhoE --include=*.kt '@Config\([^)]*sdk[^)]*\)' src
+          } | sort -u | sha256sum | cut -c1-16
+        )
+        # `|| true`: under pipefail a missing match would fail the step, so the
+        # `unknown` fallback below could never apply.
+        kotlin=$(grep -hE '^kotlin = ' src/platform/android/gradle/libs.versions.toml | grep -oE '[0-9][^"]*' || true)
+        echo "robolectric=$robolectric" >> "$GITHUB_OUTPUT"
+        echo "kotlin=${kotlin:-unknown}" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Robolectric jars
+      if: inputs.cache-robolectric == 'true' && github.ref == 'refs/heads/main'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.m2/repository/org/robolectric
+        key: robolectric-${{ runner.os }}-${{ steps.cache-keys.outputs.robolectric }}
+        restore-keys: robolectric-${{ runner.os }}-
+
+    - name: Restore Robolectric jars
+      if: inputs.cache-robolectric == 'restore-only' || (inputs.cache-robolectric == 'true' && github.ref != 'refs/heads/main')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.m2/repository/org/robolectric
+        key: robolectric-${{ runner.os }}-${{ steps.cache-keys.outputs.robolectric }}
+        restore-keys: robolectric-${{ runner.os }}-
+
+    - name: Cache Kotlin/Native toolchain
+      if: inputs.cache-konan == 'true' && github.ref == 'refs/heads/main'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.konan
+        key: konan-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache-keys.outputs.kotlin }}
+        restore-keys: konan-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Restore Kotlin/Native toolchain
+      if: inputs.cache-konan == 'restore-only' || (inputs.cache-konan == 'true' && github.ref != 'refs/heads/main')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.konan
+        key: konan-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache-keys.outputs.kotlin }}
+        restore-keys: konan-${{ runner.os }}-${{ runner.arch }}-

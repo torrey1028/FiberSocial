@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import kotlin.time.Instant
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,18 +19,18 @@ import kotlin.test.assertTrue
 class MessageThreadsTest {
 
     private val me = "knitterjane"
-    private val them = RavelryUser(username = "purlpete")
-    private val myself = RavelryUser(username = me)
+    private val them = RavelryUser(username = Username("purlpete"))
+    private val myself = RavelryUser(username = Username(me))
 
     /** Ravelry's `sent_at` wire format. */
-    private fun at(day: Int, hour: Int = 12) =
-        "2026/07/${day.toString().padStart(2, '0')} ${hour.toString().padStart(2, '0')}:00:00 +0000"
+    private fun at(day: Int, hour: Int = 12): Instant =
+        Instant.parse("2026-07-${day.toString().padStart(2, '0')}T${hour.toString().padStart(2, '0')}:00:00Z")
 
     private fun inbound(
         id: Long,
         parent: Long? = null,
         subject: String = "Yarn swap",
-        sentAt: String? = at(1),
+        sentAt: Instant? = at(1),
         read: Boolean = true,
     ) = Message(
         id = id,
@@ -44,7 +46,7 @@ class MessageThreadsTest {
         id: Long,
         parent: Long? = null,
         subject: String = "Yarn swap",
-        sentAt: String? = at(1),
+        sentAt: Instant? = at(1),
         read: Boolean = true,
     ) = Message(
         id = id,
@@ -58,7 +60,7 @@ class MessageThreadsTest {
 
     @Test
     fun `empty input yields no threads`() {
-        assertEquals(emptyList(), groupIntoThreads(emptyList(), me))
+        assertEquals(emptyList(), groupIntoThreads(emptyList(), Username(me)))
     }
 
     @Test
@@ -66,7 +68,7 @@ class MessageThreadsTest {
         val root = inbound(id = 1, sentAt = at(1))
         val reply = outbound(id = 2, parent = 1, subject = "Re: Yarn swap", sentAt = at(2))
 
-        val threads = groupIntoThreads(listOf(reply, root), me)
+        val threads = groupIntoThreads(listOf(reply, root), Username(me))
 
         assertEquals(1, threads.size)
         assertEquals(1L, threads[0].rootId)
@@ -79,7 +81,7 @@ class MessageThreadsTest {
         val reply = outbound(id = 11, parent = 10, sentAt = at(2))
         val replyToReply = inbound(id = 12, parent = 11, sentAt = at(3))
 
-        val threads = groupIntoThreads(listOf(replyToReply, root, reply), me)
+        val threads = groupIntoThreads(listOf(replyToReply, root, reply), Username(me))
 
         assertEquals(1, threads.size)
         assertEquals(10L, threads[0].rootId)
@@ -91,7 +93,7 @@ class MessageThreadsTest {
         // Parent 99 is older than this page, archived, or deleted — routine, not exotic.
         val orphan = inbound(id = 5, parent = 99, subject = "Re: Older chat")
 
-        val threads = groupIntoThreads(listOf(orphan), me)
+        val threads = groupIntoThreads(listOf(orphan), Username(me))
 
         assertEquals(1, threads.size)
         assertEquals(5L, threads[0].rootId)
@@ -103,7 +105,7 @@ class MessageThreadsTest {
     fun `a self parenting message terminates and roots itself`() {
         val loop = inbound(id = 7, parent = 7)
 
-        val threads = groupIntoThreads(listOf(loop), me)
+        val threads = groupIntoThreads(listOf(loop), Username(me))
 
         assertEquals(1, threads.size)
         assertEquals(7L, threads[0].rootId)
@@ -114,7 +116,7 @@ class MessageThreadsTest {
         val a = inbound(id = 1, parent = 2, sentAt = at(1))
         val b = outbound(id = 2, parent = 1, sentAt = at(2))
 
-        val threads = groupIntoThreads(listOf(a, b), me)
+        val threads = groupIntoThreads(listOf(a, b), Username(me))
 
         // The important assertion is simply that we got here: a naive parent walk hangs.
         assertEquals(setOf(1L, 2L), threads.map { it.rootId }.toSet())
@@ -128,7 +130,7 @@ class MessageThreadsTest {
             inbound(id = id, parent = if (id == 1L) null else id - 1, sentAt = at(1))
         }
 
-        val threads = groupIntoThreads(chain, me)
+        val threads = groupIntoThreads(chain, Username(me))
 
         // Everything within the cap collapses onto message 1; the deeper tail roots
         // itself rather than walking forever. No message is lost.
@@ -148,7 +150,7 @@ class MessageThreadsTest {
             inbound(id = id, parent = if (id == 1L) null else id - 1, sentAt = at(1))
         }
 
-        val threads = groupIntoThreads(chain, me)
+        val threads = groupIntoThreads(chain, Username(me))
 
         assertEquals(1, threads.size)
         assertEquals(1L, threads[0].rootId)
@@ -164,7 +166,7 @@ class MessageThreadsTest {
             inbound(id = id, parent = if (id == 1L) null else id - 1, sentAt = at(1))
         }
 
-        val threads = groupIntoThreads(chain, me)
+        val threads = groupIntoThreads(chain, Username(me))
 
         assertEquals(2, threads.size)
         assertEquals(setOf(1L, 66L), threads.map { it.rootId }.toSet())
@@ -174,21 +176,21 @@ class MessageThreadsTest {
 
     @Test
     fun `counterpart is the other party for an inbound root`() {
-        val threads = groupIntoThreads(listOf(inbound(id = 1)), me)
+        val threads = groupIntoThreads(listOf(inbound(id = 1)), Username(me))
 
         assertEquals(them, threads[0].counterpart)
     }
 
     @Test
     fun `counterpart is the other party for an outbound root`() {
-        val threads = groupIntoThreads(listOf(outbound(id = 1)), me)
+        val threads = groupIntoThreads(listOf(outbound(id = 1)), Username(me))
 
         assertEquals(them, threads[0].counterpart)
     }
 
     @Test
     fun `counterpart matches the current username case insensitively`() {
-        val threads = groupIntoThreads(listOf(outbound(id = 1)), "KnitterJane")
+        val threads = groupIntoThreads(listOf(outbound(id = 1)), Username("KnitterJane"))
 
         assertEquals(them, threads[0].counterpart)
     }
@@ -198,7 +200,7 @@ class MessageThreadsTest {
         val root = Message(id = 1, subject = "Notice", sentAt = at(1))
         val reply = outbound(id = 2, parent = 1, sentAt = at(2))
 
-        val threads = groupIntoThreads(listOf(root, reply), me)
+        val threads = groupIntoThreads(listOf(root, reply), Username(me))
 
         assertEquals(1, threads.size)
         assertEquals(them, threads[0].counterpart)
@@ -206,7 +208,7 @@ class MessageThreadsTest {
 
     @Test
     fun `hasUnread is true for an unread inbound message`() {
-        val threads = groupIntoThreads(listOf(inbound(id = 1, read = false)), me)
+        val threads = groupIntoThreads(listOf(inbound(id = 1, read = false)), Username(me))
 
         assertTrue(threads[0].hasUnread)
     }
@@ -217,7 +219,7 @@ class MessageThreadsTest {
         val root = outbound(id = 1, read = false, sentAt = at(1))
         val reply = inbound(id = 2, parent = 1, read = true, sentAt = at(2))
 
-        val threads = groupIntoThreads(listOf(root, reply), me)
+        val threads = groupIntoThreads(listOf(root, reply), Username(me))
 
         assertEquals(1, threads.size)
         assertFalse(threads[0].hasUnread)
@@ -229,7 +231,7 @@ class MessageThreadsTest {
         val reply = outbound(id = 2, parent = 1, subject = "Re: Sock club", sentAt = at(2))
         val third = inbound(id = 3, parent = 2, subject = "Re: Re: Sock club", sentAt = at(3))
 
-        val threads = groupIntoThreads(listOf(third, reply, root), me)
+        val threads = groupIntoThreads(listOf(third, reply, root), Username(me))
 
         assertEquals("Sock club", threads[0].subject)
     }
@@ -239,14 +241,14 @@ class MessageThreadsTest {
         val root = inbound(id = 1, subject = "", sentAt = at(1))
         val reply = outbound(id = 2, parent = 1, subject = "Re: Sock club", sentAt = at(2))
 
-        val threads = groupIntoThreads(listOf(root, reply), me)
+        val threads = groupIntoThreads(listOf(root, reply), Username(me))
 
         assertEquals("Re: Sock club", threads[0].subject)
     }
 
     @Test
     fun `a thread with no usable subject anywhere reports an empty subject`() {
-        val threads = groupIntoThreads(listOf(inbound(id = 1, subject = "  ")), me)
+        val threads = groupIntoThreads(listOf(inbound(id = 1, subject = "  ")), Username(me))
 
         assertEquals("", threads[0].subject)
     }
@@ -254,23 +256,23 @@ class MessageThreadsTest {
     @Test
     fun `an unparseable timestamp does not crash and does not become the last activity`() {
         val root = inbound(id = 1, sentAt = at(1))
-        val garbled = outbound(id = 2, parent = 1, sentAt = "not a date")
+        val garbled = outbound(id = 2, parent = 1, sentAt = null)
 
-        val threads = groupIntoThreads(listOf(root, garbled), me)
+        val threads = groupIntoThreads(listOf(root, garbled), Username(me))
 
         assertEquals(1, threads.size)
         // The good timestamp still drives activity; the garbled one sorts last rather
         // than to the epoch.
         assertEquals(listOf(1L, 2L), threads[0].messages.map { it.id })
         assertEquals(
-            parsedMillis(at(1)),
+            at(1).toEpochMilliseconds(),
             threads[0].lastActivityAt,
         )
     }
 
     @Test
     fun `a thread whose timestamps are all unusable reports unknown activity`() {
-        val threads = groupIntoThreads(listOf(inbound(id = 1, sentAt = null)), me)
+        val threads = groupIntoThreads(listOf(inbound(id = 1, sentAt = null)), Username(me))
 
         assertNull(threads[0].lastActivityAt)
     }
@@ -281,7 +283,7 @@ class MessageThreadsTest {
         val recent = inbound(id = 2, subject = "Recent", sentAt = at(9))
         val undated = inbound(id = 3, subject = "Undated", sentAt = null)
 
-        val threads = groupIntoThreads(listOf(old, undated, recent), me)
+        val threads = groupIntoThreads(listOf(old, undated, recent), Username(me))
 
         assertEquals(listOf("Recent", "Old", "Undated"), threads.map { it.subject })
     }
@@ -299,7 +301,7 @@ class MessageThreadsTest {
             readMessage = false,
         )
 
-        val threads = groupIntoThreads(listOf(orphanNotice), me)
+        val threads = groupIntoThreads(listOf(orphanNotice), Username(me))
 
         assertEquals(1, threads.size)
         assertNull(threads[0].counterpart)
@@ -317,7 +319,7 @@ class MessageThreadsTest {
             readMessage = false,
         )
 
-        val threads = groupIntoThreads(listOf(notice), me)
+        val threads = groupIntoThreads(listOf(notice), Username(me))
 
         assertTrue(threads[0].hasUnread)
         assertNull(threads[0].counterpart)
@@ -327,7 +329,7 @@ class MessageThreadsTest {
     fun `a null recipient on an outbound message leaves the counterpart unknown`() {
         val sentToNobody = Message(id = 1, subject = "Draft", sender = myself, sentAt = at(1))
 
-        val threads = groupIntoThreads(listOf(sentToNobody), me)
+        val threads = groupIntoThreads(listOf(sentToNobody), Username(me))
 
         assertNull(threads[0].counterpart)
         assertFalse(threads[0].hasUnread)
@@ -340,10 +342,57 @@ class MessageThreadsTest {
         val root = inbound(id = 1, sentAt = at(1))
         val reply = outbound(id = 2, parent = 1, sentAt = at(2))
 
-        val threads = groupIntoThreads(listOf(root, reply, root.copy(), reply), me)
+        val threads = groupIntoThreads(listOf(root, reply, root.copy(), reply), Username(me))
 
         assertEquals(1, threads.size)
         assertEquals(listOf(1L, 2L), threads[0].messages.map { it.id })
+    }
+
+    @Test
+    fun `a duplicate with a body gives its body to an earlier copy without one`() {
+        // The list shape has no body and the full shape has one (issue #382). Which copy
+        // carries the body must not depend on their order.
+        val bodyless = inbound(id = 1, sentAt = at(1))
+        val full = bodyless.copy(contentHtml = "<p>Hello</p>")
+
+        val bodylessFirst = groupIntoThreads(listOf(bodyless, full), Username(me))
+        val fullFirst = groupIntoThreads(listOf(full, bodyless), Username(me))
+
+        assertEquals("<p>Hello</p>", bodylessFirst.single().messages.single().contentHtml)
+        assertEquals("<p>Hello</p>", fullFirst.single().messages.single().contentHtml)
+    }
+
+    @Test
+    fun `of two duplicates that both have a body the first one wins`() {
+        val first = inbound(id = 1, sentAt = at(1)).copy(contentHtml = "<p>First</p>")
+        val second = first.copy(contentHtml = "<p>Second</p>")
+
+        val threads = groupIntoThreads(listOf(first, second), Username(me))
+
+        assertEquals("<p>First</p>", threads.single().messages.single().contentHtml)
+    }
+
+    @Test
+    fun `a later copy with a body adds the body but keeps the first copy read state`() {
+        // A bodyless copy marked read locally, then an overlapping page whose copy has the
+        // body and a server read flag that has not caught up. Only the body may come over.
+        val bodyless = inbound(id = 1, sentAt = at(1), read = true)
+        val full = inbound(id = 1, sentAt = at(1), read = false).copy(contentHtml = "<p>Hello</p>")
+
+        val message = groupIntoThreads(listOf(bodyless, full), Username(me)).single().messages.single()
+
+        assertEquals("<p>Hello</p>", message.contentHtml)
+        assertTrue(message.readMessage)
+    }
+
+    @Test
+    fun `a blank body loses to a real body in a later copy`() {
+        val blank = inbound(id = 1, sentAt = at(1)).copy(contentHtml = "")
+        val real = blank.copy(contentHtml = "<p>Real</p>")
+
+        val threads = groupIntoThreads(listOf(blank, real), Username(me))
+
+        assertEquals("<p>Real</p>", threads.single().messages.single().contentHtml)
     }
 
     @Test
@@ -353,16 +402,14 @@ class MessageThreadsTest {
             id = 2,
             subject = "Pattern question",
             sentAt = at(2),
-        ).copy(sender = RavelryUser(username = "casteron"))
+        ).copy(sender = RavelryUser(username = Username("casteron")))
 
-        val threads = groupIntoThreads(listOf(first, second), me)
+        val threads = groupIntoThreads(listOf(first, second), Username(me))
 
         assertEquals(2, threads.size)
         assertEquals("Pattern question", threads[0].subject)
-        assertEquals("casteron", threads[0].counterpart?.username)
-        assertEquals("purlpete", threads[1].counterpart?.username)
+        assertEquals(Username("casteron"), threads[0].counterpart?.username)
+        assertEquals(Username("purlpete"), threads[1].counterpart?.username)
     }
 
-    private fun parsedMillis(wire: String): Long =
-        com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp(wire)!!.toEpochMilliseconds()
 }

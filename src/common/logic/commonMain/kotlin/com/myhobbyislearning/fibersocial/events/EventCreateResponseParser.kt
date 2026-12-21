@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 import com.fleeksoft.ksoup.Ksoup
 
 /**
@@ -25,7 +26,23 @@ data class EventVenueForm(
  *
  * @property permalink The created event's slug, still valid despite the failure.
  */
-class EventVenueException(val permalink: String, message: String) : Exception(message)
+class EventVenueException(
+    val permalink: String,
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause)
+
+/**
+ * Thrown when the event was created but the venue step hit a session expiry (401 or a
+ * login redirect). The event exists, so the caller must not offer a blind re-submit.
+ *
+ * @property permalink The created event's slug, still valid despite the failure.
+ */
+class EventVenueSessionExpiredException(
+    val permalink: String,
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause)
 
 /** Result of submitting the "New Event" form (see [EventCreateResponseParser]). */
 sealed class EventCreateResult {
@@ -63,9 +80,7 @@ object EventCreateResponseParser {
             // Union across both nested forms: browsers flatten the nesting on submit, and
             // depending on the HTML parser's nested-form recovery the hidden inputs (and
             // the wrapper's step=venue) can land in either element.
-            val hiddenFields = forms
-                .flatMap { it.select("input[type=hidden]") }
-                .map { it.attr("name") to it.attr("value") }
+            val hiddenFields = ScrapedForm.hiddenFields(*forms.toTypedArray())
                 .distinctBy { it.first }
             val venueForm = hiddenFields.takeIf { it.isNotEmpty() }?.let { EventVenueForm(action, it) }
             return EventCreateResult.Success(permalink, venueForm)

@@ -1,19 +1,20 @@
 ---
 name: feed-rendering
-description: How Ravelry posts/topics parse into a PostDocument and render on feed cards and full topics. Use when changing post/topic parsing, preview flattening, the PostBody renderer, emoji handling, or unread/mark-read counts — and to avoid breaking the two-walker preview-sync invariant.
+description: How Ravelry posts/topics parse into a PostDocument and render on feed cards and full topics. Use when changing post/topic parsing, preview flattening, the PostBody renderer, emoji handling, or unread/mark-read counts — and to avoid adding a second plain-text flattener.
 ---
 
 # Feed rendering (PostDocument pipeline)
 
 All code below is in the `:common` and `:composeApp` Gradle modules. **GOTCHA: the Gradle
 root is `src/platform/android/`, NOT the repo root** — run every `./gradlew` from there. Source
-lives under `src/common/logic/` and `src/common/compose/` (see the fibersocial-build skill).
+lives under `src/common/logic/` and `src/common/compose/` (see the build-and-run skill).
 
 Key files (repo-relative):
 - `src/common/logic/commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/html/PostDocument.kt` — the model
 - `.../feed/html/HtmlPostParser.kt` — the single HTML→PostDocument converter
-- `.../feed/html/MarkdownPostParser.kt` — Markdown entry point + `plainText()` walker + `parseBodyDocument`/`parseSummaryDocument`
-- `.../feed/html/PreviewInlines.kt` — `previewInlines()` walker
+- `.../feed/html/MarkdownPostParser.kt` — Markdown entry point + `parseBodyDocument`/`parseSummaryDocument`
+- `.../feed/html/PreviewInlines.kt` — `previewInlines()` (styled, length-clipped preview run)
+- `.../feed/html/PlainText.kt` — `List<Inline>.toPlainText()`, the one flattener to a `String`
 - `src/common/compose/commonMain/kotlin/com/myhobbyislearning/fibersocial/feed/PostBody.kt` — the rich renderer
 - `.../feed/TopicCard.kt` — feed card; `.../feed/TopicDetailScreen.kt` — full topic
 - `src/common/logic/.../feed/FeedRepository.kt` — unread count
@@ -28,7 +29,7 @@ cd src/platform/android
 ```
 
 Tests live in `src/common/logic/commonTest/kotlin/com/myhobbyislearning/fibersocial/feed/html/`. For the
-full gate before a PR run `bash common/test.sh` from `src/` (see the fibersocial-testing skill).
+full gate before a PR run `./common/test.sh` from `src/` (see the test-and-coverage skill).
 
 ## 1. The model (`PostDocument.kt`)
 
@@ -62,6 +63,8 @@ add a branch or fail to compile. **That guarantees exhaustiveness, NOT correct p
   `:shortcode:` emoji out of the API's `body_html` (`renderedHtml`) via `harvestEmoji`/`substituteEmoji`
   and splices `Inline.Image` emoji back into the text.
 
+Image `src` goes through `safeImageUrl` (HtmlPostParser.kt): https kept, http upgraded, `//` and `/` resolved, everything else dropped — also for emoji harvested in `MarkdownPostParser`.
+
 **TRAP: never add a second HTML→PostDocument path.** Both entry points funnel through
 `HtmlPostParser` so block/inline handling stays in one place. New tag support goes in `HtmlPostParser`.
 
@@ -77,48 +80,37 @@ add a branch or fail to compile. **That guarantees exhaustiveness, NOT correct p
 Both `parseBodyDocument` and `parseSummaryDocument` are extension functions at the bottom of
 `MarkdownPostParser.kt`.
 
-## 4. THE CENTERPIECE — the two-walker sync invariant
+## 4. Plain-text previews: one flattener
 
-Two functions flatten the SAME `PostDocument` for compact previews and MUST agree on the visible
-text every node collapses to:
+`List<Inline>.toPlainText()` in `PlainText.kt` is the only code that turns inlines into a `String`.
+`PostDocument.previewInlines(maxLength = 200)` in `PreviewInlines.kt` shortens a document to a
+styled run (blocks joined by a space, dividers and photos dropped, hard breaks and inline emoji
+turned into text, clipped at `maxLength`). `messagePreviewText(html)` in `messages/MessagePreview.kt`
+composes `HtmlPostParser` + `previewInlines` + `toPlainText`, and message notifications use it too, so
+the app and the notification show the same text (entities such as `&#39;` decode in both).
 
-- `PostDocument.previewInlines(maxLength = 200): List<Inline>` in `PreviewInlines.kt` — keeps
-  styling, returns a styled `List<Inline>`; drops full photos; inline-emoji → its `alt` as text;
-  budget-clips at `maxLength`.
-- `MarkdownPostParser.plainText(markdown): String` in `MarkdownPostParser.kt` — parses then walks
-  via `blockPlainText`/`inlinePlainText`; unwraps styling and links to their text; images → `""`;
-  final regex pass strips a dangling unclosed `**` (`LITERAL_EMPHASIS_RUN`).
-
-Both must AGREE on the resulting VISIBLE TEXT for each node — they need not produce the same
-*shape*: `previewInlines()` returns styled `List<Inline>` and deliberately KEEPS the
-`Styled`/`Link` wrapper (`inline.copy(children = …)`) so the renderer can still emphasize/tap
-it, while `plainText()` flattens everything to a bare `String`. What must never diverge is the
-text a reader sees:
-
-| node | both walkers' visible text |
+| node | plain text |
 | --- | --- |
-| block separator | single space |
-| `HardBreak` | → space |
-| `Link` | → its inner text (previewInlines keeps the `Link` wrapper around that text; plainText drops the href, leaving the bare text) |
-| `Styled` | → its inner text (previewInlines keeps the `Styled` wrapper; plainText flattens it to the bare children text) |
-| inline emoji (`isInlineEmoji`) | → its `alt` text |
-| full photo | → dropped / `""` |
+| `Text`, `Code` | its text |
+| `Link`, `Styled` | the text of its children (the href is dropped) |
+| inline emoji (`isInlineEmoji`) | its `alt` text |
+| full photo | nothing |
+| `HardBreak` | one space |
 
-**TRAP: `sealed` protects exhaustiveness, not policy.** Adding a new `PostBlock`/`Inline` variant
-breaks BOTH `when`s at compile time so you cannot forget one. But **changing how an existing node
-flattens in one walker will compile fine while silently diverging the other** — there is no shared
-helper. When you touch one walker's collapse policy, mirror it BY HAND in the other, then run:
+**Rule:** do not write another `Inline`-to-`String` walker or a regex tag-strip. Call `toPlainText()`.
+`previewInlines()` runs first on every preview path, so it also decides what `HardBreak`, inline
+emoji and photos become. A change to that flatten policy goes in BOTH `previewInlines()` and
+`toPlainText()`, with cases in `PreviewInlinesTest` and `PlainTextTest`. A new `Inline` variant is a
+compile error in `toPlainText()` (its `when` has no `else`); also handle it in `PreviewCollector.transform`,
+`PostBody`'s builder and `substituteEmoji`.
 
 ```bash
 cd src/platform/android
-./gradlew :common:jvmTest --tests '*PreviewInlinesTest' --tests '*MarkdownPostParserTest'
+./gradlew :common:jvmTest --tests '*PlainTextTest' --tests '*PreviewInlinesTest' --tests '*MessagePreviewTest'
 ```
 
-`PreviewInlinesTest.kt` + `MarkdownPostParserTest.kt` are what guard the invariant. If you add a
-variant or change a policy, add a case to BOTH.
-
-(Note: today both walkers are referenced only from tests — they are maintained library functions
-for compact-preview surfaces. The live feed card renders the summary in full via `PostBody`, §5.)
+(The previous `MarkdownPostParser.plainText` and `previewImageUrl` had no production caller and were
+deleted. The live feed card renders the summary in full via `PostBody`, §5.)
 
 ## 5. The rich renderer (`PostBody.kt`)
 
@@ -145,11 +137,11 @@ summary; keep this principle in mind before adding any reply-preview field.)
 - `unreadCount` is computed in `FeedRepository.toFeedItem` as
   `(postsCount - lastRead).coerceAtLeast(0)`. **GOTCHA: it uses `postsCount` (the latest post
   number), NOT Ravelry's `latest_reply` field — `latest_reply` comes back `0` in practice.**
-- `RavelryApiClient.markTopicRead(topicId, lastRead)` → `POST $BASE_URL/topics/{id}/read.json`.
+- `RavelryApiClient.markTopicRead(topicId, lastRead)` (implemented in `forum/ForumApi.kt`) → `POST /topics/{id}/read.json`.
   Ravelry only ever advances the marker, so it is safe to over-call.
 - `TopicDetailScreen` tracks a high-water mark `furthestSeen` (`mutableStateOf(0)`, keyed on
   `topic.id`). **Every exit path must sync it first:** `handleBack = { onMarkRead(furthestSeen); ... }`
   is wired to BOTH the top-bar back arrow (`IconButton(onClick = handleBack)`) and the system
-  `BackHandler(onBack = handleBack)`. "Mark all as read" (#227) bypasses scrolling by calling
+  `AppBackHandler(onBack = handleBack)`. "Mark all as read" (#227) bypasses scrolling by calling
   `onMarkRead(topic.postCount)` directly. **TRAP: if you add a new way to leave the screen, route it
   through `handleBack`** or the read marker won't advance and the unread badge will lie.

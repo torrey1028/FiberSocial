@@ -8,6 +8,7 @@ import com.myhobbyislearning.fibersocial.messages.MessagesViewModel
 import com.myhobbyislearning.fibersocial.profile.UserProfileViewModel
 import com.myhobbyislearning.fibersocial.projects.ProjectPageViewModel
 import com.myhobbyislearning.fibersocial.projects.ProjectPhotoPickerViewModel
+import kotlinx.coroutines.CoroutineScope
 
 /**
  * The bundle of common-module ViewModels (plus the platform image-upload bridge) that
@@ -16,6 +17,8 @@ import com.myhobbyislearning.fibersocial.projects.ProjectPhotoPickerViewModel
  */
 interface FeedScreenModel {
     val feed: FeedViewModel
+    val groupSearch: GroupSearchViewModel
+    val groupPreview: GroupPreviewViewModel
     val topicDetail: TopicDetailViewModel
     val newTopic: NewTopicViewModel
     val newTopicImage: ImageAttachmentViewModel
@@ -30,6 +33,13 @@ interface FeedScreenModel {
     val newEvent: NewEventViewModel
     val messages: MessagesViewModel
 
+    /**
+     * The app-lifetime scope that the persistence view models launch their writes in. It is the
+     * scope of the view models above, so it outlives every screen: a write started on a screen
+     * is not cancelled when the user leaves that screen.
+     */
+    val persistenceScope: CoroutineScope
+
     /** Reads the picked image behind [uri] (a platform URI string) and uploads it for the new-topic composer. */
     fun attachNewTopicImage(uri: String)
 
@@ -38,6 +48,17 @@ interface FeedScreenModel {
 
     /** Reads the picked image behind [uri] and uploads it for the feedback composer (issue #429). */
     fun attachFeedbackImage(uri: String)
+
+    /**
+     * The `www.ravelry.com` cookie captured at login (`AuthToken.sessionCookie`), or null.
+     *
+     * Seeds the in-app deletion page's web view so the user is not asked to sign in to
+     * Ravelry a second time just to delete their account. Android never needed it — its
+     * login WebView and deletion WebView share the app-global CookieManager — but the iOS
+     * login web view uses a non-persistent data store on purpose, so the captured string
+     * is the only copy of that session which outlives login.
+     */
+    suspend fun ravelrySessionCookie(): String?
 
     fun debugForceSessionExpiry()
 

@@ -1,9 +1,9 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.feedback
 
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
+import com.myhobbyislearning.fibersocial.ui.UiStrings
+import com.myhobbyislearning.fibersocial.ui.DiscardDraftDialog
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,34 +20,30 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.AttachImageButton
 import com.myhobbyislearning.fibersocial.feed.ImageAttachmentState
 import com.myhobbyislearning.fibersocial.feed.InsertAttachmentEffect
 import com.myhobbyislearning.fibersocial.feed.appendImageMarkdown
+import com.myhobbyislearning.fibersocial.ui.BackScaffold
 
 /**
  * "Send feedback" screen (issue #57, reduced scope): posts the user's report as a topic in
@@ -66,7 +62,6 @@ import com.myhobbyislearning.fibersocial.feed.appendImageMarkdown
  * @param onImagePicked A device image was picked; receives the platform URI string.
  * @param onAttachmentInserted The ready markdown landed in the draft (acknowledge upstream).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedbackScreen(
     state: FeedbackState,
@@ -83,12 +78,17 @@ fun FeedbackScreen(
     var description by rememberSaveable { mutableStateOf("") }
     var details by rememberSaveable { mutableStateOf(deviceInfo) }
     val sending = state is FeedbackState.Sending
+    var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
+    // Title and description are the draft. The device-info block is pre-filled, so editing it
+    // is not effort worth guarding. After a send the text is posted, so there is nothing to lose.
+    val hasDraft = state !is FeedbackState.Sent && (title.isNotBlank() || description.isNotBlank())
+    val attemptBack = { if (hasDraft) showDiscardConfirm = true else onBack() }
 
-    // Disabled while sending: leaving now would unmount this screen's collector on
+    // BackScaffold ignores Back while sending (and swallows it, so Back does not fall through
+    // to the Activity and background the app): leaving now would unmount this screen's collector on
     // FeedbackViewModel.state, so a Sent/Error result that lands after navigating
     // away would never surface (reset() is a no-op mid-send, but that only protects
     // the ViewModel's state — not whether anyone's still observing it).
-    BackHandler(enabled = !sending, onBack = onBack)
 
     InsertAttachmentEffect(
         attachment = attachment,
@@ -96,21 +96,14 @@ fun FeedbackScreen(
         onInserted = onAttachmentInserted,
     )
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Send feedback") },
-                navigationIcon = {
-                    IconButton(onClick = onBack, enabled = !sending) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
+    BackScaffold(
+        title = UiStrings.SEND_FEEDBACK,
+        onBack = attemptBack,
+        backEnabled = !sending,
     ) { padding ->
         if (state is FeedbackState.Sent) {
             SentConfirmation(modifier = Modifier.padding(padding), onDone = onSent)
-            return@Scaffold
+            return@BackScaffold
         }
 
         val focusManager = LocalFocusManager.current
@@ -144,7 +137,7 @@ fun FeedbackScreen(
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
-                label = { Text("Title") },
+                label = { Text(UiStrings.TITLE) },
                 singleLine = true,
                 enabled = !sending,
                 modifier = Modifier.fillMaxWidth(),
@@ -231,10 +224,20 @@ fun FeedbackScreen(
                     Spacer(Modifier.width(8.dp))
                     Text("Sending…")
                 } else {
-                    Text("Send feedback")
+                    Text(UiStrings.SEND_FEEDBACK)
                 }
             }
         }
+    }
+
+    if (showDiscardConfirm) {
+        DiscardDraftDialog(
+            title = "Discard this feedback?",
+            message = UiStrings.DRAFT_WILL_BE_LOST,
+            onDiscard = { showDiscardConfirm = false; onBack() },
+            onKeepEditing = { showDiscardConfirm = false },
+            modifier = Modifier.testTag("FeedbackDiscardConfirm"),
+        )
     }
 }
 

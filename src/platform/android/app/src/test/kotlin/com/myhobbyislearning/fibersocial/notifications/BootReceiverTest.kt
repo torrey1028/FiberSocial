@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
+import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_STATE_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.plainKeyValueStore
 import kotlinx.coroutines.test.runTest
@@ -32,7 +33,10 @@ class BootReceiverTest {
     }
 
     private suspend fun seedState(vararg reminders: ScheduledReminder) {
-        KeyValueNotificationStateStore(plainKeyValueStore(app, NOTIFICATION_STATE_PREFS_NAME))
+        // The state belongs to the signed-in account.
+        val accounts = AccountSettings { name -> plainKeyValueStore(app, name) }
+        accounts.select("1")
+        KeyValueNotificationStateStore(accounts.keyed(NOTIFICATION_STATE_PREFS_NAME))
             .save(NotificationState(scheduledReminders = reminders.toList()))
     }
 
@@ -100,6 +104,21 @@ class BootReceiverTest {
         val scheduled = shadowOf(alarmManager).scheduledAlarms
         assertEquals(1, scheduled.size)
         assertEquals(futureFireAt, scheduled.single().triggerAtMs)
+    }
+
+    @Test
+    fun `a change of the exact alarm permission reschedules future reminders`() = runTest {
+        val now = System.currentTimeMillis()
+        val futureFireAt = now + 60_000
+        seedState(
+            ScheduledReminder("cozy-meetup", "Cozy Meetup", futureFireAt, ReminderKind.SOON),
+            ScheduledReminder("past-event", "Past Event", now - 60_000, ReminderKind.SOON),
+        )
+
+        dispatch(BootReceiver.EXACT_ALARM_PERMISSION_CHANGED)
+        awaitScheduledCount(1)
+
+        assertEquals(futureFireAt, shadowOf(alarmManager).scheduledAlarms.single().triggerAtMs)
     }
 
     @Test

@@ -5,7 +5,16 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.notifications.BootReceiver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
+import com.myhobbyislearning.fibersocial.net.SessionCookieCache
+import com.myhobbyislearning.fibersocial.net.isRavelryHost
+import com.myhobbyislearning.fibersocial.net.mergeCookieHeader
 import com.myhobbyislearning.fibersocial.storage.AUTH_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.encryptedKeyValueStore
 import kotlinx.coroutines.runBlocking
@@ -25,8 +34,24 @@ import okhttp3.Response
  */
 class FiberSocialApplication : Application(), SingletonImageLoader.Factory {
 
+    override fun onCreate() {
+        super.onCreate()
+        // WorkManager can start the process with no Activity (EventSyncWorker). Set the debug
+        // gate here so background logs work in debug builds. It fails closed if it is missed.
+        DebugFlags.initDebugBuild(BuildConfig.DEBUG)
+        // A revoke of the exact-alarm permission cancels the exact alarms and sends no broadcast.
+        // Arm the reminders again at every start, from the persisted state; this is idempotent.
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                BootReceiver.rescheduleFromState(this@FiberSocialApplication)
+            } catch (e: Exception) {
+                AppLog.error("re-arming reminders at start failed", e)
+            }
+        }
+    }
+
     override fun newImageLoader(context: PlatformContext): ImageLoader {
-        // Deferred to first use: EncryptedSharedPreferences creation isn't free, and the
+        // Deferred to first use: opening the encrypted store (it may run the one-time migration) isn't free, and the
         // cookie lambda runs on OkHttp dispatcher threads, not the main thread.
         val tokenStorage by lazy { KeyValueTokenStorage(encryptedKeyValueStore(this, AUTH_PREFS_NAME)) }
         return ImageLoader.Builder(context)
@@ -38,9 +63,7 @@ class FiberSocialApplication : Application(), SingletonImageLoader.Factory {
                             // so the cookie goes to ravelry.com hosts only and is never carried
                             // onto the public image CDN a gated URL redirects to.
                             .addNetworkInterceptor(
-                                RavelrySessionCookieInterceptor {
-                                    runBlocking { tokenStorage.load()?.sessionCookie }
-                                },
+                                RavelrySessionCookieInterceptor { tokenStorage.load()?.sessionCookie },
                             )
                             .build()
                     }),
@@ -51,44 +74,21 @@ class FiberSocialApplication : Application(), SingletonImageLoader.Factory {
 }
 
 /**
- * Adds the Ravelry session cookie to requests aimed at ravelry.com hosts.
- *
- * [sessionCookie] is cached for [CACHE_TTL_MS]: an image-heavy thread can fire dozens of
- * concurrent requests (each with its own redirect hop), and re-reading the encrypted
- * token store for every one of them is needless repeated decrypt/IO work. The short TTL
- * bounds how long a stale cookie can linger after a re-login, rather than requiring this
- * interceptor to hook into the login/logout flow to invalidate it.
+ * Adds the Ravelry session cookie to requests aimed at ravelry.com hosts. [sessionCookie]
+ * is read through a [SessionCookieCache], so a burst of image requests costs one token read.
  */
 private class RavelrySessionCookieInterceptor(
-    private val sessionCookie: () -> String?,
+    sessionCookie: suspend () -> String?,
 ) : Interceptor {
-    @Volatile private var cached: String? = null
-    @Volatile private var cachedAtMs: Long = 0L
-
-    private fun currentCookie(): String? {
-        val now = System.currentTimeMillis()
-        if (now - cachedAtMs > CACHE_TTL_MS) {
-            cached = sessionCookie()
-            cachedAtMs = now
-        }
-        return cached
-    }
-
-    private companion object {
-        const val CACHE_TTL_MS = 30_000L
-    }
+    private val cookieCache = SessionCookieCache(load = sessionCookie)
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        val host = request.url.host
-        val isRavelry = host == "ravelry.com" || host.endsWith(".ravelry.com")
-        if (!isRavelry) return chain.proceed(request)
-        val cookie = currentCookie() ?: return chain.proceed(request)
+        if (!isRavelryHost(request.url.host)) return chain.proceed(request)
+        val cookie = runBlocking { cookieCache.get() } ?: return chain.proceed(request)
         // No CookieJar is configured on this client, so there's no other Cookie source
-        // today — but merge rather than clobber if one's ever added later. Per RFC 6265,
-        // a Cookie header is a single semicolon-separated line, not repeated headers.
-        val existing = request.header("Cookie")
-        val merged = if (existing == null) cookie else "$existing; $cookie"
+        // today — but merge rather than clobber if one's ever added later.
+        val merged = mergeCookieHeader(request.header("Cookie"), cookie) ?: return chain.proceed(request)
         return chain.proceed(request.newBuilder().header("Cookie", merged).build())
     }
 }

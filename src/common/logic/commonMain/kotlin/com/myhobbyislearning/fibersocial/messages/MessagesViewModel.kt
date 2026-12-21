@@ -1,12 +1,17 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
+
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
+import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
-import com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -74,8 +79,11 @@ sealed class MessagesState {
      * never be left).
      *
      * @property message Human-readable error description.
+     * @property signInAgain True when the token lacks `message-read` (#396). Retry cannot fix
+     *   that, so the screen shows [message] ("sign out and back in") instead of the
+     *   connection copy.
      */
-    data class Error(val message: String) : MessagesState()
+    data class Error(val message: String, val signInAgain: Boolean = false) : MessagesState()
 }
 
 /**
@@ -96,11 +104,16 @@ sealed class MessagesState {
  *   true when at least one message actually lacked a body.
  * @property bodyError Set when that backfill failed. The thread stays fully readable —
  *   this only explains why some messages show no text.
+ * @property currentUsername The signed-in user's username, taken from this ViewModel and
+ *   not from the feed. The feed state goes back to loading when the Activity is recreated
+ *   (issue #406), so a username read from it is blank for one frame and every sent
+ *   message looks received. This ViewModel survives the recreation, so the value stays set.
  */
 data class OpenThreadState(
     val thread: MessageThread,
     val loadingBodies: Boolean = false,
     val bodyError: String? = null,
+    val currentUsername: Username = Username(""),
 )
 
 /**
@@ -118,23 +131,19 @@ data class OpenThreadState(
  * ## Getting preview bodies: `full = true`, no per-thread fallback
  *
  * Rows preview the newest message's body, and bodies only exist on the `full` shape.
- * `getMessages(full = true)` asks for them, but WHETHER THAT WORKS IS UNRESOLVED —
- * Ravelry's docs contradict themselves over `output_format` vs `format` and we have no
- * live token to settle it (the full analysis is on `RavelryApiClient.getMessages`).
+ * `getMessages(full = true)` asks for them via `output_format=full`, which the docs' own
+ * example contradicts (`format=full`); #474's live check found `output_format` is the one
+ * Ravelry honours (see `RavelryApiClient.getMessages`).
  *
- * This does not assume it works. The risk there is documented as one-sided: if the
- * parameter name is wrong, bodies come back `null` and nothing errors. So the contract
- * here is that a null body is ROUTINE — [messagePreviewText] renders it as an empty
- * preview and the row still shows counterpart, subject, timestamp and unread dot. The
- * screen degrades by one line; it never breaks.
+ * A null body is still ROUTINE: [messagePreviewText] renders it as an empty preview and
+ * the row still shows counterpart, subject, timestamp and unread dot, so a future shape
+ * change on Ravelry's side degrades by one line instead of breaking the list.
  *
  * The obvious fallback — `getMessage(id)` per thread, which always returns the full shape
  * — is deliberately NOT done. It costs one extra request per conversation on every page,
  * so a 25-message page becomes up to 26 requests, repeated on every pull-to-refresh, to
  * populate a single line of preview text. That is a bad trade against a cosmetic gain, and
- * it would fire on every user forever rather than only if the ambiguity resolves badly.
- * When someone settles the ambiguity with one authenticated call, either this keeps
- * working unchanged or the fix is a one-word change in the client, not here.
+ * it would fire on every user forever.
  *
  * ## The detail screen lives here too, not in a ViewModel of its own (#371)
  *
@@ -165,7 +174,7 @@ class MessagesViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<MessagesState>(MessagesState.Loading)
     private val _openThread = MutableStateFlow<OpenThreadState?>(null)
     private val _recipientSearch = MutableStateFlow<RecipientSearchState>(RecipientSearchState.Idle)
@@ -198,9 +207,10 @@ class MessagesViewModel(
      *
      * A blank value is survivable rather than fatal: [groupIntoThreads] documents that it
      * makes every message look inbound, which can only over-report unread, never
-     * under-report it.
+     * under-report it. A send that starts while it is blank is told the name by
+     * [setUsername], which the feed calls as soon as it knows the signed-in user.
      */
-    private var currentUsername: String = ""
+    private var currentUsername: Username = Username("")
 
     /** Every message fetched so far, across folders and pages. Regrouped wholesale. */
     private var accumulated: List<Message> = emptyList()
@@ -222,12 +232,40 @@ class MessagesViewModel(
     private var loadMoreJob: Job? = null
     private var searchJob: Job? = null
 
+    /** The [openThread] hook, reused when a refresh marks newly arrived messages read. */
+    private var openOnMarkedRead: () -> Unit = {}
+
+    /** Ids whose mark-read POST is in flight, so two overlapping passes send one POST. */
+    private val markingIds = mutableSetOf<Long>()
+
+    /**
+     * Ids whose body GET is in flight, so a refresh or a second conversation fetches only
+     * the bodies no running backfill already covers. Like [markingIds], it is per message
+     * and not global: one conversation's slow backfill must not block the next one's.
+     */
+    private val fetchingBodyIds = mutableSetOf<Long>()
+
+    /**
+     * Tells the view model who is signed in, without loading anything (issue #402 cause 3).
+     *
+     * A send can start before [load] has run, for example from a profile. Without a name,
+     * a sent message with no sender would show as received. The feed calls this as soon as
+     * its resolved user is known, so no extra request is needed. [resetSession] clears it,
+     * so a new account never sees the previous name. A blank name is ignored: nothing is
+     * invented, and the sender stays empty.
+     *
+     * @param username the signed-in user's username; see [currentUsername].
+     */
+    fun setUsername(username: Username) {
+        if (username.value.isNotBlank()) currentUsername = username
+    }
+
     /**
      * Loads the first page of every listed folder, replacing whatever was there.
      *
      * @param username the signed-in user's username; see [currentUsername].
      */
-    fun load(username: String) {
+    fun load(username: Username) {
         currentUsername = username
         startFirstPage(showRefreshing = false)
     }
@@ -261,29 +299,109 @@ class MessagesViewModel(
         } else {
             MessagesState.Loading
         }
+        val expiry = sessionExpirySignal.token()
         loadJob = scope.launch {
-            println("FiberSocial: MessagesViewModel.load user=$currentUsername")
-            _state.value = try {
+            AppLog.d("MessagesViewModel.load user=$currentUsername")
+            val next = try {
                 val (messages, updated) = fetchRound(freshCursors())
                 // Committed only on success, so a failed refresh leaves the previous
                 // conversations intact rather than blanking the screen.
-                accumulated = messages
+                accumulated = mergeIntoFreshPage(
+                    old = accumulated,
+                    fresh = messages,
+                    open = _openThread.value?.thread,
+                )
                 cursors = updated
                 pagingBlocked = false
-                println("FiberSocial: MessagesViewModel loaded ${messages.size} messages")
+                AppLog.d("MessagesViewModel loaded ${messages.size} messages")
                 loadedState()
             } catch (e: SessionExpiredException) {
                 // Signalled, never swallowed — the host logs the user out. A plain 403 is
                 // NOT this (issue #82); only the client's own expiry exception is.
-                println("FiberSocial: MessagesViewModel.load session expired")
-                sessionExpirySignal.signal()
+                AppLog.d("MessagesViewModel.load session expired")
+                sessionExpirySignal.signal(expiry)
                 MessagesState.Loading
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                println("FiberSocial: MessagesViewModel.load failed: ${e.message}")
-                MessagesState.Error(e.message ?: "Couldn't load messages")
+                AppLog.error("MessagesViewModel.load failed", e)
+                MessagesState.Error(
+                    e.message ?: "Couldn't load messages",
+                    signInAgain = e is MessageReadScopeRequiredException,
+                )
             }
+            // Published BEFORE the open conversation follows it: the follow can start work
+            // that republishes, and that must not be overwritten by this assignment.
+            _state.value = next
+            if (next is MessagesState.Loaded) followOpenThread(next, expiry)
+        }
+    }
+
+    /**
+     * Builds the accumulation after a first-page reload. A refresh replaces [accumulated]
+     * wholesale, which would lose three things, so they are carried over:
+     *
+     *  - Bodies already fetched (the list shape often has none), so a pull does not fetch the
+     *    open conversation's bodies again, one request per message. A fresh body wins.
+     *  - [Message.readMessage] = true: a message read on this device must not light its dot
+     *    again because the server's copy was fetched before the mark-read POST landed.
+     *    This is the rule [groupIntoThreads] already applies to duplicates (#382).
+     *  - The messages of the open conversation that the first page does not list. The page is
+     *    25 per folder, so a long conversation's oldest messages can be on a later page, or
+     *    slide off page 1 when a new message arrives. Without them the conversation would
+     *    re-root, lose its history or vanish. A reply sent while the refresh ran is kept the
+     *    same way. Unlisted messages stay only while the conversation is open: the next
+     *    refresh made outside it drops them. A message deleted on the server therefore stays
+     *    in an open conversation until then, because it is not told apart from one that
+     *    moved to a later page.
+     */
+    private fun mergeIntoFreshPage(
+        old: List<Message>,
+        fresh: List<Message>,
+        open: MessageThread?,
+    ): List<Message> {
+        val oldById = old.associateBy { it.id }
+        val carried = fresh.map { message ->
+            val before = oldById[message.id] ?: return@map message
+            val body = before.contentHtml?.takeIf { it.isNotBlank() }
+            message.copy(
+                contentHtml = if (message.contentHtml.isNullOrBlank() && body != null) body else message.contentHtml,
+                readMessage = message.readMessage || before.readMessage,
+            )
+        }
+        if (open == null) return carried
+        val listed = fresh.mapTo(HashSet()) { it.id }
+        return carried + open.messages.filter { it.id !in listed }
+    }
+
+    /**
+     * After a reload, points the open conversation at its regrouped copy, so a refresh from
+     * inside it shows the new messages. The copy is the one holding the open conversation's
+     * root, or else any of its messages. [mergeIntoFreshPage] keeps those messages, so the
+     * conversation closes (back to the list) only if none of them remain.
+     *
+     * Messages the refresh brought in are marked read, since the reader is looking at them,
+     * and bodies still missing are fetched once.
+     */
+    private fun followOpenThread(loaded: MessagesState.Loaded, expiry: SessionExpirySignal.Token) {
+        val open = _openThread.value ?: return
+        val ids = open.thread.messages.mapTo(HashSet()) { it.id }
+        val refreshed = loaded.threads.firstOrNull { it.rootId == open.thread.rootId }
+            ?: loaded.threads.firstOrNull { thread -> thread.messages.any { it.id in ids } }
+        if (refreshed == null) {
+            _openThread.value = null
+            return
+        }
+        val missing = refreshed.messages.any { it.contentHtml.isNullOrBlank() }
+        _openThread.value = open.copy(
+            thread = refreshed,
+            loadingBodies = missing,
+            // A refresh that brings every body ends the notice that bodies failed.
+            bodyError = if (missing) open.bodyError else null,
+        )
+        scope.launch {
+            markThreadRead(refreshed, openOnMarkedRead, expiry)
+            backfillBodies(refreshed.rootId, expiry)
         }
     }
 
@@ -295,6 +413,7 @@ class MessagesViewModel(
         val loaded = _state.value as? MessagesState.Loaded ?: return
         if (loaded.loadingMore || !loaded.hasMore) return
         _state.value = loaded.copy(loadingMore = true)
+        val expiry = sessionExpirySignal.token()
         loadMoreJob = scope.launch {
             _state.value = try {
                 val (messages, updated) = fetchRound(cursors)
@@ -302,18 +421,18 @@ class MessagesViewModel(
                 // in groupIntoThreads, so a message arriving twice is harmless.
                 accumulated = accumulated + messages
                 cursors = updated
-                println("FiberSocial: MessagesViewModel loadMore added ${messages.size} messages")
+                AppLog.d("MessagesViewModel loadMore added ${messages.size} messages")
                 loadedState()
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: MessagesViewModel.loadMore session expired")
-                sessionExpirySignal.signal()
+                AppLog.d("MessagesViewModel.loadMore session expired")
+                sessionExpirySignal.signal(expiry)
                 loadedState()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // Keep what is already on screen: losing a page-2 fetch is no reason to
                 // throw away page 1. See [pagingBlocked] for why paging then stops.
-                println("FiberSocial: MessagesViewModel.loadMore failed: ${e.message}")
+                AppLog.error("MessagesViewModel.loadMore failed", e)
                 pagingBlocked = true
                 loadedState()
             }
@@ -389,22 +508,48 @@ class MessagesViewModel(
         val thread = (_state.value as? MessagesState.Loaded)
             ?.threads?.firstOrNull { it.rootId == rootId }
         if (thread == null) {
-            println("FiberSocial: MessagesViewModel.openThread($rootId) — no such thread")
+            AppLog.d("MessagesViewModel.openThread($rootId) — no such thread")
             return
         }
-        println("FiberSocial: MessagesViewModel.openThread($rootId)")
+        AppLog.d("MessagesViewModel.openThread($rootId)")
         _openThread.value = OpenThreadState(
             thread = thread,
             loadingBodies = thread.messages.any { it.contentHtml.isNullOrBlank() },
+            currentUsername = currentUsername,
         )
         // Deliberately NOT cancelling a previous open's job, and deliberately not
         // cancelled by closeThread: a mark-read POST that the user outran by tapping Back
         // must still land, or the dot they just cleared comes back. Late results can't
         // leak into the wrong thread because every write below re-checks the open rootId.
+        val expiry = sessionExpirySignal.token()
+        openOnMarkedRead = onMarkedRead
         scope.launch {
-            markThreadRead(thread, onMarkedRead)
-            backfillBodies(rootId)
+            markThreadRead(thread, onMarkedRead, expiry)
+            backfillBodies(rootId, expiry)
         }
+    }
+
+    /**
+     * Drops every message of the previous account: the list, the open thread, the compose
+     * state and the cached paging cursors. Cancels the loads that are still running.
+     */
+    override fun resetSession() {
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
+        searchJob?.cancel()
+        loadJob = null
+        loadMoreJob = null
+        searchJob = null
+        currentUsername = Username("")
+        accumulated = emptyList()
+        openOnMarkedRead = {}
+        cursors = freshCursors()
+        pagingBlocked = false
+        _state.value = MessagesState.Loading
+        _openThread.value = null
+        _recipientSearch.value = RecipientSearchState.Idle
+        _sendState.value = SendMessageState.Idle
+        sessionExpirySignal.drain()
     }
 
     /** Returns to the conversation list. In-flight mark-read work continues — see [openThread]. */
@@ -430,34 +575,45 @@ class MessagesViewModel(
      * succeeded is still applied locally, and the thread stays open and readable. The
      * unmarked messages simply stay unread and get another chance next time.
      */
-    private suspend fun markThreadRead(thread: MessageThread, onMarkedRead: () -> Unit) {
+    private suspend fun markThreadRead(
+        thread: MessageThread,
+        onMarkedRead: () -> Unit,
+        expiry: SessionExpirySignal.Token,
+    ) {
         val unreadInbound = thread.messages.filter {
             !it.readMessage &&
+                it.id !in markingIds &&
                 messageDirection(it, currentUsername) == MessageDirection.INBOUND
         }
         if (unreadInbound.isEmpty()) return
+        markingIds += unreadInbound.map { it.id }
 
         val marked = mutableSetOf<Long>()
-        for (message in unreadInbound) {
-            try {
-                apiClient.markMessageRead(message.id)
-                marked += message.id
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SessionExpiredException) {
-                // Signalled, never swallowed — and the loop stops, since every remaining
-                // POST would fail the same way.
-                println("FiberSocial: MessagesViewModel mark-read session expired")
-                sessionExpirySignal.signal()
-                break
-            } catch (e: Exception) {
-                println("FiberSocial: mark-read failed for message ${message.id}: ${e.message}")
+        try {
+            for (message in unreadInbound) {
+                try {
+                    apiClient.markMessageRead(message.id)
+                    marked += message.id
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: SessionExpiredException) {
+                    // Signalled, never swallowed — and the loop stops, since every remaining
+                    // POST would fail the same way.
+                    AppLog.d("MessagesViewModel mark-read session expired")
+                    // A request that outlives logout must not log out the next session.
+                    sessionExpirySignal.signal(expiry)
+                    break
+                } catch (e: Exception) {
+                    AppLog.error("mark-read failed for message ${message.id}", e)
+                }
             }
+        } finally {
+            markingIds -= unreadInbound.mapTo(HashSet()) { it.id }
         }
         if (marked.isEmpty()) return
 
         applyLocalRead(marked)
-        println("FiberSocial: marked ${marked.size} message(s) read in thread ${thread.rootId}")
+        AppLog.d("marked ${marked.size} message(s) read in thread ${thread.rootId}")
         // Strictly after the loop above: see the race note on [openThread]'s onMarkedRead.
         onMarkedRead()
     }
@@ -479,10 +635,9 @@ class MessagesViewModel(
      *
      * ## The cost, and why this is where it is paid
      *
-     * `getMessages(full = true)` already asks for bodies inline, but whether that works is
-     * the unresolved `output_format`-vs-`format` ambiguity documented on this class and on
-     * `RavelryApiClient.getMessages`. So this is the FALLBACK the client's KDoc names:
-     * [RavelryApiClient.getMessage] always returns the full shape.
+     * `getMessages(full = true)` already asks for bodies inline (`output_format=full`), so
+     * on the common path nothing is missing. This is the FALLBACK for a message that still
+     * arrives body-less: [RavelryApiClient.getMessage] always returns the full shape.
      *
      * It costs up to one extra GET per message in the opened thread — and ZERO when the
      * list already carried bodies, because only body-less messages are fetched. That is
@@ -490,9 +645,8 @@ class MessagesViewModel(
      * an extra request per *conversation in the mailbox*, on every page and every
      * pull-to-refresh, to fill a one-line preview (see this class's KDoc for why that was
      * rejected). Here it is bounded by one conversation the user explicitly asked to read,
-     * a handful of messages, once per open — and it is what makes the detail screen
-     * correct regardless of how the ambiguity resolves. If `full = true` turns out to
-     * work, this quietly becomes a no-op.
+     * a handful of messages, once per open — and it keeps the detail screen
+     * correct whatever the list shape delivers.
      *
      * Fetched in parallel, unlike the mark-read loop: nothing sequences after this, and a
      * user staring at a blank body is waiting on the slowest one.
@@ -502,41 +656,56 @@ class MessagesViewModel(
      * reflect it yet; taking the fetched message whole could resurrect the unread dot this
      * open just cleared.
      */
-    private suspend fun backfillBodies(rootId: Long) {
+    private suspend fun backfillBodies(rootId: Long, expiry: SessionExpirySignal.Token) {
         val open = _openThread.value?.takeIf { it.thread.rootId == rootId } ?: return
         val missing = open.thread.messages.filter { it.contentHtml.isNullOrBlank() }
         if (missing.isEmpty()) {
             updateOpen(rootId) { it.copy(loadingBodies = false) }
             return
         }
+        // Ids another backfill already fetches are left to it: it ends the spinner of
+        // whichever conversation is open when it finishes.
+        val toFetch = missing.filter { it.id !in fetchingBodyIds }
+        if (toFetch.isEmpty()) return
+        val fetchIds = toFetch.mapTo(HashSet()) { it.id }
+        fetchingBodyIds += fetchIds
         try {
             val fetched = coroutineScope {
-                missing.map { async { apiClient.getMessage(it.id) } }.awaitAll()
+                toFetch.map { async { apiClient.getMessage(it.id) } }.awaitAll()
             }.associateBy { it.id }
             accumulated = accumulated.map { existing ->
                 val full = fetched[existing.id] ?: return@map existing
                 existing.copy(
                     contentHtml = full.contentHtml ?: existing.contentHtml,
-                    content = full.content ?: existing.content,
                     folderName = full.folderName ?: existing.folderName,
                 )
             }
             republish()
-            updateOpen(rootId) { it.copy(loadingBodies = false, bodyError = null) }
-            println("FiberSocial: backfilled ${fetched.size} message body/bodies in thread $rootId")
+            // The open conversation may have been re-rooted by a refresh meanwhile, so it
+            // is found by its ids and not by the root this backfill started with. It keeps
+            // loading while bodies fetched by another backfill are still missing.
+            updateOpenHolding(fetchIds) { current ->
+                current.copy(
+                    loadingBodies = current.thread.messages.any { it.contentHtml.isNullOrBlank() },
+                    bodyError = null,
+                )
+            }
+            AppLog.d("backfilled ${fetched.size} message body/bodies in thread $rootId")
         } catch (e: SessionExpiredException) {
-            println("FiberSocial: MessagesViewModel body backfill session expired")
-            sessionExpirySignal.signal()
-            updateOpen(rootId) { it.copy(loadingBodies = false) }
+            AppLog.d("MessagesViewModel body backfill session expired")
+            sessionExpirySignal.signal(expiry)
+            updateOpenHolding(fetchIds) { it.copy(loadingBodies = false) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // The thread stays open with whatever bodies it had: a failed backfill is a
             // partially-blank conversation, never a dead screen.
-            println("FiberSocial: MessagesViewModel body backfill failed: ${e.message}")
-            updateOpen(rootId) {
+            AppLog.error("MessagesViewModel body backfill failed", e)
+            updateOpenHolding(fetchIds) {
                 it.copy(loadingBodies = false, bodyError = e.message ?: "Couldn't load messages")
             }
+        } finally {
+            fetchingBodyIds -= fetchIds
         }
     }
 
@@ -556,6 +725,13 @@ class MessagesViewModel(
             val refreshed = regrouped.firstOrNull { it.rootId == open.thread.rootId } ?: return
             _openThread.value = open.copy(thread = refreshed)
         }
+    }
+
+    /** Applies [transform] to the open thread, but only while it holds a message in [ids]. */
+    private fun updateOpenHolding(ids: Set<Long>, transform: (OpenThreadState) -> OpenThreadState) {
+        val open = _openThread.value ?: return
+        if (open.thread.messages.none { it.id in ids }) return
+        _openThread.value = transform(open)
     }
 
     /** Applies [transform] to the open thread, but only while [rootId] is still the open one. */
@@ -590,20 +766,21 @@ class MessagesViewModel(
         // Set BEFORE the delay, not inside the job after it: the spinner should appear on
         // the keystroke, not 300ms later, or the picker looks inert while it waits.
         _recipientSearch.value = RecipientSearchState.Searching
+        val expiry = sessionExpirySignal.token()
         searchJob = scope.launch {
             delay(RECIPIENT_SEARCH_DEBOUNCE_MS)
             _recipientSearch.value = try {
                 val users = apiClient.searchUsers(term)
-                println("FiberSocial: MessagesViewModel recipient search '$term' -> ${users.size}")
+                AppLog.d("MessagesViewModel recipient search '$term' -> ${users.size}")
                 RecipientSearchState.Results(users)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: MessagesViewModel recipient search session expired")
-                sessionExpirySignal.signal()
+                AppLog.d("MessagesViewModel recipient search session expired")
+                sessionExpirySignal.signal(expiry)
                 RecipientSearchState.Idle
             } catch (e: Exception) {
-                println("FiberSocial: MessagesViewModel recipient search failed: ${e.message}")
+                AppLog.error("MessagesViewModel recipient search failed", e)
                 RecipientSearchState.Error("Couldn't search for people. Check your connection.")
             }
         }
@@ -622,13 +799,13 @@ class MessagesViewModel(
      * @param subject Subject line, user-authored.
      * @param content Message body, user-authored.
      */
-    fun sendNewMessage(recipientUsername: String, subject: String, content: String) {
+    fun sendNewMessage(recipientUsername: Username, subject: String, content: String) {
         if (_sendState.value is SendMessageState.Sending) return
-        val to = recipientUsername.trim()
+        val to = Username(recipientUsername.value.trim())
         val trimmedSubject = subject.trim()
         val trimmedContent = content.trim()
         val problem = when {
-            to.isEmpty() -> "Choose who this message is going to."
+            to.value.isEmpty() -> "Choose who this message is going to."
             else -> validationProblem(trimmedSubject, trimmedContent)
         }
         if (problem != null) {
@@ -636,8 +813,9 @@ class MessagesViewModel(
             return
         }
         _sendState.value = SendMessageState.Sending
+        val expiry = sessionExpirySignal.token()
         scope.launch {
-            runSend(parentId = null, fallbackCounterpart = RavelryUser(username = to)) {
+            runSend(parentId = null, fallbackCounterpart = RavelryUser(username = to), expiry = expiry) {
                 apiClient.sendMessage(to, trimmedSubject, trimmedContent)
             }
         }
@@ -681,7 +859,7 @@ class MessagesViewModel(
         val thread = _openThread.value?.thread?.takeIf { it.rootId == rootId }
             ?: (_state.value as? MessagesState.Loaded)?.threads?.firstOrNull { it.rootId == rootId }
         if (thread == null) {
-            println("FiberSocial: MessagesViewModel.sendReply($rootId) — no such thread")
+            AppLog.d("MessagesViewModel.sendReply($rootId) — no such thread")
             _sendState.value = SendMessageState.Error("That conversation is no longer open.")
             return
         }
@@ -697,7 +875,7 @@ class MessagesViewModel(
         if (target == null) {
             // "the other person" rather than "they": the sentence below reads
             // "once <name> writes back", which needs a singular noun phrase.
-            val name = thread.counterpart?.username?.takeIf { it.isNotBlank() }
+            val name = thread.counterpart?.username?.takeIf { it.value.isNotBlank() }
                 ?: "the other person"
             _sendState.value = SendMessageState.Error(
                 "Ravelry only lets you reply to a message someone sent you, and this " +
@@ -706,8 +884,9 @@ class MessagesViewModel(
             return
         }
         _sendState.value = SendMessageState.Sending
+        val expiry = sessionExpirySignal.token()
         scope.launch {
-            runSend(parentId = target.id, fallbackCounterpart = thread.counterpart) {
+            runSend(parentId = target.id, fallbackCounterpart = thread.counterpart, expiry = expiry) {
                 apiClient.replyToMessage(target.id, replySubject(thread.subject), trimmedContent)
             }
         }
@@ -760,29 +939,41 @@ class MessagesViewModel(
     private suspend fun runSend(
         parentId: Long?,
         fallbackCounterpart: RavelryUser?,
+        expiry: SessionExpirySignal.Token,
         call: suspend () -> Message,
     ) {
         _sendState.value = try {
-            val sent = normalizeSent(call(), parentId, fallbackCounterpart)
+            val created = call()
+            val sent = normalizeSent(created, parentId, fallbackCounterpart)
             accumulated = accumulated + sent
             republish()
-            println("FiberSocial: MessagesViewModel sent message ${sent.id} parent=${sent.parentMessageId}")
+            // A response without the body (Ravelry's `content` is write-only) would show an
+            // empty bubble until the next refresh, so fetch it for the open conversation.
+            val open = _openThread.value
+            if (sent.contentHtml.isNullOrBlank() && open != null && open.thread.messages.any { it.id == sent.id }) {
+                val rootId = open.thread.rootId
+                // Raised here and lowered by the backfill, so the empty bubble shows the
+                // loading notice and not just a blank.
+                updateOpen(rootId) { it.copy(loadingBodies = true) }
+                scope.launch { backfillBodies(rootId, expiry) }
+            }
+            AppLog.d("MessagesViewModel sent message ${sent.id} parent=${sent.parentMessageId}")
             SendMessageState.Sent(sent)
         } catch (e: CancellationException) {
             throw e
         } catch (e: SessionExpiredException) {
             // The genuine expiry, and the only failure here that logs anyone out.
-            println("FiberSocial: MessagesViewModel send session expired")
-            sessionExpirySignal.signal()
+            AppLog.d("MessagesViewModel send session expired")
+            sessionExpirySignal.signal(expiry)
             SendMessageState.Idle
         } catch (e: ForbiddenException) {
-            println("FiberSocial: MessagesViewModel send forbidden: ${e.message}")
+            AppLog.error("MessagesViewModel send forbidden", e)
             SendMessageState.Error(
                 message = e.message ?: "Ravelry wouldn't deliver this message.",
                 messagingBlocked = true,
             )
         } catch (e: Exception) {
-            println("FiberSocial: MessagesViewModel send failed: ${e.message}")
+            AppLog.error("MessagesViewModel send failed", e)
             SendMessageState.Error(e.message ?: "Couldn't send your message.")
         }
     }
@@ -798,7 +989,7 @@ class MessagesViewModel(
      *    which the detail screen renders as *received* — attributing the user's own words to
      *    the other party.
      *  - A null `recipient` on a new conversation would leave the thread with no counterpart,
-     *    so the list row would render "(unknown)" for someone the user just picked by name.
+     *    so the list row would render "(unknown user)" for someone the user just picked by name.
      *  - An absent or unparseable `sent_at` sorts the thread LAST (see [ravelryTimestamp]).
      *  - A null `parent_message_id` on a reply would root it as its own thread locally, which
      *    is the fragmented-conversation symptom [sendReply] exists to prevent — here it
@@ -809,9 +1000,9 @@ class MessagesViewModel(
         parentId: Long?,
         fallbackCounterpart: RavelryUser?,
     ): Message = sent.copy(
-        sender = sent.sender ?: currentUsername.takeIf { it.isNotBlank() }?.let { RavelryUser(it) },
+        sender = sent.sender ?: currentUsername.takeIf { it.value.isNotBlank() }?.let { RavelryUser(it) },
         recipient = sent.recipient ?: fallbackCounterpart,
-        sentAt = sent.sentAt?.takeIf { parseRavelryTimestamp(it) != null } ?: ravelryTimestamp(now()),
+        sentAt = sent.sentAt ?: Instant.fromEpochSeconds(now() / 1000),
         parentMessageId = sent.parentMessageId ?: parentId,
     )
 

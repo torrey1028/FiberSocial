@@ -1,5 +1,8 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+
 /**
  * Where a tapped notification should land the user (issue #351).
  *
@@ -24,7 +27,7 @@ sealed interface DeepLink {
      *   [NotificationState] shape. A null group is not an error: it just means back from
      *   the event goes straight to the feed, the pre-#351 behaviour.
      */
-    data class Event(val permalink: String, val groupId: Long?) : DeepLink
+    data class Event(val permalink: String, val groupId: GroupId?) : DeepLink
 
     /**
      * Opens a topic's thread, over the cross-group "My Posts" feed so back lands there.
@@ -33,7 +36,7 @@ sealed interface DeepLink {
      * item from the loaded My Posts page rather than synthesizing one, because a
      * synthetic item would carry bogus unread counts and no first-unread anchor.
      */
-    data class Topic(val topicId: Long) : DeepLink
+    data class Topic(val topicId: TopicId) : DeepLink
 
     /**
      * Opens the cross-group "My Posts" feed with no topic selected. Used by Android's
@@ -46,17 +49,27 @@ sealed interface DeepLink {
      * Opens a private conversation from a new-message notification (issue #375).
      *
      * Both ids travel because they answer different questions. [threadRootId] is the
-     * grouping key the notification was posted under — best-effort, reconstructed from an
-     * unread-only inbox page (see `NewMessageNotification`). [messageId] is the exact
-     * message that arrived, and is the id the conversation detail screen should resolve
-     * against once it exists (#371): "the thread containing this message" survives a
-     * regrouping that fetched more folders, whereas a best-effort root may not still be a
-     * root once the parent chain is complete.
+     * grouping key the notification was posted under. It is best-effort: it is rebuilt from
+     * an unread-only inbox page (see `NewMessageNotification`). [messageId] is the exact
+     * message that arrived. `FeedScreen` resolves the thread that holds it.
+     * A regrouping can make a best-effort root stop being a root. The message id survives that.
      *
-     * Until #371 lands, `FeedScreen` routes this as far as selecting the Messages
-     * destination.
+     * `FeedScreen` loads the Messages list again, then opens that thread. It searches only
+     * page 1. If the thread is not there, or the load fails, the list stays showing.
+     * If the user leaves Messages before the load ends, no thread opens.
      */
     data class Message(val threadRootId: Long, val messageId: Long) : DeepLink
+
+    /**
+     * Opens a group's feed, from a "new posts in a group you subscribed to" notification
+     * (issue #510).
+     *
+     * Only the id travels: `FeedScreen` resolves it against the groups the feed has
+     * already loaded, and simply drops the link if the user has since left the group —
+     * selecting a `Group` the drawer no longer lists would strand the feed on a filter
+     * with no row to navigate back out of.
+     */
+    data class Group(val groupId: GroupId) : DeepLink
 
     /**
      * Opens the Messages destination with no conversation selected. Used by Android's

@@ -1,9 +1,13 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * Persistent state of the notification system, updated by each sync cycle.
@@ -22,13 +26,22 @@ import kotlinx.serialization.Serializable
  *   ([MessageNotificationPlanner], issue #375). Null before the first messages sync — and
  *   set back to null when the kind is disabled — so a re-enable seeds silently. Defaulted
  *   so state persisted before this field existed still deserializes.
+ * @property knownGroups Per-group forum-activity marks for the groups the user subscribed
+ *   to ([GroupPostsNotificationPlanner], issue #510), keyed by group id. Defaulted so
+ *   state persisted before this field existed still deserializes.
+ * @property unseededEventGroups Ids of groups whose events page failed while the first
+ *   event baseline was being saved. Their events are not in [knownEvents]. When such a
+ *   group loads, its events join the baseline without a notification, then the group
+ *   leaves this set. Defaulted so older state still deserializes.
  */
 @Serializable
 data class NotificationState(
     val knownEvents: Map<String, Long> = emptyMap(),
     val scheduledReminders: List<ScheduledReminder> = emptyList(),
-    val knownTopics: Map<Long, KnownTopicActivity> = emptyMap(),
+    val knownTopics: Map<TopicId, KnownTopicActivity> = emptyMap(),
     val knownMessages: KnownMessages? = null,
+    val knownGroups: Map<GroupId, KnownGroupPosts> = emptyMap(),
+    val unseededEventGroups: Set<GroupId> = emptySet(),
 )
 
 /**
@@ -80,6 +93,13 @@ enum class PollCadence {
     }
 }
 
+/** Hours between background polls for this cadence. Both platforms schedule from it. */
+fun PollCadence.pollIntervalHours(): Int = when (this) {
+    PollCadence.HOURLY -> 1
+    PollCadence.A_FEW_TIMES_A_DAY -> 6
+    PollCadence.ONCE_A_DAY -> 24
+}
+
 /** Human label for a poll cadence choice. */
 fun pollCadenceLabel(cadence: PollCadence): String = when (cadence) {
     PollCadence.HOURLY -> "Hourly"
@@ -101,11 +121,17 @@ fun pollCadenceLabel(cadence: PollCadence): String = when (cadence) {
  * @property newMessagesEnabled Whether "a new private message arrived" notifications post
  *   (the messages leg, issue #375). The Settings *row* for this toggle is issue #376; the
  *   field and its gating land here so the row is a pure-UI change.
+ * @property groupPostsEnabled Whether "new posts in a group you subscribed to"
+ *   notifications post (the group-posts leg, issue #510). Unlike the other four kinds
+ *   this switch alone notifies about nothing: it is a master switch over a per-group
+ *   opt-in ([SubscribedGroupsStore]), which starts empty. That is why it can default on
+ *   like its siblings without making any existing install noisier — what it actually
+ *   controls is whether the per-group subscribe control is offered at all.
  *
- * The four per-kind switches all default on and are defaulted fields, so JSON stored
- * before they existed (issues #335, #375) deserializes with every kind enabled — the
+ * The five per-kind switches all default on and are defaulted fields, so JSON stored
+ * before they existed (issues #335, #375, #510) deserializes with every kind enabled — the
  * pre-#335 behavior. They gate *what* to notify about; [pollCadence] stays orthogonal
- * (*how often* to check). See [EventSyncRunner] for how a disabled kind skips its scrape
+ * (*how often* to check). See [NotificationSyncRunner] for how a disabled kind skips its scrape
  * and re-seeds silently on re-enable.
  */
 @Serializable
@@ -115,6 +141,7 @@ data class NotificationSettings(
     val newGroupEventsEnabled: Boolean = true,
     val topicRepliesEnabled: Boolean = true,
     val newMessagesEnabled: Boolean = true,
+    val groupPostsEnabled: Boolean = true,
     // Legacy precise-hours setting, superseded by [pollCadence] (issue #113). Retained,
     // internal to this module, purely so a store holding pre-migration JSON migrates to
     // a qualitative bucket via [effectivePollCadence] instead of silently resetting to
@@ -156,9 +183,9 @@ interface NotificationSettingsStore {
  */
 interface MutedTopicsStore {
     /** Returns the muted topic ids, or an empty set when none were saved. */
-    suspend fun load(): Set<Long>
+    suspend fun load(): Set<TopicId>
 
-    suspend fun save(mutedTopicIds: Set<Long>)
+    suspend fun save(mutedTopicIds: Set<TopicId>)
 
     /**
      * Atomically loads the current set, applies [transform], and saves the result if it
@@ -166,23 +193,77 @@ interface MutedTopicsStore {
      * [load]/[save] calls, so a concurrent mutator (the UI's mute toggle racing the
      * sync's retention pruning, or two rapid toggle taps racing each other) can't land
      * its own read-modify-write in between and get silently clobbered by the other's
-     * stale write. Both mutation sites in this codebase ([EventSyncRunner]'s pruning and
+     * stale write. Both mutation sites in this codebase ([NotificationSyncRunner]'s pruning and
      * the topic-detail mute toggle) go through this rather than raw [load]/[save].
      *
      * @return The set after applying [transform] (whether or not anything changed).
      */
-    suspend fun mutate(transform: (Set<Long>) -> Set<Long>): Set<Long>
+    suspend fun mutate(transform: (Set<TopicId>) -> Set<TopicId>): Set<TopicId>
 
     companion object {
         /**
          * A store that mutes nothing and persists nothing — the null-object default for
-         * an [EventSyncRunner] whose caller doesn't wire mute persistence (and for tests
+         * a [NotificationSyncRunner] whose caller doesn't wire mute persistence (and for tests
          * that don't exercise muting). Real callers inject a [KeyValueMutedTopicsStore].
          */
         val EMPTY: MutedTopicsStore = object : MutedTopicsStore {
-            override suspend fun load(): Set<Long> = emptySet()
-            override suspend fun save(mutedTopicIds: Set<Long>) = Unit
-            override suspend fun mutate(transform: (Set<Long>) -> Set<Long>): Set<Long> = transform(emptySet())
+            override suspend fun load(): Set<TopicId> = emptySet()
+            override suspend fun save(mutedTopicIds: Set<TopicId>) = Unit
+            override suspend fun mutate(transform: (Set<TopicId>) -> Set<TopicId>): Set<TopicId> = transform(emptySet())
+        }
+    }
+}
+
+/**
+ * Persistence for the set of group ids the user has subscribed to forum-activity
+ * notifications for (issue #510) — the per-group opt-in that
+ * [NotificationSettings.groupPostsEnabled] is the master switch over.
+ *
+ * **Opt-in, not opt-out**: an empty set is the default and means "notify about no group",
+ * so turning the master switch on is by itself silent. This is the opposite default from
+ * [MutedTopicsStore], which is an opt-*out* list — a busy public forum is a firehose in a
+ * way a thread you personally posted in is not.
+ *
+ * Reactive, like [com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore] and
+ * unlike the plain load/save stores in this module: the feed's subscribe control renders
+ * straight off [subscribedGroupIds], so a tap flips the icon without waiting on a disk
+ * round-trip or a screen refresh. That means a single instance must be shared across the
+ * authenticated app tree (constructed once via `remember` in `MainActivity` /
+ * `MainViewController`); the background sync constructs its own and only reads it.
+ *
+ * Kept out of [NotificationState] for the same reason [MutedTopicsStore] is: the UI must
+ * be able to mutate it without a read-modify-write race against the sync's state save.
+ */
+interface SubscribedGroupsStore {
+    /** The subscribed group ids. Empty until [load] completes — call [load] once, early. */
+    val subscribedGroupIds: StateFlow<Set<GroupId>>
+
+    /** Loads the persisted set into [subscribedGroupIds]. Safe to call more than once. */
+    suspend fun load()
+
+    /** Adds or removes [groupId], publishing the change immediately, then persists. */
+    suspend fun setSubscribed(groupId: GroupId, subscribed: Boolean)
+
+    /**
+     * Atomically drops every id outside [groupIds] — used by the sync to forget groups the
+     * user has left, so a subscription set can't grow forever. Goes through the same lock
+     * as [setSubscribed] so a subscribe landing mid-prune isn't clobbered by a stale
+     * snapshot (see [MutedTopicsStore.mutate], whose reasoning this mirrors).
+     */
+    suspend fun retainAll(groupIds: Set<GroupId>)
+
+    companion object {
+        /**
+         * A store that subscribes to nothing and persists nothing — the null-object
+         * default for a [NotificationSyncRunner] whose caller doesn't wire subscriptions (and
+         * for tests that don't exercise them). Real callers inject a
+         * [KeyValueSubscribedGroupsStore].
+         */
+        val EMPTY: SubscribedGroupsStore = object : SubscribedGroupsStore {
+            override val subscribedGroupIds: StateFlow<Set<GroupId>> = MutableStateFlow(emptySet())
+            override suspend fun load() = Unit
+            override suspend fun setSubscribed(groupId: GroupId, subscribed: Boolean) = Unit
+            override suspend fun retainAll(groupIds: Set<GroupId>) = Unit
         }
     }
 }

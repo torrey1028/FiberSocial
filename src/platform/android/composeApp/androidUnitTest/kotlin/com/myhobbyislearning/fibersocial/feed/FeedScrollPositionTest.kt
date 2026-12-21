@@ -10,10 +10,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performScrollToIndex
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,11 +38,11 @@ class FeedScrollPositionTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun feedItem(id: Long) = FeedItem(
-        id = id,
-        groupId = 1L,
+        id = TopicId(id),
+        groupId = GroupId(1L),
         groupName = "KAL Hub",
         lastPostAt = null,
-        author = RavelryUser(username = "yarnie"),
+        author = RavelryUser(username = Username("yarnie")),
         title = "Topic $id",
         bodySummary = "",
         postCount = 1,

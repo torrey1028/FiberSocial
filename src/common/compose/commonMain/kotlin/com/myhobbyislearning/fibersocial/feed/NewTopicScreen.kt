@@ -1,9 +1,9 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.feed
 
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
+import com.myhobbyislearning.fibersocial.ui.UiStrings
+import com.myhobbyislearning.fibersocial.ui.DiscardDraftDialog
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,34 +13,29 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.ui.ErrorText
 import com.myhobbyislearning.fibersocial.ui.SendingSpinner
+import com.myhobbyislearning.fibersocial.ui.BackScaffold
 
 /**
  * Floor for the post body field inside the scrollable form (issue #432) — same role
@@ -77,13 +72,18 @@ fun NewTopicScreen(
     var summary by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
     val sending = state is NewTopicState.Sending
+    var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
+    // Only typed text is a draft. The group is not: it often comes from the feed's drawer
+    // filter, not from the user's effort, so leaving with it alone should not ask.
+    val hasDraft = title.isNotBlank() || summary.isNotBlank() || body.isNotBlank()
+    val attemptBack = { if (hasDraft) showDiscardConfirm = true else onBack() }
 
-    // Disabled while sending: leaving now would unmount this screen's collector on
+    // BackScaffold ignores Back while sending (and swallows it, so Back does not fall through
+    // to the Activity and background the app): leaving now would unmount this screen's collector on
     // NewTopicViewModel.state, so a Created/Error result that lands after navigating
     // away would never trigger onCreated or surface an error (reset() is a no-op
     // mid-send, but that only protects the ViewModel's state — not whether anyone's
     // still observing it).
-    BackHandler(enabled = !sending, onBack = onBack)
 
     InsertAttachmentEffect(
         attachment = attachment,
@@ -101,30 +101,23 @@ fun NewTopicScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("New topic") },
-                navigationIcon = {
-                    IconButton(onClick = onBack, enabled = !sending) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    if (sending) {
-                        SendingSpinner()
-                    } else {
-                        TextButton(
-                            onClick = { group?.let { onPost(it, title, body, summary) } },
-                            // Gated on the upload too: posting mid-upload would create the
-                            // topic without the image, and the markdown would land in a
-                            // draft that no longer exists.
-                            enabled = group != null && title.isNotBlank() && body.isNotBlank() &&
-                                attachment !is ImageAttachmentState.Uploading,
-                        ) { Text("Post") }
-                    }
-                },
-            )
+    BackScaffold(
+        title = UiStrings.NEW_TOPIC,
+        onBack = attemptBack,
+        backEnabled = !sending,
+        actions = {
+            if (sending) {
+                SendingSpinner()
+            } else {
+                TextButton(
+                    onClick = { group?.let { onPost(it, title, body, summary) } },
+                    // Gated on the upload too: posting mid-upload would create the
+                    // topic without the image, and the markdown would land in a
+                    // draft that no longer exists.
+                    enabled = group != null && title.isNotBlank() && body.isNotBlank() &&
+                        attachment !is ImageAttachmentState.Uploading,
+                ) { Text("Post") }
+            }
         },
     ) { padding ->
         // Scrollable so the form degrades gracefully when the keyboard halves the screen
@@ -165,7 +158,7 @@ fun NewTopicScreen(
                     placeholder = { Text("Choose a group") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = groupMenuExpanded) },
                     enabled = !sending,
-                    modifier = Modifier.fillMaxWidth().menuAnchor(),
+                    modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                 )
                 ExposedDropdownMenu(
                     expanded = groupMenuExpanded,
@@ -187,7 +180,7 @@ fun NewTopicScreen(
                 value = title,
                 // Hard clamp rather than error state: Ravelry rejects longer titles anyway.
                 onValueChange = { title = it.take(NewTopicViewModel.MAX_TITLE_LENGTH) },
-                label = { Text("Title") },
+                label = { Text(UiStrings.TITLE) },
                 singleLine = true,
                 enabled = !sending,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -236,5 +229,15 @@ fun NewTopicScreen(
                 }
             }
         }
+    }
+
+    if (showDiscardConfirm) {
+        DiscardDraftDialog(
+            title = "Discard this topic?",
+            message = UiStrings.DRAFT_WILL_BE_LOST,
+            onDiscard = { showDiscardConfirm = false; onBack() },
+            onKeepEditing = { showDiscardConfirm = false },
+            modifier = Modifier.testTag("TopicDiscardConfirm"),
+        )
     }
 }

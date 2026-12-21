@@ -16,7 +16,7 @@ For the full build/run reference consult the **build-and-run** skill; for anythi
 **Directory ≠ Gradle module, and the Gradle root is NOT the repo root.** Run every `./gradlew` / `./deploy.sh` from `src/platform/android/`.
 
 ```bash
-cd /home/betorr/FiberSocial/src/platform/android
+cd "$(git rev-parse --show-toplevel)/src/platform/android"
 ```
 
 Modules: `:app` → `src/platform/android/app/`, `:common` → `src/common/logic/`, `:composeApp` → `src/common/compose/`.
@@ -42,17 +42,17 @@ Then install + relaunch as separate commands:
 ```bash
 # APK: src/platform/android/app/build/outputs/apk/debug/app-debug.apk
 adb install -r -d app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n com.myhobbyislearning.fibersocial/.MainActivity
+adb shell am start -n com.myhobbyislearning.fibersocial.debug/com.myhobbyislearning.fibersocial.MainActivity
 ```
 
-Or use the deploy script (it builds, detects debug↔release signature mismatch and uninstalls first, then `adb install -r -d`):
+Or use the deploy script (it builds, uninstalls only a leftover pre-suffix debug build sitting under the release app id, then `adb install -r -d`):
 
 ```bash
 ./deploy.sh            # debug
 ./deploy.sh --release  # release
 ```
 
-App id / package everywhere: `com.myhobbyislearning.fibersocial`.
+App id: `com.myhobbyislearning.fibersocial` for release; debug builds install as `com.myhobbyislearning.fibersocial.debug`. The Kotlin package stays `com.myhobbyislearning.fibersocial` in both.
 
 ## Confirm the device is free FIRST
 
@@ -100,12 +100,12 @@ Edit it only via Bash (`sed -i`, `cat >>`), never Read+Edit. Copy it into a fres
 
 Required release-signing keys (if building `assembleRelease`): `release.store.file`, `release.store.password`, `release.key.alias`, `release.key.password`. Missing keystore → build stays **unsigned** (`app-release-unsigned.apk`), which is not a failure. The keystore file does not travel with a worktree either — copy it, never regenerate (a new key = different signature = can't upgrade-install).
 
-## Keyset-corruption recovery
+## Unreadable stored tokens (recovery)
 
-Symptom on launch: Tink `AndroidKeysetManager` errors, e.g. `InvalidProtocolBufferException: Protocol message contained an invalid tag` (typically after an uninstall/reinstall cycle). Current builds **self-heal** — `encryptedKeyValueStore` wipes the unreadable `fibersocial_auth` prefs and recreates them, so the app just asks the user to log in again. Only builds *predating* that fix crash on it; recover manually:
+Older builds crashed on launch with Tink `AndroidKeysetManager` errors, e.g. `InvalidProtocolBufferException: Protocol message contained an invalid tag` (typically after an uninstall/reinstall cycle). Current builds recover on their own: an undecryptable value in the Keystore-backed store reads as missing and is removed, and a corrupt old `EncryptedSharedPreferences` file is wiped once during migration, so the app just asks the user to log in again. `pm clear` is only for builds older than the self-heal fix; recover those manually:
 
 ```bash
-adb shell pm clear com.myhobbyislearning.fibersocial
+adb shell pm clear com.myhobbyislearning.fibersocial.debug   # .debug builds; the unsuffixed id (published app, or a pre-suffix debug build) loses its data too, so check first
 ```
 
 If you see this, quote the exact Tink/`InvalidProtocolBufferException` line in your report.
@@ -115,7 +115,7 @@ If you see this, quote the exact Tink/`InvalidProtocolBufferException` line in y
 From `src/platform/ios/` (project `FiberSocial.xcodeproj`, scheme `FiberSocial`):
 
 ```bash
-cd /home/betorr/FiberSocial/src/platform/ios
+cd "$(git rev-parse --show-toplevel)/src/platform/ios"
 xcodebuild -project FiberSocial.xcodeproj -scheme FiberSocial \
   -destination 'platform=iOS Simulator,name=iPhone 17' build   # or: test
 ```

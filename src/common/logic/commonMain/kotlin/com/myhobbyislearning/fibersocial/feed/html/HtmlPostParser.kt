@@ -4,6 +4,7 @@ import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
 import com.fleeksoft.ksoup.nodes.Node
 import com.fleeksoft.ksoup.nodes.TextNode
+import com.myhobbyislearning.fibersocial.debug.AppLog
 
 /**
  * Parses Ravelry `body_html` into a [PostDocument].
@@ -168,22 +169,27 @@ object HtmlPostParser {
             "sup" -> styled(InlineStyle.SUPERSCRIPT, node)
             "code" -> listOf(Inline.Code(node.text()))
             "a" -> listOf(Inline.Link(href = node.attr("href"), children = parseInlineChildren(node)))
-            "img" -> listOf(
-                Inline.Image(
-                    url = resolveImageUrl(node.attr("src")),
-                    alt = node.attr("alt"),
-                    cssClass = node.attr("class"),
-                    width = parsePixelAttr(node.attr("width")),
-                    height = parsePixelAttr(node.attr("height")),
+            // An image whose source fails the scheme allow-list is dropped, not kept
+            // with a bad URL: an author controls `src` (Markdown path) and must not
+            // steer the image loader to `file:`, `content:`, `data:` or cleartext URLs.
+            "img" -> safeImageUrl(node.attr("src"))?.let { url ->
+                listOf(
+                    Inline.Image(
+                        url = url,
+                        alt = node.attr("alt"),
+                        cssClass = node.attr("class"),
+                        width = parsePixelAttr(node.attr("width")),
+                        height = parsePixelAttr(node.attr("height")),
+                    )
                 )
-            )
+            } ?: emptyList()
             "br" -> listOf(Inline.HardBreak)
             // Purely presentational wrapper; unwrap without noise.
             "span" -> parseInlineChildren(node)
             else -> {
                 // Once per parse of an affected post (parses are remember-cached by
                 // callers); flags Ravelry renderer drift worth adding support for.
-                println("FiberSocial: HtmlPostParser unwrapping unknown inline tag <$tag>")
+                AppLog.d("HtmlPostParser unwrapping unknown inline tag <$tag>")
                 parseInlineChildren(node)
             }
         }
@@ -191,19 +197,6 @@ object HtmlPostParser {
 
     private fun styled(style: InlineStyle, element: Element): List<Inline> =
         listOf(Inline.Styled(style, parseInlineChildren(element)))
-
-    /**
-     * Resolves an image source to an absolute URL an image loader can fetch. Ravelry
-     * emits post photos with site-relative paths (`/attached/...`, `/forum-images/...`,
-     * confirmed against live `posts.json` captures for issue #102); those resolve against
-     * the www origin. Protocol-relative `//host/...` sources get an explicit scheme.
-     * Absolute URLs pass through untouched.
-     */
-    private fun resolveImageUrl(src: String): String = when {
-        src.startsWith("//") -> "https:$src"
-        src.startsWith("/") -> "https://www.ravelry.com$src"
-        else -> src
-    }
 
     /**
      * Collapses whitespace runs (including the newlines HTML source wraps at) to single

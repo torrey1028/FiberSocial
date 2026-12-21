@@ -9,7 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -51,7 +51,7 @@ class ReplyComposerTest {
         var state by mutableStateOf<ReplyState>(ReplyState.Idle)
         compose.setContent { StatefulReplyComposer(replyState = state, onSend = {}, onSent = { acknowledged++ }) }
         compose.onNodeWithText("Write a reply…").performTextInput("Hello!")
-        compose.runOnIdle { state = ReplyState.Sent }
+        compose.runOnIdle { state = ReplyState.Sent() }
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(1, acknowledged) }
         // Placeholder visible again means the field was cleared.

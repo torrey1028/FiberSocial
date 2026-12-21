@@ -3,7 +3,7 @@ package com.myhobbyislearning.fibersocial.feed
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,7 +40,7 @@ class CloseDrawerOnBackTest {
             compose.activity.onBackPressedDispatcher.onBackPressed()
         }
 
-        // No enabled BackHandler → the dispatcher's default behavior finishes the activity.
+        // No enabled AppBackHandler → the dispatcher's default behavior finishes the activity.
         compose.runOnIdle { assertTrue(compose.activity.isFinishing) }
     }
 }

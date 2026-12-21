@@ -11,6 +11,12 @@ import io.ktor.http.parameters
 import kotlin.time.Clock
 
 /**
+ * The token endpoint rejected a request with a 4xx status, e.g. `invalid_grant` for a
+ * revoked refresh token. Extends [IllegalStateException] so existing callers still match.
+ */
+class OAuthRejectedException(val status: Int, message: String) : IllegalStateException(message)
+
+/**
  * Handles the Ravelry OAuth 2.0 token exchange and refresh flows.
  *
  * Ravelry requires HTTP Basic Auth on the token endpoint (client_id + client_secret),
@@ -62,7 +68,7 @@ class RavelryOAuthClient(
         }
     ) {
         basicAuth(clientId, clientSecret)
-    }.tokenOrThrow()
+    }.tokenOrThrow().copy(requestedScope = RavelryAuthManager.SCOPE)
 
     /**
      * Uses a refresh token to obtain a new [AuthToken] without user interaction.
@@ -94,7 +100,13 @@ class RavelryOAuthClient(
      */
     private suspend fun HttpResponse.tokenOrThrow(): AuthToken {
         if (!status.isSuccess()) {
-            error("token endpoint returned ${status.value}: ${bodyAsText().take(200)}")
+            val message = "token endpoint returned ${status.value}: ${bodyAsText().take(200)}"
+            // RFC 6749 section 5.2: the token endpoint refuses a grant with 400
+            // (invalid_grant, invalid_request, ...) or 401 (invalid_client). Every other
+            // status (403, 408, 429, 5xx, ...) is a transient or edge fault and must not
+            // be read as "the session is over".
+            if (status.value == 400 || status.value == 401) throw OAuthRejectedException(status.value, message)
+            error(message)
         }
         return body<TokenResponse>().toAuthToken()
     }

@@ -1,20 +1,17 @@
 package com.myhobbyislearning.fibersocial.feedback
 
-import com.myhobbyislearning.fibersocial.auth.ForbiddenException
-import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
+import com.myhobbyislearning.fibersocial.feed.NewTopicViewModel
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.launchSubmit
 import com.myhobbyislearning.fibersocial.feed.models.Topic
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-
-/** Ravelry's topic-title length limit; the title is clamped to it as a backstop. */
-private const val MAX_TITLE_LENGTH = 250
 
 /** Prepended to every feedback topic's title so reports are recognizable in the group. */
 private const val TITLE_PREFIX = "[App Feedback] "
@@ -57,9 +54,12 @@ sealed class FeedbackState {
 class FeedbackViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<FeedbackState>(FeedbackState.Idle)
     private val sessionExpirySignal = SessionExpirySignal()
+
+    /** Counts account resets. A send that started before a reset is dropped when it ends. */
+    private var sessionGeneration = 0
 
     /** Observable state of the current feedback submission. */
     val state: StateFlow<FeedbackState> = _state.asStateFlow()
@@ -82,25 +82,28 @@ class FeedbackViewModel(
         val topicTitle = feedbackTitle(subject)
         val body = feedbackBody(desc, details)
         _state.value = FeedbackState.Sending
-        scope.launch {
-            try {
-                val topic = apiClient.createTopic(SupportGroup.FORUM_ID, topicTitle, body)
-                println("FiberSocial: FeedbackViewModel sent feedback topic ${topic.id}")
+        val generation = sessionGeneration
+        scope.launchSubmit(
+            expirySignal = sessionExpirySignal,
+            isCurrent = { generation == sessionGeneration },
+            request = { apiClient.createTopic(SupportGroup.FORUM_ID, topicTitle, body) },
+            onSuccess = { topic ->
+                AppLog.d("FeedbackViewModel sent feedback topic ${topic.id}")
                 _state.value = FeedbackState.Sent(topic)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SessionExpiredException) {
-                println("FiberSocial: FeedbackViewModel.send session expired")
+            },
+            onSessionExpired = {
+                AppLog.d("FeedbackViewModel.send session expired")
                 _state.value = FeedbackState.Idle
-                sessionExpirySignal.signal()
-            } catch (e: ForbiddenException) {
-                println("FiberSocial: FeedbackViewModel.send forbidden — needs group membership")
+            },
+            onForbidden = {
+                AppLog.d("FeedbackViewModel.send forbidden — needs group membership")
                 _state.value = FeedbackState.NeedsMembership
-            } catch (e: Exception) {
-                println("FiberSocial: FeedbackViewModel.send error: ${e.message}")
+            },
+            onError = { e ->
+                AppLog.error("FeedbackViewModel.send error", e)
                 _state.value = FeedbackState.Error(e.message?.takeIf { it.isNotBlank() } ?: "Couldn't send feedback")
-            }
-        }
+            },
+        )
     }
 
     /** Clears [FeedbackState.Sent] back to [FeedbackState.Idle] once the UI has acknowledged it. */
@@ -115,11 +118,22 @@ class FeedbackViewModel(
     fun reset() {
         if (_state.value !is FeedbackState.Sending) _state.value = FeedbackState.Idle
     }
+
+    /**
+     * Unlike [reset], also drops a send that is still in flight: its account is gone.
+     * The request itself is not cancelled. Its result, success or failure, is ignored.
+     */
+    override fun resetSession() {
+        sessionGeneration++
+        sessionExpirySignal.drain()
+        _state.value = FeedbackState.Idle
+    }
 }
 
 /** The topic title for a feedback report: the user's [subject], `[App Feedback]`-prefixed and clamped. */
 fun feedbackTitle(subject: String): String =
-    (TITLE_PREFIX + subject.trim()).take(MAX_TITLE_LENGTH)
+    // Same Ravelry limit as any new topic, so the same constant.
+    (TITLE_PREFIX + subject.trim()).take(NewTopicViewModel.MAX_TITLE_LENGTH)
 
 /** The topic body: the report, with any app/device [details] appended under a divider. */
 fun feedbackBody(description: String, details: String): String {

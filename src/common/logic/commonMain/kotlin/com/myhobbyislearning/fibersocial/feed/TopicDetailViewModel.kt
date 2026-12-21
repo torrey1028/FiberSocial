@@ -1,5 +1,8 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
+
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.models.Post
@@ -15,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * Represents the state of a loaded topic's reply thread.
@@ -35,18 +39,24 @@ sealed class TopicDetailState {
      * @property hasMore Whether further (newer) pages remain to be loaded.
      * @property isLoadingMore Whether the next page is currently being fetched (drives the
      *   bottom loading spinner and guards against overlapping load-more requests).
+     * @property refreshing Whether a pull-to-refresh is in flight over this content: the
+     *   thread stays on screen under the pull spinner until the new first page lands.
+     *   Paging is paused while it is set.
      */
     data class Loaded(
         val posts: List<Post>,
         val hasMore: Boolean = false,
         val isLoadingMore: Boolean = false,
+        val refreshing: Boolean = false,
     ) : TopicDetailState()
 
     /**
      * Failed to load posts.
      * @property message Human-readable error description.
+     * @property stale The thread a failed refresh was showing, if it was one. The screen
+     *   shows the error, not this; a retry puts it back on screen under the spinner.
      */
-    data class Error(val message: String) : TopicDetailState()
+    data class Error(val message: String, val stale: Loaded? = null) : TopicDetailState()
 }
 
 /**
@@ -60,8 +70,12 @@ sealed class ReplyState {
     /** Reply is being submitted. */
     object Sending : ReplyState()
 
-    /** Reply was accepted and appended to the thread; UI should clear its composer. */
-    object Sent : ReplyState()
+    /**
+     * Reply was accepted; UI should clear its composer.
+     * @property offscreen True when the reply is not in the loaded list yet because
+     *   later pages are unloaded. The UI should say so, so the user does not send again.
+     */
+    data class Sent(val offscreen: Boolean = false) : ReplyState()
 
     /**
      * Submission failed; the composer should keep its text so nothing is lost.
@@ -160,7 +174,7 @@ data class ScrollPosition(val index: Int, val offset: Int) {
 class TopicDetailViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<TopicDetailState>(TopicDetailState.Loading)
     private val sessionExpirySignal = SessionExpirySignal()
     private val _topicDeleted = Channel<Unit>(Channel.BUFFERED)
@@ -172,13 +186,13 @@ class TopicDetailViewModel(
     // plain `rememberLazyListState()`, along with it. This ViewModel is reused across the
     // whole feed session (see [load]) and outlives that teardown, so a plain field here is
     // what survives to restore the position once the screen is composed again.
-    private val scrollPositions = mutableMapOf<Long, ScrollPosition>()
+    private val scrollPositions = mutableMapOf<TopicId, ScrollPosition>()
 
     /** The last-recorded scroll position for [topicId], or [ScrollPosition.TOP] if none yet. */
-    fun scrollPositionFor(topicId: Long): ScrollPosition = scrollPositions[topicId] ?: ScrollPosition.TOP
+    fun scrollPositionFor(topicId: TopicId): ScrollPosition = scrollPositions[topicId] ?: ScrollPosition.TOP
 
     /** Records [topicId]'s current scroll position so re-entering the thread can restore it. */
-    fun setScrollPosition(topicId: Long, index: Int, offset: Int) {
+    fun setScrollPosition(topicId: TopicId, index: Int, offset: Int) {
         scrollPositions[topicId] = ScrollPosition(index, offset)
     }
 
@@ -220,8 +234,14 @@ class TopicDetailViewModel(
      * Fetches all posts for [topicId], replacing any previously loaded state.
      *
      * @param topicId Ravelry topic ID to load replies for.
+     * @param refresh `true` for a pull-to-refresh of the topic already loaded: its posts
+     *   stay in the state with [TopicDetailState.Loaded.refreshing] set while the first
+     *   page is fetched. Otherwise (a different topic, or nothing loaded) the state is
+     *   [TopicDetailState.Loading]. A failed refresh ends in [TopicDetailState.Error], which
+     *   shows the error instead of the stale thread but keeps it for a retry
+     *   ([TopicDetailState.Error.stale]).
      */
-    fun load(topicId: Long) {
+    fun load(topicId: TopicId, refresh: Boolean = false) {
         // The ViewModel is reused across topics: a new topic invalidates any leftover
         // composer state AND any in-flight send's right to touch state (topicGeneration).
         // A reload of the SAME topic — pull-to-refresh — must not: sendReply/deletePost/
@@ -237,15 +257,30 @@ class TopicDetailViewModel(
             _deleteState.value = DeleteState.Idle
             _reportState.value = ReportState.Idle
         }
+        pendingReply = null
         val generation = topicGeneration
+        // A loadMore that started before this load must not append onto the fresh first page.
+        loadId++
+        val expiry = sessionExpirySignal.token()
+        val stale = if (refresh && isSameTopic) {
+            when (val current = _state.value) {
+                is TopicDetailState.Loaded -> current
+                is TopicDetailState.Error -> current.stale
+                TopicDetailState.Loading -> null
+            }
+        } else {
+            null
+        }
+        // Synchronously, not inside the coroutine: a host whose scope dispatches later (iOS)
+        // must not show one frame without the pull spinner.
+        _state.value = stale?.copy(isLoadingMore = false, refreshing = true) ?: TopicDetailState.Loading
         scope.launch {
-            println("FiberSocial: TopicDetailViewModel.load(topicId=$topicId)")
-            _state.value = TopicDetailState.Loading
+            AppLog.d("TopicDetailViewModel.load(topicId=$topicId)")
             try {
                 val firstPage = apiClient.getTopicPosts(topicId, page = 1)
                 if (generation != topicGeneration) return@launch
                 loadedPage = firstPage.page
-                println("FiberSocial: TopicDetailViewModel loaded ${firstPage.posts.size} posts (hasMore=${firstPage.hasMore})")
+                AppLog.d("TopicDetailViewModel loaded ${firstPage.posts.size} posts (hasMore=${firstPage.hasMore})")
                 // The read marker is NOT advanced here (issue #206): "read" means the
                 // furthest post actually shown to the user, not merely the first page the
                 // app happened to fetch. The screen tracks how far the user scrolls and
@@ -253,12 +288,20 @@ class TopicDetailViewModel(
                 // isn't marked fully read.
                 _state.value = TopicDetailState.Loaded(posts = firstPage.posts, hasMore = firstPage.hasMore)
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: TopicDetailViewModel session expired")
-                sessionExpirySignal.signal()
+                AppLog.d("TopicDetailViewModel session expired")
+                sessionExpirySignal.signal(expiry)
+                // Another topic owns the state now: this old load must not touch it.
+                if (generation != topicGeneration) return@launch
                 _state.value = TopicDetailState.Loading
             } catch (e: Exception) {
-                println("FiberSocial: TopicDetailViewModel.load error: ${e.message}")
-                _state.value = TopicDetailState.Error(e.message ?: "Failed to load replies")
+                AppLog.error("TopicDetailViewModel.load error", e)
+                // Another topic owns the state now: this old error would put the old thread
+                // into it as `stale`.
+                if (generation != topicGeneration) return@launch
+                _state.value = TopicDetailState.Error(
+                    e.message ?: "Failed to load replies",
+                    stale?.copy(refreshing = false),
+                )
             }
         }
     }
@@ -271,32 +314,42 @@ class TopicDetailViewModel(
      */
     fun loadMore() {
         val current = _state.value as? TopicDetailState.Loaded ?: return
-        if (!current.hasMore || current.isLoadingMore) return
+        if (current.refreshing || !current.hasMore || current.isLoadingMore) return
         val topicId = loadedTopicId ?: return
         val generation = topicGeneration
+        val startedLoadId = loadId
         val nextPage = loadedPage + 1
+        val expiry = sessionExpirySignal.token()
         _state.value = current.copy(isLoadingMore = true)
         scope.launch {
             try {
                 val page = apiClient.getTopicPosts(topicId, page = nextPage)
-                if (generation != topicGeneration) return@launch
+                if (generation != topicGeneration || startedLoadId != loadId) return@launch
                 val loaded = _state.value as? TopicDetailState.Loaded ?: return@launch
+                // A refresh started meanwhile owns the thread: this page belongs to the old one.
+                if (loaded.refreshing) return@launch
                 loadedPage = page.page
                 // Dedup by id: a post inserted between page fetches can shift Ravelry's
                 // paging window and repeat a post across two pages.
                 val existing = loaded.posts.mapTo(HashSet()) { it.id }
-                val appended = loaded.posts + page.posts.filter { it.id !in existing }
+                val appended = withPendingReply(
+                    loaded.posts + page.posts.filter { it.id !in existing },
+                    page.hasMore,
+                )
                 _state.value = loaded.copy(
                     posts = appended,
                     hasMore = page.hasMore,
                     isLoadingMore = false,
                 )
+            } catch (e: CancellationException) {
+                // Scope teardown: not a failure. Swallowing it would also hide the cancel.
+                throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: TopicDetailViewModel.loadMore session expired")
+                AppLog.d("TopicDetailViewModel.loadMore session expired")
                 if (generation == topicGeneration) clearLoadingMore()
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiry)
             } catch (e: Exception) {
-                println("FiberSocial: TopicDetailViewModel.loadMore error: ${e.message}")
+                AppLog.error("TopicDetailViewModel.loadMore error", e)
                 if (generation == topicGeneration) clearLoadingMore()
             }
         }
@@ -313,20 +366,26 @@ class TopicDetailViewModel(
      */
     fun loadUntilPost(target: Int) {
         val current = _state.value as? TopicDetailState.Loaded ?: return
-        if (current.isLoadingMore || !current.hasMore || current.posts.size >= target) return
+        if (current.refreshing || current.isLoadingMore || !current.hasMore || current.posts.size >= target) return
         val topicId = loadedTopicId ?: return
         val generation = topicGeneration
+        val startedLoadId = loadId
+        val expiry = sessionExpirySignal.token()
         _state.value = current.copy(isLoadingMore = true)
         scope.launch {
             try {
                 while (true) {
                     val loaded = _state.value as? TopicDetailState.Loaded ?: return@launch
+                    if (loaded.refreshing) return@launch
                     if (!loaded.hasMore || loaded.posts.size >= target) break
                     val page = apiClient.getTopicPosts(topicId, page = loadedPage + 1)
-                    if (generation != topicGeneration) return@launch
+                    if (generation != topicGeneration || startedLoadId != loadId) return@launch
                     loadedPage = page.page
                     val existing = loaded.posts.mapTo(HashSet()) { it.id }
-                    val appended = loaded.posts + page.posts.filter { it.id !in existing }
+                    val appended = withPendingReply(
+                        loaded.posts + page.posts.filter { it.id !in existing },
+                        page.hasMore,
+                    )
                     _state.value = loaded.copy(posts = appended, hasMore = page.hasMore, isLoadingMore = true)
                     // Yield between pages so a long deep-load doesn't monopolize the main
                     // thread — keeps scrolling smooth while the jump loads in (issue #205).
@@ -334,14 +393,30 @@ class TopicDetailViewModel(
                 }
                 clearLoadingMore()
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: TopicDetailViewModel.loadUntilPost session expired")
+                AppLog.d("TopicDetailViewModel.loadUntilPost session expired")
                 if (generation == topicGeneration) clearLoadingMore()
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiry)
             } catch (e: Exception) {
-                println("FiberSocial: TopicDetailViewModel.loadUntilPost error: ${e.message}")
+                AppLog.error("TopicDetailViewModel.loadUntilPost error", e)
                 if (generation == topicGeneration) clearLoadingMore()
             }
         }
+    }
+
+    /**
+     * A reply the server accepted while later pages were unloaded. It belongs after the
+     * last page, so [withPendingReply] appends it once a page lands with no more pages.
+     * This covers a page fetch that was already in flight when the reply succeeded: that
+     * page may predate the reply.
+     */
+    private var pendingReply: Post? = null
+
+    /** Appends [pendingReply] to [posts] when the last page has loaded; skips duplicates by id. */
+    private fun withPendingReply(posts: List<Post>, hasMore: Boolean): List<Post> {
+        val reply = pendingReply
+        if (hasMore || reply == null) return posts
+        pendingReply = null
+        return if (posts.any { it.id == reply.id }) posts else posts + reply
     }
 
     /** Clears [TopicDetailState.Loaded.isLoadingMore] if the thread is still loaded. */
@@ -362,16 +437,21 @@ class TopicDetailViewModel(
      *   behind this rather than fired alongside it: the POST and a concurrent GET race,
      *   and a GET that wins reports the *pre-read* state (issue #350 part 2).
      */
-    fun markRead(topicId: Long, lastRead: Int, onMarked: () -> Unit = {}) {
+    fun markRead(topicId: TopicId, lastRead: Int, onMarked: () -> Unit = {}) {
         if (lastRead <= 0) return
-        scope.launch { if (markReadBestEffort(topicId, lastRead)) onMarked() }
+        val expiry = sessionExpirySignal.token()
+        scope.launch { if (markReadBestEffort(topicId, lastRead, expiry)) onMarked() }
     }
 
     /**
      * Advances Ravelry's read marker for [topicId] to [lastRead]; swallows failures.
      * @return Whether the marker actually advanced.
      */
-    private suspend fun markReadBestEffort(topicId: Long, lastRead: Int): Boolean {
+    private suspend fun markReadBestEffort(
+        topicId: TopicId,
+        lastRead: Int,
+        expiry: SessionExpirySignal.Token,
+    ): Boolean {
         try {
             apiClient.markTopicRead(topicId, lastRead)
             return true
@@ -382,24 +462,26 @@ class TopicDetailViewModel(
             // to route to login rather than be silently swallowed — now that this runs in a
             // detached coroutine, load()'s own catch no longer covers it (matches the
             // session-expiry handling in sendReply/deletePost/editPost).
-            println("FiberSocial: markTopicRead($topicId) session expired")
-            sessionExpirySignal.signal()
+            AppLog.d("markTopicRead($topicId) session expired")
+            // A request that outlives logout must not log out the next session.
+            sessionExpirySignal.signal(expiry)
         } catch (e: Exception) {
-            println("FiberSocial: markTopicRead($topicId) failed: ${e.message}")
+            AppLog.error("markTopicRead($topicId) failed", e)
         }
         return false
     }
 
     /**
      * Submits [body] as a new reply to [topicId]. On success the created post is appended
-     * to the loaded thread and [replyState] becomes [ReplyState.Sent] (the UI acknowledges
+     * to the loaded thread when its last page is loaded (otherwise later pages bring it in
+     * order) and [replyState] becomes [ReplyState.Sent] (the UI acknowledges
      * via [acknowledgeReplySent]). Blank bodies and double-submits are ignored. On failure
      * the thread state is untouched so the composer can retry without losing text.
      *
      * @param topicId Topic being replied to.
      * @param body Plain-text reply content.
      */
-    fun sendReply(topicId: Long, body: String) {
+    fun sendReply(topicId: TopicId, body: String) {
         val trimmed = body.trim()
         if (trimmed.isEmpty() || _replyState.value is ReplyState.Sending) return
         // A send that outlives its topic (user navigated away mid-flight) must not
@@ -412,10 +494,17 @@ class TopicDetailViewModel(
             operation = { apiClient.postReply(topicId, trimmed) },
             onSuccess = { post ->
                 val current = _state.value
-                if (current is TopicDetailState.Loaded) {
-                    _state.value = TopicDetailState.Loaded(current.posts + post)
+                // Place the reply only when the last page is loaded. While later pages
+                // are still unloaded, the reply belongs after them: appending now would
+                // show it mid-topic. The server has it, so loadMore brings it in order.
+                val offscreen = current is TopicDetailState.Loaded && current.hasMore
+                if (current is TopicDetailState.Loaded && !current.hasMore &&
+                    current.posts.none { it.id == post.id }
+                ) {
+                    _state.value = current.copy(posts = current.posts + post)
                 }
-                _replyState.value = ReplyState.Sent
+                pendingReply = if (offscreen) post else null
+                _replyState.value = ReplyState.Sent(offscreen)
             },
             onSessionExpired = { _replyState.value = ReplyState.Idle },
             onError = { message -> _replyState.value = ReplyState.Error(message ?: "Failed to post reply") },
@@ -424,6 +513,9 @@ class TopicDetailViewModel(
 
     /** Monotonic token: a send from a previous topic may not touch the current one's state. */
     private var topicGeneration = 0
+
+    /** Bumped by every [load]: a page fetch that started before it belongs to the old first page. */
+    private var loadId = 0
 
     /**
      * Monotonic token guarding [openReportDialog]'s in-flight form fetch, separately from
@@ -434,8 +526,26 @@ class TopicDetailViewModel(
      */
     private var reportRequestGeneration = 0
 
+    /**
+     * Forgets the open topic and every composer state. Bumping both generations makes a
+     * send, an edit, a delete or a report fetch that is still in flight drop its result.
+     */
+    override fun resetSession() {
+        topicGeneration++
+        reportRequestGeneration++
+        loadedTopicId = null
+        pendingReply = null
+        scrollPositions.clear()
+        _state.value = TopicDetailState.Loading
+        _replyState.value = ReplyState.Idle
+        _editState.value = EditState.Idle
+        _deleteState.value = DeleteState.Idle
+        _reportState.value = ReportState.Idle
+        sessionExpirySignal.drain()
+    }
+
     /** The topic [load] most recently targeted; distinguishes a new topic from a refresh. */
-    private var loadedTopicId: Long? = null
+    private var loadedTopicId: TopicId? = null
 
     /** Highest post page fetched so far for [loadedTopicId]; [loadMore] fetches the next. */
     private var loadedPage: Int = 1
@@ -473,7 +583,7 @@ class TopicDetailViewModel(
                 val current = _state.value
                 if (current is TopicDetailState.Loaded) {
                     val wasOpeningPost = current.posts.firstOrNull()?.id == post.id
-                    _state.value = TopicDetailState.Loaded(current.posts.filterNot { it.id == post.id })
+                    _state.value = current.copy(posts = current.posts.filterNot { it.id == post.id })
                     if (wasOpeningPost) _topicDeleted.trySend(Unit)
                 }
                 _deleteState.value = DeleteState.Idle
@@ -608,16 +718,17 @@ class TopicDetailViewModel(
         val wantsVoted = !(currentPost(post.id) ?: post).hasVoted(type)
         updatePost(post.id) { optimisticVote(it, type, wantsVoted) }
 
+        val expiry = sessionExpirySignal.token()
         scope.launch {
             try {
                 val result = apiClient.voteOnPost(post.id, type, voted = wantsVoted)
                 updatePost(post.id) { it.copy(voteTotals = result.voteTotals, userVotes = result.userVotes) }
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: TopicDetailViewModel.toggleVote session expired")
+                AppLog.d("TopicDetailViewModel.toggleVote session expired")
                 updatePost(post.id) { optimisticVote(it, type, !wantsVoted) }
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiry)
             } catch (e: Exception) {
-                println("FiberSocial: TopicDetailViewModel.toggleVote error: ${e.message}")
+                AppLog.error("TopicDetailViewModel.toggleVote error", e)
                 updatePost(post.id) { optimisticVote(it, type, !wantsVoted) }
             }
         }
@@ -647,8 +758,9 @@ class TopicDetailViewModel(
      * ordering the three call sites already used — so a result landing after the user has
      * navigated to a different topic ([topicGeneration] having since advanced) is dropped:
      * neither [onSuccess] nor [onError]/[onSessionExpired] touches state in that case,
-     * matching the original in-flight-outlives-its-topic contract. Session expiry always
-     * signals [sessionExpired] regardless of generation.
+     * matching the original in-flight-outlives-its-topic contract. Session expiry signals
+     * [sessionExpired] regardless of the topic generation, but not when the user has logged
+     * out since the call started (the signal checks its own token).
      *
      * [isStale] is an extra per-operation staleness check, ANDed with the topic-generation
      * guard: the report dialog's open/dismiss lifecycle doesn't advance the topic, so
@@ -670,6 +782,7 @@ class TopicDetailViewModel(
     ) {
         onInFlight()
         val generation = topicGeneration
+        val expiry = sessionExpirySignal.token()
         scope.launch {
             try {
                 val result = operation()
@@ -678,11 +791,11 @@ class TopicDetailViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: TopicDetailViewModel.$logLabel session expired")
+                AppLog.d("TopicDetailViewModel.$logLabel session expired")
                 if (generation == topicGeneration && !isStale()) onSessionExpired()
-                sessionExpirySignal.signal()
+                sessionExpirySignal.signal(expiry)
             } catch (e: Exception) {
-                println("FiberSocial: TopicDetailViewModel.$logLabel error: ${e.message}")
+                AppLog.error("TopicDetailViewModel.$logLabel error", e)
                 if (generation == topicGeneration && !isStale()) onError(e.message)
             }
         }

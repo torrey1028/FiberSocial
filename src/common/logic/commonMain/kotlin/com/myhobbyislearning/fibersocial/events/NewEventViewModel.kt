@@ -1,8 +1,11 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.notifications.NotificationStateStore
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
@@ -33,12 +36,20 @@ sealed class NewEventState {
     /**
      * Event created; UI should navigate into it.
      * @property permalink The new event's slug.
-     * @property venueWarning Set when the event exists but its venue step was rejected
-     *   ([EventVenueException]) — worth showing before navigating, because without a venue
-     *   the event won't appear in the group's upcoming-events list. Deliberately not an
-     *   [Ready.error]: re-submitting the form would create a duplicate event.
+     * @property venueWarning Set when the event exists but its venue step failed, either
+     *   rejected ([EventVenueException]) or cut short by a session expiry
+     *   ([EventVenueSessionExpiredException]) — worth showing before navigating, because
+     *   without a venue the event will not appear in the group's upcoming-events list.
+     *   Deliberately not an [Ready.error]: re-submitting the form would create a duplicate event.
+     * @property reloginRequired Set when the session expired. The re-login signal is held
+     *   back until [NewEventViewModel.acknowledgeCreated], because the signal resets this
+     *   view model and would wipe the warning before the user could read it.
      */
-    data class Created(val permalink: String, val venueWarning: String? = null) : NewEventState()
+    data class Created(
+        val permalink: String,
+        val venueWarning: String? = null,
+        val reloginRequired: Boolean = false,
+    ) : NewEventState()
 
     /** Couldn't load the form context at all (e.g. no longer a moderator). */
     data class LoadError(val message: String) : NewEventState()
@@ -63,9 +74,12 @@ class NewEventViewModel(
     private val scope: CoroutineScope,
     private val notificationStateStore: NotificationStateStore? = null,
     private val nowEpochMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<NewEventState>(NewEventState.Loading)
     private val sessionExpirySignal = SessionExpirySignal()
+
+    /** Counts account resets. A request that started before a reset is dropped when it ends. */
+    private var sessionGeneration = 0
 
     /** Observable composer state. */
     val state: StateFlow<NewEventState> = _state.asStateFlow()
@@ -83,31 +97,36 @@ class NewEventViewModel(
     val states: StateFlow<List<EventState>> = _states.asStateFlow()
 
     /** Loads the form context for [groupId]'s "New Event" form, replacing any previous state. */
-    fun loadForm(groupId: Long) {
+    fun loadForm(groupId: GroupId) {
         _state.value = NewEventState.Loading
         _states.value = emptyList()
+        val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
-            println("FiberSocial: NewEventViewModel.loadForm($groupId)")
-            _state.value = try {
+            AppLog.d("NewEventViewModel.loadForm($groupId)")
+            val result = try {
                 NewEventState.Ready(apiClient.getNewEventForm(groupId))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: NewEventViewModel.loadForm session expired")
-                sessionExpirySignal.signal()
+                if (generation != sessionGeneration) return@launch
+                AppLog.d("NewEventViewModel.loadForm session expired")
+                sessionExpirySignal.signal(expiryToken)
                 NewEventState.Loading
             } catch (e: Exception) {
-                println("FiberSocial: NewEventViewModel.loadForm failed: ${e.message}")
+                AppLog.error("NewEventViewModel.loadForm failed", e)
                 NewEventState.LoadError(e.message ?: "Couldn't load the new event form")
             }
+            if (generation != sessionGeneration) return@launch
+            _state.value = result
         }
     }
 
     /**
      * Fetches the state/region options for [countryId], caching by country so re-picking
-     * a previously chosen country doesn't re-fetch. A failed lookup degrades to an empty
-     * list — states are an optional refinement of [NewEventInput.city]/[NewEventInput.countryId],
-     * never worth blocking submission over.
+     * a previously chosen country doesn't re-fetch. A session expiry signals re-login; any
+     * other failed lookup degrades to an empty list — states are an optional refinement of
+     * [NewEventInput.city]/[NewEventInput.countryId], never worth blocking submission over.
      */
     fun loadStates(countryId: Long) {
         val cached = stateCache[countryId]
@@ -118,16 +137,25 @@ class NewEventViewModel(
         // The states endpoint needs the form's CSRF token (see getStatesForCountry);
         // states are only loadable once the form context is.
         val form = (_state.value as? NewEventState.Ready)?.form ?: return
+        val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
-            _states.value = try {
+            val result = try {
                 apiClient.getStatesForCountry(countryId, form.authenticityToken)
-                    .also { stateCache[countryId] = it }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: SessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
+                AppLog.d("NewEventViewModel.loadStates session expired")
+                sessionExpirySignal.signal(expiryToken)
+                null
             } catch (e: Exception) {
-                println("FiberSocial: NewEventViewModel.loadStates($countryId) failed: ${e.message}")
-                emptyList()
+                AppLog.error("NewEventViewModel.loadStates($countryId) failed", e)
+                null
             }
+            if (generation != sessionGeneration) return@launch
+            if (result != null) stateCache[countryId] = result
+            _states.value = result ?: emptyList()
         }
     }
 
@@ -136,29 +164,68 @@ class NewEventViewModel(
         val ready = _state.value as? NewEventState.Ready ?: return
         if (ready.sending) return
         _state.value = ready.copy(sending = true, error = null)
+        val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
         scope.launch {
-            _state.value = try {
+            val result = try {
                 val permalink = apiClient.createEvent(ready.form, input)
-                println("FiberSocial: NewEventViewModel created event $permalink")
+                if (generation != sessionGeneration) return@launch
+                AppLog.d("NewEventViewModel created event $permalink")
                 markEventKnown(permalink)
                 NewEventState.Created(permalink)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                println("FiberSocial: NewEventViewModel.create session expired")
-                sessionExpirySignal.signal()
+                if (generation != sessionGeneration) return@launch
+                AppLog.d("NewEventViewModel.create session expired")
+                sessionExpirySignal.signal(expiryToken)
                 ready.copy(sending = false)
+            } catch (e: EventVenueSessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
+                // The event exists but the session died before the venue was saved. Show
+                // it as created, with a warning. Landing back on the form would invite a
+                // duplicate submission. Do not signal now: the signal resets this view
+                // model and would wipe the warning. acknowledgeCreated() signals later.
+                AppLog.d("NewEventViewModel.create session expired at the venue step")
+                markEventKnown(e.permalink)
+                NewEventState.Created(
+                    e.permalink,
+                    venueWarning = "The event was created, but your Ravelry session expired before " +
+                        "its venue was saved. The event will not show in the group's upcoming " +
+                        "events until you save a venue. To do this, edit the event on " +
+                        "ravelry.com. You need to log in again.",
+                    reloginRequired = true,
+                )
             } catch (e: EventVenueException) {
+                if (generation != sessionGeneration) return@launch
                 // The event exists — landing back on the form would invite a duplicate
                 // submission, so navigate into it but carry the warning along.
-                println("FiberSocial: NewEventViewModel.create venue step failed: ${e.message}")
+                AppLog.error("NewEventViewModel.create venue step failed", e)
                 markEventKnown(e.permalink)
                 NewEventState.Created(e.permalink, venueWarning = e.message)
             } catch (e: Exception) {
-                println("FiberSocial: NewEventViewModel.create failed: ${e.message}")
+                AppLog.error("NewEventViewModel.create failed", e)
                 ready.copy(sending = false, error = e.message ?: "Failed to create event")
             }
+            if (generation != sessionGeneration) return@launch
+            _state.value = result
         }
+    }
+
+    /**
+     * Call when the user has read the [NewEventState.Created] warning (OK or dismiss).
+     * If the session expired, this sends the held-back re-login signal, once, and returns
+     * true: the caller must then not start more requests, because the session is dead.
+     * Returns false and does nothing in any other state, and after a [resetSession].
+     */
+    fun acknowledgeCreated(): Boolean {
+        val created = _state.value as? NewEventState.Created ?: return false
+        if (!created.reloginRequired) return false
+        _state.value = created.copy(reloginRequired = false)
+        // The state check above already ties this to the current session: resetSession
+        // clears the Created state, so a stale acknowledge returns before this line.
+        sessionExpirySignal.signal(sessionExpirySignal.token())
+        return true
     }
 
     /**
@@ -174,11 +241,11 @@ class NewEventViewModel(
         try {
             val state = store.load() ?: return
             store.save(state.copy(knownEvents = state.knownEvents + (permalink to nowEpochMs())))
-            println("FiberSocial: NewEventViewModel marked $permalink as known to notification sync")
+            AppLog.d("NewEventViewModel marked $permalink as known to notification sync")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            println("FiberSocial: NewEventViewModel.markEventKnown($permalink) failed: ${e.message}")
+            AppLog.error("NewEventViewModel.markEventKnown failed", e)
         }
     }
 
@@ -193,5 +260,18 @@ class NewEventViewModel(
         if (current is NewEventState.Ready && current.sending) return
         _state.value = NewEventState.Loading
         _states.value = emptyList()
+    }
+
+    /**
+     * Unlike [reset], also drops a request that is still in flight, and the state cache.
+     * The request itself is not cancelled. Its result is ignored, and a late event is not
+     * written to the notification state.
+     */
+    override fun resetSession() {
+        sessionGeneration++
+        sessionExpirySignal.drain()
+        _state.value = NewEventState.Loading
+        _states.value = emptyList()
+        stateCache.clear()
     }
 }

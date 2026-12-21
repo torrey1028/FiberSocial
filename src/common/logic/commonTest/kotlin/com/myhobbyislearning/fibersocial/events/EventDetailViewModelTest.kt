@@ -1,10 +1,19 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.feed.RequestGate
+import com.myhobbyislearning.fibersocial.feed.gatedApiClient
+import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
+import com.myhobbyislearning.fibersocial.testing.RequestRecorder
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -17,6 +26,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -53,10 +63,10 @@ private fun peoplePage(vararg usernames: String) = buildString {
  * [postedUrls].
  */
 private fun rsvpApiClient(
-    postedUrls: MutableList<String>,
+    postedUrls: RequestRecorder<String>,
     postStatus: () -> HttpStatusCode = { HttpStatusCode.OK },
     pageHtml: () -> String = { EVENT_PAGE_WITH_TOKEN },
-    peopleHtml: () -> String = { peoplePage("Megannnnn") },
+    peopleHtml: () -> String = { peoplePage("knitter_alpha") },
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         if (request.method == HttpMethod.Post) {
@@ -77,9 +87,6 @@ private fun rsvpApiClient(
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EventDetailViewModelTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     @Test
     fun `initial state is Loading`() = runTest(UnconfinedTestDispatcher()) {
         val vm = EventDetailViewModel(routingApiClient { MINIMAL_EVENT_PAGE }, this)
@@ -121,7 +128,52 @@ class EventDetailViewModelTest {
         // Loading, not Error: the app is about to navigate to login, so an error
         // flash would be misleading (matches FeedViewModel/TopicDetailViewModel).
         assertIs<EventDetailState.Loading>(vm.state.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
+    }
+
+    @Test
+    fun `a load that fails with 401 after resetSession does not signal`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath.endsWith("/people")) {
+                respond(peoplePage(), HttpStatusCode.OK, headersOf("Content-Type", ContentType.Text.Html.toString()))
+            } else {
+                gate.await()
+                respond("", HttpStatusCode.Unauthorized)
+            }
+        }
+        val client = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val vm = EventDetailViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
+        vm.load("cozy-meetup")
+        // The app's collector already reset the view model and left composition (logout),
+        // so nothing is collecting when the 401 arrives; only a pending signal would show.
+        vm.resetSession()
+        gate.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        testScheduler.runCurrent()
+
+        assertNull(withTimeoutOrNull(50) { vm.sessionExpired.first() })
+    }
+
+    @Test
+    fun `a cancelled load does not publish an Error state`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val engine = MockEngine {
+            gate.await()
+            respond(MINIMAL_EVENT_PAGE, HttpStatusCode.OK,
+                headersOf("Content-Type", ContentType.Text.Html.toString()))
+        }
+        val client = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val scope = kotlinx.coroutines.CoroutineScope(Job() + UnconfinedTestDispatcher(testScheduler))
+        val vm = EventDetailViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), scope)
+        vm.load("cozy-meetup")
+        scope.coroutineContext[Job]!!.cancel()
+        scope.coroutineContext[Job]!!.join()
+        assertIs<EventDetailState.Loading>(vm.state.value)
     }
 
     @Test
@@ -144,12 +196,9 @@ class EventDetailViewModelTest {
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EventDetailViewModelToggleAttendanceTest {
-    private suspend fun awaitChildren(job: Job) =
-        job.children.toList().forEach { it.join() }
-
     @Test
     fun `toggling posts to attend then unattend and flips state`() = runTest(UnconfinedTestDispatcher()) {
-        val posted = mutableListOf<String>()
+        val posted = requestRecorder<String>()
         val vm = EventDetailViewModel(rsvpApiClient(posted), this)
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
@@ -173,7 +222,7 @@ class EventDetailViewModelToggleAttendanceTest {
 
     @Test
     fun `an accepted toggle emits an attendance change with the new state`() = runTest(UnconfinedTestDispatcher()) {
-        val vm = EventDetailViewModel(rsvpApiClient(mutableListOf()), this)
+        val vm = EventDetailViewModel(rsvpApiClient(requestRecorder()), this)
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
 
@@ -189,7 +238,7 @@ class EventDetailViewModelToggleAttendanceTest {
     @Test
     fun `a rejected toggle emits no attendance change`() = runTest(UnconfinedTestDispatcher()) {
         val vm = EventDetailViewModel(
-            rsvpApiClient(mutableListOf(), postStatus = { HttpStatusCode.Forbidden }),
+            rsvpApiClient(requestRecorder(), postStatus = { HttpStatusCode.Forbidden }),
             this,
         )
         vm.load("cozy-meetup")
@@ -203,7 +252,7 @@ class EventDetailViewModelToggleAttendanceTest {
     @Test
     fun `a rejected toggle reverts the optimistic flip`() = runTest(UnconfinedTestDispatcher()) {
         val vm = EventDetailViewModel(
-            rsvpApiClient(mutableListOf(), postStatus = { HttpStatusCode.Forbidden }),
+            rsvpApiClient(requestRecorder(), postStatus = { HttpStatusCode.Forbidden }),
             this,
         )
         vm.load("cozy-meetup")
@@ -262,7 +311,40 @@ class EventDetailViewModelToggleAttendanceTest {
         vm.toggleAttendance()
         awaitChildren(coroutineContext[Job]!!)
         assertEquals(false, assertIs<EventDetailState.Loaded>(vm.state.value).detail.attending)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
+    }
+
+    @Test
+    fun `a toggle that fails with 401 after resetSession does not signal`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val posts = RequestCounter()
+        val engine = MockEngine { request ->
+            if (request.method == HttpMethod.Post) {
+                posts.increment()
+                gate.await()
+                throw SessionExpiredException("Token expired")
+            }
+            respond(EVENT_PAGE_WITH_TOKEN, HttpStatusCode.OK,
+                headersOf("Content-Type", ContentType.Text.Html.toString()))
+        }
+        val client = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val vm = EventDetailViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
+        vm.load("cozy-meetup")
+        awaitChildren(coroutineContext[Job]!!)
+        assertIs<EventDetailState.Loaded>(vm.state.value)
+        vm.toggleAttendance()
+
+        // The user logs out while the RSVP is in flight; the old account's 401 then arrives.
+        vm.resetSession()
+        gate.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        testScheduler.runCurrent()
+
+        // Positive control: the RSVP POST was reached, so the silence below is the guard.
+        assertEquals(1, posts.count)
+        assertNull(withTimeoutOrNull(50) { vm.sessionExpired.first() })
     }
 
     @Test
@@ -280,7 +362,7 @@ class EventDetailViewModelToggleAttendanceTest {
     @Test
     fun `a successful toggle invokes onAttendanceChanged`() = runTest(UnconfinedTestDispatcher()) {
         var changes = 0
-        val vm = EventDetailViewModel(rsvpApiClient(mutableListOf()), this, onAttendanceChanged = { changes++ })
+        val vm = EventDetailViewModel(rsvpApiClient(requestRecorder()), this, onAttendanceChanged = { changes++ })
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
 
@@ -297,7 +379,7 @@ class EventDetailViewModelToggleAttendanceTest {
     fun `a rejected toggle does not invoke onAttendanceChanged`() = runTest(UnconfinedTestDispatcher()) {
         var changes = 0
         val vm = EventDetailViewModel(
-            rsvpApiClient(mutableListOf(), postStatus = { HttpStatusCode.Forbidden }),
+            rsvpApiClient(requestRecorder(), postStatus = { HttpStatusCode.Forbidden }),
             this,
             onAttendanceChanged = { changes++ },
         )
@@ -327,7 +409,7 @@ class EventDetailViewModelToggleAttendanceTest {
 
     @Test
     fun `toggle before anything is loaded is a no-op`() = runTest(UnconfinedTestDispatcher()) {
-        val vm = EventDetailViewModel(rsvpApiClient(mutableListOf()), this)
+        val vm = EventDetailViewModel(rsvpApiClient(requestRecorder()), this)
         vm.toggleAttendance()
         awaitChildren(coroutineContext[Job]!!)
         assertIs<EventDetailState.Loading>(vm.state.value)
@@ -335,36 +417,36 @@ class EventDetailViewModelToggleAttendanceTest {
 
     @Test
     fun `load also fetches the attendee list`() = runTest(UnconfinedTestDispatcher()) {
-        val vm = EventDetailViewModel(rsvpApiClient(mutableListOf()), this)
+        val vm = EventDetailViewModel(rsvpApiClient(requestRecorder()), this)
         assertEquals(null, vm.attendees.value)
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(listOf("Megannnnn"), vm.attendees.value?.map { it.username })
+        assertEquals(listOf(Username("knitter_alpha")), vm.attendees.value?.map { it.username })
     }
 
     @Test
     fun `a successful toggle refreshes the attendee list`() = runTest(UnconfinedTestDispatcher()) {
-        var people = peoplePage("Megannnnn")
+        var people = peoplePage("knitter_alpha")
         val vm = EventDetailViewModel(
-            rsvpApiClient(mutableListOf(), peopleHtml = { people }),
+            rsvpApiClient(requestRecorder(), peopleHtml = { people }),
             this,
         )
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
         assertEquals(1, vm.attendees.value?.size)
 
-        people = peoplePage("Megannnnn", "torrey1028")
+        people = peoplePage("knitter_alpha", "knitter_beta")
         vm.toggleAttendance()
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(listOf("Megannnnn", "torrey1028"), vm.attendees.value?.map { it.username })
+        assertEquals(listOf(Username("knitter_alpha"), Username("knitter_beta")), vm.attendees.value?.map { it.username })
     }
 
     @Test
     fun `a failed refresh keeps the last good attendee list`() = runTest(UnconfinedTestDispatcher()) {
         var failPeople = false
         val vm = EventDetailViewModel(
-            rsvpApiClient(mutableListOf(), peopleHtml = {
-                if (failPeople) error("transient network error") else peoplePage("Megannnnn")
+            rsvpApiClient(requestRecorder(), peopleHtml = {
+                if (failPeople) error("transient network error") else peoplePage("knitter_alpha")
             }),
             this,
         )
@@ -377,7 +459,7 @@ class EventDetailViewModelToggleAttendanceTest {
         awaitChildren(coroutineContext[Job]!!)
         // The RSVP succeeded but the follow-up scrape failed: the populated list
         // must survive rather than the whole "Going" section vanishing.
-        assertEquals(listOf("Megannnnn"), vm.attendees.value?.map { it.username })
+        assertEquals(listOf(Username("knitter_alpha")), vm.attendees.value?.map { it.username })
     }
 
     @Test
@@ -388,8 +470,8 @@ class EventDetailViewModelToggleAttendanceTest {
         // triggers (a second load() of the same event), silently emptying the list.
         var failPeople = false
         val vm = EventDetailViewModel(
-            rsvpApiClient(mutableListOf(), peopleHtml = {
-                if (failPeople) error("transient network error") else peoplePage("Megannnnn")
+            rsvpApiClient(requestRecorder(), peopleHtml = {
+                if (failPeople) error("transient network error") else peoplePage("knitter_alpha")
             }),
             this,
         )
@@ -400,15 +482,15 @@ class EventDetailViewModelToggleAttendanceTest {
         failPeople = true
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(listOf("Megannnnn"), vm.attendees.value?.map { it.username })
+        assertEquals(listOf(Username("knitter_alpha")), vm.attendees.value?.map { it.username })
     }
 
     @Test
     fun `loading a different event does not carry over the previous event's attendee list on failure`() = runTest(UnconfinedTestDispatcher()) {
         var currentEvent = "cozy-meetup"
         val vm = EventDetailViewModel(
-            rsvpApiClient(mutableListOf(), peopleHtml = {
-                if (currentEvent == "cozy-meetup") peoplePage("Megannnnn") else error("transient network error")
+            rsvpApiClient(requestRecorder(), peopleHtml = {
+                if (currentEvent == "cozy-meetup") peoplePage("knitter_alpha") else error("transient network error")
             }),
             this,
         )
@@ -425,6 +507,38 @@ class EventDetailViewModelToggleAttendanceTest {
     }
 
     @Test
+    fun `a slow detail fetch for an earlier event does not overwrite a newer one`() = runTest(UnconfinedTestDispatcher()) {
+        // VM-B2: open A, then B before A's page arrives. A's late result must not replace B.
+        val releaseA = CompletableDeferred<Unit>()
+        val engine = MockEngine { request ->
+            val path = request.url.encodedPath
+            val body = when {
+                path.endsWith("/people") -> peoplePage("knitter_alpha")
+                path.contains("slow-event") -> {
+                    releaseA.await()
+                    EVENT_PAGE_WITH_TOKEN.replace("Cozy Meetup", "Slow Event")
+                }
+                else -> EVENT_PAGE_WITH_TOKEN.replace("Cozy Meetup", "Fast Event")
+            }
+            respond(body, HttpStatusCode.OK,
+                headersOf("Content-Type", ContentType.Text.Html.toString()))
+        }
+        val client = RavelryApiClient(
+            HttpClient(engine) {
+                install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+            },
+            FakeFeedTokenStorage(),
+        )
+        val vm = EventDetailViewModel(client, this)
+        vm.load("slow-event")
+        vm.load("fast-event")
+        awaitChildren(coroutineContext[Job]!!.children.first())
+        releaseA.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals("Fast Event", assertIs<EventDetailState.Loaded>(vm.state.value).detail.title)
+    }
+
+    @Test
     fun `a stale attendee fetch does not overwrite a newer one`() = runTest(UnconfinedTestDispatcher()) {
         // Park the load-time people fetch (a pre-toggle snapshot) until released,
         // so it resolves only after the post-toggle refresh. firstFetchStarted
@@ -432,20 +546,19 @@ class EventDetailViewModelToggleAttendanceTest {
         // waits for it to reach the engine before toggling.
         val firstFetchStarted = CompletableDeferred<Unit>()
         val releaseFirst = CompletableDeferred<Unit>()
-        var peopleCalls = 0
+        val peopleCalls = RequestCounter()
         val engine = MockEngine { request ->
             if (request.method == HttpMethod.Post) {
                 respond("R.popover.close();", HttpStatusCode.OK,
                     headersOf("Content-Type", "text/javascript"))
             } else if (request.url.encodedPath.endsWith("/people")) {
-                peopleCalls++
-                if (peopleCalls == 1) {
+                if (peopleCalls.increment() == 1) {
                     firstFetchStarted.complete(Unit)
                     releaseFirst.await()
-                    respond(peoplePage("Megannnnn"), HttpStatusCode.OK,
+                    respond(peoplePage("knitter_alpha"), HttpStatusCode.OK,
                         headersOf("Content-Type", ContentType.Text.Html.toString()))
                 } else {
-                    respond(peoplePage("Megannnnn", "torrey1028"), HttpStatusCode.OK,
+                    respond(peoplePage("knitter_alpha", "knitter_beta"), HttpStatusCode.OK,
                         headersOf("Content-Type", ContentType.Text.Html.toString()))
                 }
             } else {
@@ -475,7 +588,7 @@ class EventDetailViewModelToggleAttendanceTest {
 
         // The post-toggle refresh (fetch #2) is newer; the parked load-time fetch
         // (#1) resolving late must not revert the list to the pre-toggle snapshot.
-        assertEquals(listOf("Megannnnn", "torrey1028"), vm.attendees.value?.map { it.username })
+        assertEquals(listOf(Username("knitter_alpha"), Username("knitter_beta")), vm.attendees.value?.map { it.username })
     }
 
     @Test
@@ -485,7 +598,7 @@ class EventDetailViewModelToggleAttendanceTest {
         val vm = EventDetailViewModel(sessionExpiredApiClient(), this)
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
         assertEquals(null, withTimeoutOrNull(1_000) { vm.sessionExpired.first() })
     }
 
@@ -499,7 +612,7 @@ class EventDetailViewModelToggleAttendanceTest {
 
     @Test
     fun `toggle in an error state is a no-op`() = runTest(UnconfinedTestDispatcher()) {
-        val posted = mutableListOf<String>()
+        val posted = requestRecorder<String>()
         val vm = EventDetailViewModel(rsvpApiClient(posted, pageHtml = { "<html>gone</html>" }), this)
         vm.load("deleted-event")
         awaitChildren(coroutineContext[Job]!!)
@@ -512,23 +625,23 @@ class EventDetailViewModelToggleAttendanceTest {
     }
 
     @Test
-    fun `exception without a message falls back to a default error`() = runTest(UnconfinedTestDispatcher()) {
-        val engine = MockEngine { throw RuntimeException() }
+    fun `a failed load shows the friendly text and not the raw message`() = runTest(UnconfinedTestDispatcher()) {
+        val engine = MockEngine { throw RuntimeException("raw failure detail") }
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = EventDetailViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals("Couldn't load event", assertIs<EventDetailState.Error>(vm.state.value).message)
+        assertEquals("Couldn't load this event. Check your connection and try again.", assertIs<EventDetailState.Error>(vm.state.value).message)
     }
 }
 
-/** Serves the tokened event page on GET but throws [com.myhobbyislearning.fibersocial.auth.SessionExpiredException] on POST. */
+/** Serves the tokened event page on GET but throws [SessionExpiredException] on POST. */
 private fun sessionExpiredThenPageApiClient(): RavelryApiClient {
     val engine = MockEngine { request ->
         if (request.method == HttpMethod.Post) {
-            throw com.myhobbyislearning.fibersocial.auth.SessionExpiredException("Token expired")
+            throw SessionExpiredException("Token expired")
         }
         respond(EVENT_PAGE_WITH_TOKEN, HttpStatusCode.OK,
             headersOf("Content-Type", ContentType.Text.Html.toString()))
@@ -537,4 +650,131 @@ private fun sessionExpiredThenPageApiClient(): RavelryApiClient {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
     return RavelryApiClient(client, FakeFeedTokenStorage())
+}
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class EventDetailViewModelRefreshTest {
+    private fun vmWith(gate: RequestGate, scope: kotlinx.coroutines.CoroutineScope) = EventDetailViewModel(
+        gatedApiClient(gate, ContentType.Text.Html) { path ->
+            if (path.endsWith("/people")) peoplePage("knitter_alpha") else EVENT_PAGE_WITH_TOKEN
+        },
+        scope,
+    )
+
+    @Test
+    fun `a refresh keeps the loaded event and its attendees with refreshing set until the new result lands`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = vmWith(gate, this)
+            vm.load("cozy-meetup")
+            awaitChildren(coroutineContext[Job]!!)
+            val before = assertIs<EventDetailState.Loaded>(vm.state.value)
+            assertEquals(false, before.refreshing)
+
+            gate.hold = CompletableDeferred()
+            vm.load("cozy-meetup", refresh = true)
+            val during = assertIs<EventDetailState.Loaded>(vm.state.value)
+            assertTrue(during.refreshing)
+            assertEquals(before.detail, during.detail)
+            assertEquals(listOf(Username("knitter_alpha")), vm.attendees.value?.map { it.username })
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            val after = assertIs<EventDetailState.Loaded>(vm.state.value)
+            assertEquals(false, after.refreshing)
+            assertEquals(before.detail, after.detail)
+        }
+
+    @Test
+    fun `a load that is not a refresh drops the loaded event for Loading`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = vmWith(gate, this)
+            vm.load("cozy-meetup")
+            awaitChildren(coroutineContext[Job]!!)
+
+            gate.hold = CompletableDeferred()
+            vm.load("cozy-meetup")
+            assertIs<EventDetailState.Loading>(vm.state.value)
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+        }
+
+    @Test
+    fun `a refresh that names a different event shows Loading and not the old event`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = vmWith(gate, this)
+            vm.load("cozy-meetup")
+            awaitChildren(coroutineContext[Job]!!)
+
+            gate.hold = CompletableDeferred()
+            vm.load("other-meetup", refresh = true)
+            assertIs<EventDetailState.Loading>(vm.state.value)
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+        }
+
+    @Test
+    fun `a failed refresh shows the error and a retry puts the stale event back under the spinner`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = vmWith(gate, this)
+            vm.load("cozy-meetup")
+            awaitChildren(coroutineContext[Job]!!)
+            val loaded = assertIs<EventDetailState.Loaded>(vm.state.value)
+
+            gate.failing = true
+            vm.load("cozy-meetup", refresh = true)
+            awaitChildren(coroutineContext[Job]!!)
+            val error = assertIs<EventDetailState.Error>(vm.state.value)
+            assertEquals(loaded.detail, error.stale?.detail)
+            assertEquals(false, error.stale?.refreshing)
+
+            gate.failing = false
+            gate.hold = CompletableDeferred()
+            vm.load("cozy-meetup", refresh = true)
+            val retrying = assertIs<EventDetailState.Loaded>(vm.state.value)
+            assertTrue(retrying.refreshing)
+            assertEquals(loaded.detail, retrying.detail)
+
+            gate.hold!!.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(false, assertIs<EventDetailState.Loaded>(vm.state.value).refreshing)
+        }
+
+    @Test
+    fun `an error from a load that is not a refresh keeps no stale event`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = RequestGate()
+            val vm = vmWith(gate, this)
+            vm.load("cozy-meetup")
+            awaitChildren(coroutineContext[Job]!!)
+            gate.failing = true
+            vm.load("cozy-meetup")
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(null, assertIs<EventDetailState.Error>(vm.state.value).stale)
+        }
+
+    @Test
+    fun `an RSVP tap while a refresh is in flight does nothing`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = RequestGate()
+        val vm = vmWith(gate, this)
+        vm.load("cozy-meetup")
+        awaitChildren(coroutineContext[Job]!!)
+        val before = assertIs<EventDetailState.Loaded>(vm.state.value).detail.attending
+
+        gate.hold = CompletableDeferred()
+        vm.load("cozy-meetup", refresh = true)
+        vm.toggleAttendance()
+        val during = assertIs<EventDetailState.Loaded>(vm.state.value)
+        assertTrue(during.refreshing)
+        assertEquals(before, during.detail.attending)
+
+        gate.hold!!.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals(before, assertIs<EventDetailState.Loaded>(vm.state.value).detail.attending)
+    }
 }

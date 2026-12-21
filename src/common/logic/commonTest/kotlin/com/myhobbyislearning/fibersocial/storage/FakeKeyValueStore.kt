@@ -1,8 +1,8 @@
 package com.myhobbyislearning.fibersocial.storage
 
 /** In-memory [KeyValueStore] for tests. */
-class FakeKeyValueStore : KeyValueStore {
-    private val values = mutableMapOf<String, String>()
+class FakeKeyValueStore(initial: Map<String, String> = emptyMap()) : KeyValueStore {
+    private val values = initial.toMutableMap()
 
     override suspend fun getString(key: String): String? = values[key]
 
@@ -13,4 +13,7 @@ class FakeKeyValueStore : KeyValueStore {
     override suspend fun remove(key: String) {
         values.remove(key)
     }
+
+    /** The keys that hold a value, for tests that check what a store wrote. */
+    fun keysOrEmpty(): Set<String> = values.keys.toSet()
 }

@@ -1,7 +1,10 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -14,11 +17,11 @@ import kotlin.test.assertEquals
 class FeedUnreadFilterTest {
 
     private fun item(id: Long, unreadCount: Int, sticky: Boolean) = FeedItem(
-        id = id,
-        groupId = 1L,
+        id = TopicId(id),
+        groupId = GroupId(1L),
         groupName = "Group",
         lastPostAt = null,
-        author = RavelryUser(username = "author"),
+        author = RavelryUser(username = Username("author")),
         title = "Topic $id",
         bodySummary = "",
         postCount = 5,

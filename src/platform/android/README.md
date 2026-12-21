@@ -1,120 +1,81 @@
 # Android — Build & Test
 
-## One-time installation (WSL / Linux)
+Run all commands here from `src/platform/android/`: **this directory is the Gradle
+root for the whole project**, including the shared and iOS code.
 
-### 1. System packages
+## Prerequisites
 
-```bash
-sudo apt-get update && sudo apt-get install -y openjdk-17-jdk-headless unzip
+- **JDK 17 or newer**
+- **Android SDK** with platform **37.1** (`platform-tools` for `adb`). Android
+  Studio installs these; or with command-line tools:
+  `sdkmanager "platform-tools" "platforms;android-37.1"`
+  (Gradle downloads build-tools as needed). Accept the SDK licences once with
+  `sdkmanager --licenses`.
+- Tell Gradle where the SDK is: export `ANDROID_HOME`, or put
+  `sdk.dir=/path/to/Android/Sdk` in `local.properties`.
+- Gradle itself: the wrapper (`./gradlew`) downloads 8.14.4 on first use.
+  The first build also downloads the dependencies and toolchains, which takes several minutes.
+
+## `local.properties`
+
+`local.properties` is gitignored. A fresh checkout builds and runs the unit tests
+without it (if `sdk.dir`/`ANDROID_HOME` is set), but to **log in** you need your own
+Ravelry app credentials:
+
+```properties
+sdk.dir=/path/to/Android/Sdk
+ravelry.client_id=YOUR_CLIENT_ID
+ravelry.client_secret=YOUR_CLIENT_SECRET
 ```
 
-### 2. Android SDK command-line tools
-
-```bash
-mkdir -p ~/android-sdk/cmdline-tools
-cd ~/android-sdk/cmdline-tools
-wget "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -O cmdline-tools.zip
-unzip cmdline-tools.zip
-mv cmdline-tools latest
-rm cmdline-tools.zip
-```
-
-### 3. Environment variables
-
-Add to `~/.bashrc` (or `~/.zshrc`):
-
-```bash
-export JAVA_HOME="/usr/lib/jvm/java-17-openjdk-amd64"
-export ANDROID_HOME="$HOME/android-sdk"
-export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$JAVA_HOME/bin:$PATH"
-```
-
-Then reload: `source ~/.bashrc`
-
-### 4. SDK components and licenses
-
-```bash
-yes | sdkmanager --licenses
-sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-```
-
----
+Register the app at <https://www.ravelry.com/pro/developer> with the redirect URI
+`fibersocial://auth/callback`; see [CONTRIBUTING.md](../../../CONTRIBUTING.md#logging-in-with-your-own-ravelry-app).
+Changed the credentials after a build? Run `./gradlew clean` first. Never commit this file.
 
 ## Build
 
-From `src/platform/android/`:
-
 ```bash
 ./gradlew assembleDebug
 ```
 
-Output APK: `app/build/outputs/apk/debug/app-debug.apk`
+Output: `app/build/outputs/apk/debug/app-debug.apk`.
 
-First run downloads Gradle 8.7 automatically (~130 MB, one time only).
+## Run it
 
----
+**Emulator:** create an Android 8.0+ (API 26+) virtual device in Android Studio's
+Device Manager, start it, then
+`adb install -r app/build/outputs/apk/debug/app-debug.apk` (or run the `app` configuration
+from Android Studio).
 
-## Deploy to a physical device
+**Physical device:** enable Developer options and USB debugging, connect, check
+`adb devices`, then `./deploy.sh` (builds the debug APK and installs it; `-d`
+downgrade installs are handled).
 
-### First-time phone setup
+Windows/WSL: install `usbipd` once (`winget install --interactive --exact dorssel.usbipd-win`
+in an elevated PowerShell). Then run `attach-device.ps1` from an elevated PowerShell each time
+you plug in.
 
-1. **Settings > About phone** — tap **Build number** 7 times to enable Developer options
-2. **Settings > Developer options** — enable **USB debugging**
-3. Connect via USB and accept the "Allow USB debugging" prompt on the phone
+**Debug builds are a separate app.** They use `applicationIdSuffix ".debug"`, so
+`com.myhobbyislearning.fibersocial.debug` installs next to the Play Store version
+rather than replacing it. The two share no data, so the debug build needs its own
+Ravelry login. It's labelled "FiberSocial Debug" with a dark icon.
 
-### USB forwarding to WSL (one-time Windows install)
+## Tests
 
-WSL2 doesn't see USB devices by default. `usbipd` bridges them in.
-
-1. In an **elevated PowerShell** on Windows, install usbipd:
-   ```powershell
-   winget install --interactive --exact dorssel.usbipd-win
-   ```
-
-2. Each time you want to deploy, run the attach script from an **elevated PowerShell**:
-   ```powershell
-   .\src\platform\android\attach-device.ps1
-   ```
-   The script auto-detects your Android device and forwards it to WSL. If auto-detect fails, it prompts for the BUSID from `usbipd list`.
-
-3. Back in WSL, verify the device is visible:
-   ```bash
-   adb devices
-   ```
-
-> **Note:** You need to re-run `attach-device.ps1` each time you reboot Windows or replug the phone.
-
-### Install
+From `src/` (not here), run `./common/test.sh` and `./platform/android/test.sh`;
+see [`../../README.md`](../../README.md#tests). Directly:
 
 ```bash
-./deploy.sh
+./gradlew :composeApp:testAndroidHostTest :app:testDebugUnitTest   # UI + app tests
+./gradlew :common:jvmTest                                         # shared logic, JVM only
 ```
-
-Or step by step:
-
-```bash
-./gradlew assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
----
-
-## Testing
-
-No automated tests yet. After installing:
-
-- Verify **"Hello, World!"** appears centered on screen
-- Verify the app is listed as **FiberSocial** in the app drawer
-
----
 
 ## Troubleshooting
 
 | Problem | Fix |
 |---|---|
-| `JAVA_HOME` not set | Run `source ~/.bashrc` or open a new terminal after editing it |
-| `ANDROID_HOME` not set | Same as above |
-| Device not detected by `adb` | Run `attach-device.ps1` from elevated PowerShell, then `adb kill-server && adb start-server` in WSL |
-| `usbipd attach` succeeds but `adb devices` is empty | Unplug and replug the phone, re-run the attach script |
-| Gradle sync fails on first run | Check internet connection — it downloads ~130 MB of Gradle + deps |
-| Build error about `androidX` | Ensure `gradle.properties` has `android.useAndroidX=true` |
+| `SDK location not found` | Set `ANDROID_HOME` or `sdk.dir` in `local.properties` |
+| Wrong JDK / `Unsupported class file` | Use JDK 17 or newer (`JAVA_HOME`) |
+| Login fails with `invalid_client` | Missing credentials in `local.properties`; after adding them run `./gradlew clean` |
+| App crashes on launch with Tink / `EncryptedSharedPreferences` errors | `adb shell pm clear com.myhobbyislearning.fibersocial.debug` (only for builds older than the self-heal fix; current builds recover on their own and just ask you to log in again) |
+| Device not detected | `adb kill-server && adb start-server`; replug; on WSL re-run `attach-device.ps1` |

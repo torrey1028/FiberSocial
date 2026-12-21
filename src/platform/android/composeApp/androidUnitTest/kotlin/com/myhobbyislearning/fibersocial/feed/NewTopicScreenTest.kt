@@ -8,15 +8,18 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Topic
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,8 +34,8 @@ class NewTopicScreenTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val kalHub = Group(id = 10, name = "KAL Hub", permalink = "kal-hub", forumId = 42)
-    private val circle = Group(id = 11, name = "Fiber Circle", permalink = "fiber-circle", forumId = 43)
+    private val kalHub = Group(id = GroupId(10), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42))
+    private val circle = Group(id = GroupId(11), name = "Fiber Circle", permalink = "fiber-circle", forumId = ForumId(43))
 
     @Test
     fun `post is disabled until group, title, and body are all present`() {
@@ -164,7 +167,7 @@ class NewTopicScreenTest {
                 onCreated = { topic, group -> created = topic to group },
             )
         }
-        val topic = Topic(id = 7001L, title = "Show us your WIPs")
+        val topic = Topic(id = TopicId(7001L), title = "Show us your WIPs")
         compose.runOnIdle { state = NewTopicState.Created(topic) }
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(topic to kalHub, created) }

@@ -7,9 +7,9 @@ description: Build, install, run, and observe the FiberSocial app on Android and
 
 Build, install, run, and observe FiberSocial (Kotlin Multiplatform: Android + iOS).
 
-**Working directory for all `./gradlew` / `./deploy.sh`:** `src/platform/android/` (the Gradle root is NOT the repo root). App id: `com.myhobbyislearning.fibersocial`.
+**Working directory for all `./gradlew` / `./deploy.sh`:** `src/platform/android/` (the Gradle root is NOT the repo root). App id: `com.myhobbyislearning.fibersocial` (release); debug builds install as `com.myhobbyislearning.fibersocial.debug`.
 
-For starting new work in an isolated worktree, cutting PRs, and never editing the primary checkout, see the **fibersocial-git-workflow** skill. For the test suite + coverage gate, see the **fibersocial-testing** skill.
+For starting new work in an isolated worktree, cutting PRs, and never editing the primary checkout, see the **fibersocial-git-workflow** skill. For the test suite + coverage gate, see the **test-and-coverage** skill.
 
 ---
 
@@ -27,7 +27,7 @@ Fast path (from `src/platform/android/`):
 ./deploy.sh --release  # release (needs signing keystore in local.properties)
 ```
 
-`deploy.sh` builds, checks for a connected device, auto-uninstalls on a debug↔release signature mismatch, then `adb install -r -d`.
+`deploy.sh` builds, checks for a connected device, uninstalls only a leftover pre-suffix debug build sitting under the release app id, then `adb install -r -d`.
 
 **Confirm the device is free before any `adb` command** — another agent may be mid-session on the same device:
 
@@ -55,18 +55,21 @@ grep -iE 'error|failed|BUILD' <build-log> | tail -n 20
 
 `local.properties` is **gitignored**, so a fresh `git worktree add` checkout does NOT have it. Without it, `RAVELRY_CLIENT_ID`/`RAVELRY_CLIENT_SECRET` are empty and OAuth login fails with **`invalid_client`**.
 
-Copy the real working credentials in before the first build:
+Maintainers: copy a working file in before the first build:
 
 ```bash
-cp /mnt/c/Users/torre/FiberSocial/src/platform/android/local.properties \
+# from your worktree root; <main-checkout> is any checkout that already has a working local.properties
+cp <main-checkout>/src/platform/android/local.properties \
    src/platform/android/local.properties
 ```
 
-Then fix `sdk.dir` for this WSL box (the source file's `sdk.dir` may be a Windows path that won't resolve here):
+New contributors have no such file. Register your own Ravelry app (redirect `fibersocial://auth/callback`) and put its credentials in `local.properties`. See CONTRIBUTING.md, "Logging in with your own Ravelry app".
+
+Then make sure `sdk.dir` points at your Android SDK on this machine (e.g. `$ANDROID_HOME`; the copied file's `sdk.dir` may be a path from another OS, such as `C:\Users\<you>\AppData\Local\Android\Sdk`, that won't resolve here):
 
 ```bash
 # from src/platform/android/
-sed -i 's|^sdk.dir=.*|sdk.dir=/home/betorr/android-sdk|' local.properties
+sed -i 's|^sdk.dir=.*|sdk.dir='"${ANDROID_HOME:?set ANDROID_HOME first}"'|' local.properties
 ```
 
 **NEVER `Read`/`cat`/`echo` `local.properties`** — it holds a real client secret and would dump it into the transcript. To inspect it, redact values via `sed`; to edit it, use `sed`/`cat >>` (never Read+Edit):
@@ -90,19 +93,19 @@ iOS mirror of this file: `src/platform/ios/Config.local.xcconfig` (gitignored) �
 
 ---
 
-## C. Keyset corruption on launch (recovery)
+## C. Unreadable stored tokens on launch (recovery)
 
-Symptom on launch: Tink `AndroidKeysetManager` errors, e.g. `InvalidProtocolBufferException: Protocol message contained an invalid tag` — typically after an uninstall/reinstall cycle.
+Older builds stored tokens in `EncryptedSharedPreferences`. A corrupt Tink keyset there (`AndroidKeysetManager` errors, e.g. `InvalidProtocolBufferException: Protocol message contained an invalid tag`) crashed the launch.
 
-This is now **self-healed**: `encryptedKeyValueStore` wipes the unreadable `EncryptedSharedPreferences` file and recreates it, so the app just asks the user to log in again instead of crashing.
+Current builds recover on their own. An undecryptable value in the new Keystore-backed store reads as missing and is removed, so the app asks the user to log in again. A corrupt old file is wiped once during the migration. A value that fails only because the Keystore is busy is kept.
 
-**GOTCHA — a build predating that fix still crashes this way.** Manual recovery:
+**GOTCHA — a build older than the self-heal fix still crashes this way.** `pm clear` is only for those builds. Manual recovery:
 
 ```bash
-adb shell pm clear com.myhobbyislearning.fibersocial
+adb shell pm clear com.myhobbyislearning.fibersocial.debug   # .debug builds; the unsuffixed id (published app, or a pre-suffix debug build) loses its data too, so check first
 ```
 
-Root cause (issue #188): auth prefs (`fibersocial_auth`) were in Android cloud auto-backup, but the Tink master key is device-bound, so every restore re-seeds an undecryptable keyset. `deploy.sh` no longer needs a post-install `pm clear` — the self-heal handles the reinstall case.
+Root cause (issue #188): auth prefs (`fibersocial_auth`) were in Android cloud auto-backup, but the master key is device-bound, so every restore re-seeded an undecryptable keyset. `deploy.sh` does not need a post-install `pm clear`.
 
 ---
 

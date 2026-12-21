@@ -1,11 +1,9 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Topic
-import kotlin.time.Duration.Companion.days
 import kotlinx.serialization.Serializable
-
-/** How long a known topic is remembered after it was last seen before being pruned. */
-private val KNOWN_TOPIC_RETENTION = 60.days
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * The last activity a sync observed on one of the user's topics.
@@ -28,7 +26,7 @@ data class KnownTopicActivity(
  *   hasn't already read.
  */
 data class NewReplyNotification(
-    val topicId: Long,
+    val topicId: TopicId,
     val topicTitle: String,
     val groupName: String,
     val newReplyCount: Int,
@@ -37,7 +35,7 @@ data class NewReplyNotification(
 /** What the My Posts leg of a sync cycle produced. */
 data class MyPostsPlan(
     val notifications: List<NewReplyNotification>,
-    val newKnownTopics: Map<Long, KnownTopicActivity>,
+    val newKnownTopics: Map<TopicId, KnownTopicActivity>,
 )
 
 /**
@@ -76,11 +74,11 @@ object MyPostsNotificationPlanner {
      * @param nowMs Current epoch millis (for last-seen stamps and pruning).
      */
     fun plan(
-        knownTopics: Map<Long, KnownTopicActivity>?,
+        knownTopics: Map<TopicId, KnownTopicActivity>?,
         myTopics: List<Topic>,
-        groupNamesByForumId: Map<Long, String>,
+        groupNamesByForumId: Map<ForumId, String>,
         nowMs: Long,
-        mutedTopics: Set<Long> = emptySet(),
+        mutedTopics: Set<TopicId> = emptySet(),
     ): MyPostsPlan {
         val known = knownTopics ?: emptyMap()
         val notifications = if (known.isEmpty()) {
@@ -101,9 +99,7 @@ object MyPostsNotificationPlanner {
             }
         }
 
-        val retained = known.filterValues { activity ->
-            nowMs - activity.lastSeenMs < KNOWN_TOPIC_RETENTION.inWholeMilliseconds
-        }
+        val retained = known.pruneByLastSeen(nowMs) { it.lastSeenMs }
         // Every currently-seen topic gets its count and last-seen stamp refreshed; one
         // that stays off the first page for the whole retention window is forgotten and
         // re-seeds silently on return.
@@ -124,7 +120,7 @@ object MyPostsNotificationPlanner {
  */
 object MyPostsNotificationContent {
 
-    fun replyNotificationId(topicId: Long): Int = topicId.hashCode()
+    fun replyNotificationId(topicId: TopicId): Int = topicId.value.hashCode()
 
     fun replyTitle(notification: NewReplyNotification): String = notification.topicTitle
 

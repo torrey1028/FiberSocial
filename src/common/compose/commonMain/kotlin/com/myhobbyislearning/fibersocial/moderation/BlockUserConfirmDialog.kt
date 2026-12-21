@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.moderation
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -54,11 +56,11 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 fun BlockUserConfirmDialog(
-    username: String,
+    username: Username,
     onConfirm: (notifyDeveloper: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var notifyDeveloper by rememberSaveable(username) { mutableStateOf(false) }
+    var notifyDeveloper by rememberSaveable(username.value) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Block @$username?") },
@@ -91,10 +93,10 @@ fun BlockUserConfirmDialog(
                     onDismiss()
                 },
                 modifier = Modifier.testTag("ConfirmBlockUser"),
-            ) { Text("Block") }
+            ) { Text(UiStrings.BLOCK) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(UiStrings.CANCEL) }
         },
     )
 }
@@ -104,7 +106,7 @@ fun BlockUserConfirmDialog(
  * ships `material-icons-core` (see `src/common/compose/build.gradle.kts`), which has no
  * block/no-entry icon (that's `material-icons-extended` only). Drawn directly with [Canvas]
  * rather than a hand-built [androidx.compose.ui.graphics.vector.ImageVector] path, unlike
- * `FeedScreen.kt`'s `FilterListIcon`/`SettingsScreen.kt`'s `DarkModeIcon` — a stroked circle
+ * `ui/AppIcons.kt`'s `FilterList`/`SettingsScreen.kt`'s `DarkModeIcon` — a stroked circle
  * and a line are simple enough that translating Material's SVG path data buys nothing here.
  */
 @Composable

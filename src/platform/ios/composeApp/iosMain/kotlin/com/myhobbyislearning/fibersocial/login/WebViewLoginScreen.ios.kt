@@ -14,10 +14,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.viewinterop.UIKitView
 import com.myhobbyislearning.fibersocial.auth.AuthCallback
 import com.myhobbyislearning.fibersocial.auth.MALFORMED_AUTH_CALLBACK_MESSAGE
@@ -26,7 +30,11 @@ import com.myhobbyislearning.fibersocial.auth.LOGIN_FLOW_LOST_MESSAGE
 import com.myhobbyislearning.fibersocial.auth.LoginNavigationDecision
 import com.myhobbyislearning.fibersocial.auth.authFailureMessage
 import com.myhobbyislearning.fibersocial.auth.describeAuthFailureForLog
+import com.myhobbyislearning.fibersocial.auth.isAllowedLoginNavigation
+import com.myhobbyislearning.fibersocial.auth.describeNavigationForLog
 import com.myhobbyislearning.fibersocial.auth.isAuthRedirect
+import com.myhobbyislearning.fibersocial.auth.isSignUpEmailSentPage
+import com.myhobbyislearning.fibersocial.auth.loginPageLoadDecision
 import com.myhobbyislearning.fibersocial.auth.loginNavigationDecision
 import com.myhobbyislearning.fibersocial.auth.parseAuthCallback
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
@@ -35,12 +43,11 @@ import com.myhobbyislearning.fibersocial.debug.describeSessionCookie
 import com.myhobbyislearning.fibersocial.debug.describeUrlForLog
 import com.myhobbyislearning.fibersocial.debug.rememberShareText
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCSignatureOverride
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSError
 import platform.Foundation.NSHTTPCookie
 import platform.Foundation.NSURL
-import platform.Foundation.NSURLErrorCancelled
-import platform.Foundation.NSURLErrorDomain
 import platform.Foundation.NSURLRequest
 import platform.WebKit.WKNavigation
 import platform.WebKit.WKNavigationAction
@@ -70,43 +77,77 @@ actual fun WebViewLoginScreen(
     onAuthError: (message: String) -> Unit,
     onBack: () -> Unit,
 ) {
-    // Sign-up and password reset both finish via an emailed link that opens in the
-    // browser, so they are handed off there rather than run in this WebView — see
-    // isExternalLoginDetour. Read here because the delegate is a plain class with no
-    // access to composition-locals.
-    val uriHandler = LocalUriHandler.current
     // remember: WKWebView.navigationDelegate is weak; the composition must hold the
     // strong reference or the delegate is collected mid-login.
-    val delegate = remember {
-        LoginNavigationDelegate(buildAuthUrl, onAuthComplete, onAuthError, uriHandler::openUri)
+    // Bumped to reset the flow after Ravelry emails a signup link. Recreating the web
+    // view is what clears the back-forward list — WKWebView exposes no way to empty it —
+    // so the edge-swipe can't land back on the dead-end "check your email" page. A fresh
+    // view also gets a fresh non-persistent store, so the restarted login starts logged
+    // out, matching Android's cookie clear.
+    var loginFlowKey by remember { mutableStateOf(0) }
+    var showEmailSentNotice by rememberSaveable { mutableStateOf(false) }
+    val delegate = remember(loginFlowKey) {
+        LoginNavigationDelegate(
+            buildAuthUrl,
+            onAuthComplete,
+            onAuthError,
+            onSignUpLinkEmailed = {
+                showEmailSentNotice = true
+                loginFlowKey++
+            },
+        )
     }
+    // Held so the toolbar's Back can drive the web view's OWN history — UIKitView's
+    // factory runs where the view is created, which the toolbar can't reach otherwise.
+    // Plain remember, not state: nothing recomposes on it, it's read inside a click.
+    val webViewHolder = remember { WebViewHolder() }
     Column(Modifier.fillMaxSize()) {
-        LoginToolbar(onCancel = onBack)
-        LoginWebView(buildAuthUrl, delegate)
+        LoginToolbar(
+            onBack = {
+                // Web history first, then leave the screen — the same rule Android's
+                // BackHandler applies to the system back button (issue #308), so the
+                // sign-up or password-reset detour taken from the login page backs out to
+                // the login form rather than abandoning the login attempt outright.
+                val webView = webViewHolder.webView
+                if (webView != null && webView.canGoBack) {
+                    webView.goBack()
+                } else {
+                    onBack()
+                }
+            },
+        )
+        if (showEmailSentNotice) {
+            SignUpEmailSentBanner(onDismiss = { showEmailSentNotice = false })
+        }
+        key(loginFlowKey) {
+            LoginWebView(buildAuthUrl, delegate, webViewHolder)
+        }
     }
+}
+
+/** Strong-reference box for the live [WKWebView]; see its `remember` in the screen above. */
+@OptIn(ExperimentalForeignApi::class)
+private class WebViewHolder {
+    var webView: WKWebView? = null
 }
 
 /**
  * Bar above the login web view, present in **release** builds too.
  *
- * iOS has no system back button, so a login that dies inside the web view — a load
- * failure that never commits a page, a content-process kill with nothing to reload
- * (issue #449) — left release users with nothing to do but force-quit the app. The
- * edge-swipe gesture doesn't cover it: it navigates web history, and at the point those
- * failures happen there is none. Cancel always leaves.
- *
- * A plain exit rather than a history-walking Back is enough because nothing loads in this
- * web view except the OAuth flow itself: the login page's "Sign Up" and "I forgot" links
- * are handed to the system browser (see `isExternalLoginDetour`), so there is no in-app
- * side trip left to back out of. Walking the OAuth flow's own history backwards is what
- * the edge-swipe gesture is still there for.
+ * iOS has no system back button, so without this the only way out of the web flow is the
+ * edge-swipe gesture — which navigates web history when there is some and does nothing at
+ * all when there isn't. That left two dead ends in release: a login stranded by a failure
+ * that never commits a page (issue #449), and the sign-up / password-reset detours taken
+ * from the login page, which are ordinary in-app navigations the user needs to come back
+ * from. Back walks web history first and leaves the screen at the root, the same rule
+ * Android's system back already follows (issue #308).
  *
  * Debug builds add the log export #427 introduced — the failures the exported trace
  * exists to capture happen *inside* this web view, so the share sheet has to be reachable
  * from here rather than only from the screens on either side of it.
  */
 @Composable
-private fun LoginToolbar(onCancel: () -> Unit) {
+private fun LoginToolbar(onBack: () -> Unit) {
     val shareText = rememberShareText()
     Surface {
         Row(
@@ -118,7 +159,7 @@ private fun LoginToolbar(onCancel: () -> Unit) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onBack) { Text("Back") }
             if (DebugFlags.debugToolsAvailable) {
                 TextButton(onClick = { shareText(DebugLog.dump()) }) { Text("Share log") }
             }
@@ -128,7 +169,11 @@ private fun LoginToolbar(onCancel: () -> Unit) {
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
-private fun LoginWebView(buildAuthUrl: () -> String, delegate: LoginNavigationDelegate) {
+private fun LoginWebView(
+    buildAuthUrl: () -> String,
+    delegate: LoginNavigationDelegate,
+    holder: WebViewHolder,
+) {
     UIKitView(
         factory = {
             val configuration = WKWebViewConfiguration().apply {
@@ -147,6 +192,7 @@ private fun LoginWebView(buildAuthUrl: () -> String, delegate: LoginNavigationDe
                 // runs out — which is exactly the state a failed login leaves behind.
                 // The toolbar's Cancel (see LoginToolbar) covers that.
                 allowsBackForwardNavigationGestures = true
+                holder.webView = this
                 val authUrl = buildAuthUrl()
                 DebugLog.log("WebView loading ${describeUrlForLog(authUrl)}")
                 loadRequest(NSURLRequest(uRL = NSURL(string = authUrl)!!))
@@ -156,14 +202,12 @@ private fun LoginWebView(buildAuthUrl: () -> String, delegate: LoginNavigationDe
     )
 }
 
-/** See `contentProcessReloads` in [LoginNavigationDelegate]. */
-private const val MAX_CONTENT_PROCESS_RELOADS = 2
-
+@OptIn(ExperimentalForeignApi::class)
 private class LoginNavigationDelegate(
     private val buildAuthUrl: () -> String,
     private val onAuthComplete: (code: String, state: String?, sessionCookie: String) -> Unit,
     private val onAuthError: (message: String) -> Unit,
-    private val openExternally: (url: String) -> Unit,
+    private val onSignUpLinkEmailed: () -> Unit = {},
 ) : NSObject(), WKNavigationDelegateProtocol {
 
     // Restarts performed by this screen; caps the recovery loop.
@@ -175,7 +219,7 @@ private class LoginNavigationDelegate(
         decisionHandler: (WKNavigationActionPolicy) -> Unit,
     ) {
         val url = decidePolicyForNavigationAction.request.URL?.absoluteString ?: ""
-        DebugLog.log("WebView navigating to ${describeUrlForLog(url)}")
+        DebugLog.log(describeNavigationForLog(url))
         if (!isAuthRedirect(url)) {
             // Off-flow navigations: a user tap is a browse attempt and is silently
             // cancelled — the login WebView is not a Ravelry browser (issue #425;
@@ -204,17 +248,6 @@ private class LoginNavigationDelegate(
             when (loginNavigationDecision(url, userInitiated, flowRestarts)) {
                 LoginNavigationDecision.ALLOW ->
                     decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyAllow)
-                LoginNavigationDecision.OPEN_EXTERNALLY -> {
-                    DebugLog.log("WebView handed off to the browser: ${describeUrlForLog(url)}")
-                    decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyCancel)
-                    // Mirrors the Android handler: an exception escaping a WKNavigationDelegate
-                    // callback terminates a Kotlin/Native app outright. The decisionHandler is
-                    // already called above, so cancelling is not at risk either way — a failed
-                    // hand-off just leaves the user on the login form.
-                    runCatching { openExternally(url) }.onFailure {
-                        DebugLog.log("WebView browser hand-off failed: ${it.message}")
-                    }
-                }
                 LoginNavigationDecision.BLOCK -> {
                     DebugLog.log("WebView cancelled non-login navigation to ${describeUrlForLog(url)}")
                     decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyCancel)
@@ -264,8 +297,58 @@ private class LoginNavigationDelegate(
         }
     }
 
+    // Second line of defense, the twin of Android's onPageStarted (issue #447).
+    // decidePolicyForNavigationAction does fire for POSTs on iOS, so this is belt and
+    // braces rather than a known hole — but the failure it guards against is the one
+    // that has actually been seen: the authorize challenge going stale and dumping the
+    // user on the Ravelry home page inside the app (issue #434). didCommit is the last
+    // moment before that page's content is on screen.
+    // webView(_:didCommit:) and webView(_:didFinish:) below are distinct Objective-C
+    // selectors, but both map to the Kotlin signature webView(WKWebView, WKNavigation?)
+    // — parameter names do not distinguish overloads — so without this the two are a
+    // compile error ("Conflicting overloads"). Only the macOS CI job catches it; Apple
+    // targets cannot be compiled on the Linux dev box.
+    @ObjCSignatureOverride
+    override fun webView(webView: WKWebView, didCommitNavigation: WKNavigation?) {
+        val committed = webView.URL?.absoluteString ?: return
+        // The sign-up flow's end: Ravelry has emailed the signup link and this page can go
+        // no further. Handled on commit rather than in decidePolicy because the POST that
+        // reaches it is what sends the email — cancelling that navigation would mean no
+        // email at all.
+        if (isSignUpEmailSentPage(committed)) {
+            DebugLog.log("sign-up link emailed — returning to the login form")
+            webView.stopLoading()
+            onSignUpLinkEmailed()
+            return
+        }
+        if (isAllowedLoginNavigation(committed)) return
+        DebugLog.log("WebView caught an off-flow page load: ${describeUrlForLog(committed)}")
+        // stopLoading leaves whatever already rendered on screen, so blank it first.
+        webView.stopLoading()
+        webView.loadHTMLString("", baseURL = null)
+        when (loginPageLoadDecision(committed, flowRestarts)) {
+            LoginNavigationDecision.FAIL_LOGIN -> {
+                DebugLog.log("login flow lost after $flowRestarts restarts — giving up")
+                onAuthError(LOGIN_FLOW_LOST_MESSAGE)
+            }
+            else -> {
+                flowRestarts++
+                DebugLog.log("off-flow page load — restart #$flowRestarts")
+                webView.loadRequest(NSURLRequest(uRL = NSURL(string = buildAuthUrl())!!))
+            }
+        }
+    }
+
     // The iOS analog of Android's onPageFinished logging: with it, the exported trace
     // distinguishes "requested but never loaded" from "loaded and then went wrong".
+    //
+    // @ObjCSignatureOverride for the same reason didCommitNavigation above carries it,
+    // and it has to be on BOTH: `didCommitNavigation:` and `didFinishNavigation:` are
+    // distinct Objective-C selectors that map to the identical Kotlin signature
+    // `(WKWebView, WKNavigation?)`, so with only one annotated the pair still reads as
+    // conflicting overloads. Annotating just the newly added method is what left
+    // `:composeApp:compileKotlinIosSimulatorArm64` red at this declaration.
+    @ObjCSignatureOverride
     override fun webView(webView: WKWebView, didFinishNavigation: WKNavigation?) {
         DebugLog.log("WebView page loaded: ${describeUrlForLog(webView.URL?.absoluteString ?: "")}")
     }
@@ -282,8 +365,7 @@ private class LoginNavigationDelegate(
         // in-flight load is superseded (Ravelry's login page redirects client-side),
         // and WebKit's 102 "Frame load interrupted" when our own decisionHandler
         // cancels the redirect-URI navigation above.
-        if (withError.domain == NSURLErrorDomain && withError.code == NSURLErrorCancelled) return
-        if (withError.domain == "WebKitErrorDomain" && withError.code == 102L) return
+        if (isBenignLoadFailure(withError.domain, withError.code)) return
         DebugLog.log(
             "WebView load failed: ${withError.domain} ${withError.code} " +
                 withError.localizedDescription,
@@ -305,18 +387,18 @@ private class LoginNavigationDelegate(
     // line is the evidence either way.
     override fun webViewWebContentProcessDidTerminate(webView: WKWebView) {
         val current = webView.URL?.absoluteString
-        when {
+        when (contentProcessRecovery(current, contentProcessReloads)) {
             // reload() re-requests the current back-forward item; with nothing committed
             // there is no item and it silently no-ops — log the truth instead of
             // claiming a recovery that cannot happen.
-            current == null ->
+            ContentProcessRecovery.NOTHING_TO_RELOAD ->
                 DebugLog.log("WebView content process terminated before any page committed — nothing to reload")
-            contentProcessReloads >= MAX_CONTENT_PROCESS_RELOADS ->
+            ContentProcessRecovery.BUDGET_SPENT ->
                 DebugLog.log("WebView content process terminated again — reload budget spent, leaving the page dead")
-            else -> {
+            ContentProcessRecovery.RELOAD -> {
                 contentProcessReloads++
                 DebugLog.log(
-                    "WebView content process terminated — reload #$contentProcessReloads of ${describeUrlForLog(current)}",
+                    "WebView content process terminated — reload #$contentProcessReloads of ${describeUrlForLog(current.orEmpty())}",
                 )
                 webView.reload()
             }
@@ -325,10 +407,5 @@ private class LoginNavigationDelegate(
 
     /** RFC 6265 Cookie header line for the cookies applicable to [host]. */
     private fun cookieHeader(cookies: List<NSHTTPCookie>, host: String): String =
-        cookies
-            .filter { cookie ->
-                val domain = cookie.domain.removePrefix(".")
-                host == domain || host.endsWith(".$domain")
-            }
-            .joinToString("; ") { "${it.name}=${it.value}" }
+        cookieHeaderFor(cookies.map { CookieParts(it.domain, it.name, it.value) }, host)
 }

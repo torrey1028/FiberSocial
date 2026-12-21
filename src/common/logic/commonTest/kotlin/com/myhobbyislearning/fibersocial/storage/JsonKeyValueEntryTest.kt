@@ -1,10 +1,13 @@
 package com.myhobbyislearning.fibersocial.storage
 
+import com.myhobbyislearning.fibersocial.debug.DebugLog
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.Serializable
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class JsonKeyValueEntryTest {
     @Serializable
@@ -56,5 +59,17 @@ class JsonKeyValueEntryTest {
         b.save(Widget("b-widget"))
         assertEquals(Widget("a-widget"), a.load())
         assertEquals(Widget("b-widget"), b.load())
+    }
+
+    @Test
+    fun `corrupt data is logged by key without the stored value`() = runTest {
+        DebugLog.clear()
+        val store = FakeKeyValueStore()
+        store.putString("widget", "secret-token-value not json")
+        JsonKeyValueEntry(store, "widget", Widget.serializer()).load()
+        val log = DebugLog.dump()
+        assertTrue("widget" in log)
+        assertFalse("secret-token-value" in log)
+        DebugLog.clear()
     }
 }

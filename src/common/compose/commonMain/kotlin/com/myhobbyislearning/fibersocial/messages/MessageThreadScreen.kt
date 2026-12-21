@@ -1,10 +1,6 @@
-// BackHandler is still experimental in Compose Multiplatform; opted in file-wide exactly
-// as TopicDetailScreen does, since this screen has the same "system back must mirror the
-// top-bar arrow" requirement (issue #38).
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package com.myhobbyislearning.fibersocial.messages
 
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,17 +14,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,16 +31,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -53,15 +51,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.PostBody
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
-import com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.relativeTimeSince
+import com.myhobbyislearning.fibersocial.profile.UsernameLink
+import com.myhobbyislearning.fibersocial.ui.BackScaffold
+import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import com.myhobbyislearning.fibersocial.ui.UserAvatar
 
 /** Label an outbound message is attributed to, in place of the signed-in user's own name. */
 private const val SELF_LABEL = "You"
-
-/** Attribution for a message whose sender Ravelry did not name — see `MessageThreads.kt`. */
-private const val UNKNOWN_SENDER = "(unknown)"
 
 /** Shown in place of a relative timestamp when a message has no parseable `sent_at`. */
 private const val UNKNOWN_TIME = "—"
@@ -75,13 +74,16 @@ private const val UNKNOWN_TIME = "—"
  */
 private const val BUBBLE_WIDTH_FRACTION = 0.88f
 
+/** Margin Material 3's Scaffold keeps around a floating action button. */
+private val FAB_MARGIN = 16.dp
+
 /**
  * One conversation, read top to bottom (issue #371, epic #365).
  *
  * ## Bodies render through the shared [PostBody], entered at the HTML parser
  *
- * PMs read back as `content_html` and nothing else — `Message.content` is documented
- * write-only and its presence on reads is unresolved (see `Message.content`). So a body is
+ * PMs read back as `content_html` and nothing else — Ravelry's `content` is write-only
+ * (reads never return it). So a body is
  * parsed with [HtmlPostParser], the project's single HTML→`PostDocument` converter, and
  * handed to the same [PostBody] the forum uses. Adding a second HTML path is an explicit
  * project trap; this adds none.
@@ -108,9 +110,9 @@ private const val BUBBLE_WIDTH_FRACTION = 0.88f
  * documented fallback for every caller that doesn't set it, and wiring it here would mean
  * pushing a project page over a screen that is itself pushed over the messages list.
  *
- * @param state The open conversation and its body-backfill status.
- * @param currentUsername Signed-in user's username, used to tell sent from received. Blank
- *   makes everything read as received — see [messageDirection].
+ * @param state The open conversation and its body-backfill status. Its
+ *   [OpenThreadState.currentUsername] tells sent from received; blank makes everything read
+ *   as received — see [messageDirection].
  * @param onBack Returns to the conversation list. Wired to BOTH the top-bar arrow and the
  *   system back gesture, and the read state is already applied by the time it fires: the
  *   mark-read POSTs are issued on open, not on exit (unlike `TopicDetailScreen`, whose
@@ -128,47 +130,53 @@ private const val BUBBLE_WIDTH_FRACTION = 0.88f
  *   pass a real lambda here.
  * @param isMuted Whether this thread is muted; drives the menu item's wording once #377
  *   supplies it.
+ * @param refreshing Whether a pull-to-refresh is in flight ([MessagesState.Loaded.refreshing]).
+ *   The messages stay on screen while it is true.
+ * @param onRefresh Called by the pull gesture (issue #403). `null` switches the gesture off.
+ *
+ * ## Where the list rests
+ *
+ * The list opens at the NEWEST message (owner decision, 2026-12-15) and keeps reading order
+ * oldest to newest, top to bottom. When the newest message changes later (a refresh or a
+ * sent reply), the list follows it only if the reader was already looking at the previous
+ * newest message. A reader who has scrolled up to older messages stays where they are.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MessageThreadScreen(
     state: OpenThreadState,
-    currentUsername: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onReply: (() -> Unit)? = null,
     onToggleMute: (() -> Unit)? = null,
     isMuted: Boolean = false,
+    refreshing: Boolean = false,
+    onRefresh: (() -> Unit)? = null,
 ) {
-    BackHandler(onBack = onBack)
-
     val thread = state.thread
-    Scaffold(
+    // Height of the Reply button in pixels, measured once it is laid out. The Scaffold floats
+    // the button over the list and reserves no room for it, so the list pads itself by this
+    // amount (issue #401). Stays 0 when there is no button, so a thread with no composer
+    // gets no extra gap. Keyed on whether the button exists, so the height resets to 0 when the
+    // button goes away and a stale measurement never pads the list.
+    var fabHeightPx by remember(onReply != null) { mutableIntStateOf(0) }
+    val fabClearance = with(LocalDensity.current) { fabHeightPx.toDp() }
+    val listState = rememberLazyListState()
+    FollowNewestMessage(listState = listState, messages = thread.messages, bottomClearanceKey = fabHeightPx)
+    BackScaffold(
         modifier = modifier.testTag("MessageThreadScreen"),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = thread.subject.takeIf { it.isNotBlank() } ?: "(no subject)",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = { ThreadOverflowMenu(isMuted = isMuted, onToggleMute = onToggleMute) },
-            )
-        },
+        title = thread.subject.takeIf { it.isNotBlank() } ?: NO_SUBJECT_LABEL,
+        onBack = onBack,
+        singleLineTitle = true,
+        actions = { ThreadOverflowMenu(isMuted = isMuted, onToggleMute = onToggleMute) },
         floatingActionButton = {
             onReply?.let {
                 ExtendedFloatingActionButton(
                     onClick = it,
-                    modifier = Modifier.testTag("ReplyFab"),
+                    modifier = Modifier
+                        .onSizeChanged { size -> fabHeightPx = size.height }
+                        .testTag("ReplyFab"),
                     icon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                    text = { Text("Reply") },
+                    text = { Text(UiStrings.REPLY) },
                 )
             }
         },
@@ -176,26 +184,98 @@ fun MessageThreadScreen(
         Column(modifier = Modifier.padding(padding).fillMaxSize()) {
             if (state.loadingBodies) ThreadBodyNotice(loading = true)
             if (state.bodyError != null) ThreadBodyNotice(loading = false)
-            LazyColumn(
-                // Not reversed and not scrolled to the bottom: the thread is read OLDEST →
-                // NEWEST, and the interesting end of a conversation you just opened from a
-                // row previewing its newest message is the part you haven't read.
-                state = rememberLazyListState(),
-                modifier = Modifier.fillMaxSize().testTag("MessageThreadList"),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            PullToRefreshBox(
+                refreshing = refreshing,
+                onRefresh = onRefresh ?: {},
+                enabled = onRefresh != null,
+                modifier = Modifier.fillMaxSize(),
             ) {
-                items(thread.messages, key = { it.id }) { message ->
-                    MessageBubble(
-                        message = message,
-                        direction = messageDirection(message, currentUsername),
-                        counterpartName = thread.counterpart?.username?.takeIf { it.isNotBlank() },
-                    )
+                LazyColumn(
+                    // Not reversed: the thread is read OLDEST → NEWEST. It is scrolled to the
+                    // end on open by the effect above instead, which keeps the order simple.
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().testTag("MessageThreadList"),
+                    // The bottom reserves the button's measured height plus the Scaffold's own
+                    // margin around it (FAB_MARGIN) and the usual 8.dp, so the newest message
+                    // scrolls clear of the button. The navigation-bar inset is already part of
+                    // the Scaffold's `padding`, which the button also sits above.
+                    contentPadding = PaddingValues(
+                        start = 12.dp,
+                        top = 8.dp,
+                        end = 12.dp,
+                        bottom = 8.dp + if (fabHeightPx > 0) fabClearance + FAB_MARGIN else 0.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(thread.messages, key = { it.id }) { message ->
+                        MessageBubble(
+                            message = message,
+                            direction = messageDirection(message, state.currentUsername),
+                            counterpartName = thread.counterpart?.username?.value?.takeIf { it.isNotBlank() },
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+/**
+ * Opens the list at the newest message, and keeps the newest message in view when a newer one
+ * arrives, but only if the reader had the previous newest message on screen. Someone reading
+ * older messages is not moved.
+ *
+ * It scrolls to the true end of the last message, not to its top, so a tall newest message is
+ * not left with its bottom off screen.
+ *
+ * [bottomClearanceKey] changes when the space reserved under the list changes (the Reply
+ * button is measured after the first frame). The list keeps its first item when its padding
+ * grows, so without a second scroll the newest message would stay where the small padding put
+ * it, under the button. The second scroll runs only for a reader who has the newest message
+ * on screen.
+ */
+@Composable
+private fun FollowNewestMessage(
+    listState: LazyListState,
+    messages: List<Message>,
+    bottomClearanceKey: Int,
+) {
+    val newestId = messages.lastOrNull()?.id
+    // Saved, so recreation (rotation) does not look like an open and throw a reader who
+    // scrolled up to the end. The list state itself is saved by rememberLazyListState.
+    var previousNewestId by rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(newestId) {
+        val previous = previousNewestId
+        previousNewestId = newestId
+        if (newestId == null) return@LaunchedEffect
+        val lastIndex = messages.lastIndex
+        if (previous == null) {
+            listState.scrollToEnd(lastIndex)
+        } else if (previous != newestId &&
+            listState.layoutInfo.visibleItemsInfo.any { it.key == previous }
+        ) {
+            listState.animateScrollToItem(lastIndex)
+            listState.scrollToEnd(lastIndex)
+        }
+    }
+    LaunchedEffect(bottomClearanceKey) {
+        if (bottomClearanceKey == 0 || newestId == null) return@LaunchedEffect
+        // Let the new padding be measured first.
+        withFrameNanos { }
+        if (listState.layoutInfo.visibleItemsInfo.any { it.key == newestId }) {
+            listState.scrollToEnd(messages.lastIndex)
+        }
+    }
+}
+
+/** Scrolls so the bottom of the item at [lastIndex] sits at the end of the list. */
+private suspend fun LazyListState.scrollToEnd(lastIndex: Int) {
+    scrollToItem(lastIndex)
+    // Past the item's top, clamped at the end of the list.
+    scrollBy(SCROLL_TO_END_PX)
+}
+
+private const val SCROLL_TO_END_PX = 1_000_000f
 
 /**
  * The top-bar overflow, modelled on `TopicDetailScreen`'s.
@@ -207,11 +287,11 @@ fun MessageThreadScreen(
 private fun ThreadOverflowMenu(isMuted: Boolean, onToggleMute: (() -> Unit)?) {
     var menuOpen by remember { mutableStateOf(false) }
     IconButton(onClick = { menuOpen = true }) {
-        Icon(Icons.Default.MoreVert, contentDescription = "More options")
+        Icon(Icons.Default.MoreVert, contentDescription = UiStrings.MORE_OPTIONS)
     }
     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
         DropdownMenuItem(
-            text = { Text(if (isMuted) "Unmute notifications" else "Mute notifications") },
+            text = { Text(if (isMuted) UiStrings.UNMUTE_NOTIFICATIONS else UiStrings.MUTE_NOTIFICATIONS) },
             // Disabled rather than absent while #377 is unbuilt: an enabled item wired to
             // nothing would read as a broken control, which is worse than a greyed one.
             enabled = onToggleMute != null,
@@ -268,13 +348,14 @@ private fun MessageBubble(
     counterpartName: String?,
 ) {
     val outbound = direction == MessageDirection.OUTBOUND
-    val sender = when {
-        outbound -> SELF_LABEL
-        !message.sender?.username.isNullOrBlank() -> message.sender!!.username
-        !counterpartName.isNullOrBlank() -> counterpartName
-        else -> UNKNOWN_SENDER
+    // Null for "You" and for an unnamed sender: neither is a profile to open (#400).
+    val senderUsername = when {
+        outbound -> null
+        !message.sender?.username?.value.isNullOrBlank() -> message.sender!!.username
+        !counterpartName.isNullOrBlank() -> Username(counterpartName)
+        else -> null
     }
-    val timestamp = parseRavelryTimestamp(message.sentAt)
+    val timestamp = message.sentAt
         ?.let { relativeTimeSince(it.toEpochMilliseconds()) }
         ?: UNKNOWN_TIME
 
@@ -306,14 +387,27 @@ private fun MessageBubble(
                         UserAvatar(user = message.sender, size = 24.dp)
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(
-                        text = sender,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
+                    val senderStyle = MaterialTheme.typography.labelLarge
+                        .copy(fontWeight = FontWeight.SemiBold)
+                    if (senderUsername != null) {
+                        // Weight on a wrapper: the link covers only the name (#400).
+                        Box(modifier = Modifier.weight(1f)) {
+                            UsernameLink(
+                                username = senderUsername,
+                                style = senderStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = if (outbound) SELF_LABEL else UiStrings.UNKNOWN_USER_LABEL,
+                            style = senderStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = timestamp,

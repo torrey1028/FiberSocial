@@ -1,3 +1,5 @@
+> **Historical — superseded.** The workflow `release.yml` no longer exists. See `release-ios.yml` and the "Versioning & cutting a release" section of the root `CLAUDE.md`.
+
 # Apple Review — Iteration 1 Fix Plan
 
 Apple rejected **FiberSocial iOS 1.0 (0.1.0 build 2)** on 2026-07-22 (submission

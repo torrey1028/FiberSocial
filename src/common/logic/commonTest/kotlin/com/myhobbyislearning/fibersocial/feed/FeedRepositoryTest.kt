@@ -1,7 +1,13 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.testing.RequestRecorder
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -24,17 +30,17 @@ import kotlinx.serialization.json.Json
 
 class FeedRepositoryTest {
     private val group = com.myhobbyislearning.fibersocial.feed.models.Group(
-        id = 10L, name = "KAL Hub", permalink = "kal-hub", forumId = 42L,
+        id = GroupId(10L), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42L),
     )
 
     private fun repoWithRoute(route: (String) -> String) =
-        FeedRepository(routingApiClient(route = route))
+        FeedRepository(routingApiClient(route = route), messagesEnabled = true)
 
     private fun singleTopicRepo(
         topicId: Long = 100L,
         imagesCount: Int = 0,
         sticky: Boolean = false,
-        repliedAt: String? = "2024-01-15",
+        repliedAt: String? = "2024/01/15 00:00:00 +0000",
         summary: String? = "Body text",
         postsCount: Int = 2,
         lastRead: Int = 0,
@@ -64,7 +70,7 @@ class FeedRepositoryTest {
         // Issue #258: a group page fans out one getTopicDetail request per topic with no
         // cap, so an image-heavy group with many topics fired a burst of simultaneous
         // requests — rate-limit bait, and a burst of concurrent 401s races the token
-        // refresh. EventSyncRunner already caps its own fan-out at 4 for the same reason.
+        // refresh. NotificationSyncRunner already caps its own fan-out at 4 for the same reason.
         val topicIds = (1L..10L).toList()
         // MockEngine dispatches concurrent requests on real threads (not the runTest
         // virtual scheduler), so plain vars here would race — a Mutex-guarded update
@@ -97,7 +103,7 @@ class FeedRepositoryTest {
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val repo = FeedRepository(RavelryApiClient(httpClient, FakeFeedTokenStorage()))
+        val repo = FeedRepository(RavelryApiClient(httpClient, FakeFeedTokenStorage()), messagesEnabled = true)
 
         repo.getFeedItemsPage(group, page = 1)
 
@@ -134,7 +140,7 @@ class FeedRepositoryTest {
     @Test
     fun `getFeedItemsPage populates groupId and groupName from group`() = runTest {
         val items = singleTopicRepo().singlePageItems()
-        assertEquals(10L, items.single().groupId)
+        assertEquals(GroupId(10L), items.single().groupId)
         assertEquals("KAL Hub", items.single().groupName)
     }
 
@@ -143,7 +149,7 @@ class FeedRepositoryTest {
         // Issue #185: the card is the topic starter's, taken from the detail's
         // created_by_user, not the latest replier.
         val item = singleTopicRepo(starter = "opener").singlePageItems().single()
-        assertEquals("opener", item.author.username)
+        assertEquals(Username("opener"), item.author.username)
     }
 
     @Test
@@ -156,7 +162,7 @@ class FeedRepositoryTest {
             }
         }
         val item = repo.singlePageItems().single()
-        assertEquals("unknown", item.author.username)
+        assertEquals(Username("unknown"), item.author.username)
     }
 
     @Test
@@ -214,12 +220,12 @@ class FeedRepositoryTest {
         val repo = repoWithRoute { path ->
             when {
                 path.contains("/forums/") -> topicsJson(100L)
-                path.contains("/topics/") -> topicDetailJson(100L, createdAt = "2024-01-01")
+                path.contains("/topics/") -> topicDetailJson(100L, createdAt = "2024/01/01 00:00:00 +0000")
                 else -> error("Unexpected: $path")
             }
         }
         val item = repo.singlePageItems().single()
-        assertEquals("2024-01-01", item.createdAt)
+        assertEquals(kotlin.time.Instant.parse("2024-01-01T00:00:00Z"), item.createdAt)
     }
 
     @Test
@@ -271,13 +277,46 @@ class FeedRepositoryTest {
         val repo = repoWithRoute { path ->
             when {
                 path.contains("/forums/") -> topicsJson(100L, 101L)
-                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = "2024-01-10")
-                path.contains("/topics/101") -> topicDetailJson(101L, repliedAt = "2024-01-20")
+                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = "2024/01/10 00:00:00 +0000")
+                path.contains("/topics/101") -> topicDetailJson(101L, repliedAt = "2024/01/20 00:00:00 +0000")
                 else -> error("Unexpected: $path")
             }
         }
         val items = repo.singlePageItems()
-        assertEquals(listOf(101L, 100L), items.map { it.id })
+        assertEquals(listOf(TopicId(101L), TopicId(100L)), items.map { it.id })
+    }
+
+    @Test
+    fun `getFeedItemsPage sorts missing and unparseable times last`() = runTest {
+        val repo = repoWithRoute { path ->
+            when {
+                path.contains("/forums/") -> topicsJson(100L, 101L, 102L, 103L)
+                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = null)
+                path.contains("/topics/101") -> topicDetailJson(101L, repliedAt = "2024/01/10 00:00:00 +0000")
+                // Deliberately unparseable: ISO-8601 is not the Ravelry wire format.
+                path.contains("/topics/102") -> topicDetailJson(102L, repliedAt = "2024-01-30T00:00:00Z")
+                path.contains("/topics/103") -> topicDetailJson(103L, repliedAt = "2024/01/20 00:00:00 +0000")
+                else -> error("Unexpected: $path")
+            }
+        }
+        val ids = repo.singlePageItems().map { it.id }
+        // The two unknown times tie, and the sort is stable, so they keep the API order.
+        assertEquals(listOf(TopicId(103L), TopicId(101L), TopicId(100L), TopicId(102L)), ids)
+    }
+
+    @Test
+    fun `getFeedItemsPage sorts by instant when timestamps carry different offsets`() = runTest {
+        // VM-B10: as raw strings "2024/01/10 23:00:00 -0500" sorts AFTER "2024/01/11 01:00:00 +0000",
+        // but it is the later instant (04:00 UTC on the 11th vs 01:00 UTC).
+        val repo = repoWithRoute { path ->
+            when {
+                path.contains("/forums/") -> topicsJson(100L, 101L)
+                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = "2024/01/11 01:00:00 +0000")
+                path.contains("/topics/101") -> topicDetailJson(101L, repliedAt = "2024/01/10 23:00:00 -0500")
+                else -> error("Unexpected: $path")
+            }
+        }
+        assertEquals(listOf(TopicId(101L), TopicId(100L)), repo.singlePageItems().map { it.id })
     }
 
     @Test
@@ -287,13 +326,13 @@ class FeedRepositoryTest {
                 path.contains("/forums/") -> topicsJson(100L, 101L)
                 // The sticky topic's last reply is OLDER than the discussion's,
                 // yet it must still sort first.
-                path.contains("/topics/100") -> topicDetailJson(100L, sticky = true, repliedAt = "2024-01-10")
-                path.contains("/topics/101") -> topicDetailJson(101L, repliedAt = "2024-01-20")
+                path.contains("/topics/100") -> topicDetailJson(100L, sticky = true, repliedAt = "2024/01/10 00:00:00 +0000")
+                path.contains("/topics/101") -> topicDetailJson(101L, repliedAt = "2024/01/20 00:00:00 +0000")
                 else -> error("Unexpected: $path")
             }
         }
         val items = repo.singlePageItems()
-        assertEquals(listOf(100L, 101L), items.map { it.id })
+        assertEquals(listOf(TopicId(100L), TopicId(101L)), items.map { it.id })
         assertTrue(items.first().sticky)
     }
 
@@ -302,13 +341,13 @@ class FeedRepositoryTest {
         val repo = repoWithRoute { path ->
             when {
                 path.contains("/forums/") -> topicsJson(100L, 101L)
-                path.contains("/topics/100") -> topicDetailJson(100L, sticky = true, repliedAt = "2024-01-10")
-                path.contains("/topics/101") -> topicDetailJson(101L, sticky = true, repliedAt = "2024-01-20")
+                path.contains("/topics/100") -> topicDetailJson(100L, sticky = true, repliedAt = "2024/01/10 00:00:00 +0000")
+                path.contains("/topics/101") -> topicDetailJson(101L, sticky = true, repliedAt = "2024/01/20 00:00:00 +0000")
                 else -> error("Unexpected: $path")
             }
         }
         val items = repo.singlePageItems()
-        assertEquals(listOf(101L, 100L), items.map { it.id })
+        assertEquals(listOf(TopicId(101L), TopicId(100L)), items.map { it.id })
     }
 
     @Test
@@ -328,13 +367,13 @@ class FeedRepositoryTest {
             }
         }
         val items = repo.singlePageItems()
-        assertEquals(setOf(100L, 200L), items.map { it.id }.toSet())
+        assertEquals(setOf(TopicId(100L), TopicId(200L)), items.map { it.id }.toSet())
     }
 
     @Test
     fun `getCurrentUser delegates to api client`() = runTest {
-        val repo = FeedRepository(routingApiClient { CURRENT_USER_JSON })
-        assertEquals("yarnie", repo.getCurrentUser().username)
+        val repo = FeedRepository(routingApiClient { CURRENT_USER_JSON }, messagesEnabled = true)
+        assertEquals(Username("yarnie"), repo.getCurrentUser().username)
     }
 
     @Test
@@ -345,8 +384,8 @@ class FeedRepositoryTest {
                 path.contains("groups/search") -> GROUPS_JSON
                 else -> """{"groups":[]}"""
             }
-        })
-        val groups = repo.getUserGroups("yarnie")
+        }, messagesEnabled = true)
+        val groups = repo.getUserGroups(Username("yarnie"))
         assertEquals(1, groups.size)
         assertEquals("KAL Hub", groups[0].name)
     }
@@ -384,7 +423,7 @@ class FeedRepositoryTest {
     private val twoGroups = listOf(
         group,
         com.myhobbyislearning.fibersocial.feed.models.Group(
-            id = 20L, name = "Lace Society", permalink = "lace", forumId = 77L,
+            id = GroupId(20L), name = "Lace Society", permalink = "lace", forumId = ForumId(77L),
         ),
     )
 
@@ -398,18 +437,18 @@ class FeedRepositoryTest {
                     {"id":100,"title":"Topic 100","forum_id":42},
                     {"id":200,"title":"Topic 200","forum_id":77}
                 ]}"""
-                path.contains("/topics/100") -> topicDetailJson(100L)
+                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = null)
                 path.contains("/topics/200") -> topicDetailJson(200L)
                 else -> error("Unexpected: $path")
             }
         }
         val page = repo.getMyPostsPage(twoGroups, page = 1)
         assertEquals(
-            mapOf(100L to "KAL Hub", 200L to "Lace Society"),
+            mapOf(TopicId(100L) to "KAL Hub", TopicId(200L) to "Lace Society"),
             page.items.associate { it.id to it.groupName },
         )
         assertEquals(
-            mapOf(100L to 10L, 200L to 20L),
+            mapOf(TopicId(100L) to GroupId(10L), TopicId(200L) to GroupId(20L)),
             page.items.associate { it.id to it.groupId },
         )
     }
@@ -422,13 +461,13 @@ class FeedRepositoryTest {
             when {
                 path.contains("filtered_topics") ->
                     """{"topics":[{"id":100,"title":"Topic 100","forum_id":999}]}"""
-                path.contains("/topics/100") -> topicDetailJson(100L)
+                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = null)
                 else -> error("Unexpected: $path")
             }
         }
         val item = repo.getMyPostsPage(twoGroups, page = 1).items.single()
         assertEquals("", item.groupName)
-        assertEquals(0L, item.groupId)
+        assertEquals(GroupId(0L), item.groupId)
     }
 
     @Test
@@ -442,14 +481,37 @@ class FeedRepositoryTest {
                     {"id":200,"title":"Topic 200","forum_id":42}
                 ]}"""
                 path.contains("/topics/100") ->
-                    topicDetailJson(100L, sticky = true, repliedAt = "2024-01-10")
+                    topicDetailJson(100L, sticky = true, repliedAt = "2024/01/10 00:00:00 +0000")
                 path.contains("/topics/200") ->
-                    topicDetailJson(200L, repliedAt = "2024-01-20")
+                    topicDetailJson(200L, repliedAt = "2024/01/20 00:00:00 +0000")
                 else -> error("Unexpected: $path")
             }
         }
         val page = repo.getMyPostsPage(twoGroups, page = 1)
-        assertEquals(listOf(200L, 100L), page.items.map { it.id })
+        assertEquals(listOf(TopicId(200L), TopicId(100L)), page.items.map { it.id })
+    }
+
+    @Test
+    fun `getMyPostsPage sorts missing and unparseable times last`() = runTest {
+        val repo = repoWithRoute { path ->
+            when {
+                path.contains("filtered_topics") -> """{"topics":[
+                    {"id":100,"title":"Topic 100","forum_id":42},
+                    {"id":101,"title":"Topic 101","forum_id":42},
+                    {"id":102,"title":"Topic 102","forum_id":42},
+                    {"id":103,"title":"Topic 103","forum_id":42}
+                ]}"""
+                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = null)
+                path.contains("/topics/101") -> topicDetailJson(101L, repliedAt = "2024/01/10 00:00:00 +0000")
+                // Deliberately unparseable: ISO-8601 is not the Ravelry wire format.
+                path.contains("/topics/102") -> topicDetailJson(102L, repliedAt = "2024-01-30T00:00:00Z")
+                path.contains("/topics/103") -> topicDetailJson(103L, repliedAt = "2024/01/20 00:00:00 +0000")
+                else -> error("Unexpected: $path")
+            }
+        }
+        val page = repo.getMyPostsPage(twoGroups, page = 1)
+        // The two unknown times tie, and the sort is stable, so they keep the API order.
+        assertEquals(listOf(TopicId(103L), TopicId(101L), TopicId(100L), TopicId(102L)), page.items.map { it.id })
     }
 
     @Test
@@ -459,7 +521,7 @@ class FeedRepositoryTest {
                 path.contains("filtered_topics") ->
                     """{"topics":[{"id":100,"title":"Topic 100","forum_id":42}],
                         "paginator":{"page":1,"page_count":2,"results":30}}"""
-                path.contains("/topics/100") -> topicDetailJson(100L)
+                path.contains("/topics/100") -> topicDetailJson(100L, repliedAt = null)
                 else -> error("Unexpected: $path")
             }
         }
@@ -496,19 +558,19 @@ class FeedRepositoryTest {
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()))
+        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
 
         val page = repo.getMyPostsPage(twoGroups, page = 1)
 
-        assertEquals(listOf(100L), page.items.map { it.id })
+        assertEquals(listOf(TopicId(100L)), page.items.map { it.id })
     }
 
     // ---- getDrawerUnread (issue #350 part 3) ----
 
     /** Group 1 sits on forum 42; group 2 on forum 77. */
     private val dotGroups = listOf(
-        Group(id = 1, name = "Alpha", permalink = "alpha", forumId = 42),
-        Group(id = 2, name = "Beta", permalink = "beta", forumId = 77),
+        Group(id = GroupId(1), name = "Alpha", permalink = "alpha", forumId = ForumId(42)),
+        Group(id = GroupId(2), name = "Beta", permalink = "beta", forumId = ForumId(77)),
     )
 
     /** A topics-list entry with a Ravelry-format `replied_at`. */
@@ -558,7 +620,58 @@ class FeedRepositoryTest {
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        return FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()))
+        return FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
+    }
+
+    /**
+     * A repo that records every `(METHOD path)` and answers each with an unread message.
+     * MockEngine handlers run on IO threads, so [requests] must be a thread-safe recorder.
+     */
+    private fun recordingRepo(messagesEnabled: Boolean, requests: RequestRecorder<String>): FeedRepository {
+        val engine = MockEngine { request ->
+            val path = request.url.encodedPath
+            requests += "${request.method.value} $path"
+            val body = when {
+                path.contains("/messages/list") -> unreadMessageJson()
+                path.contains("filtered_topics") -> """{"topics":[]}"""
+                else -> """{"topics":[]}"""
+            }
+            respond(body, HttpStatusCode.OK, headersOf("Content-Type", ContentType.Application.Json.toString()))
+        }
+        val client = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        return FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled)
+    }
+
+    @Test
+    fun `getDrawerUnread with messages off makes no inbox request and shows no message dot`() = runTest {
+        val requests = requestRecorder<String>()
+        val result = recordingRepo(messagesEnabled = false, requests).getDrawerUnread(
+            listOf(dotGroups.first()), emptyMap(), now = 0L,
+        )
+
+        assertFalse(result.unread.messagesHaveUnread)
+        assertTrue(requests.none { it.contains("/messages") })
+        assertTrue(requests.any { it.contains("filtered_topics") })
+    }
+
+    @Test
+    fun `getMessagesUnread with messages off makes no request`() = runTest {
+        val requests = requestRecorder<String>()
+        assertFalse(recordingRepo(messagesEnabled = false, requests).getMessagesUnread())
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun `getDrawerUnread with messages on still probes the inbox`() = runTest {
+        val requests = requestRecorder<String>()
+        val result = recordingRepo(messagesEnabled = true, requests).getDrawerUnread(
+            emptyList(), emptyMap(), now = 0L,
+        )
+
+        assertTrue(result.unread.messagesHaveUnread)
+        assertEquals(1, requests.count { it.startsWith("GET") && it.contains("/messages/list") })
     }
 
     @Test
@@ -573,11 +686,11 @@ class FeedRepositoryTest {
         val result = repo.getDrawerUnread(
             groups = dotGroups,
             // Both groups viewed on the 5th: group 1's activity is after it, group 2's before.
-            groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000"), 2L to at("2026/07/05 00:00:00 +0000")),
+            groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000"), 2L to at("2026/07/05 00:00:00 +0000")).mapKeys { GroupId(it.key) },
             now = at("2026/07/19 00:00:00 +0000"),
         )
 
-        assertEquals(setOf(42L), result.unread.unreadGroupForumIds)
+        assertEquals(setOf(ForumId(42L)), result.unread.unreadGroupForumIds)
     }
 
     /**
@@ -605,12 +718,12 @@ class FeedRepositoryTest {
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()))
+        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
 
         assertFailsWith<SessionExpiredException> {
             repo.getDrawerUnread(
                 groups = dotGroups,
-                groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000")),
+                groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000")).mapKeys { GroupId(it.key) },
                 now = at("2026/07/19 00:00:00 +0000"),
             )
         }
@@ -631,7 +744,7 @@ class FeedRepositoryTest {
         val result = repo.getDrawerUnread(dotGroups, groupLastViewed = emptyMap(), now = now)
 
         assertTrue(result.unread.unreadGroupForumIds.isEmpty())
-        assertEquals(mapOf(1L to now, 2L to now), result.groupLastViewed)
+        assertEquals(mapOf(GroupId(1L) to now, GroupId(2L) to now), result.groupLastViewed)
     }
 
     @Test
@@ -652,11 +765,11 @@ class FeedRepositoryTest {
 
         val result = repo.getDrawerUnread(
             groups = listOf(dotGroups.first()),
-            groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000")),
+            groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000")).mapKeys { GroupId(it.key) },
             now = at("2026/07/19 00:00:00 +0000"),
         )
 
-        assertEquals(setOf(42L), result.unread.unreadGroupForumIds)
+        assertEquals(setOf(ForumId(42L)), result.unread.unreadGroupForumIds)
     }
 
     @Test
@@ -680,7 +793,7 @@ class FeedRepositoryTest {
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()))
+        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
 
         repo.getDrawerUnread(listOf(dotGroups.first()), emptyMap(), now = 0L)
 
@@ -698,11 +811,11 @@ class FeedRepositoryTest {
 
         val result = repo.getDrawerUnread(
             groups = dotGroups,
-            groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000"), 2L to at("2026/07/05 00:00:00 +0000")),
+            groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000"), 2L to at("2026/07/05 00:00:00 +0000")).mapKeys { GroupId(it.key) },
             now = at("2026/07/19 00:00:00 +0000"),
         )
 
-        assertEquals(setOf(42L), result.unread.unreadGroupForumIds)
+        assertEquals(setOf(ForumId(42L)), result.unread.unreadGroupForumIds)
     }
 
     @Test
@@ -718,7 +831,7 @@ class FeedRepositoryTest {
 
         val result = repo.getDrawerUnread(
             groups = listOf(dotGroups.first()),
-            groupLastViewed = mapOf(1L to at("2026/01/01 00:00:00 +0000")),
+            groupLastViewed = mapOf(1L to at("2026/01/01 00:00:00 +0000")).mapKeys { GroupId(it.key) },
             now = at("2026/07/19 00:00:00 +0000"),
         )
 
@@ -812,17 +925,88 @@ class FeedRepositoryTest {
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()))
+        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
 
         val result = repo.getDrawerUnread(
             groups = listOf(dotGroups.first()),
-            groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000")),
+            groupLastViewed = mapOf(1L to at("2026/07/05 00:00:00 +0000")).mapKeys { GroupId(it.key) },
             now = at("2026/07/19 00:00:00 +0000"),
         )
 
         assertFalse(result.unread.messagesHaveUnread)
         assertTrue(result.unread.yourPostsHasUnread)
-        assertEquals(setOf(42L), result.unread.unreadGroupForumIds)
+        assertEquals(setOf(ForumId(42L)), result.unread.unreadGroupForumIds)
+    }
+
+    /** A repo whose `/messages/list` answers [status] with [body]; every other leg is empty. */
+    private fun repoWithMessagesRefusal(status: HttpStatusCode, body: String): FeedRepository {
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath.contains("/messages/list")) {
+                respond(
+                    body,
+                    status,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            } else {
+                respond(
+                    """{"topics":[]}""",
+                    HttpStatusCode.OK,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            }
+        }
+        val client = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        return FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
+    }
+
+    @Test
+    fun `getDrawerUnread reports that messages need a new sign-in on a message-read 403`() =
+        runTest {
+            val repo = repoWithMessagesRefusal(
+                HttpStatusCode.Forbidden,
+                """{"error":"message-read scope is required for this action"}""",
+            )
+
+            val result = repo.getDrawerUnread(dotGroups, emptyMap(), now = 0L)
+
+            assertTrue(result.unread.messagesNeedSignIn)
+            // Unknown, not empty: the dot stays dark, and the flag is what says why.
+            assertFalse(result.unread.messagesHaveUnread)
+        }
+
+    @Test
+    fun `getDrawerUnread does not ask for a new sign-in on a 403 for another reason`() =
+        runTest {
+            val repo = repoWithMessagesRefusal(
+                HttpStatusCode.Forbidden,
+                """{"error":"not your message"}""",
+            )
+
+            val result = repo.getDrawerUnread(dotGroups, emptyMap(), now = 0L)
+
+            assertFalse(result.unread.messagesNeedSignIn)
+            assertFalse(result.unread.messagesHaveUnread)
+        }
+
+    @Test
+    fun `getDrawerUnread does not ask for a new sign-in on a server error`() = runTest {
+        val repo = repoWithMessagesRefusal(HttpStatusCode.InternalServerError, "boom")
+
+        val result = repo.getDrawerUnread(dotGroups, emptyMap(), now = 0L)
+
+        assertFalse(result.unread.messagesNeedSignIn)
+    }
+
+    @Test
+    fun `getDrawerUnread does not ask for a new sign-in when the inbox answers`() = runTest {
+        val repo = drawerRepo(
+            topicsByForumId = mapOf(42L to """{"topics":[]}""", 77L to """{"topics":[]}"""),
+            messagesJson = unreadMessageJson(),
+        )
+
+        assertFalse(repo.getDrawerUnread(dotGroups, emptyMap(), now = 0L).unread.messagesNeedSignIn)
     }
 
     @Test
@@ -843,7 +1027,7 @@ class FeedRepositoryTest {
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()))
+        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
 
         assertFailsWith<SessionExpiredException> {
             repo.getDrawerUnread(dotGroups, emptyMap(), now = 0L)
@@ -878,7 +1062,7 @@ class FeedRepositoryTest {
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
-        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()))
+        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
 
         repo.getDrawerUnread(listOf(dotGroups.first()), emptyMap(), now = 0L)
 
@@ -909,10 +1093,10 @@ class FeedRepositoryTest {
 
         val result = repo.getDrawerUnread(
             groups = listOf(dotGroups.first()),
-            groupLastViewed = mapOf(1L to viewedAt, 999L to viewedAt),
+            groupLastViewed = mapOf(1L to viewedAt, 999L to viewedAt).mapKeys { GroupId(it.key) },
             now = at("2026/07/19 00:00:00 +0000"),
         )
 
-        assertEquals(mapOf(1L to viewedAt), result.groupLastViewed)
+        assertEquals(mapOf(GroupId(1L) to viewedAt), result.groupLastViewed)
     }
 }

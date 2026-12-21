@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- CI-only: passed as CODE_SIGN_ENTITLEMENTS on the xcodebuild command line, not wired into
+	     project.pbxproj. Gives the ad hoc signed simulator test host a keychain access group so
+	     SecItem calls stop failing with -34018 (errSecMissingEntitlement). -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.myhobbyislearning.fibersocial</string>
+	</array>
+</dict>
+</plist>

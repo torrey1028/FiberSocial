@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.profile
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -11,7 +12,7 @@ class UserProfileTest {
     @Test
     fun `decodes with defaults for every absent field`() {
         val p = json.decodeFromString<UserProfile>("""{"username":"yarnie"}""")
-        assertEquals("yarnie", p.username)
+        assertEquals(Username("yarnie"), p.username)
         assertEquals(0L, p.id)
         assertNull(p.firstName)
         assertNull(p.location)
@@ -21,7 +22,7 @@ class UserProfileTest {
 
     @Test
     fun `built directly runs default expressions`() {
-        val p = UserProfile(username = "yarnie")
+        val p = UserProfile(username = Username("yarnie"))
         assertNull(p.firstName)
         assertNull(p.avatarUrl)
     }
@@ -31,7 +32,7 @@ class UserProfileTest {
         assertEquals("l", UserProfile(largePhotoUrl = "l", photoUrl = "p", smallPhotoUrl = "s").avatarUrl)
         assertEquals("p", UserProfile(photoUrl = "p", smallPhotoUrl = "s").avatarUrl)
         assertEquals("s", UserProfile(smallPhotoUrl = "s").avatarUrl)
-        assertNull(UserProfile(username = "x").avatarUrl)
+        assertNull(UserProfile(username = Username("x")).avatarUrl)
     }
 
     @Test

@@ -4,40 +4,19 @@ import com.myhobbyislearning.fibersocial.auth.AuthViewModel
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.auth.RavelryAuthManager
 import com.myhobbyislearning.fibersocial.debug.DebugLog
-import com.myhobbyislearning.fibersocial.events.EventDetailViewModel
-import com.myhobbyislearning.fibersocial.events.EventsViewModel
-import com.myhobbyislearning.fibersocial.events.NewEventViewModel
+import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.feed.FeedRepository
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
-import com.myhobbyislearning.fibersocial.feed.FeedViewModel
-import com.myhobbyislearning.fibersocial.feed.ImageAttachmentViewModel
-import com.myhobbyislearning.fibersocial.feed.KeyValueGroupLastViewedStore
-import com.myhobbyislearning.fibersocial.feed.KeyValueLastDestinationStore
-import com.myhobbyislearning.fibersocial.feed.KeyValueGroupOrderStore
 import com.myhobbyislearning.fibersocial.feed.readPickedImage
-import com.myhobbyislearning.fibersocial.feed.NewTopicViewModel
-import com.myhobbyislearning.fibersocial.feed.TopicDetailViewModel
-import com.myhobbyislearning.fibersocial.feedback.FeedbackViewModel
-import com.myhobbyislearning.fibersocial.messages.MessagesViewModel
-import com.myhobbyislearning.fibersocial.profile.UserProfileViewModel
 import com.myhobbyislearning.fibersocial.net.ravelryApiClient
-import com.myhobbyislearning.fibersocial.notifications.EventSync
-import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
 import com.myhobbyislearning.fibersocial.net.ravelryAuthRepository
 import com.myhobbyislearning.fibersocial.net.ravelryHttpClient
-import com.myhobbyislearning.fibersocial.projects.ProjectPageViewModel
-import com.myhobbyislearning.fibersocial.projects.ProjectPhotoPickerViewModel
+import com.myhobbyislearning.fibersocial.notifications.IosSessionPlatform
+import com.myhobbyislearning.fibersocial.notifications.NotificationSync
 import com.myhobbyislearning.fibersocial.storage.AUTH_STORE_NAME
-import com.myhobbyislearning.fibersocial.storage.GROUP_LAST_VIEWED_STORE_NAME
-import com.myhobbyislearning.fibersocial.storage.LAST_DESTINATION_STORE_NAME
-import com.myhobbyislearning.fibersocial.storage.GROUP_ORDER_STORE_NAME
-import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_STATE_STORE_NAME
 import com.myhobbyislearning.fibersocial.storage.KeychainKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.NsUserDefaultsKeyValueStore
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.launch
 
 /**
  * iOS counterpart of `AuthAndroidViewModel`: owns the auth flow and its client graph.
@@ -61,19 +40,10 @@ class IosAuthModel(scope: CoroutineScope) {
     init {
         // Builds without injected credentials fail token exchange with an opaque
         // invalid_client; say why up front (same warning as Android).
-        val missing = listOfNotNull(
-            "RAVELRY_CLIENT_ID".takeIf { ravelryClientId().isBlank() },
-            "RAVELRY_CLIENT_SECRET".takeIf { ravelryClientSecret().isBlank() },
-        )
-        if (missing.isNotEmpty()) {
-            // Through DebugLog, not bare println: on an OTA build this warning names the
+        missingCredentialsWarning(ravelryClientId(), ravelryClientSecret())?.let {
+            // Through DebugLog, not bare println: in a debug build this warning names the
             // actual cause of the token-exchange failure the tester will export.
-            DebugLog.log(
-                "WARNING — ${missing.joinToString(" and ")} " +
-                    "${if (missing.size == 1) "is" else "are"} blank. OAuth login will " +
-                    "fail with invalid_client. Set them in Config.local.xcconfig " +
-                    "(see src/platform/ios/README.md) and rebuild."
-            )
+            DebugLog.log(it)
         }
         auth.checkStoredAuth()
     }
@@ -98,125 +68,38 @@ class IosAuthModel(scope: CoroutineScope) {
 }
 
 /**
- * iOS counterpart of `FeedAndroidViewModel`: the [FeedScreenModel] bundle over the
- * common ViewModels, with iOS stores behind them.
+ * iOS host of [FeedScreenModels]: supplies the iOS client graph, the `NSUserDefaults` store
+ * factory and the image reader. Everything else is shared with Android.
  */
-class IosFeedModel(scope: CoroutineScope) : FeedScreenModel {
+class IosFeedModel private constructor(private val parts: Parts) : FeedScreenModel by parts.models {
 
-    private val httpClient = ravelryHttpClient()
-    internal val tokenStorage = KeyValueTokenStorage(KeychainKeyValueStore(AUTH_STORE_NAME))
-    private val authRepository = ravelryAuthRepository(
-        httpClient = httpClient,
-        tokenStorage = tokenStorage,
-        clientId = ravelryClientId(),
-        clientSecret = ravelryClientSecret(),
-    )
-    private val apiClient = ravelryApiClient(httpClient, tokenStorage, authRepository)
-    private val repository = FeedRepository(apiClient)
+    constructor(scope: CoroutineScope) : this(Parts(scope))
 
-    override val feed = FeedViewModel(
-        repository,
-        scope,
-        KeyValueGroupOrderStore(NsUserDefaultsKeyValueStore(GROUP_ORDER_STORE_NAME)),
-        KeyValueGroupLastViewedStore(NsUserDefaultsKeyValueStore(GROUP_LAST_VIEWED_STORE_NAME)),
-        // Last viewed feed destination (issue #381) — the same store MainViewController
-        // hands FeedScreen for the Messages leg; both wrap the same defaults namespace.
-        KeyValueLastDestinationStore(NsUserDefaultsKeyValueStore(LAST_DESTINATION_STORE_NAME)),
-    )
-    override val topicDetail = TopicDetailViewModel(apiClient, scope)
-    override val newTopic = NewTopicViewModel(apiClient, scope)
-
-    // One attach-image flow per composer, so an upload finishing for one composer
-    // can never deliver its markdown into the other's draft.
-    override val newTopicImage = ImageAttachmentViewModel(apiClient, scope)
-    override val replyImage = ImageAttachmentViewModel(apiClient, scope)
-
-    // Shared by both composers: only one is visible at a time, and the picked photo
-    // is routed to the visible composer's ImageAttachmentViewModel at the call site.
-    override val projectPicker = ProjectPhotoPickerViewModel(apiClient, scope)
-
-    // In-app project page for tapped ravelry.com/projects links (issue #103).
-    override val projectPage = ProjectPageViewModel(apiClient, scope)
-
-    // In-app user profile for tapped usernames (issue #194).
-    override val userProfile = UserProfileViewModel(apiClient, scope)
-    override val feedback = FeedbackViewModel(apiClient, scope)
-
-    // Screenshot uploads for the feedback composer (issue #429); its own instance for
-    // the same one-flow-per-composer reason as newTopicImage/replyImage.
-    override val feedbackImage = ImageAttachmentViewModel(apiClient, scope)
-    override val events = EventsViewModel(apiClient, scope)
-
-    // Private-message conversation list (issue #370, epic #365).
-    override val messages = MessagesViewModel(apiClient, scope)
-    override val newEvent = NewEventViewModel(
-        apiClient,
-        scope,
-        // Same store as EventSync: a just-created event is pre-seeded as known so the
-        // next sync doesn't pop a "new event" notification at its own creator.
-        KeyValueNotificationStateStore(NsUserDefaultsKeyValueStore(NOTIFICATION_STATE_STORE_NAME)),
-    )
-    override val eventDetail = EventDetailViewModel(
-        apiClient,
-        scope,
-        // RSVP changes resync notifications immediately: reminders for a fresh RSVP
-        // are scheduled — and pending ones for a withdrawn RSVP cancelled — without
-        // waiting for the next foreground/background sync (same as Android).
-        onAttendanceChanged = { EventSync.runOnce() },
-    )
-
-    /** Emits when any screen's data source encounters a session expiry. */
-    val sessionExpired: Flow<Unit> = merge(
-        feed.sessionExpired,
-        topicDetail.sessionExpired,
-        newTopic.sessionExpired,
-        newTopicImage.sessionExpired,
-        replyImage.sessionExpired,
-        projectPicker.sessionExpired,
-        projectPage.sessionExpired,
-        userProfile.sessionExpired,
-        feedback.sessionExpired,
-        feedbackImage.sessionExpired,
-        events.sessionExpired,
-        eventDetail.sessionExpired,
-        newEvent.sessionExpired,
-        messages.sessionExpired,
-    )
-
-    init {
-        // Keep the events list's "N going" counts in step with RSVP changes made on
-        // the detail screen — the counts come from a one-time scrape (issue #74).
-        scope.launch {
-            eventDetail.attendanceChanged.collect { change ->
-                events.applyAttendanceChange(change.permalink, change.attending)
-            }
-        }
+    private class Parts(scope: CoroutineScope) {
+        val tokenStorage = KeyValueTokenStorage(KeychainKeyValueStore(AUTH_STORE_NAME))
+        private val httpClient = ravelryHttpClient()
+        private val authRepository = ravelryAuthRepository(
+            httpClient = httpClient,
+            tokenStorage = tokenStorage,
+            clientId = ravelryClientId(),
+            clientSecret = ravelryClientSecret(),
+        )
+        private val apiClient = ravelryApiClient(httpClient, tokenStorage, authRepository)
+        val models = FeedScreenModels(
+            apiClient = apiClient,
+            repository = FeedRepository(apiClient, messagesEnabled = FeatureFlags.messagesEnabled),
+            authRepository = authRepository,
+            tokenStorage = tokenStorage,
+            scope = scope,
+            stores = AppStores(::NsUserDefaultsKeyValueStore),
+            sessionPlatform = IosSessionPlatform(),
+            readImage = ::readPickedImage,
+            onAttendanceChanged = { NotificationSync.runOnce() },
+        )
     }
 
-    /** Reads the picked image behind [uri] (a tmp-file path from the PHPicker
-     *  bridge) and uploads it for the new-topic composer. */
-    override fun attachNewTopicImage(uri: String) =
-        newTopicImage.attach { readPickedImage(uri) }
+    internal val tokenStorage get() = parts.tokenStorage
 
-    /** Reads the picked image behind [uri] and uploads it for the reply composer. */
-    override fun attachReplyImage(uri: String) =
-        replyImage.attach { readPickedImage(uri) }
-
-    /** Reads the picked image behind [uri] and uploads it for the feedback composer. */
-    override fun attachFeedbackImage(uri: String) =
-        feedbackImage.attach { readPickedImage(uri) }
-
-    fun load() = feed.load()
-
-    fun reset() {
-        feed.reset()
-        // Dismiss the model-held project page too: this model lives for the whole process
-        // (never recreated), so without this a re-logged-in (possibly different) user would
-        // see the previous session's project page over their feed. Mirrors Android's reset().
-        projectPage.dismiss()
-    }
-
-    override fun debugForceSessionExpiry() = feed.forceSessionExpiry()
-
-    override fun debugForceFeedError() = feed.forceError()
+    /** The shared models. The app root reads the session wiring and the stores from here. */
+    val models: FeedScreenModels get() = parts.models
 }

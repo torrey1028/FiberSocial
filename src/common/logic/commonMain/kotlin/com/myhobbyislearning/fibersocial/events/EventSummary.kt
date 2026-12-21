@@ -8,7 +8,7 @@ import kotlinx.datetime.LocalDateTime
  * Ravelry has no events API; these are scraped from `www.ravelry.com/groups/{permalink}`
  * (see [GroupEventsParser]).
  *
- * @property permalink Event slug, e.g. `wednesday-hh-at-chainline-39`; the event page is
+ * @property permalink Event slug, e.g. `wednesday-hh-at-example-taproom-39`; the event page is
  *   `www.ravelry.com/events/{permalink}`.
  * @property title Event name as shown in the listing.
  * @property startsAt Parsed local start date/time (venue-local; Ravelry shows no zone).

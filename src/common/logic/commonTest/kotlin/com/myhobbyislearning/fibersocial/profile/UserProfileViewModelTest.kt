@@ -1,11 +1,16 @@
 package com.myhobbyislearning.fibersocial.profile
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
 import com.myhobbyislearning.fibersocial.feed.nullMessageApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -17,12 +22,6 @@ import kotlinx.coroutines.test.runTest
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class UserProfileViewModelTest {
-    private suspend fun awaitChildren(job: Job) {
-        do {
-            job.children.toList().forEach { it.join() }
-        } while (job.children.any { it.isActive })
-    }
-
     private val membershipsHtml =
         """<a href="https://www.ravelry.com/groups/kal-hub">KAL Hub</a>"""
 
@@ -48,12 +47,25 @@ class UserProfileViewModelTest {
     }
 
     @Test
+    fun `every open counts even for the same user and the count is not reset by a load`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val vm = UserProfileViewModel(fullApiClient(), this)
+            assertEquals(0, vm.openCount.value)
+            vm.open(Username("yarnie"))
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(1, vm.openCount.value)
+            vm.open(Username("yarnie"))
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(2, vm.openCount.value)
+        }
+
+    @Test
     fun `open loads the profile projects and groups`() = runTest(UnconfinedTestDispatcher()) {
         val vm = UserProfileViewModel(fullApiClient(), this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<UserProfileState.Loaded>(vm.state.value)
-        assertEquals("yarnie", state.profile.username)
+        assertEquals(Username("yarnie"), state.profile.username)
         assertEquals("Yarnie", state.profile.firstName)
         assertEquals("Seattle", state.profile.location)
         assertEquals("https://img/large.jpg", state.profile.avatarUrl)
@@ -74,7 +86,7 @@ class UserProfileViewModelTest {
             },
             this,
         )
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<UserProfileState.Loaded>(vm.state.value)
         assertEquals(emptyList(), state.projects)
@@ -83,19 +95,18 @@ class UserProfileViewModelTest {
 
     @Test
     fun `profile load failure reports the error and retry refetches`() = runTest(UnconfinedTestDispatcher()) {
-        var calls = 0
+        val calls = RequestCounter()
         val vm = UserProfileViewModel(
             suspendableRoutingApiClient { url ->
                 if (url.encodedPath == "/people/yarnie.json") {
-                    calls++
-                    if (calls == 1) error("boom") else """{"user":{"id":9,"username":"yarnie"}}"""
+                    if (calls.increment() == 1) error("boom") else """{"user":{"id":9,"username":"yarnie"}}"""
                 } else {
                     error("secondary")
                 }
             },
             this,
         )
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         assertEquals("boom", assertIs<UserProfileState.Error>(vm.state.value).message)
         vm.retry()
@@ -106,7 +117,7 @@ class UserProfileViewModelTest {
     @Test
     fun `profile failure without a message uses a fallback`() = runTest(UnconfinedTestDispatcher()) {
         val vm = UserProfileViewModel(nullMessageApiClient(), this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         assertEquals("Couldn't load the profile", assertIs<UserProfileState.Error>(vm.state.value).message)
     }
@@ -122,10 +133,10 @@ class UserProfileViewModelTest {
     @Test
     fun `session expiry hides the page and signals sessionExpired`() = runTest(UnconfinedTestDispatcher()) {
         val vm = UserProfileViewModel(sessionExpiredApiClient(), this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         assertIs<UserProfileState.Hidden>(vm.state.value)
-        assertEquals(Unit, vm.sessionExpired.first())
+        assertEquals(Unit, vm.sessionExpired.awaitSignal())
     }
 
     @Test
@@ -138,11 +149,48 @@ class UserProfileViewModelTest {
             },
             this,
         )
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         assertIs<UserProfileState.Loading>(vm.state.value)
         vm.dismiss()
         gate.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
         assertIs<UserProfileState.Hidden>(vm.state.value)
     }
+
+    @Test
+    fun `a dismiss inside the check-then-set gap is not overwritten by a late error`() =
+        runTest(UnconfinedTestDispatcher()) {
+            // The error message is read after the generation check and before the write,
+            // so dismiss() runs exactly inside the gap. The old check-then-set let the
+            // error win. AppLog.sink arms the exception after AppLog.error has read it.
+            var vm: UserProfileViewModel? = null
+            var armed = false
+            var fired = false
+            class GapException : Exception() {
+                override val message: String
+                    get() {
+                        if (armed && !fired) {
+                            fired = true
+                            vm!!.dismiss()
+                        }
+                        return "gap"
+                    }
+            }
+            val old = AppLog.sink
+            AppLog.sink = { armed = true; old(it) }
+            try {
+                vm = UserProfileViewModel(
+                    suspendableRoutingApiClient { url ->
+                        if (url.encodedPath == "/people/yarnie.json") throw GapException() else "{}"
+                    },
+                    this,
+                )
+                vm.open(Username("yarnie"))
+                awaitChildren(coroutineContext[Job]!!)
+                check(fired)
+                assertIs<UserProfileState.Hidden>(vm.state.value)
+            } finally {
+                AppLog.sink = old
+            }
+        }
 }

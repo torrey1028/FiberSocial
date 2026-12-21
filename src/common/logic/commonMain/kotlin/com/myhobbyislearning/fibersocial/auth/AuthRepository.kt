@@ -1,5 +1,8 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
 /**
  * Coordinates the auth lifecycle: login, token refresh, and logout.
  *
@@ -33,7 +36,7 @@ class AuthRepository(
     ): AuthToken {
         val token = oauthClient.exchangeAuthCode(authCode, codeVerifier, redirectUri)
             .copy(sessionCookie = sessionCookie)
-        tokenStorage.save(token)
+        stateMutex.withLock { tokenStorage.save(token) }
         return token
     }
 
@@ -41,13 +44,19 @@ class AuthRepository(
      * Refreshes the access token using the stored refresh token.
      *
      * @return The updated [AuthToken] (already persisted).
-     * @throws IllegalStateException if no token is currently stored.
+     * @throws SessionExpiredException if no token is currently stored.
      */
     suspend fun refreshToken(): AuthToken {
-        val stored = tokenStorage.load() ?: error("No stored token to refresh")
+        val stored = tokenStorage.load() ?: throw SessionExpiredException("No stored token to refresh")
         val refreshed = oauthClient.refreshAccessToken(stored.refreshToken)
-            .copy(sessionCookie = stored.sessionCookie)
-        tokenStorage.save(refreshed)
+            .copy(sessionCookie = stored.sessionCookie, requestedScope = stored.requestedScope)
+        // Save only if the user did not log out, or log in again, while the network call ran.
+        stateMutex.withLock {
+            if (tokenStorage.load()?.refreshToken != stored.refreshToken) {
+                throw SessionExpiredException("Session ended during token refresh")
+            }
+            tokenStorage.save(refreshed)
+        }
         return refreshed
     }
 
@@ -58,5 +67,15 @@ class AuthRepository(
     suspend fun getStoredToken(): AuthToken? = tokenStorage.load()
 
     /** Clears all stored credentials, effectively logging the user out. */
-    suspend fun logout() = tokenStorage.clear()
+    suspend fun logout() = stateMutex.withLock { tokenStorage.clear() }
+
+    private companion object {
+        /**
+         * Serialises token writes. It is shared by every [AuthRepository] instance because
+         * the app builds one per screen model, and the instance that logs out is not the
+         * one that refreshes. The refresh path saves its token only while it holds this
+         * lock, so a logout on any instance cannot be undone by a refresh that finishes later.
+         */
+        val stateMutex = Mutex()
+    }
 }

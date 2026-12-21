@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed.models
 
 import kotlin.test.Test
+import kotlin.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -18,10 +19,10 @@ class GroupTest {
                "badge_url":"https://example.com/badge.png",
                "short_description":"Knit-alongs and fun"}"""
         )
-        assertEquals(1L, g.id)
+        assertEquals(GroupId(1L), g.id)
         assertEquals("KAL Hub", g.name)
         assertEquals("kal-hub", g.permalink)
-        assertEquals(42L, g.forumId)
+        assertEquals(ForumId(42L), g.forumId)
         assertEquals("https://example.com/badge.png", g.badgeUrl)
         assertEquals("Knit-alongs and fun", g.shortDescription)
     }
@@ -41,12 +42,12 @@ class GroupTest {
             """{"id":3,"name":"Lace Guild","permalink":"lace","forum_id":99,
                "unexpected_field":"ignored"}"""
         )
-        assertEquals(3L, g.id)
+        assertEquals(GroupId(3L), g.id)
     }
 
     @Test
     fun `direct construction with only some optional fields set`() {
-        val g = Group(id = 4L, name = "Fiber Circle", permalink = "fiber-circle", forumId = 5L, badgeUrl = "https://example.com/b.png")
+        val g = Group(id = GroupId(4L), name = "Fiber Circle", permalink = "fiber-circle", forumId = ForumId(5L), badgeUrl = "https://example.com/b.png")
         assertEquals("https://example.com/b.png", g.badgeUrl)
         assertNull(g.shortDescription)
     }
@@ -58,14 +59,14 @@ class RavelryUserTest {
         val u = json.decodeFromString<RavelryUser>(
             """{"username":"yarnie","small_photo_url":"https://example.com/avatar.jpg"}"""
         )
-        assertEquals("yarnie", u.username)
+        assertEquals(Username("yarnie"), u.username)
         assertEquals("https://example.com/avatar.jpg", u.avatarUrl)
     }
 
     @Test
     fun `avatar url defaults to null`() {
         val u = json.decodeFromString<RavelryUser>("""{"username":"yarnie"}""")
-        assertEquals("yarnie", u.username)
+        assertEquals(Username("yarnie"), u.username)
         assertNull(u.avatarUrl)
     }
 }
@@ -74,17 +75,17 @@ class TopicTest {
     @Test
     fun `value semantics hold across copy and equals and toString`() {
         val t = Topic(
-            id = 100L, title = "My New Sweater", forumId = 42L, postsCount = 5,
-            imagesCount = 3, repliedAt = "2024-01-15T10:00:00Z",
-            createdAt = "2024-01-10T08:00:00Z", sticky = true, archived = false,
-            createdByUser = RavelryUser(username = "yarnie"),
+            id = TopicId(100L), title = "My New Sweater", forumId = ForumId(42L), postsCount = 5,
+            imagesCount = 3, repliedAt = Instant.parse("2024-01-15T10:00:00Z"),
+            createdAt = Instant.parse("2024-01-10T08:00:00Z"), sticky = true, archived = false,
+            createdByUser = RavelryUser(username = Username("yarnie")),
             summary = "Working on a new colorwork sweater!",
         )
         assertEquals(t, t.copy())
         assertEquals(t.hashCode(), t.copy().hashCode())
-        assertNotEquals(t, t.copy(id = 101L))
+        assertNotEquals(t, t.copy(id = TopicId(101L)))
         assertNotEquals(t, t.copy(sticky = false))
-        assertEquals("yarnie", t.copy(title = "Renamed").createdByUser?.username)
+        assertEquals(Username("yarnie"), t.copy(title = "Renamed").createdByUser?.username)
         assertTrue(t.toString().contains("My New Sweater"))
     }
 
@@ -94,22 +95,22 @@ class TopicTest {
             """{
                "id":100,"title":"My New Sweater",
                "forum_id":42,"forum_posts_count":5,"forum_images_count":3,
-               "replied_at":"2024-01-15T10:00:00Z","created_at":"2024-01-10T08:00:00Z",
+               "replied_at":"2024/01/15 10:00:00 +0000","created_at":"2024/01/10 08:00:00 +0000",
                "sticky":false,"archived":false,
                "created_by_user":{"username":"yarnie"},
                "summary":"Working on a new colorwork sweater!",
                "last_read":4
             }"""
         )
-        assertEquals(100L, t.id)
+        assertEquals(TopicId(100L), t.id)
         assertEquals("My New Sweater", t.title)
-        assertEquals(42L, t.forumId)
+        assertEquals(ForumId(42L), t.forumId)
         assertEquals(5, t.postsCount)
         assertEquals(3, t.imagesCount)
-        assertEquals("2024-01-15T10:00:00Z", t.repliedAt)
+        assertEquals(Instant.parse("2024-01-15T10:00:00Z"), t.repliedAt)
         assertEquals(false, t.sticky)
         assertEquals(false, t.archived)
-        assertEquals("yarnie", t.createdByUser?.username)
+        assertEquals(Username("yarnie"), t.createdByUser?.username)
         assertEquals("Working on a new colorwork sweater!", t.summary)
         assertEquals(4, t.lastRead)
     }
@@ -117,9 +118,9 @@ class TopicTest {
     @Test
     fun `deserializes minimal list response with defaults`() {
         val t = json.decodeFromString<Topic>("""{"id":200,"title":"Quick question"}""")
-        assertEquals(200L, t.id)
+        assertEquals(TopicId(200L), t.id)
         assertEquals("Quick question", t.title)
-        assertEquals(0L, t.forumId)
+        assertEquals(ForumId(0L), t.forumId)
         assertEquals(0, t.postsCount)
         assertEquals(0, t.imagesCount)
         assertNull(t.repliedAt)
@@ -144,8 +145,8 @@ class TopicTest {
     fun `direct construction falls back to default parameter values`() {
         // Unlike the JSON-deserialization tests above, this constructs a Topic straight
         // from Kotlin, omitting every optional param.
-        val t = Topic(id = 300L, title = "Direct construction")
-        assertEquals(0L, t.forumId)
+        val t = Topic(id = TopicId(300L), title = "Direct construction")
+        assertEquals(ForumId(0L), t.forumId)
         assertEquals(0, t.postsCount)
         assertEquals(0, t.imagesCount)
         assertNull(t.repliedAt)
@@ -158,8 +159,8 @@ class TopicTest {
 
     @Test
     fun `direct construction with only some optional params set`() {
-        val t = Topic(id = 301L, title = "Partial construction", sticky = true, summary = "Pinned")
-        assertEquals(0L, t.forumId)
+        val t = Topic(id = TopicId(301L), title = "Partial construction", sticky = true, summary = "Pinned")
+        assertEquals(ForumId(0L), t.forumId)
         assertEquals(true, t.sticky)
         assertEquals("Pinned", t.summary)
         assertNull(t.repliedAt)
@@ -167,7 +168,7 @@ class TopicTest {
 }
 
 class FeedItemTest {
-    private val author = RavelryUser(username = "yarnie")
+    private val author = RavelryUser(username = Username("yarnie"))
 
     private fun item(
         sticky: Boolean = false,
@@ -177,7 +178,7 @@ class FeedItemTest {
         bodySummary: String = "Can I sub DK for worsted? I have this beautiful skein...",
         bodySummaryHtml: String = "",
     ) = FeedItem(
-        id = 3L, groupId = 10L, groupName = "KAL Hub", lastPostAt = "2024-01-13",
+        id = TopicId(3L), groupId = GroupId(10L), groupName = "KAL Hub", lastPostAt = Instant.parse("2024-01-13T00:00:00Z"),
         author = author, title = "Yarn substitution help?",
         bodySummary = bodySummary,
         bodySummaryHtml = bodySummaryHtml,
@@ -191,7 +192,7 @@ class FeedItemTest {
     fun `exposes title starter post count and summary`() {
         val item = item()
         assertEquals("Yarn substitution help?", item.title)
-        assertEquals("yarnie", item.author.username)
+        assertEquals(Username("yarnie"), item.author.username)
         assertEquals(7, item.postCount)
         assertEquals("Can I sub DK for worsted? I have this beautiful skein...", item.bodySummary)
     }
@@ -233,12 +234,12 @@ class PostTest {
     @Test
     fun `deserializes all fields`() {
         val p = json.decodeFromString<Post>(
-            """{"id":1,"body_html":"<p>Hello</p>","created_at":"2024-01-15T10:00:00Z","user":{"username":"yarnie","small_photo_url":"https://example.com/a.jpg"}}"""
+            """{"id":1,"body_html":"<p>Hello</p>","created_at":"2024/01/15 10:00:00 +0000","user":{"username":"yarnie","small_photo_url":"https://example.com/a.jpg"}}"""
         )
         assertEquals(1L, p.id)
         assertEquals("<p>Hello</p>", p.bodyHtml)
-        assertEquals("2024-01-15T10:00:00Z", p.createdAt)
-        assertEquals("yarnie", p.user?.username)
+        assertEquals(Instant.parse("2024-01-15T10:00:00Z"), p.createdAt)
+        assertEquals(Username("yarnie"), p.user?.username)
         assertEquals("https://example.com/a.jpg", p.user?.avatarUrl)
     }
 
@@ -260,8 +261,8 @@ class PostTest {
 
     @Test
     fun `equality copy and hashCode`() {
-        val p1 = Post(id = 1L, bodyHtml = "<p>hi</p>", createdAt = "2024-01-15T10:00:00Z")
-        val p2 = Post(id = 1L, bodyHtml = "<p>hi</p>", createdAt = "2024-01-15T10:00:00Z")
+        val p1 = Post(id = 1L, bodyHtml = "<p>hi</p>", createdAt = Instant.parse("2024-01-15T10:00:00Z"))
+        val p2 = Post(id = 1L, bodyHtml = "<p>hi</p>", createdAt = Instant.parse("2024-01-15T10:00:00Z"))
         assertEquals(p1, p2)
         assertEquals(p1.hashCode(), p2.hashCode())
         assertEquals(p1, p1.copy())

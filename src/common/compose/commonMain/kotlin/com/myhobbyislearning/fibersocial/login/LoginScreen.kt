@@ -23,7 +23,7 @@ import com.myhobbyislearning.fibersocial.ui.AppBranding
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LoginScreen(onLoginClick: () -> Unit, errorMessage: String? = null) {
+fun LoginScreen(onLoginClick: () -> Unit, errorMessage: String? = null, isNotice: Boolean = false) {
     // The theme sets colors but no background (FiberSocialTheme has no Surface), and this
     // screen renders before the feed's Scaffold — so it needs its own themed surface, or
     // it falls through to the raw window background (wrong in both light and dark). Mirrors
@@ -41,7 +41,7 @@ fun LoginScreen(onLoginClick: () -> Unit, errorMessage: String? = null) {
         ) {
             // Debug builds only: long-press the branding block to export the captured
             // debug log via the share sheet. This screen is where login failures land,
-            // and (on an OTA-installed iPhone build) the share sheet is the only route
+            // and (on an iOS Debug build run on a physical iPhone without Xcode attached) the share sheet is the only route
             // the captured log lines have off the device — see DebugLog.
             val shareText = rememberShareText()
             Column(
@@ -62,8 +62,8 @@ fun LoginScreen(onLoginClick: () -> Unit, errorMessage: String? = null) {
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = errorMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    style = if (isNotice) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                    color = if (isNotice) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                 )
             }
             Spacer(modifier = Modifier.height(48.dp))

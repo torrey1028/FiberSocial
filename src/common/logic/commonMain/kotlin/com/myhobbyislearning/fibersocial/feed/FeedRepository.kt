@@ -1,11 +1,17 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
+import com.myhobbyislearning.fibersocial.net.FAN_OUT_CONCURRENCY
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -46,11 +52,17 @@ data class FeedItemsPage(
  *   `unread_only` filter, so the server already knows the answer and there is no local
  *   last-viewed state to invent. Reading a message is what clears it — see
  *   [FeedRepository.getMessagesUnread] for the narrow re-probe that notices.
+ * @property messagesNeedSignIn The unread probe was refused because the token lacks the
+ *   `message-read` scope (issue #392). Then [messagesHaveUnread] is `false` because the
+ *   answer is unknown, not because the inbox is empty. Only a new sign-in fixes it. This is
+ *   not session expiry: the rest of the app keeps working. A screen can use it to show
+ *   "Sign in again to use Messages".
  */
 data class DrawerUnread(
-    val unreadGroupForumIds: Set<Long> = emptySet(),
+    val unreadGroupForumIds: Set<ForumId> = emptySet(),
     val yourPostsHasUnread: Boolean = false,
     val messagesHaveUnread: Boolean = false,
+    val messagesNeedSignIn: Boolean = false,
 )
 
 /**
@@ -59,8 +71,15 @@ data class DrawerUnread(
  */
 data class DrawerUnreadResult(
     val unread: DrawerUnread,
-    val groupLastViewed: Map<Long, Long>,
+    val groupLastViewed: Map<GroupId, Long>,
 )
+
+/**
+ * The username of the stand-in author a topic gets when Ravelry sends no `created_by_user`.
+ * It is data, not a label: a screen that shows an author checks for it and shows
+ * the unknown-user label instead of "@unknown".
+ */
+val UNKNOWN_AUTHOR_USERNAME = Username("unknown")
 
 // One page of most-recently-active posted-in topics is enough for a yes/no unread signal;
 // 100 is Ravelry's cap for the filtered_topics endpoint.
@@ -85,21 +104,37 @@ private const val MESSAGES_UNREAD_PROBE_PAGE_SIZE = 1
  * then maps each [Topic] to a [FeedItem] (one card shape; `sticky` is a flag, not a type).
  *
  * @param apiClient Low-level Ravelry HTTP client.
+ * @param messagesEnabled Platform flag for Messages. When false, no inbox request is made and
+ *   the Messages dot never lights. Required, so a new caller cannot probe the inbox
+ *   by leaving it out.
  */
-class FeedRepository(private val apiClient: RavelryApiClient) {
+class FeedRepository(
+    private val apiClient: RavelryApiClient,
+    // Feature flag (FeatureFlags.messagesEnabled, on in every build). When false, no inbox
+    // request is made and the Messages dot never lights.
+    private val messagesEnabled: Boolean,
+) {
 
     // A group page fans out one getTopicDetail request per topic (up to ~25) with no cap,
     // so a single refresh on an image-heavy group could fire two dozen simultaneous
     // requests — rate-limit bait, and a burst of concurrent 401s races the token refresh.
-    // EventSyncRunner already caps its own fan-out at 4 for the same reason; mirrored here.
-    private val topicFetchConcurrency = Semaphore(4)
+    // NotificationSyncRunner caps its own fan-out with the same constant.
+    private val topicFetchConcurrency = Semaphore(FAN_OUT_CONCURRENCY)
 
     /** @see RavelryApiClient.getCurrentUser */
     suspend fun getCurrentUser(): RavelryUser = apiClient.getCurrentUser()
 
     /** @see RavelryApiClient.getUserGroups */
-    suspend fun getUserGroups(username: String): List<Group> =
+    suspend fun getUserGroups(username: Username): List<Group> =
         apiClient.getUserGroups(username)
+
+    /** @see RavelryApiClient.searchGroups */
+    suspend fun searchGroups(
+        query: String = "",
+        sort: String = "",
+        page: Int = 1,
+        pageSize: Int = DEFAULT_FEED_PAGE_SIZE,
+    ): GroupsPage = apiClient.searchGroups(query, sort, page, pageSize)
 
     /** @see RavelryApiClient.joinGroup */
     suspend fun joinGroup(permalink: String) = apiClient.joinGroup(permalink)
@@ -130,11 +165,11 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
      */
     suspend fun getDrawerUnread(
         groups: List<Group>,
-        groupLastViewed: Map<Long, Long>,
+        groupLastViewed: Map<GroupId, Long>,
         now: Long,
     ): DrawerUnreadResult = coroutineScope {
         val posting = async { getYourPostsUnread() }
-        val messages = async { getMessagesUnreadOrNone() }
+        val messages = async { probeMessagesUnread() }
         val activity = async { getGroupActivity(groups) }
         val dots = resolveGroupDots(
             groups = groups,
@@ -142,11 +177,13 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
             lastViewed = groupLastViewed,
             now = now,
         )
+        val messagesProbe = messages.await()
         DrawerUnreadResult(
             unread = DrawerUnread(
                 unreadGroupForumIds = dots.unreadGroupForumIds,
                 yourPostsHasUnread = posting.await(),
-                messagesHaveUnread = messages.await(),
+                messagesHaveUnread = messagesProbe == MessagesProbe.UNREAD,
+                messagesNeedSignIn = messagesProbe == MessagesProbe.NEEDS_SIGN_IN,
             ),
             groupLastViewed = dots.lastViewed,
         )
@@ -172,10 +209,10 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
      * full `2 + groups.size` pass — the message-side twin of [getYourPostsUnread].
      *
      * Throws on failure. [getDrawerUnread] softens that itself (see
-     * [getMessagesUnreadOrNone]); the ViewModel's narrow re-probe catches it there.
+     * [probeMessagesUnread]); the ViewModel's narrow re-probe catches it there.
      */
     suspend fun getMessagesUnread(): Boolean =
-        apiClient
+        messagesEnabled && apiClient
             .getMessages(
                 folder = MessageFolder.INBOX,
                 pageSize = MESSAGES_UNREAD_PROBE_PAGE_SIZE,
@@ -184,6 +221,9 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
             .messages
             .isNotEmpty()
 
+    /** What the drawer's inbox probe learned. */
+    private enum class MessagesProbe { UNREAD, NONE, NEEDS_SIGN_IN }
+
     /**
      * [getMessagesUnread] with the same soft-failure contract the per-group leg has: a
      * broken messages probe degrades to "no dot" rather than taking the Posts and group
@@ -191,17 +231,24 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
      * reasons — a swallowed [SessionExpiredException] renders as "no mail" and hides an
      * expired session behind an innocent-looking drawer, and a swallowed
      * [CancellationException] breaks structured concurrency for the enclosing scope.
+     *
+     * A missing `message-read` scope (issue #392) is reported as [MessagesProbe.NEEDS_SIGN_IN]
+     * instead of being skipped silently. It is a [com.myhobbyislearning.fibersocial.auth.ForbiddenException],
+     * not session expiry, so it is never rethrown.
      */
-    private suspend fun getMessagesUnreadOrNone(): Boolean =
+    private suspend fun probeMessagesUnread(): MessagesProbe =
         try {
-            getMessagesUnread()
+            if (getMessagesUnread()) MessagesProbe.UNREAD else MessagesProbe.NONE
         } catch (e: SessionExpiredException) {
             throw e
         } catch (e: CancellationException) {
             throw e
+        } catch (e: MessageReadScopeRequiredException) {
+            AppLog.error("getDrawerUnread: messages need a new sign-in", e)
+            MessagesProbe.NEEDS_SIGN_IN
         } catch (e: Exception) {
-            println("FiberSocial: getDrawerUnread: skipping the messages leg (${e.message})")
-            false
+            AppLog.error("getDrawerUnread: skipping the messages leg", e)
+            MessagesProbe.NONE
         }
 
     /**
@@ -223,7 +270,7 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
      * cancellation are the two exceptions and DO propagate; see the catch blocks for why
      * softening them would hide an expired session behind an innocent-looking empty drawer.
      */
-    private suspend fun getGroupActivity(groups: List<Group>): Map<Long, Long> = coroutineScope {
+    private suspend fun getGroupActivity(groups: List<Group>): Map<GroupId, Long> = coroutineScope {
         groups
             .map { group ->
                 async {
@@ -249,7 +296,7 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
                                 )
                                 .topics
                                 .mapNotNull {
-                                    parseRavelryTimestamp(it.repliedAt)?.toEpochMilliseconds()
+                                    it.repliedAt?.toEpochMilliseconds()
                                 }
                                 .maxOrNull()
                                 ?.let { group.id to it }
@@ -258,9 +305,7 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            println(
-                                "FiberSocial: getGroupActivity: skipping group ${group.id} (${e.message})",
-                            )
+                            AppLog.error("getGroupActivity: skipping group ${group.id}", e)
                             null
                         }
                     }
@@ -270,9 +315,6 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
             .filterNotNull()
             .toMap()
     }
-
-    /** A topic has unread posts when its post count is beyond the user's read marker. */
-    private val Topic.hasUnread: Boolean get() = postsCount > lastRead
 
     /**
      * Fetches one page of [group]'s topics (issue #106 — infinite scroll). The feed only
@@ -318,9 +360,9 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
                         val group = groupsByForumId[topic.forumId]
                         runCatching {
                             apiClient.getTopicDetail(topic.id)
-                                .toFeedItem(group?.id ?: 0L, group?.name.orEmpty())
+                                .toFeedItem(group?.id ?: GroupId(0L), group?.name.orEmpty())
                         }.onFailure {
-                            println("FiberSocial: getMyPostsPage: skipping topic ${topic.id} (${it.message})")
+                            AppLog.error("getMyPostsPage: skipping topic ${topic.id}", it)
                         }.getOrNull()
                     }
                 }
@@ -330,7 +372,7 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
             // No sticky-first here: sticky means "pinned in its own forum", which is
             // meaningless in a cross-group list — pure recency is the order that makes
             // sense for "what did I post in lately".
-            .sortedByDescending { it.lastPostAt }
+            .sortedByDescending { it.lastPostAt?.toEpochMilliseconds() ?: Long.MIN_VALUE }
         FeedItemsPage(items = items, hasMore = topicsPage.hasMore)
     }
 
@@ -351,22 +393,21 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
             .awaitAll()
             .sortedWith(
                 compareByDescending<FeedItem> { it.sticky }
-                    .thenByDescending { it.lastPostAt },
+                    .thenByDescending { it.lastPostAt?.toEpochMilliseconds() ?: Long.MIN_VALUE },
             )
         return FeedItemsPage(items = items, hasMore = topicsPage.hasMore)
     }
 
-    private fun Topic.toFeedItem(groupId: Long, groupName: String): FeedItem {
+    private fun Topic.toFeedItem(groupId: GroupId, groupName: String): FeedItem {
         // The card attributes to the topic's starter (issue #185), not the latest replier.
-        val author = createdByUser ?: RavelryUser(username = "unknown")
+        val author = createdByUser ?: RavelryUser(username = UNKNOWN_AUTHOR_USERNAME)
         // Unread from Ravelry's own read marker: posts numbered (lastRead, postsCount]
         // are unread, and the first of them is where opening the topic should land. A
         // topic never read (lastRead 0) counts all posts as unread. postsCount is the
         // latest post number (Ravelry's latest_reply field comes back 0 in practice, so
         // the total-count is the reliable upper bound). Guarded so a marker transiently
         // ahead of the count never yields a negative.
-        val unread = (postsCount - lastRead).coerceAtLeast(0)
-        val firstUnread = if (unread > 0) lastRead + 1 else null
+        val firstUnread = if (unreadCount > 0) lastRead + 1 else null
         return FeedItem(
             id = id,
             groupId = groupId,
@@ -379,7 +420,7 @@ class FeedRepository(private val apiClient: RavelryApiClient) {
             postCount = postsCount,
             bodySummary = summary.orEmpty(),
             bodySummaryHtml = summaryHtml.orEmpty(),
-            unreadCount = unread,
+            unreadCount = unreadCount,
             firstUnreadPostNumber = firstUnread,
             sticky = sticky,
             createdAt = createdAt,

@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.SessionScoped
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
@@ -61,7 +63,7 @@ class UploadableImage(val fileName: String, val contentType: String, val bytes: 
 class ImageAttachmentViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
-) {
+) : SessionScoped {
     private val _state = MutableStateFlow<ImageAttachmentState>(ImageAttachmentState.Idle)
     private val sessionExpirySignal = SessionExpirySignal()
     private var uploadJob: Job? = null
@@ -89,6 +91,7 @@ class ImageAttachmentViewModel(
     fun attach(loadImage: suspend () -> UploadableImage?) {
         if (_state.value is ImageAttachmentState.Uploading) return
         _state.value = ImageAttachmentState.Uploading
+        val expiryToken = sessionExpirySignal.token()
         uploadJob = scope.launch {
             val image = loadImage()
             when {
@@ -96,29 +99,29 @@ class ImageAttachmentViewModel(
                     _state.value = ImageAttachmentState.Error("Couldn't read that image from your device.")
                 image.bytes.size > MAX_UPLOAD_BYTES ->
                     _state.value = ImageAttachmentState.Error("That image is larger than Ravelry's 50 MB upload limit.")
-                else -> upload(image)
+                else -> upload(image, expiryToken)
             }
         }
     }
 
-    private suspend fun upload(image: UploadableImage) {
+    private suspend fun upload(image: UploadableImage, expiryToken: SessionExpirySignal.Token) {
         try {
             val imagePath = apiClient.uploadForumImage(image.fileName, image.contentType, image.bytes)
-            println("FiberSocial: ImageAttachmentViewModel uploaded ${image.fileName} -> $imagePath")
+            AppLog.d("ImageAttachmentViewModel uploaded ${image.fileName} -> $imagePath")
             _state.value = ImageAttachmentState.Ready("![]($imagePath)")
         } catch (e: CancellationException) {
             throw e
         } catch (e: SessionExpiredException) {
-            println("FiberSocial: ImageAttachmentViewModel.attach session expired")
+            AppLog.d("ImageAttachmentViewModel.attach session expired")
             _state.value = ImageAttachmentState.Idle
-            sessionExpirySignal.signal()
+            sessionExpirySignal.signal(expiryToken)
         } catch (e: ForbiddenException) {
             // Attachment hosting is a Ravelry Extras feature; the API answers 403
             // for accounts without the subscription.
-            println("FiberSocial: ImageAttachmentViewModel.attach forbidden: ${e.message}")
+            AppLog.error("ImageAttachmentViewModel.attach forbidden", e)
             _state.value = ImageAttachmentState.Error(EXTRAS_REQUIRED_MESSAGE)
         } catch (e: Exception) {
-            println("FiberSocial: ImageAttachmentViewModel.attach error: ${e.message}")
+            AppLog.error("ImageAttachmentViewModel.attach error", e)
             _state.value = ImageAttachmentState.Error(e.message ?: "Failed to upload the image")
         }
     }
@@ -149,6 +152,11 @@ class ImageAttachmentViewModel(
         uploadJob?.cancel()
         uploadJob = null
         _state.value = ImageAttachmentState.Idle
+    }
+
+    override fun resetSession() {
+        reset()
+        sessionExpirySignal.drain()
     }
 
     companion object {

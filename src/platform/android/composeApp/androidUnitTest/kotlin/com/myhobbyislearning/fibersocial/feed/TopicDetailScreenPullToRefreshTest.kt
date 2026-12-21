@@ -1,13 +1,15 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -15,8 +17,11 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,11 +36,11 @@ class TopicDetailScreenPullToRefreshTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val topic = FeedItem(
-        id = 1L,
-        groupId = 2L,
+        id = TopicId(1L),
+        groupId = GroupId(2L),
         groupName = "Test Group",
         lastPostAt = null,
-        author = RavelryUser(username = "tester"),
+        author = RavelryUser(username = Username("tester")),
         title = "A topic",
         bodySummary = "",
         postCount = 0,
@@ -75,7 +80,7 @@ class TopicDetailScreenPullToRefreshTest {
         // to the first unread post. Enough posts that the target is genuinely below the
         // fold, unlike issue #255's short-topic case below.
         val posts = (1..60L).map { id ->
-            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = "a"))
+            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = Username("a")))
         }
         val unreadTopic = topic.copy(postCount = 60, unreadCount = 10, firstUnreadPostNumber = 50)
         compose.setContent {
@@ -99,7 +104,7 @@ class TopicDetailScreenPullToRefreshTest {
         // screen opens — that would hide the button immediately even for a 60-post
         // thread that's almost entirely below the fold.
         val posts = (1..60L).map { id ->
-            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = "a"))
+            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = Username("a")))
         }
         val unreadTopic = topic.copy(postCount = 60, unreadCount = 60, firstUnreadPostNumber = 1)
         compose.setContent {
@@ -127,9 +132,9 @@ class TopicDetailScreenPullToRefreshTest {
         // device screen does.
         val unreadTopic = topic.copy(postCount = 3, unreadCount = 2, firstUnreadPostNumber = 2)
         val posts = listOf(
-            Post(id = 1L, bodyHtml = "<p>one</p>", user = RavelryUser(username = "a")),
-            Post(id = 2L, bodyHtml = "<p>two</p>", user = RavelryUser(username = "b")),
-            Post(id = 3L, bodyHtml = "<p>three</p>", user = RavelryUser(username = "c")),
+            Post(id = 1L, bodyHtml = "<p>one</p>", user = RavelryUser(username = Username("a"))),
+            Post(id = 2L, bodyHtml = "<p>two</p>", user = RavelryUser(username = Username("b"))),
+            Post(id = 3L, bodyHtml = "<p>three</p>", user = RavelryUser(username = Username("c"))),
         )
         compose.setContent {
             TopicDetailScreen(
@@ -154,7 +159,7 @@ class TopicDetailScreenPullToRefreshTest {
         // (jump-to-newest is still meaningful — post 600 is still below the fold), but
         // "Jump to last read" specifically should no longer be offered.
         val posts = (1..600L).map { id ->
-            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = "a"))
+            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = Username("a")))
         }
         val unreadTopic = topic.copy(postCount = 600, unreadCount = 50, firstUnreadPostNumber = 550)
         compose.setContent {
@@ -181,7 +186,7 @@ class TopicDetailScreenPullToRefreshTest {
         // post 50's original marker) found no way back to 200 — the option just never
         // reappeared.
         val posts = (1..300L).map { id ->
-            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = "a"))
+            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = Username("a")))
         }
         val unreadTopic = topic.copy(postCount = 300, unreadCount = 250, firstUnreadPostNumber = 50)
         compose.setContent {
@@ -211,7 +216,7 @@ class TopicDetailScreenPullToRefreshTest {
     @Test
     fun `tapping the reappeared jump-to-last-read scrolls to the furthest point reached, not the stale original marker`() {
         val posts = (1..300L).map { id ->
-            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = "a"))
+            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = Username("a")))
         }
         val unreadTopic = topic.copy(postCount = 300, unreadCount = 250, firstUnreadPostNumber = 50)
         compose.setContent {
@@ -243,7 +248,7 @@ class TopicDetailScreenPullToRefreshTest {
         // read marker on leaving the thread landed past where the user actually jumped to,
         // and repeated jumps would creep further ahead each time.
         val posts = (1..300L).map { id ->
-            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = "a"))
+            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = Username("a")))
         }
         val unreadTopic = topic.copy(postCount = 300, unreadCount = 100, firstUnreadPostNumber = 200)
         var markedTo: Int? = null
@@ -276,7 +281,7 @@ class TopicDetailScreenPullToRefreshTest {
         // the WHOLE time spent catching up on a thread, not just occasionally — two
         // permanently-visible buttons would read as cluttered/competing.
         val posts = (1..300L).map { id ->
-            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = "a"))
+            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = Username("a")))
         }
         val unreadTopic = topic.copy(postCount = 300, unreadCount = 250, firstUnreadPostNumber = 50)
         compose.setContent {
@@ -299,7 +304,7 @@ class TopicDetailScreenPullToRefreshTest {
         // read-tracking action — it should still be offered as a way to skip to the
         // bottom even after "mark all as read" drops "Jump to last read".
         val posts = (1..300L).map { id ->
-            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = "a"))
+            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = Username("a")))
         }
         val unreadTopic = topic.copy(postCount = 300, unreadCount = 250, firstUnreadPostNumber = 50)
         compose.setContent {
@@ -323,7 +328,7 @@ class TopicDetailScreenPullToRefreshTest {
     @Test
     fun `tapping jump-to-newest scrolls to the true last post and marks it read`() {
         val posts = (1..300L).map { id ->
-            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = "a"))
+            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = Username("a")))
         }
         val unreadTopic = topic.copy(postCount = 300, unreadCount = 250, firstUnreadPostNumber = 50)
         var markedTo: Int? = null
@@ -351,9 +356,9 @@ class TopicDetailScreenPullToRefreshTest {
     @Test
     fun `hides the jump FAB once the true last post is on screen`() {
         val posts = listOf(
-            Post(id = 1L, bodyHtml = "<p>one</p>", user = RavelryUser(username = "a")),
-            Post(id = 2L, bodyHtml = "<p>two</p>", user = RavelryUser(username = "b")),
-            Post(id = 3L, bodyHtml = "<p>three</p>", user = RavelryUser(username = "c")),
+            Post(id = 1L, bodyHtml = "<p>one</p>", user = RavelryUser(username = Username("a"))),
+            Post(id = 2L, bodyHtml = "<p>two</p>", user = RavelryUser(username = Username("b"))),
+            Post(id = 3L, bodyHtml = "<p>three</p>", user = RavelryUser(username = Username("c"))),
         )
         val readTopic = topic.copy(postCount = 3, unreadCount = 0, firstUnreadPostNumber = null)
         compose.setContent {
@@ -387,7 +392,7 @@ class TopicDetailScreenPullToRefreshTest {
         // this test deliberately does, the way the real screen (TopicDetailViewModel.load())
         // always does.
         val posts = (1..300L).map { id ->
-            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = "a"))
+            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = Username("a")))
         }
         val unreadTopic = topic.copy(postCount = 300, unreadCount = 250, firstUnreadPostNumber = 50)
         var state by mutableStateOf<TopicDetailState>(TopicDetailState.Loading)
@@ -427,7 +432,7 @@ class TopicDetailScreenPullToRefreshTest {
         // they'd currently land in the same place — kept simple/predictable rather than
         // suppressing the redundant one.)
         val posts = (1..60L).map { id ->
-            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = "a"))
+            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = Username("a")))
         }
         val readTopic = topic.copy(postCount = 60, unreadCount = 0, firstUnreadPostNumber = null)
         compose.setContent {
@@ -446,7 +451,7 @@ class TopicDetailScreenPullToRefreshTest {
     @Test
     fun `tapping jump-to-last-read on a fully-read topic scrolls to the last post`() {
         val posts = (1..60L).map { id ->
-            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = "a"))
+            Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = Username("a")))
         }
         val readTopic = topic.copy(postCount = 60, unreadCount = 0, firstUnreadPostNumber = null)
         compose.setContent {
@@ -468,7 +473,7 @@ class TopicDetailScreenPullToRefreshTest {
     fun `shows the all-caught-up marker at the end of a fully loaded thread`() {
         // Issue #202: once the newest post is loaded (hasMore = false), the thread ends
         // with a one-time "all caught up" marker.
-        val posts = listOf(Post(id = 1L, bodyHtml = "<p>one</p>", user = RavelryUser(username = "a")))
+        val posts = listOf(Post(id = 1L, bodyHtml = "<p>one</p>", user = RavelryUser(username = Username("a"))))
         compose.setContent {
             TopicDetailScreen(
                 topic = topic.copy(postCount = 1),
@@ -486,7 +491,7 @@ class TopicDetailScreenPullToRefreshTest {
     @Test
     fun `hides the all-caught-up marker while more pages remain`() {
         // With further pages to load, the end marker must not show yet (issue #202).
-        val posts = listOf(Post(id = 1L, bodyHtml = "<p>one</p>", user = RavelryUser(username = "a")))
+        val posts = listOf(Post(id = 1L, bodyHtml = "<p>one</p>", user = RavelryUser(username = Username("a"))))
         compose.setContent {
             TopicDetailScreen(
                 topic = topic.copy(postCount = 25),
@@ -497,5 +502,57 @@ class TopicDetailScreenPullToRefreshTest {
         }
 
         compose.onNodeWithText("You're all caught up").assertDoesNotExist()
+    }
+
+    private val spinner = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+
+    private val reply = Post(id = 5L, bodyHtml = "<p>stale reply</p>", user = RavelryUser(username = Username("a")))
+
+    @Test
+    fun `a refreshing state keeps the replies on screen under the pull spinner`() {
+        compose.setContent {
+            TopicDetailScreen(
+                topic = topic,
+                postsState = TopicDetailState.Loaded(posts = listOf(reply), refreshing = true),
+                onBack = {},
+                onVote = { _, _ -> },
+            )
+        }
+
+        compose.onNodeWithText("stale reply").assertIsDisplayed()
+        compose.onNode(spinner).assertExists()
+    }
+
+    @Test
+    fun `a loaded state that is not refreshing shows no spinner`() {
+        compose.setContent {
+            TopicDetailScreen(
+                topic = topic,
+                postsState = TopicDetailState.Loaded(posts = listOf(reply)),
+                onBack = {},
+                onVote = { _, _ -> },
+            )
+        }
+
+        compose.onNodeWithText("stale reply").assertIsDisplayed()
+        compose.onNode(spinner).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an error after a refresh shows the error and not the stale replies`() {
+        compose.setContent {
+            TopicDetailScreen(
+                topic = topic,
+                postsState = TopicDetailState.Error(
+                    "boom",
+                    stale = TopicDetailState.Loaded(posts = listOf(reply)),
+                ),
+                onBack = {},
+                onVote = { _, _ -> },
+            )
+        }
+
+        compose.onNodeWithText("Couldn't load replies. Check your connection and try again.").assertIsDisplayed()
+        compose.onNodeWithText("stale reply").assertDoesNotExist()
     }
 }
