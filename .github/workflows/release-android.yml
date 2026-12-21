@@ -257,7 +257,7 @@ jobs:
           patch="${BASH_REMATCH[3]}"
           echo "version_code=$((major * 1000000 + minor * 1000 + patch))" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.x"
 
@@ -296,23 +296,41 @@ jobs:
 
           edit_id = edits.insert(body={}, packageName=package_name).execute()["id"]
 
-          releases = edits.tracks().get(
-              editId=edit_id, packageName=package_name, track=source_track,
-          ).execute().get("releases", [])
-          release = next((r for r in releases if version_code in [int(v) for v in r.get("versionCodes", [])]), None)
-          if release is None:
-              found = [r.get("versionCodes") for r in releases]
-              raise SystemExit(
-                  f"No release with versionCode {version_code} found on the {source_track!r} track "
-                  f"(found: {found}). build-rc may not have finished uploading it yet, or it landed "
-                  f"on a different track."
-              )
+          try:
+              releases = edits.tracks().get(
+                  editId=edit_id, packageName=package_name, track=source_track,
+              ).execute().get("releases", [])
+              release = next((r for r in releases if version_code in [int(v) for v in r.get("versionCodes", [])]), None)
+              if release is None:
+                  found = [r.get("versionCodes") for r in releases]
+                  raise SystemExit(
+                      f"No release with versionCode {version_code} found on the {source_track!r} track "
+                      f"(found: {found}). build-rc may not have finished uploading it yet, or it landed "
+                      f"on a different track."
+                  )
 
-          edits.tracks().update(
-              editId=edit_id, packageName=package_name, track="production",
-              body={"track": "production", "releases": [release]},
-          ).execute()
-          edits.commit(editId=edit_id, packageName=package_name).execute()
+              # Show what production holds now, so the log records what the update below replaces.
+              current = edits.tracks().get(
+                  editId=edit_id, packageName=package_name, track="production",
+              ).execute().get("releases", [])
+              print("Production releases before the update:",
+                    [(r.get("versionCodes"), r.get("status")) for r in current])
+
+              # Replacing the whole production track is intended: this flow has no staged rollouts.
+              edits.tracks().update(
+                  editId=edit_id, packageName=package_name, track="production",
+                  body={"track": "production", "releases": [release]},
+              ).execute()
+              # If Play requires changesNotSentForReview (Managed Publishing, or after a
+              # rejected update), this commit fails with Google's error.
+              edits.commit(editId=edit_id, packageName=package_name).execute()
+          except BaseException:
+              # Drop the open edit, then still exit non-zero.
+              try:
+                  edits.delete(editId=edit_id, packageName=package_name).execute()
+              except Exception as delete_error:
+                  print(f"Could not delete edit {edit_id}: {type(delete_error).__name__}")
+              raise
 
           print(f"Promoted versionCode {version_code} ({release.get('name', '?')}) from {source_track!r} to production.")
           PY
