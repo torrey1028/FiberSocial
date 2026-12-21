@@ -6,6 +6,8 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.testing.RequestRecorder
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -621,8 +623,11 @@ class FeedRepositoryTest {
         return FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
     }
 
-    /** A repo that records every `(METHOD path)` and answers each with an unread message. */
-    private fun recordingRepo(messagesEnabled: Boolean, requests: MutableList<String>): FeedRepository {
+    /**
+     * A repo that records every `(METHOD path)` and answers each with an unread message.
+     * MockEngine handlers run on IO threads, so [requests] must be a thread-safe recorder.
+     */
+    private fun recordingRepo(messagesEnabled: Boolean, requests: RequestRecorder<String>): FeedRepository {
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
             requests += "${request.method.value} $path"
@@ -641,7 +646,7 @@ class FeedRepositoryTest {
 
     @Test
     fun `getDrawerUnread with messages off makes no inbox request and shows no message dot`() = runTest {
-        val requests = mutableListOf<String>()
+        val requests = requestRecorder<String>()
         val result = recordingRepo(messagesEnabled = false, requests).getDrawerUnread(
             listOf(dotGroups.first()), emptyMap(), now = 0L,
         )
@@ -653,14 +658,14 @@ class FeedRepositoryTest {
 
     @Test
     fun `getMessagesUnread with messages off makes no request`() = runTest {
-        val requests = mutableListOf<String>()
+        val requests = requestRecorder<String>()
         assertFalse(recordingRepo(messagesEnabled = false, requests).getMessagesUnread())
         assertTrue(requests.isEmpty())
     }
 
     @Test
     fun `getDrawerUnread with messages on still probes the inbox`() = runTest {
-        val requests = mutableListOf<String>()
+        val requests = requestRecorder<String>()
         val result = recordingRepo(messagesEnabled = true, requests).getDrawerUnread(
             emptyList(), emptyMap(), now = 0L,
         )
