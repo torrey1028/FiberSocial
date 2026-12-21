@@ -13,6 +13,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,11 +34,11 @@ class BlockUserUiTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val post = Post(id = 1L, bodyHtml = "<p>hello</p>", user = RavelryUser(username = "someone"))
+    private val post = Post(id = 1L, bodyHtml = "<p>hello</p>", user = RavelryUser(username = Username("someone")))
 
     private val topic = FeedItem(
         id = TopicId(10L), groupId = GroupId(1L), groupName = "G", lastPostAt = null,
-        author = RavelryUser(username = "someone"), title = "T",
+        author = RavelryUser(username = Username("someone")), title = "T",
         bodySummary = "", postCount = 1,
     )
 
@@ -148,7 +149,7 @@ class BlockUserUiTest {
                 postsState = TopicDetailState.Loaded(listOf(post)),
                 onBack = {},
                 onVote = { _, _ -> },
-                currentUsername = "someone",
+                currentUsername = Username("someone"),
             )
         }
         compose.onNodeWithContentDescription("More post options").performClick()
@@ -158,15 +159,15 @@ class BlockUserUiTest {
 
     @Test
     fun `a post from a blocked author is fully hidden from the reply list`() {
-        val fromBlocked = Post(id = 1L, bodyHtml = "<p>hi</p>", user = RavelryUser(username = "blocked-user"))
-        val fromOther = Post(id = 2L, bodyHtml = "<p>hey</p>", user = RavelryUser(username = "someone-else"))
+        val fromBlocked = Post(id = 1L, bodyHtml = "<p>hi</p>", user = RavelryUser(username = Username("blocked-user")))
+        val fromOther = Post(id = 2L, bodyHtml = "<p>hey</p>", user = RavelryUser(username = Username("someone-else")))
         compose.setContent {
             TopicDetailScreen(
                 topic = topic,
                 postsState = TopicDetailState.Loaded(listOf(fromBlocked, fromOther)),
                 onBack = {},
                 onVote = { _, _ -> },
-                blockedUsernames = setOf("blocked-user"),
+                blockedUsernames = setOf(Username("blocked-user")),
             )
         }
         compose.onAllNodesWithText("hi").assertCountEquals(0)

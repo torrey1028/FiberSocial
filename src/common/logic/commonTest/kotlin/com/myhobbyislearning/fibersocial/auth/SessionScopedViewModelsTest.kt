@@ -10,6 +10,7 @@ import com.myhobbyislearning.fibersocial.feed.GroupPreviewViewModel
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.messages.MessagesState
 import com.myhobbyislearning.fibersocial.messages.MessagesViewModel
@@ -36,7 +37,7 @@ class SessionScopedViewModelsTest {
         val preview = GroupPreviewViewModel(FeedRepository(api, messagesEnabled = true), this)
         val profile = UserProfileViewModel(api, this)
         preview.open(group)
-        profile.open("friend")
+        profile.open(Username("friend"))
 
         preview.resetSession()
         profile.resetSession()
@@ -77,7 +78,7 @@ class SessionScopedViewModelsTest {
                 }
             }
             val messages = MessagesViewModel(api, this)
-            messages.load("yarnie")
+            messages.load(Username("yarnie"))
             messages.state.first { it is MessagesState.Loaded }
             messages.openThread(rootId = 1)
             assertNotNull(messages.openThread.first { it != null })

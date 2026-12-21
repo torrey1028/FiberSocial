@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.auth
 
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.notifications.KnownTopicActivity
 import com.myhobbyislearning.fibersocial.notifications.NotificationState
 import com.myhobbyislearning.fibersocial.storage.StoreNames
@@ -216,11 +217,11 @@ class AccountSettingsTest {
     @Test
     fun `the account key is the user id when the response has one so a rename keeps the settings`() = runTest {
         val device = TestDevice()
-        device.logIn(RavelryUser(username = "Alice", id = 7L).accountKey)
+        device.logIn(RavelryUser(username = Username("Alice"), id = 7L).accountKey)
         device.groupOrder.save(listOf(3L).map(::GroupId))
         device.accounts.detachAccount()
 
-        device.logIn(RavelryUser(username = "AliceRenamed", id = 7L).accountKey)
+        device.logIn(RavelryUser(username = Username("AliceRenamed"), id = 7L).accountKey)
 
         assertEquals("7", device.accounts.active())
         assertEquals(listOf(GroupId(3L)), device.groupOrder.load())

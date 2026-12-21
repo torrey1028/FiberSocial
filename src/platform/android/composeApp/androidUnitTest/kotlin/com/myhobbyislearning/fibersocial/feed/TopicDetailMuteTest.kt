@@ -11,6 +11,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,7 +32,7 @@ class TopicDetailMuteTest {
         groupId = GroupId(2L),
         groupName = "Test Group",
         lastPostAt = null,
-        author = RavelryUser(username = "tester"),
+        author = RavelryUser(username = Username("tester")),
         title = "A topic",
         bodySummary = "",
         postCount = 10,
@@ -39,7 +40,7 @@ class TopicDetailMuteTest {
         firstUnreadPostNumber = null,
     )
 
-    private val posts = listOf(Post(id = 1L, bodyHtml = "<p>one</p>", user = RavelryUser(username = "a")))
+    private val posts = listOf(Post(id = 1L, bodyHtml = "<p>one</p>", user = RavelryUser(username = Username("a"))))
 
     @Test
     fun `an unmuted topic offers Mute and tapping it toggles`() {

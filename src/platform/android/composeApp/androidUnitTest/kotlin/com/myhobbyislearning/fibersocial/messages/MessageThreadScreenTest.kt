@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.time.Instant
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -33,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
 
 private const val ME = "yarnie"
 
-private fun user(name: String) = RavelryUser(username = name)
+private fun user(name: String) = RavelryUser(username = Username(name))
 
 private fun message(
     id: Long,
@@ -82,14 +83,14 @@ class MessageThreadScreenTest {
         onBack: () -> Unit = {},
         onReply: (() -> Unit)? = null,
         onToggleMute: (() -> Unit)? = null,
-        onOpenProfile: ((String) -> Unit)? = null,
+        onOpenProfile: ((Username) -> Unit)? = null,
         refreshing: Boolean = false,
         onRefresh: (() -> Unit)? = null,
     ) = compose.setContent {
         CompositionLocalProvider(LocalProfileOpener provides onOpenProfile) {
             MessageThreadScreen(
                 state = state,
-                currentUsername = ME,
+                currentUsername = Username(ME),
                 onBack = onBack,
                 onReply = onReply,
                 onToggleMute = onToggleMute,
@@ -101,17 +102,17 @@ class MessageThreadScreenTest {
 
     @Test
     fun `tapping a sender name opens that profile`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         setScreen(onOpenProfile = { opened += it })
 
         compose.onAllNodesWithText("@friend")[0].performClick()
 
-        assertEquals(listOf("friend"), opened)
+        assertEquals(listOf(Username("friend")), opened)
     }
 
     @Test
     fun `tapping the blank attribution line beside a short name opens no profile`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         setScreen(
             state = OpenThreadState(
                 conversation(
@@ -143,7 +144,7 @@ class MessageThreadScreenTest {
 
     @Test
     fun `a missing sender falls back to the counterpart as the link`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         val noSender = Message(
             id = 9, subject = "Notice", sender = null, recipient = user(ME),
             sentAt = Instant.parse("2026-07-03T10:00:00Z"), readMessage = true,
@@ -156,12 +157,12 @@ class MessageThreadScreenTest {
 
         compose.onNodeWithText("@friend").performClick()
 
-        assertEquals(listOf("friend"), opened)
+        assertEquals(listOf(Username("friend")), opened)
     }
 
     @Test
     fun `your own You label is not a link`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         setScreen(onOpenProfile = { opened += it })
 
         compose.onNodeWithText("You").performClick()
@@ -171,7 +172,7 @@ class MessageThreadScreenTest {
 
     @Test
     fun `an unnamed sender shows unknown as plain text`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         val noSender = Message(
             id = 9, subject = "Notice", sender = null, recipient = user(ME),
             sentAt = Instant.parse("2026-07-03T10:00:00Z"), readMessage = true,
@@ -373,7 +374,7 @@ class MessageThreadScreenTest {
     @Test
     fun `a newer message keeps the list at the end for a reader at the newest`() {
         val state = mutableStateOf(OpenThreadState(longConversation(30)))
-        compose.setContent { MessageThreadScreen(state = state.value, currentUsername = ME, onBack = {}) }
+        compose.setContent { MessageThreadScreen(state = state.value, currentUsername = Username(ME), onBack = {}) }
         compose.waitForIdle()
 
         state.value = OpenThreadState(longConversation(30, upTo = 31))
@@ -385,7 +386,7 @@ class MessageThreadScreenTest {
     @Test
     fun `a newer message does not move a reader who scrolled up`() {
         val state = mutableStateOf(OpenThreadState(longConversation(30)))
-        compose.setContent { MessageThreadScreen(state = state.value, currentUsername = ME, onBack = {}) }
+        compose.setContent { MessageThreadScreen(state = state.value, currentUsername = Username(ME), onBack = {}) }
         compose.waitForIdle()
         compose.onNodeWithTag("MessageThreadList").performScrollToIndex(2)
         compose.waitForIdle()
@@ -439,7 +440,7 @@ class MessageThreadScreenTest {
         restoration.setContent {
             MessageThreadScreen(
                 state = OpenThreadState(longConversation(30)),
-                currentUsername = ME,
+                currentUsername = Username(ME),
                 onBack = {},
             )
         }

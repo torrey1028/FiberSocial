@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
 import com.myhobbyislearning.fibersocial.notifications.ScheduledReminder
@@ -119,7 +120,7 @@ class SessionEndTest {
         runTest(UnconfinedTestDispatcher()) {
             val blocked = KeyValueBlockedUsersStore(FakeKeyValueStore())
             blocked.selectAccount("alice")
-            blocked.block("spammer")
+            blocked.block(Username("spammer"))
             val f = Fixture(scopedStores = listOf(blocked))
 
             assertEquals(true, SessionEnd(f.resetter, this).end {})
@@ -128,7 +129,7 @@ class SessionEndTest {
             blocked.selectAccount("bob")
             assertEquals(emptySet(), blocked.blockedUsernames.value)
             blocked.selectAccount("alice")
-            assertEquals(setOf("spammer"), blocked.blockedUsernames.value)
+            assertEquals(setOf(Username("spammer")), blocked.blockedUsernames.value)
         }
 
     @Test

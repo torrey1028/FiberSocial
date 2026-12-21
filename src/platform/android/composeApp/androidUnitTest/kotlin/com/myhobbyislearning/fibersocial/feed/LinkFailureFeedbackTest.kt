@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import android.content.ActivityNotFoundException
 import androidx.activity.ComponentActivity
@@ -117,7 +118,7 @@ class LinkFailureFeedbackTest {
     fun `block and notify the developer from a profile says so when no mail app exists`() {
         val model = FakeFeedScreenModel(navTestApiClient(), scope)
         start(model)
-        compose.runOnIdle { model.userProfile.open("sam") }
+        compose.runOnIdle { model.userProfile.open(Username("sam")) }
         compose.awaitText("@sam")
         compose.onNodeWithTag("BlockUserAction").performClick()
         compose.onNodeWithText("Also notify the developer").performClick()

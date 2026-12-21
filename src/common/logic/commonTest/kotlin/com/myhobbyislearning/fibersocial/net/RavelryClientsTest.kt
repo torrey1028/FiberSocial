@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.auth.FakeTokenStorage
 import com.myhobbyislearning.fibersocial.auth.TOKEN_JSON
 import com.myhobbyislearning.fibersocial.auth.mockHttpClient
 import com.myhobbyislearning.fibersocial.feed.CURRENT_USER_JSON
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.test.runTest
@@ -44,7 +45,7 @@ class RavelryClientsTest {
 
         val user = apiClient.getCurrentUser()
 
-        assertEquals("yarnie", user.username)
+        assertEquals(Username("yarnie"), user.username)
     }
 
     @Test

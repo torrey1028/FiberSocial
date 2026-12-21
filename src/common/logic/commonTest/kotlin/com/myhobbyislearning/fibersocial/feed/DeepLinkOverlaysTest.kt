@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.feed
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.MessagesViewModel
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
 import com.myhobbyislearning.fibersocial.projects.ProjectPageState
@@ -46,9 +47,9 @@ class DeepLinkOverlaysTest {
         val preview = GroupPreviewViewModel(FeedRepository(client, messagesEnabled = true), this)
         val messages = MessagesViewModel(client, this)
         val projectPage = ProjectPageViewModel(client, this)
-        projectPage.open(ProjectLink("yarnie", "a"))
+        projectPage.open(ProjectLink(Username("yarnie"), "a"))
         coroutineContext[Job]!!.children.toList().forEach { it.join() }
-        projectPage.open(ProjectLink("yarnie", "b"))
+        projectPage.open(ProjectLink(Username("yarnie"), "b"))
         coroutineContext[Job]!!.children.toList().forEach { it.join() }
 
         closeOverlaysForDeepLink(preview, messages, projectPage)

@@ -9,6 +9,7 @@ import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,7 +46,7 @@ class TopicCardTest {
         groupId = GroupId(10L),
         groupName = "KAL Hub",
         lastPostAt = lastPostAt,
-        author = RavelryUser(username = author),
+        author = RavelryUser(username = Username(author)),
         title = title,
         bodySummary = bodySummary,
         bodySummaryHtml = bodySummaryHtml,
@@ -65,7 +66,7 @@ class TopicCardTest {
     @Test
     fun `a topic with no creator shows the unknown user label and no at sign`() {
         // Ravelry sent no created_by_user, so the repository gave the card a stand-in author.
-        compose.setContent { TopicCard(item = item(author = UNKNOWN_AUTHOR_USERNAME), onClick = {}) }
+        compose.setContent { TopicCard(item = item(author = UNKNOWN_AUTHOR_USERNAME.value), onClick = {}) }
         compose.onNodeWithText("Started by (unknown user)").assertIsDisplayed()
         compose.onNodeWithText("@unknown", substring = true).assertDoesNotExist()
     }
@@ -74,7 +75,7 @@ class TopicCardTest {
     fun `a topic with no creator and a start time shows the label after the time`() {
         compose.setContent {
             TopicCard(
-                item = item(author = UNKNOWN_AUTHOR_USERNAME, createdAt = Clock.System.now() - 3.hours),
+                item = item(author = UNKNOWN_AUTHOR_USERNAME.value, createdAt = Clock.System.now() - 3.hours),
                 onClick = {},
             )
         }

@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import com.myhobbyislearning.fibersocial.feed.html.Inline
 import com.myhobbyislearning.fibersocial.feed.html.PostBlock
 import com.myhobbyislearning.fibersocial.feed.html.PostDocument
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
 import org.junit.Rule
 import org.junit.Test
@@ -76,7 +77,7 @@ class PostBodyLinkTapTest {
         show(linkDoc("https://www.ravelry.com/projects/yarnie/autumn-socks"), projectOpener = { projects += it })
         compose.onNodeWithText("LINKLINKLINKLINKLINK", substring = true).performTouchInput { click(Offset(3f, centerY)) }
         compose.runOnIdle {
-            assertEquals(listOf(ProjectLink("yarnie", "autumn-socks")), projects)
+            assertEquals(listOf(ProjectLink(Username("yarnie"), "autumn-socks")), projects)
             assertTrue(opened.isEmpty())
         }
     }

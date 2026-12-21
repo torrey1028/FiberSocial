@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,7 +25,7 @@ class TopicDetailScreenBackTest {
         groupId = GroupId(2L),
         groupName = "Test Group",
         lastPostAt = null,
-        author = RavelryUser(username = "tester"),
+        author = RavelryUser(username = Username("tester")),
         title = "A topic",
         bodySummary = "",
         postCount = 0,

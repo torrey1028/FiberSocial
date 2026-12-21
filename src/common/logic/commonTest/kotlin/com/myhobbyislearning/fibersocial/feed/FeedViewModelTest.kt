@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.feed
 import com.myhobbyislearning.fibersocial.auth.AccountSelection
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TestDevice
@@ -114,7 +115,7 @@ class FeedViewModelTest {
         vm.load()
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<FeedState.Loaded>(vm.state.value)
-        assertEquals("yarnie", state.user.username)
+        assertEquals(Username("yarnie"), state.user.username)
         assertEquals(1, state.groups.size)
         assertEquals(1, state.items.size)
     }

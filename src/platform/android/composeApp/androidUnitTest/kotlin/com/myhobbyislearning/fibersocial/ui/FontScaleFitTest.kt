@@ -27,6 +27,7 @@ import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -135,7 +136,7 @@ class FontScaleFitTest {
                 groups = listOf(group("KAL Hub")),
                 selectedGroup = null,
                 eventCounts = emptyMap(),
-                user = RavelryUser(username = "knitwit"),
+                user = RavelryUser(username = Username("knitwit")),
                 onGroupSelected = {},
                 onGroupEventsClick = {},
                 onSettingsClick = {},

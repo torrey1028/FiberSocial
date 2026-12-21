@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
 import org.junit.After
 import org.junit.Before
@@ -34,7 +35,7 @@ class SettingsScreenTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val user = RavelryUser(username = "knitwit")
+    private val user = RavelryUser(username = Username("knitwit"))
 
     @Test
     fun `shows the signed-in username`() {

@@ -13,6 +13,7 @@ import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.GroupPreviewState
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.navTestApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
@@ -140,7 +141,7 @@ class FeedScreenModelsTest {
         val tokens = MemoryTokens()
         val models = models(backgroundScope, tokens)
         models.groupPreview.open(Group(id = GroupId(1L), name = "Lace Knitters", permalink = "lace-knitters", forumId = ForumId(11L)))
-        models.userProfile.open("friend")
+        models.userProfile.open(Username("friend"))
 
         // The reset asks Ravelry who is signed in (no account is selected), so it finishes later.
         val finished = CompletableDeferred<Unit>()

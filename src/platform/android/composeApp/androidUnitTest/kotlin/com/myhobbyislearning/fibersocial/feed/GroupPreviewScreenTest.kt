@@ -13,6 +13,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,7 +39,7 @@ class GroupPreviewScreenTest {
         groupId = GroupId(1L),
         groupName = "Lace Knitters",
         lastPostAt = null,
-        author = RavelryUser(username = "knitwit"),
+        author = RavelryUser(username = Username("knitwit")),
         title = "Blocking wires?",
         bodySummary = "What do people use",
         postCount = 3,

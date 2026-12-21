@@ -16,6 +16,7 @@ import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,7 +42,7 @@ class FeedScrollPositionTest {
         groupId = GroupId(1L),
         groupName = "KAL Hub",
         lastPostAt = null,
-        author = RavelryUser(username = "yarnie"),
+        author = RavelryUser(username = Username("yarnie")),
         title = "Topic $id",
         bodySummary = "",
         postCount = 1,

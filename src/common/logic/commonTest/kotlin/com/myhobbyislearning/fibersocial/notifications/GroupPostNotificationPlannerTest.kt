@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.time.Instant
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
@@ -36,7 +37,7 @@ private fun topic(
     postsCount = postsCount,
     lastRead = lastRead,
     repliedAt = repliedAt(day, hour),
-    createdByUser = starter?.let { RavelryUser(username = it) },
+    createdByUser = starter?.let { RavelryUser(username = Username(it)) },
 )
 
 /** Epoch millis of the timestamp [topic] builds, for asserting on the persisted mark. */
@@ -214,7 +215,7 @@ class GroupPostsNotificationPlannerTest {
             ),
             nowMs = NOW_MS,
             // Case-insensitive, like every other blocked-user check.
-            blockedUsernames = setOf("troll"),
+            blockedUsernames = setOf(Username("troll")),
         )
         assertEquals(listOf("Topic 2"), plan.notifications.single().topicTitles)
         assertEquals(repliedAtMs(2, 6), plan.newKnownGroups.getValue(GROUP.id).latestActivityMs)
@@ -226,7 +227,7 @@ class GroupPostsNotificationPlannerTest {
             knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1)),
             snapshots = listOf(GroupTopicsSnapshot(GROUP, listOf(topic(1L, day = 2, hour = 6, starter = "troll")))),
             nowMs = NOW_MS,
-            blockedUsernames = setOf("troll"),
+            blockedUsernames = setOf(Username("troll")),
         )
         assertTrue(plan.notifications.isEmpty())
     }
@@ -242,7 +243,7 @@ class GroupPostsNotificationPlannerTest {
         val known = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1))
         val blocked = GroupPostsNotificationPlanner.plan(
             knownGroups = known, snapshots = snaps, nowMs = NOW_MS,
-            blockedUsernames = setOf("troll"), unresolvedStarterTopics = setOf(TopicId(1L)),
+            blockedUsernames = setOf(Username("troll")), unresolvedStarterTopics = setOf(TopicId(1L)),
         ).notifications.single()
         assertEquals(listOf("Topic 2"), blocked.topicTitles)
         assertEquals(1, blocked.untitledTopicCount)

@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.auth
 
 import com.myhobbyislearning.fibersocial.feed.LastDestination
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationSettingsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettings
@@ -98,7 +99,7 @@ class SessionResetterTest {
         device.lastViewed.save(mapOf(1L to 3L).mapKeys { GroupId(it.key) })
         device.lastDestination.save(LastDestination.MyPosts)
         device.throttle.recordSuccess()
-        device.blocked.block("someone")
+        device.blocked.block(Username("someone"))
         settings.save(NotificationSettings(pollCadence = PollCadence.HOURLY))
     }
 
@@ -126,7 +127,7 @@ class SessionResetterTest {
         assertEquals(setOf(GroupId(7L)), f.device.subscribed.subscribedGroupIds.value)
         assertEquals(mapOf(GroupId(1L) to 3L), f.device.lastViewed.load())
         assertEquals(LastDestination.MyPosts, f.device.lastDestination.load())
-        assertEquals(setOf("someone"), f.device.blocked.blockedUsernames.value)
+        assertEquals(setOf(Username("someone")), f.device.blocked.blockedUsernames.value)
         assertEquals(false, f.device.throttle.isDue())
         // The baselines stay. The reminders were cancelled with the OS, so the list is empty
         // and the next sync plans them again.
@@ -142,7 +143,7 @@ class SessionResetterTest {
         val f = Fixture()
         f.device.logIn("bob")
         f.device.groupOrder.save(listOf(9L).map(::GroupId))
-        f.device.blocked.block("bobsblock")
+        f.device.blocked.block(Username("bobsblock"))
         f.device.accounts.detachAccount()
         f.device.blocked.detachAccount()
         f.seed(reminder)
@@ -164,7 +165,7 @@ class SessionResetterTest {
         f.device.blocked.detachAccount()
         f.device.logIn("bob")
         assertEquals(listOf(GroupId(9L)), f.device.groupOrder.load())
-        assertEquals(setOf("bobsblock"), f.device.blocked.blockedUsernames.value)
+        assertEquals(setOf(Username("bobsblock")), f.device.blocked.blockedUsernames.value)
     }
 
     @Test

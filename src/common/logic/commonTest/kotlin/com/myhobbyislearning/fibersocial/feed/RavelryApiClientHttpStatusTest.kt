@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.auth.RavelryException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -147,7 +148,7 @@ class RavelryApiClientHttpStatusTest {
     fun `a missing session cookie throws SessionExpiredException`() = runTest {
         val token = FakeFeedTokenStorage().load()!!.copy(sessionCookie = null)
         val c = client(HttpStatusCode.OK, "<html></html>", storage = FakeFeedTokenStorage(initial = token))
-        assertFailsWith<SessionExpiredException> { c.getUserGroups("someone") }
+        assertFailsWith<SessionExpiredException> { c.getUserGroups(Username("someone")) }
     }
 
     @Test

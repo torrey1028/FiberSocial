@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.projects
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
@@ -21,7 +22,7 @@ import kotlinx.coroutines.test.runTest
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ProjectPageViewModelTest {
-    private val link = ProjectLink("yarnie", "autumn-socks")
+    private val link = ProjectLink(Username("yarnie"), "autumn-socks")
 
     private fun projectApiClient(): RavelryApiClient = routingApiClient {
         """{"project":{"id":7,"name":"Autumn Socks","permalink":"autumn-socks",
@@ -400,7 +401,7 @@ class ProjectPageViewModelTest {
             this,
         )
         vm.open(link)                        // gen 1: comments gated
-        vm.open(ProjectLink("yarnie", "hat")) // gen 2: comments also gated
+        vm.open(ProjectLink(Username("yarnie"), "hat")) // gen 2: comments also gated
         gate.complete(Unit)                  // both land; gen-1's is stale
         awaitChildren(coroutineContext[Job]!!)
         // The gen-2 comments won (its own gated load); gen-1's stale result was dropped.
@@ -608,7 +609,7 @@ class ProjectPageViewModelTest {
         }
         val vm = ProjectPageViewModel(client, this)
         vm.open(link)                       // gen 1: project resolves, secondaries gated
-        vm.open(ProjectLink("yarnie", "hat")) // gen 2: supersedes
+        vm.open(ProjectLink(Username("yarnie"), "hat")) // gen 2: supersedes
         firstGate.complete(Unit)            // gen-1 secondaries now land, stale
         awaitChildren(coroutineContext[Job]!!)
         val loaded = assertIs<ProjectPageState.Loaded>(vm.state.value)
@@ -702,9 +703,9 @@ class ProjectPageViewModelTest {
     @Test
     fun `dismiss after opening B from A returns to A`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPageViewModel(namedProjectClient(), this)
-        vm.open(ProjectLink("yarnie", "a"))
+        vm.open(ProjectLink(Username("yarnie"), "a"))
         awaitChildren(coroutineContext[Job]!!)
-        vm.open(ProjectLink("yarnie", "bb"))
+        vm.open(ProjectLink(Username("yarnie"), "bb"))
         awaitChildren(coroutineContext[Job]!!)
         assertEquals("bb", vm.shownName())
         vm.dismiss()
@@ -716,7 +717,7 @@ class ProjectPageViewModelTest {
     fun `dismiss twice after opening A then B then C returns to A`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPageViewModel(namedProjectClient(), this)
         for (name in listOf("a", "bb", "ccc")) {
-            vm.open(ProjectLink("yarnie", name))
+            vm.open(ProjectLink(Username("yarnie"), name))
             awaitChildren(coroutineContext[Job]!!)
         }
         vm.dismiss()
@@ -761,16 +762,16 @@ class ProjectPageViewModelTest {
     @Test
     fun `resetSession empties the stack`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPageViewModel(namedProjectClient(), this)
-        vm.open(ProjectLink("yarnie", "a"))
+        vm.open(ProjectLink(Username("yarnie"), "a"))
         awaitChildren(coroutineContext[Job]!!)
-        vm.open(ProjectLink("yarnie", "bb"))
+        vm.open(ProjectLink(Username("yarnie"), "bb"))
         awaitChildren(coroutineContext[Job]!!)
         vm.resetSession()
         assertIs<ProjectPageState.Hidden>(vm.state.value)
         vm.dismiss()
         assertIs<ProjectPageState.Hidden>(vm.state.value)
         // The old link is not "on top" any more, so it opens again.
-        vm.open(ProjectLink("yarnie", "bb"))
+        vm.open(ProjectLink(Username("yarnie"), "bb"))
         awaitChildren(coroutineContext[Job]!!)
         assertEquals("bb", vm.shownName())
     }
@@ -779,9 +780,9 @@ class ProjectPageViewModelTest {
     fun `a late load for a popped page is dropped`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
         val vm = ProjectPageViewModel(namedProjectClient(mapOf("bb" to gate)), this)
-        vm.open(ProjectLink("yarnie", "a"))
+        vm.open(ProjectLink(Username("yarnie"), "a"))
         awaitChildren(coroutineContext[Job]!!)
-        vm.open(ProjectLink("yarnie", "bb")) // load of B is held at the gate
+        vm.open(ProjectLink(Username("yarnie"), "bb")) // load of B is held at the gate
         vm.dismiss()                          // pop B, reload A
         gate.complete(Unit)                   // B lands late
         awaitChildren(coroutineContext[Job]!!)
@@ -793,7 +794,7 @@ class ProjectPageViewModelTest {
         val vm = ProjectPageViewModel(namedProjectClient(), this)
         val total = ProjectPageViewModel.MAX_STACK_DEPTH + 5
         for (i in 1..total) {
-            vm.open(ProjectLink("yarnie", "p$i"))
+            vm.open(ProjectLink(Username("yarnie"), "p$i"))
             awaitChildren(coroutineContext[Job]!!)
         }
         var pages = 1
@@ -820,9 +821,9 @@ class ProjectPageViewModelTest {
             this,
         )
         failB = true
-        vm.open(ProjectLink("yarnie", "a"))
+        vm.open(ProjectLink(Username("yarnie"), "a"))
         awaitChildren(coroutineContext[Job]!!)
-        vm.open(ProjectLink("yarnie", "bb"))
+        vm.open(ProjectLink(Username("yarnie"), "bb"))
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ProjectPageState.Error>(vm.state.value)
         failB = false
@@ -841,9 +842,9 @@ class ProjectPageViewModelTest {
     @Test
     fun `close drops every stacked page and a later dismiss stays hidden`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPageViewModel(namedProjectClient(), this)
-        vm.open(ProjectLink("yarnie", "a"))
+        vm.open(ProjectLink(Username("yarnie"), "a"))
         awaitChildren(coroutineContext[Job]!!)
-        vm.open(ProjectLink("yarnie", "bb"))
+        vm.open(ProjectLink(Username("yarnie"), "bb"))
         awaitChildren(coroutineContext[Job]!!)
         vm.close()
         assertIs<ProjectPageState.Hidden>(vm.state.value)
@@ -868,9 +869,9 @@ class ProjectPageViewModelTest {
             },
             this,
         )
-        vm.open(ProjectLink("yarnie", "a"))
+        vm.open(ProjectLink(Username("yarnie"), "a"))
         awaitChildren(coroutineContext[Job]!!)
-        vm.open(ProjectLink("yarnie", "bb"))
+        vm.open(ProjectLink(Username("yarnie"), "bb"))
         awaitChildren(coroutineContext[Job]!!)
         assertEquals(2, projectCalls.count)
 
@@ -903,10 +904,10 @@ class ProjectPageViewModelTest {
                 },
                 this,
             )
-            vm.open(ProjectLink("yarnie", "z"))
+            vm.open(ProjectLink(Username("yarnie"), "z"))
             awaitChildren(coroutineContext[Job]!!)
-            vm.open(ProjectLink("yarnie", "a")) // held at the gate: A has no snapshot
-            vm.open(ProjectLink("yarnie", "bb"))
+            vm.open(ProjectLink(Username("yarnie"), "a")) // held at the gate: A has no snapshot
+            vm.open(ProjectLink(Username("yarnie"), "bb"))
             gate.complete(Unit) // A's first load fails late, and is dropped
             awaitChildren(coroutineContext[Job]!!)
             assertEquals("bb", vm.shownName())
@@ -930,9 +931,9 @@ class ProjectPageViewModelTest {
             },
             this,
         )
-        vm.open(ProjectLink("Yarnie", "socks"))
+        vm.open(ProjectLink(Username("Yarnie"), "socks"))
         awaitChildren(coroutineContext[Job]!!)
-        vm.open(ProjectLink("yarnie", "socks"))
+        vm.open(ProjectLink(Username("yarnie"), "socks"))
         awaitChildren(coroutineContext[Job]!!)
         assertEquals(1, projectCalls.count)
         vm.dismiss()
@@ -960,11 +961,11 @@ class ProjectPageViewModelTest {
         val gate = CompletableDeferred<Unit>()
         val arrived = CompletableDeferred<Unit>()
         val vm = ProjectPageViewModel(leavingClient(gate, arrived), this)
-        vm.open(ProjectLink("yarnie", "a"))
+        vm.open(ProjectLink(Username("yarnie"), "a"))
         awaitChildren(coroutineContext[Job]!!)
         vm.postComment("mine")                  // in flight, held at the gate
         arrived.await()                         // the request reached the server and waits
-        vm.open(ProjectLink("yarnie", "bb"))    // A is saved without the new comment
+        vm.open(ProjectLink(Username("yarnie"), "bb"))    // A is saved without the new comment
         vm.state.first { it is ProjectPageState.Loaded && it.project.name == "bb" }
         gate.complete(Unit)                     // Ravelry accepts the post
         awaitChildren(coroutineContext[Job]!!)
@@ -978,11 +979,11 @@ class ProjectPageViewModelTest {
         val gate = CompletableDeferred<Unit>()
         val arrived = CompletableDeferred<Unit>()
         val vm = ProjectPageViewModel(leavingClient(gate, arrived), this)
-        vm.open(ProjectLink("yarnie", "a"))
+        vm.open(ProjectLink(Username("yarnie"), "a"))
         awaitChildren(coroutineContext[Job]!!)
         vm.deleteComment(ProjectComment(id = 5, commentHtml = "<p>old</p>"))
         arrived.await()                         // the request reached the server and waits
-        vm.open(ProjectLink("yarnie", "bb"))
+        vm.open(ProjectLink(Username("yarnie"), "bb"))
         vm.state.first { it is ProjectPageState.Loaded && it.project.name == "bb" }
         gate.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
@@ -996,11 +997,11 @@ class ProjectPageViewModelTest {
         val gate = CompletableDeferred<Unit>()
         val arrived = CompletableDeferred<Unit>()
         val vm = ProjectPageViewModel(leavingClient(gate, arrived), this)
-        vm.open(ProjectLink("yarnie", "a"))
+        vm.open(ProjectLink(Username("yarnie"), "a"))
         awaitChildren(coroutineContext[Job]!!)
         vm.postComment("mine")
         arrived.await()                         // the request reached the server and waits
-        vm.open(ProjectLink("yarnie", "bb"))
+        vm.open(ProjectLink(Username("yarnie"), "bb"))
         vm.state.first { it is ProjectPageState.Loaded && it.project.name == "bb" }
         vm.dismiss()                            // back on A before the post ends
         gate.complete(Unit)
@@ -1014,12 +1015,12 @@ class ProjectPageViewModelTest {
         val gate = CompletableDeferred<Unit>()
         val arrived = CompletableDeferred<Unit>()
         val vm = ProjectPageViewModel(leavingClient(gate, arrived), this)
-        vm.open(ProjectLink("yarnie", "a"))
+        vm.open(ProjectLink(Username("yarnie"), "a"))
         awaitChildren(coroutineContext[Job]!!)
         vm.postComment("mine")
         arrived.await()                         // the request reached the server and waits
         vm.resetSession()                       // logout
-        vm.open(ProjectLink("yarnie", "a"))     // the next account opens the same project
+        vm.open(ProjectLink(Username("yarnie"), "a"))     // the next account opens the same project
         vm.commentsState.first { it is ProjectCommentsState.Loaded }
         gate.complete(Unit)                     // the first account's post ends now
         awaitChildren(coroutineContext[Job]!!)
@@ -1030,8 +1031,8 @@ class ProjectPageViewModelTest {
     @Test
     fun `each stack entry keeps its own scroll offset`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPageViewModel(routingApiClient { """{"project":{"id":1,"name":"x"}}""" }, this)
-        val a = ProjectLink("yarnie", "a")
-        val b = ProjectLink("yarnie", "bb")
+        val a = ProjectLink(Username("yarnie"), "a")
+        val b = ProjectLink(Username("yarnie"), "bb")
         vm.open(a)
         awaitChildren(coroutineContext[Job]!!)
         vm.saveScroll(a, 900)

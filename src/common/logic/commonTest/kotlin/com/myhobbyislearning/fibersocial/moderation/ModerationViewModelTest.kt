@@ -2,6 +2,7 @@
 
 package com.myhobbyislearning.fibersocial.moderation
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.notifications.MutedTopicsStore
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlinx.coroutines.CompletableDeferred
@@ -23,14 +24,14 @@ import kotlin.test.assertEquals
 private class GatedBlockedUsersStore(private var gate: CompletableDeferred<Unit>? = null) : BlockedUsersStore {
     fun useGate(next: CompletableDeferred<Unit>) { gate = next }
     fun openGate() { gate?.complete(Unit) }
-    private val flow = MutableStateFlow<Set<String>>(emptySet())
-    override val blockedUsernames: StateFlow<Set<String>> = flow
+    private val flow = MutableStateFlow<Set<Username>>(emptySet())
+    override val blockedUsernames: StateFlow<Set<Username>> = flow
     override suspend fun load() = Unit
-    override suspend fun block(username: String) {
+    override suspend fun block(username: Username) {
         gate?.await()
         flow.value = flow.value + username
     }
-    override suspend fun unblock(username: String) {
+    override suspend fun unblock(username: Username) {
         gate?.await()
         flow.value = flow.value - username
     }
@@ -60,11 +61,11 @@ class ModerationViewModelTest {
         val store = GatedBlockedUsersStore()
         val vm = ModerationViewModel(appScope(), blockedUsersStore = store)
 
-        vm.block("yarnie")
+        vm.block(Username("yarnie"))
         advanceUntilIdle()
-        assertEquals(setOf("yarnie"), store.blockedUsernames.value)
+        assertEquals(setOf(Username("yarnie")), store.blockedUsernames.value)
 
-        vm.unblock("yarnie")
+        vm.unblock(Username("yarnie"))
         advanceUntilIdle()
         assertEquals(emptySet(), store.blockedUsernames.value)
     }
@@ -76,13 +77,13 @@ class ModerationViewModelTest {
         val scope = appScope()
         val vm = ModerationViewModel(scope, blockedUsersStore = store)
 
-        vm.block("yarnie")
+        vm.block(Username("yarnie"))
         runCurrent() // the write has started and waits at the gate
         scope.cancel()
         gate.complete(Unit)
         advanceUntilIdle()
 
-        assertEquals(setOf("yarnie"), store.blockedUsernames.value)
+        assertEquals(setOf(Username("yarnie")), store.blockedUsernames.value)
     }
 
     @Test
@@ -92,12 +93,12 @@ class ModerationViewModelTest {
         val scope = appScope()
         val vm = ModerationViewModel(scope, blockedUsersStore = store)
         gate.complete(Unit)
-        vm.block("yarnie")
+        vm.block(Username("yarnie"))
         advanceUntilIdle()
-        assertEquals(setOf("yarnie"), store.blockedUsernames.value)
+        assertEquals(setOf(Username("yarnie")), store.blockedUsernames.value)
 
         store.useGate(CompletableDeferred())
-        vm.unblock("yarnie")
+        vm.unblock(Username("yarnie"))
         runCurrent()
         scope.cancel()
         store.openGate()
@@ -109,8 +110,8 @@ class ModerationViewModelTest {
     @Test
     fun `block without a store does nothing`() = runTest {
         val vm = ModerationViewModel(appScope())
-        vm.block("yarnie")
-        vm.unblock("yarnie")
+        vm.block(Username("yarnie"))
+        vm.unblock(Username("yarnie"))
         vm.setMuted(TopicId(1L), true)
         advanceUntilIdle()
         assertEquals(emptySet(), vm.mutedTopicIds.value)
@@ -175,7 +176,7 @@ class ModerationViewModelTest {
         val errors = mutableListOf<Throwable>()
         val vm = ModerationViewModel(appScope(errors), blockedUsersStore = store)
 
-        vm.block("yarnie")
+        vm.block(Username("yarnie"))
         runCurrent()
         gate.completeExceptionally(IllegalStateException("disk full"))
         advanceUntilIdle()
@@ -183,9 +184,9 @@ class ModerationViewModelTest {
         assertEquals(emptySet(), store.blockedUsernames.value)
 
         store.useGate(CompletableDeferred<Unit>().also { it.complete(Unit) })
-        vm.block("knitter")
+        vm.block(Username("knitter"))
         advanceUntilIdle()
-        assertEquals(setOf("knitter"), store.blockedUsernames.value)
+        assertEquals(setOf(Username("knitter")), store.blockedUsernames.value)
     }
 
     @Test
@@ -193,18 +194,18 @@ class ModerationViewModelTest {
         val store = GatedBlockedUsersStore()
         val errors = mutableListOf<Throwable>()
         val vm = ModerationViewModel(appScope(errors), blockedUsersStore = store)
-        vm.block("yarnie")
+        vm.block(Username("yarnie"))
         advanceUntilIdle()
 
         val gate = CompletableDeferred<Unit>()
         store.useGate(gate)
-        vm.unblock("yarnie")
+        vm.unblock(Username("yarnie"))
         runCurrent()
         gate.completeExceptionally(IllegalStateException("disk full"))
         advanceUntilIdle()
 
         assertEquals(listOf("disk full"), errors.map { it.message })
-        assertEquals(setOf("yarnie"), store.blockedUsernames.value)
+        assertEquals(setOf(Username("yarnie")), store.blockedUsernames.value)
     }
 
     @Test
