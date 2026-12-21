@@ -1,34 +1,34 @@
 package com.myhobbyislearning.fibersocial.feed
 
-import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.events.EventDetailState
 import com.myhobbyislearning.fibersocial.events.NewEventState
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assume.assumeTrue
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -51,7 +51,6 @@ class FeedScreenNavTest {
 
     @After
     fun debugBuildOff() = DebugFlags.initDebugBuild(false)
-
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
@@ -211,7 +210,7 @@ class FeedScreenNavTest {
 
     @Test
     fun `a restored reply composer over a lost thread is dropped`() {
-        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         val fresh = restoreIntoFreshModel(mutableListOf()) {
             compose.onNodeWithContentDescription("Select group").performClick()
             compose.awaitText("Messages")
