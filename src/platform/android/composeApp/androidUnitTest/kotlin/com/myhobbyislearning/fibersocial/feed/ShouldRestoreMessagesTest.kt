@@ -38,8 +38,8 @@ class ShouldRestoreMessagesTest {
 
     @Test
     fun `never restores Messages when the feature flag gates it out`() {
-        // Release builds compile Messages out — restoring there would strand the user on
-        // a destination with no drawer row to navigate back from.
+        // A build with Messages off (a test can run one) has no drawer row, so restoring
+        // there would strand the user on a destination with no way back.
         assertFalse(shouldRestoreMessages(LastDestination.Messages, deepLink = null, messagesEnabled = false))
     }
 }

@@ -10,8 +10,8 @@ import com.myhobbyislearning.fibersocial.debug.DebugFlags
  * dogfooders in debug builds while staying out of what App Review and public release
  * builds see, with no separate toggle, remote config, or user setting to keep in sync.
  *
- * Only [activityFeedEnabled] is gated that way now. [messagesEnabled] shipped and is on
- * in every build.
+ * Only [activityFeedEnabled] is gated that way now. [messagesEnabled] is the shipped
+ * exception among these development gates: it is on in every build.
  */
 object FeatureFlags {
     /**

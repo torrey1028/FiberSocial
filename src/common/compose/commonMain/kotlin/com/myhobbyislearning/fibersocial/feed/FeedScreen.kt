@@ -952,8 +952,8 @@ internal fun filterBlockedThreads(threads: List<MessageThread>, blockedUsernames
  *   data) leaves the feed's own default in place.
  * - A pending [deepLink] wins outright: a notification tapped on a cold start must land
  *   where it points, not where the user happened to be last.
- * - A build with Messages off (a test can run one) has no
- *   drawer row to navigate back out with.
+ * - A build with Messages off (a test can run one) has no drawer row to navigate back out
+ *   with.
  */
 internal fun shouldRestoreMessages(
     destination: LastDestination?,

@@ -25,7 +25,7 @@ class FeatureFlagsTest {
     }
 
     @Test
-    fun `messages are on before the platform seeds the build type`() {
+    fun `messages are on with the default release seed`() {
         assertTrue(FeatureFlags.messagesEnabled)
     }
 

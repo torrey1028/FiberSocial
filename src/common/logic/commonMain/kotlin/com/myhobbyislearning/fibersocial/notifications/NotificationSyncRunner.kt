@@ -49,8 +49,8 @@ class NotificationSyncRunner(
     private val accountSettings: AccountSettings? = null,
     // The account of this cycle, set by [resolveAccount]; the cycle's account stores read it.
     private val accountPin: AccountPin? = null,
-    // Platform feature flag: false (release builds) means the messages leg never runs, so no
-    // `/messages/list.json` call is made even though the setting defaults to on.
+    // Platform feature flag (on in every build). When false, the messages leg never runs, so
+    // no `/messages/list.json` call is made even though the setting defaults to on.
     private val messagesEnabled: Boolean,
 ) {
 
