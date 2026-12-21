@@ -812,6 +812,63 @@ class FeedScreenDestinationNavTest {
         compose.awaitText("Topic 100")
     }
 
+    /** Parks a message link behind a held inbox fetch and waits until the screen has consumed the link. */
+    private fun parkMessageLink(gate: CompletableDeferred<Unit>, log: MutableList<String>) {
+        start(messagesGate = gate, requestLog = log)
+        linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
+        compose.waitUntil(timeoutMillis = 10_000) { compose.runOnIdle { deepLink == null } }
+    }
+
+    private fun releaseAndAssertNoThread(gate: CompletableDeferred<Unit>, log: List<String>) {
+        gate.complete(Unit)
+        compose.awaitState { model.messages.state.value !is MessagesState.Loading }
+        compose.waitForIdle()
+        compose.runOnIdle { assertNull(model.messages.openThread.value) }
+        compose.onAllNodesWithTag("ReplyFab").assertCountEquals(0)
+        // The inbox list is fetched; no other messages request (a thread) is made.
+        assertTrue(log.none { it.contains("/messages/") && !it.contains("/messages/list") })
+    }
+
+    @Test
+    fun `a parked message link is dropped when group search opens before the fetch lands`() {
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
+        val gate = CompletableDeferred<Unit>()
+        val log = mutableListOf<String>()
+        parkMessageLink(gate, log)
+        groupSearch.open()
+        releaseAndAssertNoThread(gate, log)
+        compose.awaitText("Find groups")
+        assertPushed()
+    }
+
+    @Test
+    fun `a parked message link is dropped when the events list opens before the fetch lands`() {
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
+        val gate = CompletableDeferred<Unit>()
+        val log = mutableListOf<String>()
+        parkMessageLink(gate, log)
+        openDrawer()
+        compose.awaitDescription("1 upcoming event in KAL Hub")
+        compose.onNodeWithContentDescription("1 upcoming event in KAL Hub").performClick()
+        assertOnEventsList()
+        releaseAndAssertNoThread(gate, log)
+        assertOnEventsList()
+    }
+
+    @Test
+    fun `a parked message link is dropped when Settings opens before the fetch lands`() {
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
+        val gate = CompletableDeferred<Unit>()
+        val log = mutableListOf<String>()
+        parkMessageLink(gate, log)
+        openSettings()
+        releaseAndAssertNoThread(gate, log)
+        back()
+        assertOnMessagesList()
+        compose.awaitText("Hello there")
+        compose.onAllNodesWithTag("ReplyFab").assertCountEquals(0)
+    }
+
     @Test
     fun `a message deep link opens its thread when the user returns to messages before the fetch lands`() {
         assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)

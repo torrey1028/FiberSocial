@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import com.myhobbyislearning.fibersocial.app.ForegroundActivations
 import com.myhobbyislearning.fibersocial.auth.ravelryAccountDeletionUrl
 import com.myhobbyislearning.fibersocial.debug.AppLog
@@ -68,7 +69,11 @@ import com.myhobbyislearning.fibersocial.notifications.NotificationSettingsStore
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
 import com.myhobbyislearning.fibersocial.settings.ThemeMode
 import com.myhobbyislearning.fibersocial.ui.AppBackHandler
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -159,6 +164,7 @@ fun FeedScreen(
         is FeedState.Refreshing -> s.stale.selectedGroup?.id
         else -> null
     }
+    val currentSelectedGroupId = rememberUpdatedState(selectedGroupId)
     // Whether the cross-group "My Posts" feed is showing (drawer item above the groups).
     // Derived alongside selectedGroupId because the two are the feed's selection identity:
     // My Posts has a null selectedGroupId, so the list-state key below needs this flag to
@@ -395,13 +401,12 @@ fun FeedScreen(
     // The root id is the fallback. Only page 1 is searched.
     // A thread that is not found, or a failed load, leaves the list showing. A later Retry
     // does not open the thread, because the effect has already cleared the parked link.
-    // `showingMessages` means the Messages tab is selected, not that Messages is the screen on
-    // top: a screen pushed onto the stack can sit over it. The thread opens only if Messages
-    // is still showing when the fetch lands, and where it draws depends on the screen layers.
-    // A screen above LAYER_THREAD (Settings and its children, About, Feedback, the composers)
-    // keeps the late thread underneath it. A lower screen pushed from the drawer (group
-    // search, events, a topic) gets the thread drawn over it. If the user left Messages while
-    // the fetch ran, the effect drops the parked link, so a late thread cannot open at all.
+    // The thread opens only if the user has not navigated since the tap (owner decision,
+    // 2026-12-21). Any change to the screen stack (a drawer screen, Settings, a topic), to
+    // the group preview, or to the selected group drops the parked link, and so does leaving
+    // Messages. So a late thread never opens over or under another screen. If the user stays
+    // on Messages, the thread opens when the fetch lands. A newer deep link replaces an
+    // older park.
     LaunchedEffect(pendingDeepLinkMessage, user?.username) {
         val (rootId, messageId) = pendingDeepLinkMessage ?: return@LaunchedEffect
         // The router already drops a Message link when Messages is off. This is the second
@@ -412,9 +417,23 @@ fun FeedScreen(
         }
         val username = user?.username ?: return@LaunchedEffect
         viewModel.messages.load(username)
+        // Watch for any navigation while the fetch runs. The first emission of each source is
+        // the state at the tap, so `drop(1)` leaves only later changes.
+        var navigated = false
+        val watcher = launch {
+            combine(
+                snapshotFlow { stack.entries },
+                viewModel.groupPreview.state.map { it !is GroupPreviewState.Hidden },
+                snapshotFlow { currentSelectedGroupId.value },
+            ) { entries, previewOpen, group -> Triple(entries, previewOpen, group) }
+                .drop(1)
+                .first()
+            navigated = true
+        }
         val state = viewModel.messages.state.first { it !is MessagesState.Loading }
+        watcher.cancel()
         pendingDeepLinkMessage = null
-        if (state is MessagesState.Loaded && showingMessages) {
+        if (!navigated && state is MessagesState.Loaded && showingMessages) {
             val thread = state.threads.firstOrNull { t -> t.messages.any { it.id == messageId } }
                 ?: state.threads.firstOrNull { it.rootId == rootId }
             if (thread != null) {

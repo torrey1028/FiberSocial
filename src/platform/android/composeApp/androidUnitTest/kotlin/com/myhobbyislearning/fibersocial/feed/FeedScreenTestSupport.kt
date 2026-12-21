@@ -186,7 +186,13 @@ fun navTestApiClient(
             // The group page the events scrape reads: the "edit" link marks a moderator, which is
             // what shows the events list's "Add event" button.
             path == "/groups/kal-hub" ->
-                """<html><body><span class="breadcrumbs__tools"><a href="/groups/kal-hub/edit">Edit</a></span></body></html>"""
+                """<html><body><span class="breadcrumbs__tools"><a href="/groups/kal-hub/edit">Edit</a></span>""" +
+                    // One upcoming event, so the drawer shows the group's events badge.
+                    """<div id="upcoming_events"><div id="events"><div class="event">""" +
+                    """<div class="what"><a href="https://www.ravelry.com/events/spring-meetup">Spring meetup</a></div>""" +
+                    """<div class="when">July  8, 2099 @ 5:30 PM</div>""" +
+                    """<div class="who"><a href="https://www.ravelry.com/events/spring-meetup/people">2 people</a></div>""" +
+                    """</div></div></div></body></html>"""
             path.contains("/groups/search") ->
                 if (request.url.parameters["query"] == "moss club") {
                     """{"groups":[{"id":12,"name":"Moss Club","permalink":"moss-club","forum_id":44}]}"""
