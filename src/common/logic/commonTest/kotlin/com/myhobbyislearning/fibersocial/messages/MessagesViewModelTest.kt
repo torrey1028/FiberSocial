@@ -359,6 +359,79 @@ class MessagesViewModelTest {
             assertEquals(listOf(1L, 10L, 11L), open.messages.map { it.id })
         }
 
+    /**
+     * The composer holds the rootId the conversation had when it opened. A regroup while it
+     * is open (here: loadMore brings the older start, then the body backfill republishes
+     * the open thread) gives the conversation an older root. Send must still reach it.
+     */
+    @Test
+    fun `a reply sent with the old rootId reaches the open thread after it is re rooted`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val bodyStarted = CompletableDeferred<Unit>()
+            val client = suspendableRoutingApiClient { url ->
+                val page = url.parameters["page"]?.toInt() ?: 1
+                when {
+                    url.encodedPath == "/messages/10/reply.json" -> """{"message":${
+                        messageJson(
+                            id = 11,
+                            subject = "Re: Yarn talk",
+                            sender = "yarnie",
+                            recipient = "friend",
+                            sentAt = "2026/07/12 10:00:00 +0000",
+                            parentId = 10,
+                        )
+                    }}"""
+                    messageIdIn(url) == 10L -> {
+                        bodyStarted.complete(Unit)
+                        gate.await()
+                        """{"message":${messageJson(id = 10, subject = "Re: Yarn talk", parentId = 999)}}"""
+                    }
+                    url.parameters["folder"] == "sent" -> EMPTY_LIST_JSON
+                    page == 1 -> listJson(
+                        listOf(
+                            messageJson(
+                                id = 10,
+                                subject = "Re: Yarn talk",
+                                sentAt = "2026/07/10 10:00:00 +0000",
+                                parentId = 999,
+                                contentHtml = null,
+                            ),
+                        ),
+                        page = 1,
+                        pageCount = 2,
+                    )
+                    else -> listJson(
+                        listOf(messageJson(id = 1, subject = "Yarn talk", sentAt = "2026/07/01 10:00:00 +0000")),
+                        page = 2,
+                        pageCount = 2,
+                    )
+                }
+            }
+            val vm = MessagesViewModel(client, this)
+            vm.load(Username("yarnie"))
+            awaitChildren(coroutineContext[Job]!!)
+            vm.openThread(rootId = 10)
+            bodyStarted.await()
+            // The composer opens now, keyed on rootId 10.
+
+            vm.loadMore()
+            // Not awaitChildren: the backfill is still held at the gate.
+            vm.state.first { it is MessagesState.Loaded && it.threads.single().rootId == 1L }
+            assertEquals(10L, assertNotNull(vm.openThread.value).thread.rootId)
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(1L, assertNotNull(vm.openThread.value).thread.rootId)
+
+            vm.sendReply(rootId = 10, content = "Yes please")
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertIs<SendMessageState.Sent>(vm.sendState.value)
+            val open = assertNotNull(vm.openThread.value).thread
+            assertEquals(1L, open.rootId)
+            assertEquals(listOf(1L, 10L, 11L), open.messages.map { it.id })
+        }
+
     /** A folder that ran out must not keep being asked for pages past its end. */
     @Test
     fun `loadMore stops requesting a folder that has no further pages`() =

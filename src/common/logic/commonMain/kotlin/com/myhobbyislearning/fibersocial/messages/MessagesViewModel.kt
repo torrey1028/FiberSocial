@@ -855,15 +855,20 @@ class MessagesViewModel(
      * The subject comes from [replySubject] over the thread's ROOT subject, so it cannot
      * accrete `Re:` prefixes.
      *
-     * @param rootId [MessageThread.rootId] of the conversation being replied to.
+     * @param rootId [MessageThread.rootId] of the conversation being replied to, or an
+     *   earlier rootId of it (see [matchesRoot]).
      * @param content Reply body, user-authored.
      */
     fun sendReply(rootId: Long, content: String) {
         if (_sendState.value is SendMessageState.Sending) return
         // Prefer the open thread: a reply is sent from inside one, and it is the copy that
         // is guaranteed current even if a refresh dropped the row from the list underneath.
-        val thread = _openThread.value?.thread?.takeIf { it.rootId == rootId }
-            ?: (_state.value as? MessagesState.Loaded)?.threads?.firstOrNull { it.rootId == rootId }
+        // matchesRoot, not rootId equality: a regroup while the composer is open can give
+        // the conversation an older root (an older message on the next page joins it).
+        val listed = (_state.value as? MessagesState.Loaded)?.threads.orEmpty()
+        val thread = _openThread.value?.thread?.takeIf { it.matchesRoot(rootId) }
+            ?: listed.firstOrNull { it.rootId == rootId }
+            ?: listed.firstOrNull { it.matchesRoot(rootId) }
         if (thread == null) {
             AppLog.d("MessagesViewModel.sendReply($rootId) — no such thread")
             _sendState.value = SendMessageState.Error("That conversation is no longer open.")
