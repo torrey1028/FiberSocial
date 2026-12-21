@@ -180,8 +180,6 @@ class NotificationSyncRunnerTest {
             val (body, type) = when {
                 path.contains("filtered_topics") ->
                     """{"topics":[]}""" to ContentType.Application.Json
-                path.contains("/messages/list") ->
-                    """{"messages":[]}""" to ContentType.Application.Json
                 path.contains("current_user") ->
                     """{"user":{"username":"yarnie"}}""" to ContentType.Application.Json
                 path.contains("memberships") ->

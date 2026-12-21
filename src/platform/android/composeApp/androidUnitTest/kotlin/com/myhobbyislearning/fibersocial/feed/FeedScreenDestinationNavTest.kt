@@ -822,6 +822,7 @@ class FeedScreenDestinationNavTest {
         // The fetch is held open. Leave Messages, then open it again before the fetch lands.
         systemBack()
         assertOnFeed()
+        compose.awaitNoDescription("New message")
         openMessages()
         gate.complete(Unit)
         compose.awaitTag("ReplyFab")
@@ -891,7 +892,7 @@ class FeedScreenDestinationNavTest {
     }
 
     // The user leaves My Posts while its page is held: the parked topic is dropped, so it does
-    // not open minutes later out of nowhere.
+    // not open later out of nowhere, for example when the user opens My Posts again.
     @Test
     fun `a parked topic link is dropped when the user selects a group before the load ends`() {
         val gate = CompletableDeferred<Unit>()
@@ -903,9 +904,14 @@ class FeedScreenDestinationNavTest {
         compose.awaitText("KAL Hub")
         compose.onAllNodesWithText("KAL Hub").onFirst().performClick()
         compose.awaitState { (model.feed.state.value as? FeedState.Loaded)?.myPosts == false }
+        // Selecting the group cancelled the held load. Release the gate so My Posts can load again.
         gate.complete(Unit)
         compose.waitForIdle()
-        // No topic opened: the group's feed is the screen, with no Back arrow.
+        assertOnFeed()
+        // Open My Posts again. The page now lists "Topic 100", so a link left parked would open it.
+        openFromDrawer("Posts")
+        assertOnMyPostsFeed()
+        compose.waitForIdle()
         assertOnFeed()
         assertTrue(log.toString(), log.none { it.contains("/topics/100/posts") })
     }
@@ -975,6 +981,8 @@ class FeedScreenDestinationNavTest {
         compose.awaitState { model.topicDetail.state.value !is TopicDetailState.Loading }
         recreate()
         assertPushed()
+        compose.awaitState { model.topicDetail.state.value !is TopicDetailState.Loading }
+        compose.waitForIdle()
         // The same view model survives, so the recreation does not load the topic a second time.
         assertEquals(1, log.count { it == "GET /topics/100/posts.json" })
         back()
