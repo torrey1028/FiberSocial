@@ -14,7 +14,15 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+
+private const val MESSAGE_LIST_JSON = """
+    {"messages":[{"id":1,"subject":"Yarn talk","sender":{"username":"friend"},
+    "recipient":{"username":"yarnie"},"sent_at":"2026/07/03 10:00:00 +0000","read_message":true,
+    "parent_message_id":null,"content_html":"<p>Hello</p>"}],
+    "paginator":{"page":1,"page_count":1,"results":1}}
+"""
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DeepLinkOverlaysTest {
@@ -24,12 +32,19 @@ class DeepLinkOverlaysTest {
     @Test
     fun `closes an open group preview so a notification tap is not swallowed`() = runTest(UnconfinedTestDispatcher()) {
         // UI-F2: the preview's early return sits above the topic and event ones.
-        val client = routingApiClient { """{"topics":[],"paginator":{"page":1,"page_count":1}}""" }
+        val client = routingApiClient { path ->
+            if (path.contains("/messages/")) MESSAGE_LIST_JSON
+            else """{"topics":[],"paginator":{"page":1,"page_count":1}}"""
+        }
         val preview = GroupPreviewViewModel(FeedRepository(client, messagesEnabled = true), this)
         val messages = MessagesViewModel(client, this)
         preview.open(lace)
+        messages.load(Username("yarnie"))
         coroutineContext[Job]!!.children.toList().forEach { it.join() }
         assertIs<GroupPreviewState.Loaded>(preview.state.value)
+        messages.openThread(rootId = 1)
+        coroutineContext[Job]!!.children.toList().forEach { it.join() }
+        assertNotNull(messages.openThread.value)
 
         closeOverlaysForDeepLink(preview, messages, ProjectPageViewModel(client, this))
 

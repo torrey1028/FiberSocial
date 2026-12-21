@@ -552,8 +552,7 @@ class EventDetailViewModelToggleAttendanceTest {
                 respond("R.popover.close();", HttpStatusCode.OK,
                     headersOf("Content-Type", "text/javascript"))
             } else if (request.url.encodedPath.endsWith("/people")) {
-                peopleCalls.increment()
-                if (peopleCalls.count == 1) {
+                if (peopleCalls.increment() == 1) {
                     firstFetchStarted.complete(Unit)
                     releaseFirst.await()
                     respond(peoplePage("knitter_alpha"), HttpStatusCode.OK,

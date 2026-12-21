@@ -9,6 +9,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 class AuthRepositoryTest {
@@ -148,7 +149,7 @@ class AuthRepositoryTest {
         val repo = AuthRepository(client, storage)
 
         val refresh = kotlinx.coroutines.CompletableDeferred<Result<AuthToken>>()
-        val job = launch(kotlinx.coroutines.Dispatchers.Default) {
+        val job = launch {
             refresh.complete(runCatching { repo.refreshToken() })
         }
         // Let the refresh reach the network call, then log out and let it finish.
@@ -187,15 +188,12 @@ class AuthRepositoryTest {
         val refresher = AuthRepository(mockOAuthClient(TOKEN_JSON), storage)
         val loggerOut = AuthRepository(mockOAuthClient(TOKEN_JSON), storage)
 
-        val refresh = launch(kotlinx.coroutines.Dispatchers.Default) {
-            runCatching { refresher.refreshToken() }
-        }
+        val refresh = launch { runCatching { refresher.refreshToken() } }
         insideLock.await()
-        val logout = launch(kotlinx.coroutines.Dispatchers.Default) { loggerOut.logout() }
-        // Give the logout real time to run if nothing makes it wait for the refresh.
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            kotlinx.coroutines.delay(200)
-        }
+        val logout = launch { loggerOut.logout() }
+        // Run the logout until it suspends. If nothing made it wait for the refresh, it has
+        // cleared the storage by now, so the refresh would save over the cleared token.
+        runCurrent()
         proceed.complete(Unit)
         refresh.join()
         logout.join()

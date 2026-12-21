@@ -2,18 +2,18 @@ package com.myhobbyislearning.fibersocial.auth
 
 import com.myhobbyislearning.fibersocial.feed.LastDestination
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationSettingsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
-import com.myhobbyislearning.fibersocial.notifications.NotificationSettings
 import com.myhobbyislearning.fibersocial.notifications.KnownTopicActivity
+import com.myhobbyislearning.fibersocial.notifications.NotificationSettings
 import com.myhobbyislearning.fibersocial.notifications.NotificationState
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
 import com.myhobbyislearning.fibersocial.notifications.ReminderKind
 import com.myhobbyislearning.fibersocial.notifications.ScheduledReminder
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.StoreNames
-import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -230,10 +230,11 @@ class SessionResetterTest {
         identifyAccount: suspend () -> Unit,
         legacyReminders: suspend () -> List<ScheduledReminder>,
         scoped: List<AccountScopedStore> = device.scopedStores,
+        stores: List<AccountDataStore> = device.accountStores,
     ) = SessionResetter(
         authRepository = AuthRepository(mockOAuthClient(TOKEN_JSON), tokenStorage),
         viewModels = listOf(viewModel),
-        accountStores = device.accountStores,
+        accountStores = stores,
         accountScopedStores = scoped,
         notificationState = device.state,
         platform = platform,
@@ -260,6 +261,40 @@ class SessionResetterTest {
         assertEquals(listOf(true, false), tokenPresentAtDetach)
         assertNull(f.tokenStorage.load())
         assertNull(f.device.accounts.active())
+    }
+
+    @Test
+    fun `the erase clears the account stores while the account is active and the token is present`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+        val windows = mutableListOf<Pair<String?, Boolean>>()
+        val probe = object : AccountDataStore {
+            override suspend fun clearAccountData() {
+                windows += f.device.accounts.active() to (f.tokenStorage.load() != null)
+            }
+        }
+
+        f.resetterWith({}, { emptyList() }, stores = f.device.accountStores + probe).signOutAndErase()
+
+        // A store reads the active account to find its keys, so a clear after the detach would
+        // miss them. The token goes last: a process that dies in between still has a session.
+        assertEquals(listOf<Pair<String?, Boolean>>("alice" to true), windows)
+        assertNull(f.tokenStorage.load())
+        assertNull(f.device.accounts.active())
+    }
+
+    @Test
+    fun `a sign out that keeps the settings never clears the account stores`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+        var cleared = 0
+        val probe = object : AccountDataStore {
+            override suspend fun clearAccountData() { cleared++ }
+        }
+
+        f.resetterWith({}, { emptyList() }, stores = f.device.accountStores + probe).signOut()
+
+        assertEquals(0, cleared)
     }
 
     @Test

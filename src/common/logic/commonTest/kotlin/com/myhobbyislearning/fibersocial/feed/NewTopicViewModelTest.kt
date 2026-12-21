@@ -1,11 +1,11 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
-import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
-import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -23,6 +23,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -189,6 +190,31 @@ class NewTopicViewModelTest {
         awaitChildren(coroutineContext[Job]!!)
         assertIs<NewTopicState.Idle>(vm.state.value)
     }
+
+    @Test
+    fun `a send that failed in flight during resetSession with a 500 or a 401 is dropped without a signal`() =
+        runTest(UnconfinedTestDispatcher()) {
+            for (status in listOf(HttpStatusCode.InternalServerError, HttpStatusCode.Unauthorized)) {
+                val gate = CompletableDeferred<Unit>()
+                val engine = MockEngine { _ ->
+                    gate.await()
+                    respond("", status, headersOf())
+                }
+                val client = HttpClient(engine) {
+                    install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+                }
+                val vm = NewTopicViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
+                vm.create(ForumId(42L), "title", "body")
+                assertIs<NewTopicState.Sending>(vm.state.value)
+
+                vm.resetSession()
+                gate.complete(Unit)
+                awaitChildren(coroutineContext[Job]!!)
+                assertIs<NewTopicState.Idle>(vm.state.value, "state after a gated $status")
+                // The failure came in the child coroutine, which has finished: a signal would be sent by now.
+                assertEquals(null, withTimeoutOrNull(1_000) { vm.sessionExpired.first() }, "signal after $status")
+            }
+        }
 
     @Test
     fun `acknowledgeCreated resets Created back to Idle`() = runTest(UnconfinedTestDispatcher()) {

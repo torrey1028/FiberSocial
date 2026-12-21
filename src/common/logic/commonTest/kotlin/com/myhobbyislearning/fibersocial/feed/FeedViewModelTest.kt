@@ -12,7 +12,6 @@ import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import com.myhobbyislearning.fibersocial.testing.awaitChildrenExcept
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
-import io.ktor.client.engine.mock.MockEngine
 import io.ktor.http.HttpStatusCode
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -248,7 +247,7 @@ class FeedViewModelTest {
             awaitChildren(coroutineContext[Job]!!)
             val state = assertIs<FeedState.Loaded>(vm.state.value)
             assertEquals(group, state.selectedGroup)
-            assertEquals(listOf(GroupId(10L)), store.stored)
+            assertEquals(groupIds(10L), store.stored)
         }
 
     @Test
@@ -258,26 +257,26 @@ class FeedViewModelTest {
             // persisted last destination (the defaulted-null store) — with one, the
             // restore would take precedence over the stored order's first group; see
             // the issue #381 tests below.
-            val store = FakeGroupOrderStore(listOf(11L, 10L).map(::GroupId))
+            val store = FakeGroupOrderStore(groupIds(11L, 10L))
             val vm = FeedViewModel(twoGroupRepo(), this, store, FakeGroupLastViewedStore())
             vm.load()
             awaitChildren(coroutineContext[Job]!!)
             val state = assertIs<FeedState.Loaded>(vm.state.value)
             assertEquals(GroupId(11L), state.selectedGroup?.id)
-            assertEquals(listOf(GroupId(11L), GroupId(10L)), state.groups.map { it.id })
+            assertEquals(groupIds(11L, 10L), state.groups.map { it.id })
         }
 
     @Test
     fun `load appends joined groups and prunes left ones from the stored order`() =
         runTest(UnconfinedTestDispatcher()) {
             // 99 was left; 11 is newly joined and must land at the bottom.
-            val store = FakeGroupOrderStore(listOf(99L, 10L).map(::GroupId))
+            val store = FakeGroupOrderStore(groupIds(99L, 10L))
             val vm = FeedViewModel(twoGroupRepo(), this, store, FakeGroupLastViewedStore())
             vm.load()
             awaitChildren(coroutineContext[Job]!!)
             val state = assertIs<FeedState.Loaded>(vm.state.value)
-            assertEquals(listOf(GroupId(10L), GroupId(11L)), state.groups.map { it.id })
-            assertEquals(listOf(GroupId(10L), GroupId(11L)), store.stored)
+            assertEquals(groupIds(10L, 11L), state.groups.map { it.id })
+            assertEquals(groupIds(10L, 11L), store.stored)
             assertEquals(GroupId(10L), state.selectedGroup?.id)
         }
 
@@ -310,7 +309,7 @@ class FeedViewModelTest {
             val vm = FeedViewModel(
                 twoGroupRepo(),
                 this,
-                FakeGroupOrderStore(listOf(10L, 11L).map(::GroupId)),
+                FakeGroupOrderStore(groupIds(10L, 11L)),
                 lastViewed,
                 FakeLastDestinationStore(LastDestination.Group(GroupId(11L))),
             )
@@ -321,7 +320,7 @@ class FeedViewModelTest {
             assertFalse(state.myPosts)
             // The RESTORED group is the one landing on it marks viewed (its activity dot
             // clears) — not the drawer's first.
-            assertEquals(setOf(GroupId(11L)), lastViewed.stored?.keys)
+            assertEquals(groupIds(11L).toSet(), lastViewed.stored?.keys)
         }
 
     @Test
@@ -351,7 +350,7 @@ class FeedViewModelTest {
             val vm = FeedViewModel(
                 twoGroupRepo(),
                 this,
-                FakeGroupOrderStore(listOf(11L, 10L).map(::GroupId)),
+                FakeGroupOrderStore(groupIds(11L, 10L)),
                 FakeGroupLastViewedStore(),
                 FakeLastDestinationStore(LastDestination.Messages),
             )
@@ -371,7 +370,7 @@ class FeedViewModelTest {
             val vm = FeedViewModel(
                 twoGroupRepo(),
                 this,
-                FakeGroupOrderStore(listOf(11L, 10L).map(::GroupId)),
+                FakeGroupOrderStore(groupIds(11L, 10L)),
                 FakeGroupLastViewedStore(),
                 FakeLastDestinationStore(LastDestination.Group(GroupId(99L))),
             )
@@ -570,7 +569,7 @@ class FeedViewModelTest {
             val vm = FeedViewModel(
                 twoGroupRepo(),
                 this,
-                FakeGroupOrderStore(listOf(11L, 10L).map(::GroupId)),
+                FakeGroupOrderStore(groupIds(11L, 10L)),
                 lastViewed,
                 FakeLastDestinationStore(LastDestination.Messages),
             )
@@ -747,13 +746,13 @@ class FeedViewModelTest {
             vm.load()
             awaitChildren(coroutineContext[Job]!!)
             val loaded = assertIs<FeedState.Loaded>(vm.state.value)
-            assertEquals(listOf(GroupId(10L), GroupId(11L)), loaded.groups.map { it.id })
+            assertEquals(groupIds(10L, 11L), loaded.groups.map { it.id })
 
             vm.reorderGroups(loaded.groups.reversed())
             awaitChildren(coroutineContext[Job]!!)
             val after = assertIs<FeedState.Loaded>(vm.state.value)
-            assertEquals(listOf(GroupId(11L), GroupId(10L)), after.groups.map { it.id })
-            assertEquals(listOf(GroupId(11L), GroupId(10L)), store.stored)
+            assertEquals(groupIds(11L, 10L), after.groups.map { it.id })
+            assertEquals(groupIds(11L, 10L), store.stored)
             // Selection and items are untouched — reordering only affects the drawer.
             assertEquals(loaded.selectedGroup, after.selectedGroup)
             assertEquals(loaded.items, after.items)
@@ -782,12 +781,12 @@ class FeedViewModelTest {
     @Test
     fun `reorderGroups is a no-op when state is not Loaded`() =
         runTest(UnconfinedTestDispatcher()) {
-            val store = FakeGroupOrderStore(listOf(10L).map(::GroupId))
+            val store = FakeGroupOrderStore(groupIds(10L))
             val vm = FeedViewModel(successRepo(), this, store, FakeGroupLastViewedStore())
             vm.reorderGroups(listOf(group))
             awaitChildren(coroutineContext[Job]!!)
             assertIs<FeedState.Loading>(vm.state.value)
-            assertEquals(listOf(GroupId(10L)), store.stored)
+            assertEquals(groupIds(10L), store.stored)
         }
 
     @Test
@@ -1060,8 +1059,7 @@ class FeedViewModelTest {
                     path.contains("memberships") -> MEMBERSHIPS_HTML
                     path.contains("/groups/search") -> GROUPS_JSON
                     path.contains("/forums/") -> {
-                        topicCallCount.increment()
-                        if (topicCallCount.count > 1) throw SessionExpiredException("expired")
+                        if (topicCallCount.increment() > 1) throw SessionExpiredException("expired")
                         topicsJson(100L)
                     }
                     path.contains("/topics/") -> topicDetailJson(100L)
@@ -1230,11 +1228,10 @@ class FeedViewModelTest {
                         path.isEmpty() || path == "/" -> TOKEN_PAGE_HTML
                         path.contains("/current_user") -> CURRENT_USER_JSON
                         path.contains("memberships") -> {
-                            membershipFetchCount.increment()
                             // The first fetch (from refresh()) parks here so the test can
                             // observe FeedState.Refreshing; later fetches (from load()'s
                             // completion and joinSupportGroup's own reload) go straight through.
-                            if (membershipFetchCount.count == 2) gate.await()
+                            if (membershipFetchCount.increment() == 2) gate.await()
                             MEMBERSHIPS_HTML
                         }
                         path.contains("/groups/search") -> GROUPS_JSON
@@ -1411,8 +1408,7 @@ class FeedViewModelTest {
                 path.contains("memberships") -> MEMBERSHIPS_HTML
                 path.contains("/groups/search") -> GROUPS_JSON
                 path.contains("/forums/") -> {
-                    forumCallCount.increment()
-                    if (forumCallCount.count == 1) {
+                    if (forumCallCount.increment() == 1) {
                         """{"topics":[{"id":100,"title":"Topic 100"}],
                             "paginator":{"page":1,"page_count":2,"results":2}}"""
                     } else {
@@ -1894,7 +1890,6 @@ class FeedViewModelTest {
             // merges by taking the later timestamp per group, which this pins down.
             var clock = ms(july5)
             val gate = CompletableDeferred<Unit>()
-            val groupTopicsGateMutex = Mutex()
             val groupTopicsSeen = RequestCounter()
             val repo = FeedRepository(
                 suspendableRoutingApiClient { url ->
@@ -1915,10 +1910,7 @@ class FeedViewModelTest {
                         path.contains("/forums/43/") -> {
                             // Hold ONLY the refresh's fan-out request for forum 43 (the
                             // first one the feed load doesn't make), opening the window.
-                            val hold = groupTopicsGateMutex.withLock {
-                                (groupTopicsSeen.count == 0).also { groupTopicsSeen.increment() }
-                            }
-                            if (hold) gate.await()
+                            if (groupTopicsSeen.increment() == 1) gate.await()
                             """{"topics":[{"id":430,"title":"T","replied_at":"$july10"}]}"""
                         }
                         path.contains("/forums/") ->
@@ -2339,10 +2331,10 @@ class FeedViewModelTest {
                 path.contains("memberships") -> MEMBERSHIPS_HTML
                 path.contains("/groups/search") -> GROUPS_JSON
                 path.contains("filtered_topics") -> {
-                    filteredCalls.increment()
-                    val id = if (filteredCalls.count == 1) 300L else 301L
+                    val n = filteredCalls.increment()
+                    val id = if (n == 1) 300L else 301L
                     """{"topics":[{"id":$id,"title":"Topic $id","forum_id":42}],
-                        "paginator":{"page":${filteredCalls.count},"page_count":2,"results":2}}"""
+                        "paginator":{"page":$n,"page_count":2,"results":2}}"""
                 }
                 path.contains("/forums/") -> topicsJson(100L)
                 path.contains("/topics/") -> topicDetailJson(

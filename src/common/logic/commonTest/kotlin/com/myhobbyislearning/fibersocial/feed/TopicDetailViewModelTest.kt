@@ -1,25 +1,23 @@
 package com.myhobbyislearning.fibersocial.feed
 
-import com.myhobbyislearning.fibersocial.feed.models.Username
-import io.ktor.http.HttpMethod
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.channels.Channel
-import com.myhobbyislearning.fibersocial.testing.RequestCounter
-import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.models.VoteType
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
-import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
@@ -30,14 +28,14 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -1685,8 +1683,7 @@ class TopicDetailViewModelTest {
                         // initial load's — a marker distinguishing "the refresh actually
                         // landed" from the initial Loaded value, which has identical shape
                         // otherwise and so can't be waited on via `it is Loaded` alone.
-                        loadCount.increment()
-                        val ids = if (loadCount.count == 1) longArrayOf(7L) else longArrayOf(7L, 99L)
+                        val ids = if (loadCount.increment() == 1) longArrayOf(7L) else longArrayOf(7L, 99L)
                         respond(postsJson(*ids), HttpStatusCode.OK,
                             headersOf("Content-Type", ContentType.Application.Json.toString()))
                     }
@@ -2245,8 +2242,7 @@ class TopicDetailViewModelTest {
             val engine = MockEngine { request ->
                 val path = request.url.encodedPath
                 if (path.contains("/flag") && request.method == HttpMethod.Post) {
-                    posts.increment()
-                    if (posts.count == 1) {
+                    if (posts.increment() == 1) {
                         return@MockEngine respond(
                             """<ul class="brief_error_messages"><li>Reason is required</li></ul>""",
                             HttpStatusCode.UnprocessableEntity,

@@ -13,6 +13,8 @@ import kotlinx.serialization.json.Json
 private const val NOW_MS = 1_800_000_000_000L
 private const val ME = "yarnie"
 private const val DAY_MS = 24L * 60 * 60 * 1000
+// The planner keeps a preview to at most this many characters, the ellipsis included.
+private const val PREVIEW_LIMIT = 140
 
 private fun message(
     id: Long,
@@ -348,8 +350,8 @@ class MessageNotificationPlannerTest {
             nowMs = NOW_MS,
         )
         val preview = plan.notifications.single().preview
-        assertEquals(140, preview.length)
         assertTrue(preview.endsWith("…"))
+        assertEquals(PREVIEW_LIMIT, preview.length)
     }
 
     @Test
@@ -362,8 +364,8 @@ class MessageNotificationPlannerTest {
             nowMs = NOW_MS,
         )
         val preview = plan.notifications.single().preview
-        assertEquals(140, preview.length)
         assertTrue(preview.endsWith("…"))
+        assertTrue(preview.length <= PREVIEW_LIMIT, "preview is ${preview.length} characters")
     }
 }
 

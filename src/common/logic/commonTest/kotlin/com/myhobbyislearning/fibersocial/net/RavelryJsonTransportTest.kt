@@ -25,9 +25,9 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runTest
@@ -169,7 +169,8 @@ class RavelryJsonTransportTest {
 
     @Test
     fun `a permission 403 on the retry is Forbidden and an invalid-token 403 is session expiry`() = runTest {
-        for ((retryBody, expectExpired) in listOf("""{"errors":["no"]}""" to false, "OAuth 2 token is not valid" to true)) {
+        val cases = listOf("""{"errors":["no"]}""" to false, "OAuth 2 token is not valid" to true)
+        for ((retryBody, expectExpired) in cases) {
             val storage = FakeFeedTokenStorage(AuthToken("old", "r", farFuture))
             val t = transport(storage, refresh = { storage.save(AuthToken("new", "r", farFuture)) }) {
                 if (it.headers[HttpHeaders.Authorization] == "Bearer old") {
@@ -210,11 +211,12 @@ class RavelryJsonTransportTest {
         assertEquals(listOf<String?>("Bearer new"), auths)
     }
 
-    // Contention is certain, not timing-dependent: the handler holds every "Bearer old"
-    // request until all [expected] have arrived, then answers 401 to all of them together.
-    // So every caller reaches tryRefresh with the stale token. Checked by mutation: with
-    // refreshMutex.withLock removed, both concurrency tests below fail. With the mutex made
-    // per-instance, the cross-instance test fails.
+    // The handler holds every "Bearer old" request until all [expected] have arrived, then
+    // answers 401 to all of them together, so every caller gets a 401 for the stale token.
+    // What the barrier does not guarantee is when each caller's 401 is back on the test thread
+    // and reaches tryRefresh: that is why slowRefreshWindow below uses real time. Checked by
+    // mutation: with refreshMutex.withLock removed, both concurrency tests below fail. With
+    // the mutex made per-instance, the cross-instance test fails.
     private class Barrier(private val expected: Int) {
         private val gate = CompletableDeferred<Unit>()
         private val lock = Mutex()
@@ -226,11 +228,16 @@ class RavelryJsonTransportTest {
         }
     }
 
-    // Real-time pause (not virtual): keeps the refresh in flight long enough that an
-    // unlocked second caller must overlap it, whatever thread it resumes on.
+    // Keeps the first refresh in flight for 50 ms of real time. The other callers' 401s arrive
+    // from IO threads, so a virtual-time or yield() window could end before a second caller
+    // reaches tryRefresh. Real time costs 50 ms and never fails correct code: with the lock in
+    // place the window length does not matter. Without it, a second caller still sees the old
+    // token and refreshes again.
     private suspend fun slowRefreshWindow() = withContext(Dispatchers.Default) { delay(50) }
 
-    private fun contendedHandler(barrier: Barrier): suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = {
+    private fun contendedHandler(
+        barrier: Barrier,
+    ): suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = {
         if (it.headers[HttpHeaders.Authorization] == "Bearer old") {
             barrier.await()
             respond("", HttpStatusCode.Unauthorized)
@@ -280,7 +287,8 @@ class RavelryJsonTransportTest {
     @Test
     fun `a cancellation from the proactive refresh is rethrown and sends nothing`() = runTest {
         var calls = 0
-        val t = transport(FakeFeedTokenStorage(AuthToken("old", "r", 0L)), refresh = { throw CancellationException("cancelled") }) {
+        val storage = FakeFeedTokenStorage(AuthToken("old", "r", 0L))
+        val t = transport(storage, refresh = { throw CancellationException("cancelled") }) {
             calls++
             respond("ok", HttpStatusCode.OK)
         }
@@ -291,7 +299,8 @@ class RavelryJsonTransportTest {
     @Test
     fun `a failing proactive refresh is swallowed and the request still runs`() = runTest {
         val auths = mutableListOf<String?>()
-        val t = transport(FakeFeedTokenStorage(AuthToken("old", "r", 0L)), refresh = { throw IllegalStateException("network down") }) {
+        val storage = FakeFeedTokenStorage(AuthToken("old", "r", 0L))
+        val t = transport(storage, refresh = { throw IllegalStateException("network down") }) {
             auths += it.headers[HttpHeaders.Authorization]
             respond("ok", HttpStatusCode.OK)
         }

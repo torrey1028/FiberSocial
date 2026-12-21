@@ -57,8 +57,7 @@ class ProjectPageViewModelTest {
     fun `load failure reports the error and retry refetches`() = runTest(UnconfinedTestDispatcher()) {
         val calls = RequestCounter()
         val client = suspendableRoutingApiClient { url ->
-            calls.increment()
-            if (calls.count == 1) error("boom")
+            if (calls.increment() == 1) error("boom")
             """{"project":{"id":7,"name":"Autumn Socks"}}"""
         }
         val vm = ProjectPageViewModel(client, this)

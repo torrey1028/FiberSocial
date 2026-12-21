@@ -1,23 +1,24 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
-import com.myhobbyislearning.fibersocial.feed.models.GroupId
-import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
+import com.myhobbyislearning.fibersocial.testing.awaitArrival
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
-import com.myhobbyislearning.fibersocial.feed.models.TopicId
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
-import kotlinx.coroutines.flow.first
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class GroupPreviewViewModelTest {
@@ -97,6 +98,7 @@ class GroupPreviewViewModelTest {
             // MockEngine serves requests on IO threads, so arrival order is not call order.
             // The test waits for the first request to arrive before it issues the second.
             val firstArrived = CompletableDeferred<Unit>()
+            // A plain var is safe: the test issues the second request only after the first arrived.
             var calls = 0
             val vm = GroupPreviewViewModel(
                 FeedRepository(
@@ -114,7 +116,7 @@ class GroupPreviewViewModelTest {
             )
             vm.open(lace)
             val firstLoad = coroutineContext[Job]!!.children.single()
-            firstArrived.await()
+            firstArrived.awaitArrival()
             vm.close()
             vm.open(lace)
             gates[0].complete(Unit)
@@ -134,6 +136,7 @@ class GroupPreviewViewModelTest {
             // The page fetch and the reopen race on IO threads, so the test waits for the
             // page fetch to arrive before it reopens. Then call 2 is always the reopen.
             val pageFetchArrived = CompletableDeferred<Unit>()
+            // A plain var is safe: the test issues the reopen only after the page fetch arrived.
             var topicCalls = 0
             val vm = GroupPreviewViewModel(
                 FeedRepository(
@@ -159,7 +162,7 @@ class GroupPreviewViewModelTest {
             vm.state.first { it is GroupPreviewState.Loaded }
             vm.loadMore()
             val pageFetch = coroutineContext[Job]!!.children.single()
-            pageFetchArrived.await()
+            pageFetchArrived.awaitArrival()
             vm.close()
             vm.open(lace)
             vm.state.first { it is GroupPreviewState.Loaded }
@@ -334,8 +337,7 @@ class GroupPreviewViewModelTest {
                 FeedRepository(
                     routingApiClient { path ->
                         if (path.contains("/topics.json")) {
-                            topicListCalls.increment()
-                            if (topicListCalls.count > 1) throw RuntimeException("page 2 boom")
+                            if (topicListCalls.increment() > 1) throw RuntimeException("page 2 boom")
                             """{"topics":[{"id":100,"title":"T"}],"paginator":{"page":1,"page_count":2}}"""
                         } else {
                             """{"topic":{"id":100,"title":"T","posts_count":1,
@@ -365,8 +367,7 @@ class GroupPreviewViewModelTest {
                 FeedRepository(
                     routingApiClient { path ->
                         if (path.contains("/topics.json")) {
-                            topicListCalls.increment()
-                            if (topicListCalls.count > 1) {
+                            if (topicListCalls.increment() > 1) {
                                 throw com.myhobbyislearning.fibersocial.auth.SessionExpiredException("expired")
                             }
                             """{"topics":[{"id":100,"title":"T"}],"paginator":{"page":1,"page_count":2}}"""
@@ -414,12 +415,11 @@ class GroupPreviewViewModelTest {
         }
 
     /** Page 1 answers at once; the second topic-list request waits on [gate]. */
-    private fun gatedPageTwoClient(gate: CompletableDeferred<Unit>): com.myhobbyislearning.fibersocial.feed.RavelryApiClient {
+    private fun gatedPageTwoClient(gate: CompletableDeferred<Unit>): RavelryApiClient {
         val topicListCalls = RequestCounter()
         return suspendableRoutingApiClient { url ->
             if (url.encodedPath.contains("/topics.json")) {
-                topicListCalls.increment()
-                if (topicListCalls.count > 1) gate.await()
+                if (topicListCalls.increment() > 1) gate.await()
                 """{"topics":[{"id":100,"title":"T"}],"paginator":{"page":1,"page_count":3}}"""
             } else {
                 """{"topic":{"id":100,"title":"T","posts_count":1,"created_by":{"username":"knitwit"}}}"""
@@ -460,9 +460,15 @@ class GroupPreviewViewModelTest {
     @Test
     fun `retry while the first page is loading starts the load again`() = runTest(UnconfinedTestDispatcher()) {
         val release = CompletableDeferred<Unit>()
+        val firstArrived = CompletableDeferred<Unit>()
+        val topicListCalls = RequestCounter()
         val vm = GroupPreviewViewModel(
             FeedRepository(
                 suspendableRoutingApiClient { url ->
+                    if (url.encodedPath.contains("/topics.json")) {
+                        topicListCalls.increment()
+                        firstArrived.complete(Unit)
+                    }
                     release.await()
                     if (url.encodedPath.contains("/topics.json")) {
                         """{"topics":[{"id":100,"title":"T"}],"paginator":{"page":1,"page_count":1}}"""
@@ -476,11 +482,15 @@ class GroupPreviewViewModelTest {
         )
         vm.open(lace)
         assertEquals(lace, assertIs<GroupPreviewState.Loading>(vm.state.value).group)
+        // The first request must arrive, or a retry could cancel it before it is counted.
+        firstArrived.awaitArrival()
         vm.retry()
         assertEquals(lace, assertIs<GroupPreviewState.Loading>(vm.state.value).group)
         release.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
         assertEquals(1, assertIs<GroupPreviewState.Loaded>(vm.state.value).items.size)
+        // The retry sent a second topic-list request, not only the Loading state again.
+        assertEquals(2, topicListCalls.count)
     }
 
     @Test
