@@ -61,10 +61,10 @@ internal class TopicJumpState internal constructor(
         private set
 
     // Inputs refreshed on every composition by rememberTopicJumpState. Writing them during
-    // composition is safe here: they are plain mirrors of the caller's arguments, nothing in
-    // this composition reads them back, and the finish effects below key on [isLoadingMore],
-    // so a stale read cannot skip a change. They are state only so derived values (the jump
-    // buttons) recompute.
+    // composition is safe here: they are plain mirrors of the caller's arguments. They are
+    // written before anything in this composition reads them, and rewritten with the same
+    // values on every pass, so the write never invalidates the composition again. They are
+    // state so that the derived jump buttons recompute.
     private var jumpTarget by mutableIntStateOf(0)
     private var postCount by mutableIntStateOf(0)
     private var hasMore by mutableStateOf<Boolean?>(null)

@@ -260,8 +260,9 @@ fun FeedScreen(
         }
     }
     // Declared here (not at the feed chrome below) so the Settings block above can open it (#207).
-    // Settings is the only way to open it, and the panel is a modal dialog, so Settings cannot
-    // leave the stack while it shows: no reset is needed when Settings is removed.
+    // Settings is the only way to open it, and the panel is a modal sheet. Back cannot remove
+    // Settings while the sheet shows. A deep link can: clearNavigationForDeepLink empties the
+    // stack and resets this flag itself, so the sheet cannot stay open over a new destination.
     var showDebugPanel by remember { mutableStateOf(false) }
     // The persistence view models run their writes in the app-lifetime scope of the view
     // models, not in a composition scope: the Settings, topic and profile blocks are early
@@ -395,10 +396,12 @@ fun FeedScreen(
     // A thread that is not found, or a failed load, leaves the list showing. A later Retry
     // does not open the thread, because the effect has already cleared the parked link.
     // `showingMessages` means the Messages tab is selected, not that Messages is the screen on
-    // top: a screen pushed onto the stack can sit over it, and the thread then opens beneath
-    // that screen. The thread opens only if Messages is still showing when the fetch lands. If the user
-    // left Messages while it ran, the effect drops the parked link, so a late thread cannot open over the
-    // screen they went to.
+    // top: a screen pushed onto the stack can sit over it. The thread opens only if Messages
+    // is still showing when the fetch lands, and where it draws depends on the screen layers.
+    // A screen above LAYER_THREAD (Settings and its children, About, Feedback, the composers)
+    // keeps the late thread underneath it. A lower screen pushed from the drawer (group
+    // search, events, a topic) gets the thread drawn over it. If the user left Messages while
+    // the fetch ran, the effect drops the parked link, so a late thread cannot open at all.
     LaunchedEffect(pendingDeepLinkMessage, user?.username) {
         val (rootId, messageId) = pendingDeepLinkMessage ?: return@LaunchedEffect
         // The router already drops a Message link when Messages is off. This is the second

@@ -107,18 +107,20 @@ class TopicJumpStateTest {
 
     @Test
     fun `a jump is ignored while another scroll runs and the tracker ignores that scroll`() {
-        setContent(hasMore = false, isLoadingMore = false)
+        // All posts are loaded and more exist: the last-read jump scrolls at once, while a
+        // jump to newest would have to load first. Only the isJumping guard stops that load.
+        setContent(hasMore = true, isLoadingMore = false)
         compose.mainClock.autoAdvance = false
 
         val seenBefore = jump.furthestSeen
-        compose.runOnUiThread { jump.jumpToNewest() }
+        compose.runOnUiThread { jump.jumpToLastRead() }
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.advanceTimeByFrame()
         compose.runOnIdle {
             assertTrue(jump.isJumping)
-            // The other destination must not start a second scroll that would cancel this one.
-            jump.jumpToLastRead()
-            assertFalse(jump.pendingJump)
+            // The other destination must not start a second scroll or a load.
+            jump.jumpToNewest()
+            assertFalse(jump.pendingJumpToNewest)
             assertEquals(emptyList(), loadRequests)
             // The scroll shows posts the reader has not read; the tracker must not count them.
             assertEquals(seenBefore, jump.furthestSeen)

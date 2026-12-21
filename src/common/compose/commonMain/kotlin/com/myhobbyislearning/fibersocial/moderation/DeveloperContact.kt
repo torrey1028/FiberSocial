@@ -15,7 +15,8 @@ private const val DEVELOPER_EMAIL = "myhobbyislearning@gmail.com"
  * Builds the pre-addressed "report to app developer" mailto URI for [post] in [topic]
  * (issue #409's secondary reporting channel — the same private-mailto mechanism as
  * [com.myhobbyislearning.fibersocial.about.AboutScreen]'s onReportChildSafetyConcern,
- * wired the same way in [com.myhobbyislearning.fibersocial.feed.FeedScreen] rather than triggering any network call itself).
+ * wired the same way in [com.myhobbyislearning.fibersocial.feed.FeedScreen] rather than
+ * triggering any network call itself).
  *
  * Neither [FeedItem] nor [Post] carries a Ravelry permalink of its own, so [groupPermalink]
  * (resolved from whichever groups the feed already has loaded) is best-effort: when it's

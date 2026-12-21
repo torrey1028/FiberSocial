@@ -92,7 +92,7 @@ fun App(host: AppHost, models: FeedScreenModels) {
             //    load, and (on iOS) popped the notification-permission prompt for a launch that then
             //    needed the gate. That is content before agreement, which Guideline 1.2 forbids.
             // 2. Defensive: the gate outranks showWebView. Agreeing leaves showWebView alone, so a
-            //    login web view that were waiting behind the gate would open right after.
+            //    login web view that was waiting behind the gate would open right after.
             // 3. The Error-retry path (issue #149) is unaffected: shouldShowTermsGate never gates
             //    AuthState.Error, so a retry still re-opens the web view.
             if (termsAcceptance == null) {

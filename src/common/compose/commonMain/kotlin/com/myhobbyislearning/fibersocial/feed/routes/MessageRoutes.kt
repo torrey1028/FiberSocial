@@ -80,6 +80,8 @@ internal fun MessageThreadRoute(
 ) {
     val listState by viewModel.messages.state.collectAsState()
     MessageThreadScreen(
+        // The signed-in user comes from this state, not the feed: the feed's user is null for a
+        // frame after rotation, so sent messages looked received (#406).
         state = threadState,
         // The same refresh model as the conversation list (issue #403).
         refreshing = (listState as? MessagesState.Loaded)?.refreshing == true,
