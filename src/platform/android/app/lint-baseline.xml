@@ -123,16 +123,6 @@
     <issue
         id="UseKtx"
         message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="            data = Uri.parse(&quot;fibersocial://messages&quot;)"
-        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/kotlin/com/myhobbyislearning/fibersocial/notifications/SyncNotifier.kt"
-            line="355"
-            column="20"/>
-    </issue>
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
         errorLine1="        newTopicImage.attach { readImageForUpload(getApplication(), Uri.parse(uri)) }"
         errorLine2="                                                                    ~~~~~~~~~~~~~~">
         <location

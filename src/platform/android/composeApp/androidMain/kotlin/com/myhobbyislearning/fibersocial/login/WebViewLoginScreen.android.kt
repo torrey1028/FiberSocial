@@ -113,7 +113,8 @@ actual fun WebViewLoginScreen(
                         // needs a real-device login check first (BLD-S5).
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         webViewClient = object : WebViewClient() {
-                            // Counts the restarts this screen has performed, so the recovery loop can stop at a cap.
+                            // Counts the restarts this screen has performed, so the recovery
+                            // loop can stop at a cap.
                             private var flowRestarts = 0
 
                             override fun shouldOverrideUrlLoading(
