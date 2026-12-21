@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.debug.DebugLog
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -363,6 +364,18 @@ class LoginNavigationPolicyTest {
         assertFalse("one-time-code-123" in line)
         assertFalse("state=abc" in line)
         assertTrue("code present=true" in line)
+    }
+
+    @Test
+    fun `an auth redirect line carries no code in a debug build either`() {
+        DebugFlags.initDebugBuild(true)
+        try {
+            val line = describeNavigationForLog("fibersocial://auth/callback?code=one-time-code-123&state=abc")
+            assertFalse("one-time-code-123" in line)
+            assertFalse("code=" in line)
+        } finally {
+            DebugFlags.resetForTest()
+        }
     }
 
     @Test

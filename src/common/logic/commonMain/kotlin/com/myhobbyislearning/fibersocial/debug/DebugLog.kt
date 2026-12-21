@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.debug
 
+import com.myhobbyislearning.fibersocial.auth.isAuthRedirect
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Clock
@@ -68,16 +69,27 @@ object DebugLog {
 }
 
 /**
- * A URL rendered for logging: complete in a debug build, truncated otherwise.
+ * A URL rendered for logging.
  *
- * The release truncation to 120 chars is what hid the tail of Ravelry's OAuth
- * `error_description` (the generic prefix "The error is unrecognizable" fit; the specific
- * suffix naming the actual cause didn't). Debug builds log the whole URL, so never pass
- * an auth redirect (it carries the one-time authorization code) — use
- * [describeNavigationForLog] for navigations.
+ * A release build logs scheme, host and path only: the query and fragment can carry the
+ * OAuth client id, a consent id or an authorization code, and the path alone is enough to
+ * tell an off-flow navigation. A debug build logs the whole URL, except an auth redirect
+ * (`fibersocial://auth/callback`), whose query holds the one-time authorization code: that
+ * loses its query in every build. [describeNavigationForLog] describes such a navigation
+ * by shape and is what navigation lines use.
  */
 fun describeUrlForLog(url: String): String =
-    if (DebugFlags.debugToolsAvailable) url else url.take(120)
+    if (DebugFlags.debugToolsAvailable && !isAuthRedirect(url)) url else urlWithoutQueryForLog(url)
+
+private const val QUERY_REMOVED_MARKER = "<query removed>"
+
+private fun urlWithoutQueryForLog(url: String): String {
+    val cut = url.indexOfFirst { it == '?' || it == '#' }
+    if (cut < 0) return url.take(MAX_PATH_LOG_CHARS)
+    return url.substring(0, cut).take(MAX_PATH_LOG_CHARS) + "?" + QUERY_REMOVED_MARKER
+}
+
+private const val MAX_PATH_LOG_CHARS = 120
 
 /**
  * One-line rendering of an exception and its cause chain, e.g.
