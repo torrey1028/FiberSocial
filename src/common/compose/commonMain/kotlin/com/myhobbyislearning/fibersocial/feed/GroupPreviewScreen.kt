@@ -121,7 +121,7 @@ fun GroupPreviewScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
                     ) {
-                        items(state.items, key = { it.id }) { item ->
+                        items(state.items, key = { it.id.value }) { item ->
                             TopicCard(
                                 item = item,
                                 onClick = { onTopicClick(item) },

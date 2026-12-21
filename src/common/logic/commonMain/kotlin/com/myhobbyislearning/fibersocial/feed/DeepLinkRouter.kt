@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * What the router needs to know about the feed when a deep link arrives.
@@ -64,7 +65,7 @@ data class DeepLinkPlan(
     val clearNavigation: Boolean = false,
     val feedAction: DeepLinkFeedAction = DeepLinkFeedAction.None,
     val refreshDrawerUnread: Boolean = false,
-    val parkTopicId: Long? = null,
+    val parkTopicId: TopicId? = null,
     val openEventPermalink: String? = null,
     val eventsGroupId: GroupId? = null,
     val parkEventGroup: Pair<String, GroupId>? = null,
@@ -184,11 +185,11 @@ sealed interface ParkedTopicStep {
  * @param topicIds The ids of the My Posts items (empty unless My Posts shows).
  */
 fun resolveParkedTopic(
-    topicId: Long,
+    topicId: TopicId,
     hasSnapshot: Boolean,
     myPostsShowing: Boolean,
     feedIsLoaded: Boolean,
-    topicIds: Collection<Long>,
+    topicIds: Collection<TopicId>,
 ): ParkedTopicStep = when {
     !hasSnapshot -> ParkedTopicStep.Wait
     !myPostsShowing -> ParkedTopicStep.Drop

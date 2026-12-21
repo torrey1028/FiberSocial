@@ -47,6 +47,7 @@ import com.myhobbyislearning.fibersocial.feed.routes.TopicRoute
 import com.myhobbyislearning.fibersocial.auth.ravelryAccountDeletionUrl
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.projects.ProjectPageState
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
 import com.myhobbyislearning.fibersocial.messages.MessageThread
@@ -302,7 +303,7 @@ fun FeedScreen(
 
     // Deep-link ids parked until the feed data needed to act on them arrives; see the
     // two resolver effects below for why each resolution has to be deferred.
-    var pendingDeepLinkTopicId by remember { mutableStateOf<Long?>(null) }
+    var pendingDeepLinkTopicId by remember { mutableStateOf<TopicId?>(null) }
     var pendingDeepLinkMessage by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var pendingDeepLinkEventGroup by remember { mutableStateOf<Pair<String, GroupId>?>(null) }
 

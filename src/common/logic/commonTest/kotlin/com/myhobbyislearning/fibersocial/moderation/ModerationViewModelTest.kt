@@ -3,6 +3,7 @@
 package com.myhobbyislearning.fibersocial.moderation
 
 import com.myhobbyislearning.fibersocial.notifications.MutedTopicsStore
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -36,14 +37,14 @@ private class GatedBlockedUsersStore(private var gate: CompletableDeferred<Unit>
 }
 
 private class GatedMutedTopicsStore(
-    initial: Set<Long> = emptySet(),
+    initial: Set<TopicId> = emptySet(),
     private val gate: CompletableDeferred<Unit>? = null,
 ) : MutedTopicsStore {
-    var muted: Set<Long> = initial
+    var muted: Set<TopicId> = initial
         private set
-    override suspend fun load(): Set<Long> = muted
-    override suspend fun save(mutedTopicIds: Set<Long>) { muted = mutedTopicIds }
-    override suspend fun mutate(transform: (Set<Long>) -> Set<Long>): Set<Long> {
+    override suspend fun load(): Set<TopicId> = muted
+    override suspend fun save(mutedTopicIds: Set<TopicId>) { muted = mutedTopicIds }
+    override suspend fun mutate(transform: (Set<TopicId>) -> Set<TopicId>): Set<TopicId> {
         gate?.await()
         muted = transform(muted)
         return muted
@@ -110,16 +111,16 @@ class ModerationViewModelTest {
         val vm = ModerationViewModel(appScope())
         vm.block("yarnie")
         vm.unblock("yarnie")
-        vm.setMuted(1L, true)
+        vm.setMuted(TopicId(1L), true)
         advanceUntilIdle()
         assertEquals(emptySet(), vm.mutedTopicIds.value)
     }
 
     @Test
     fun `loadMuted publishes the stored set`() = runTest {
-        val vm = ModerationViewModel(appScope(), mutedTopicsStore = GatedMutedTopicsStore(setOf(5L, 6L)))
+        val vm = ModerationViewModel(appScope(), mutedTopicsStore = GatedMutedTopicsStore(setOf(TopicId(5L), TopicId(6L))))
         vm.loadMuted()
-        assertEquals(setOf(5L, 6L), vm.mutedTopicIds.value)
+        assertEquals(setOf(TopicId(5L), TopicId(6L)), vm.mutedTopicIds.value)
     }
 
     @Test
@@ -128,27 +129,27 @@ class ModerationViewModelTest {
         val store = GatedMutedTopicsStore(gate = gate)
         val vm = ModerationViewModel(appScope(), mutedTopicsStore = store)
 
-        vm.setMuted(7L, true)
-        assertEquals(setOf(7L), vm.mutedTopicIds.value)
+        vm.setMuted(TopicId(7L), true)
+        assertEquals(setOf(TopicId(7L)), vm.mutedTopicIds.value)
         runCurrent()
         assertEquals(emptySet(), store.muted)
 
         gate.complete(Unit)
         advanceUntilIdle()
-        assertEquals(setOf(7L), store.muted)
+        assertEquals(setOf(TopicId(7L)), store.muted)
     }
 
     @Test
     fun `setMuted false removes the topic`() = runTest {
-        val store = GatedMutedTopicsStore(setOf(7L, 8L))
+        val store = GatedMutedTopicsStore(setOf(TopicId(7L), TopicId(8L)))
         val vm = ModerationViewModel(appScope(), mutedTopicsStore = store)
         vm.loadMuted()
 
-        vm.setMuted(7L, false)
+        vm.setMuted(TopicId(7L), false)
         advanceUntilIdle()
 
-        assertEquals(setOf(8L), vm.mutedTopicIds.value)
-        assertEquals(setOf(8L), store.muted)
+        assertEquals(setOf(TopicId(8L)), vm.mutedTopicIds.value)
+        assertEquals(setOf(TopicId(8L)), store.muted)
     }
 
     @Test
@@ -158,13 +159,13 @@ class ModerationViewModelTest {
         val scope = appScope()
         val vm = ModerationViewModel(scope, mutedTopicsStore = store)
 
-        vm.setMuted(7L, true)
+        vm.setMuted(TopicId(7L), true)
         runCurrent()
         scope.cancel()
         gate.complete(Unit)
         advanceUntilIdle()
 
-        assertEquals(setOf(7L), store.muted)
+        assertEquals(setOf(TopicId(7L)), store.muted)
     }
 
     @Test
@@ -213,7 +214,7 @@ class ModerationViewModelTest {
         val errors = mutableListOf<Throwable>()
         val vm = ModerationViewModel(appScope(errors), mutedTopicsStore = store)
 
-        vm.setMuted(7L, true)
+        vm.setMuted(TopicId(7L), true)
         runCurrent()
         gate.completeExceptionally(IllegalStateException("disk full"))
         advanceUntilIdle()

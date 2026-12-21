@@ -18,6 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * System Back while a send is in flight must do nothing (issue #536): with no enabled
@@ -152,7 +153,7 @@ class FeedbackScreenBackTest {
             )
         }
         typeDraft()
-        compose.runOnIdle { state = FeedbackState.Sent(com.myhobbyislearning.fibersocial.feed.models.Topic(id = 1, title = "t")) }
+        compose.runOnIdle { state = FeedbackState.Sent(com.myhobbyislearning.fibersocial.feed.models.Topic(id = TopicId(1), title = "t")) }
         pressBack()
         compose.onNodeWithTag("FeedbackDiscardConfirm").assertDoesNotExist()
         assertEquals(1, backs)

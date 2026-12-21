@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -23,7 +24,7 @@ class ShouldRestoreMessagesTest {
         // restore stomping it would make the notification silently do nothing.
         assertFalse(shouldRestoreMessages(LastDestination.Messages, DeepLink.Messages, messagesEnabled = true))
         assertFalse(shouldRestoreMessages(LastDestination.Messages, DeepLink.MyPosts, messagesEnabled = true))
-        assertFalse(shouldRestoreMessages(LastDestination.Messages, DeepLink.Topic(7L), messagesEnabled = true))
+        assertFalse(shouldRestoreMessages(LastDestination.Messages, DeepLink.Topic(TopicId(7L)), messagesEnabled = true))
     }
 
     @Test

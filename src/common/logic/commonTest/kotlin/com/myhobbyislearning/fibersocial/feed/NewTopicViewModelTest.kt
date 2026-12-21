@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -38,7 +39,7 @@ class NewTopicViewModelTest {
         vm.create(ForumId(42L), "My new topic", "Opening post")
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<NewTopicState.Created>(vm.state.value)
-        assertEquals(7001L, state.topic.id)
+        assertEquals(TopicId(7001L), state.topic.id)
         assertEquals("My new topic", state.topic.title)
     }
 

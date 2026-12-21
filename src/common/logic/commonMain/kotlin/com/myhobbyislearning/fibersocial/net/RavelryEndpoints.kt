@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.net
 
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * Every Ravelry path the domain `*Api` classes request, in one place, so a path appears
@@ -33,10 +34,10 @@ internal object RavelryEndpoints {
 
     fun forumTopics(forumId: ForumId) = "/forums/$forumId/topics.json"
     const val FORUMS_FILTERED_TOPICS = "/forums/filtered_topics.json"
-    fun topic(topicId: Long) = "/topics/$topicId.json"
-    fun topicPosts(topicId: Long) = "/topics/$topicId/posts.json"
-    fun topicReply(topicId: Long) = "/topics/$topicId/reply.json"
-    fun topicRead(topicId: Long) = "/topics/$topicId/read.json"
+    fun topic(topicId: TopicId) = "/topics/$topicId.json"
+    fun topicPosts(topicId: TopicId) = "/topics/$topicId/posts.json"
+    fun topicReply(topicId: TopicId) = "/topics/$topicId/reply.json"
+    fun topicRead(topicId: TopicId) = "/topics/$topicId/read.json"
     const val TOPICS_CREATE = "/topics/create.json"
     fun forumPost(postId: Long) = "/forum_posts/$postId.json"
     fun forumPostVote(postId: Long) = "/forum_posts/$postId/vote.json"

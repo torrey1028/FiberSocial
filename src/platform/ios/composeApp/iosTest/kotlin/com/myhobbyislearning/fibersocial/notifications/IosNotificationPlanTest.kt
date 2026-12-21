@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -12,7 +13,7 @@ class IosNotificationPlanTest {
     @Test
     fun identifiersUseTheirOwnPrefixes() {
         assertEquals("new-event/ev/1", IosNotificationIds.newEvent("ev/1"))
-        assertEquals("topic-replies/7", IosNotificationIds.replies(7))
+        assertEquals("topic-replies/7", IosNotificationIds.replies(TopicId(7)))
         assertEquals("message-thread/9", IosNotificationIds.messageThread(9))
         assertEquals("group-posts/3", IosNotificationIds.groupPosts(GroupId(3)))
     }

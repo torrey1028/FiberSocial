@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.net
 
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -21,10 +22,10 @@ class RavelryEndpointsTest {
 
         assertEquals("/forums/7/topics.json", RavelryEndpoints.forumTopics(ForumId(7)))
         assertEquals("/forums/filtered_topics.json", RavelryEndpoints.FORUMS_FILTERED_TOPICS)
-        assertEquals("/topics/12.json", RavelryEndpoints.topic(12))
-        assertEquals("/topics/12/posts.json", RavelryEndpoints.topicPosts(12))
-        assertEquals("/topics/12/reply.json", RavelryEndpoints.topicReply(12))
-        assertEquals("/topics/12/read.json", RavelryEndpoints.topicRead(12))
+        assertEquals("/topics/12.json", RavelryEndpoints.topic(TopicId(12)))
+        assertEquals("/topics/12/posts.json", RavelryEndpoints.topicPosts(TopicId(12)))
+        assertEquals("/topics/12/reply.json", RavelryEndpoints.topicReply(TopicId(12)))
+        assertEquals("/topics/12/read.json", RavelryEndpoints.topicRead(TopicId(12)))
         assertEquals("/topics/create.json", RavelryEndpoints.TOPICS_CREATE)
         assertEquals("/forum_posts/34.json", RavelryEndpoints.forumPost(34))
         assertEquals("/forum_posts/34/vote.json", RavelryEndpoints.forumPostVote(34))

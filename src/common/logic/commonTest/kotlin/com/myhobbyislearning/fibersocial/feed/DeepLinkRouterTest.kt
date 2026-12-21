@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -52,7 +53,7 @@ class DeepLinkRouterTest {
 
     @Test
     fun `topic waits while the feed is not loaded and parks nothing`() {
-        val plan = route(DeepLink.Topic(7L), feed(loaded = false, myPosts = true))
+        val plan = route(DeepLink.Topic(TopicId(7L)), feed(loaded = false, myPosts = true))
         assertFalse(plan.consume)
         assertNull(plan.parkTopicId)
         assertFalse(plan.clearNavigation)
@@ -60,19 +61,19 @@ class DeepLinkRouterTest {
 
     @Test
     fun `topic selects my posts and parks the id when loaded`() {
-        val plan = route(DeepLink.Topic(7L))
+        val plan = route(DeepLink.Topic(TopicId(7L)))
         assertTrue(plan.consume)
         assertTrue(plan.clearNavigation)
         assertEquals(DeepLinkFeedAction.SelectMyPosts, plan.feedAction)
-        assertEquals(7L, plan.parkTopicId)
+        assertEquals(TopicId(7L), plan.parkTopicId)
         assertEquals(LastDestination.MyPosts, plan.persisted)
     }
 
     @Test
     fun `topic refreshes my posts when already showing and still parks the id`() {
-        val plan = route(DeepLink.Topic(7L), feed(myPosts = true))
+        val plan = route(DeepLink.Topic(TopicId(7L)), feed(myPosts = true))
         assertEquals(DeepLinkFeedAction.RefreshMyPosts, plan.feedAction)
-        assertEquals(7L, plan.parkTopicId)
+        assertEquals(TopicId(7L), plan.parkTopicId)
         assertNull(plan.persisted)
     }
 
@@ -193,37 +194,37 @@ class DeepLinkRouterTest {
 
     @Test
     fun `parked topic waits while there is no snapshot`() {
-        assertEquals(ParkedTopicStep.Wait, resolveParkedTopic(7L, false, false, false, emptyList()))
+        assertEquals(ParkedTopicStep.Wait, resolveParkedTopic(TopicId(7L), false, false, false, emptyList()))
     }
 
     @Test
     fun `parked topic is dropped when the feed moved off my posts`() {
-        assertEquals(ParkedTopicStep.Drop, resolveParkedTopic(7L, true, false, true, listOf(7L)))
+        assertEquals(ParkedTopicStep.Drop, resolveParkedTopic(TopicId(7L), true, false, true, listOf(TopicId(7L))))
     }
 
     @Test
     fun `parked topic waits while my posts is empty and still refreshing`() {
-        assertEquals(ParkedTopicStep.Wait, resolveParkedTopic(7L, true, true, false, emptyList()))
+        assertEquals(ParkedTopicStep.Wait, resolveParkedTopic(TopicId(7L), true, true, false, emptyList()))
     }
 
     @Test
     fun `parked topic opens when it is on the page`() {
-        assertEquals(ParkedTopicStep.Open, resolveParkedTopic(7L, true, true, true, listOf(5L, 7L)))
+        assertEquals(ParkedTopicStep.Open, resolveParkedTopic(TopicId(7L), true, true, true, listOf(TopicId(5L), TopicId(7L))))
     }
 
     @Test
     fun `parked topic opens from a refreshing snapshot`() {
-        assertEquals(ParkedTopicStep.Open, resolveParkedTopic(7L, true, true, false, listOf(7L)))
+        assertEquals(ParkedTopicStep.Open, resolveParkedTopic(TopicId(7L), true, true, false, listOf(TopicId(7L))))
     }
 
     @Test
     fun `parked topic that is missing from a loaded page is released`() {
-        assertEquals(ParkedTopicStep.NotFound, resolveParkedTopic(7L, true, true, true, listOf(5L)))
+        assertEquals(ParkedTopicStep.NotFound, resolveParkedTopic(TopicId(7L), true, true, true, listOf(TopicId(5L))))
     }
 
     @Test
     fun `parked topic on an empty loaded page is released`() {
-        assertEquals(ParkedTopicStep.NotFound, resolveParkedTopic(7L, true, true, true, emptyList()))
+        assertEquals(ParkedTopicStep.NotFound, resolveParkedTopic(TopicId(7L), true, true, true, emptyList()))
     }
 
     // --- Parked event group resolver -----------------------------------------------------
@@ -251,8 +252,8 @@ class DeepLinkRouterTest {
         // #631 round 2: the topic early return sits above the event one. The screen
         // clears the park whenever a plan has clearNavigation, and the event plan parks
         // no topic, so only the event survives.
-        val first = route(DeepLink.Topic(7L), feed(loaded = true))
-        assertEquals(7L, first.parkTopicId)
+        val first = route(DeepLink.Topic(TopicId(7L)), feed(loaded = true))
+        assertEquals(TopicId(7L), first.parkTopicId)
         val second = route(DeepLink.Event("evt", GroupId(1L)), feed(loaded = true, myPosts = true))
         assertTrue(second.clearNavigation)
         assertNull(second.parkTopicId)

@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.events
 
 import io.ktor.http.encodeURLParameter
 import kotlinx.datetime.LocalDateTime
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * Full details of an event, scraped from `www.ravelry.com/events/{permalink}`
@@ -81,7 +82,7 @@ expect fun mapsAppUrl(encodedQuery: String): String
  * @property postsCount Number of posts per the listing.
  */
 data class EventDiscussion(
-    val topicId: Long,
+    val topicId: TopicId,
     val groupPermalink: String,
     val title: String,
     val postsCount: Int,
