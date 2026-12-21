@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.isInjectedPin
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import kotlinx.serialization.Serializable
@@ -80,11 +81,14 @@ object MyPostsNotificationPlanner {
         nowMs: Long,
         mutedTopics: Set<TopicId> = emptySet(),
     ): MyPostsPlan {
+        // Injected forum pins (issue #458) are hidden from My Posts, so a notification
+        // for one would open a topic that is not on the page. Drop them before seeding too.
+        val ownTopics = myTopics.filterNot { it.isInjectedPin(groupNamesByForumId.keys) }
         val known = knownTopics ?: emptyMap()
         val notifications = if (known.isEmpty()) {
             emptyList()
         } else {
-            myTopics.mapNotNull { topic ->
+            ownTopics.mapNotNull { topic ->
                 if (topic.id in mutedTopics) return@mapNotNull null
                 val prior = known[topic.id] ?: return@mapNotNull null
                 val baseline = maxOf(prior.postCount, topic.lastRead)
@@ -103,7 +107,7 @@ object MyPostsNotificationPlanner {
         // Every currently-seen topic gets its count and last-seen stamp refreshed; one
         // that stays off the first page for the whole retention window is forgotten and
         // re-seeds silently on return.
-        val newKnownTopics = retained + myTopics.associate { topic ->
+        val newKnownTopics = retained + ownTopics.associate { topic ->
             topic.id to KnownTopicActivity(postCount = topic.postsCount, lastSeenMs = nowMs)
         }
         return MyPostsPlan(notifications = notifications, newKnownTopics = newKnownTopics)

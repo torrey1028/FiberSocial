@@ -689,7 +689,7 @@ class FeedViewModel(
         if (!_drawerUnread.value.yourPostsHasUnread || !current.myPosts) return
         reprobeDot(
             label = "your-posts",
-            probe = { repository.getYourPostsUnread() },
+            probe = { repository.getYourPostsUnread(current.groups.map { it.forumId }.toSet()) },
             read = { it.yourPostsHasUnread },
             write = { dots, unread -> dots.copy(yourPostsHasUnread = unread) },
         )

@@ -168,7 +168,7 @@ class FeedRepository(
         groupLastViewed: Map<GroupId, Long>,
         now: Long,
     ): DrawerUnreadResult = coroutineScope {
-        val posting = async { getYourPostsUnread() }
+        val posting = async { getYourPostsUnread(groups.map { it.forumId }.toSet()) }
         val messages = async { probeMessagesUnread() }
         val activity = async { getGroupActivity(groups) }
         val dots = resolveGroupDots(
@@ -194,9 +194,16 @@ class FeedRepository(
      * "Posts" dot on its own, without the per-group fan-out. Exposed separately so
      * re-checking that dot after a read costs one request instead of a full
      * [getDrawerUnread] pass.
+     *
+     * Injected pins ([isInjectedPin], issue #458) do not count: [getMyPostsPage] hides
+     * them, and only reading a topic clears the dot, so a hidden one would keep it lit.
+     *
+     * @param userForumIds Forum ids of the user's groups.
      */
-    suspend fun getYourPostsUnread(): Boolean =
-        apiClient.getMyTopics(pageSize = UNREAD_SCAN_PAGE_SIZE).topics.any { it.hasUnread }
+    suspend fun getYourPostsUnread(userForumIds: Set<ForumId>): Boolean =
+        apiClient.getMyTopics(pageSize = UNREAD_SCAN_PAGE_SIZE).topics
+            .filterNot { it.isInjectedPin(userForumIds) }
+            .any { it.hasUnread }
 
     /**
      * Whether the message inbox holds anything unread — the "Messages" dot on its own,
@@ -338,6 +345,14 @@ class FeedRepository(
      * the user's groups (e.g. posted in a since-left group) keeps an empty group name
      * rather than being dropped — it's still the user's post.
      *
+     * Exception (issue #458): a sticky topic in no group forum is dropped. `filtered_topics`
+     * (like the website's `/discuss/browse`) also returns topics pinned in the forums of
+     * the user's forum set whatever `status=posting` says, and that set includes Ravelry's
+     * main site forums, which belong to no group. Neither the list nor the detail says
+     * whether the user posted in a topic, so a pin of a since-left group or of a main
+     * forum that the user did post in is dropped too. That is the accepted cost; the
+     * user's posts in non-sticky topics still show.
+     *
      * @param groups The user's groups, for forum-to-group attribution.
      * @param page 1-based page number.
      */
@@ -359,8 +374,15 @@ class FeedRepository(
                     topicFetchConcurrency.withPermit {
                         val group = groupsByForumId[topic.forumId]
                         runCatching {
-                            apiClient.getTopicDetail(topic.id)
-                                .toFeedItem(group?.id ?: GroupId(0L), group?.name.orEmpty())
+                            val detail = apiClient.getTopicDetail(topic.id)
+                            // The sticky flag may be on the list entry, the detail or
+                            // both; either one marks the topic as pinned (issue #458).
+                            if (group == null && (topic.sticky || detail.sticky)) {
+                                AppLog.d("getMyPostsPage: dropping injected pin ${topic.id} (${detail.title})")
+                                null
+                            } else {
+                                detail.toFeedItem(group?.id ?: GroupId(0L), group?.name.orEmpty())
+                            }
                         }.onFailure {
                             AppLog.error("getMyPostsPage: skipping topic ${topic.id}", it)
                         }.getOrNull()
@@ -428,3 +450,11 @@ class FeedRepository(
     }
 
 }
+
+/**
+ * The injected-pin signature (issue #458) on a `filtered_topics` list entry: sticky and
+ * in none of the user's forums. If Ravelry leaves `sticky` out of the list entry it
+ * reads false, so the topic is kept, as before the fix.
+ */
+internal fun Topic.isInjectedPin(userForumIds: Set<ForumId>): Boolean =
+    sticky && forumId !in userForumIds
