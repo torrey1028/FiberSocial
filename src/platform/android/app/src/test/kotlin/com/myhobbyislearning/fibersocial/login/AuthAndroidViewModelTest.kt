@@ -13,7 +13,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import com.myhobbyislearning.fibersocial.testing.FakeAndroidKeyStore
+import com.myhobbyislearning.fibersocial.testing.NoNetworkRule
 import org.junit.Before
+import org.junit.Rule
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -23,6 +25,9 @@ import kotlin.test.assertTrue
 class AuthAndroidViewModelTest {
 
     private val app = RuntimeEnvironment.getApplication()
+
+    @get:Rule
+    val noNetwork = NoNetworkRule()
 
     @Before
     fun installKeyStore() = FakeAndroidKeyStore.install()

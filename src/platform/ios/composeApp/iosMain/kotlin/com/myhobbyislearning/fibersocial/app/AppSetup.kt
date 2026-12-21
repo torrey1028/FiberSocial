@@ -3,8 +3,8 @@ package com.myhobbyislearning.fibersocial.app
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
-import com.myhobbyislearning.fibersocial.notifications.NotificationSync
 import com.myhobbyislearning.fibersocial.notifications.NotificationPayload
+import com.myhobbyislearning.fibersocial.notifications.NotificationSync
 import kotlin.experimental.ExperimentalNativeApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import platform.Foundation.NSNotificationCenter

@@ -37,7 +37,7 @@ internal fun migrateLegacyEncryptedPrefs(
     target: KeystoreKeyValueStore,
     openLegacy: (Context, String) -> SharedPreferences = ::openLegacyEncryptedPrefs,
 ) = synchronized(migrationLock) {
-    if (!legacyFile(appContext, legacyName).exists()) return@synchronized
+    if (!legacyFilesExist(appContext, legacyName)) return@synchronized
     if (target.isMigrated()) {
         deleteLegacy(appContext, legacyName)
         return@synchronized
@@ -68,8 +68,15 @@ internal fun migrateLegacyEncryptedPrefs(
     deleteLegacy(appContext, legacyName)
 }
 
-private fun legacyFile(appContext: Context, name: String) =
-    File(appContext.applicationInfo.dataDir, "shared_prefs/$name.xml")
+/**
+ * True when the old file or its `.xml.bak` backup exists. Android writes the backup while it
+ * saves, and a crash can leave only the backup, which Android restores on the next open.
+ * [Context.deleteSharedPreferences] removes both files.
+ */
+private fun legacyFilesExist(appContext: Context, name: String): Boolean {
+    val dir = File(appContext.applicationInfo.dataDir, "shared_prefs")
+    return File(dir, "$name.xml").exists() || File(dir, "$name.xml.bak").exists()
+}
 
 private fun openLegacyEncryptedPrefs(appContext: Context, name: String): SharedPreferences =
     EncryptedSharedPreferences.create(

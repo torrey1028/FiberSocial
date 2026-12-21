@@ -233,6 +233,29 @@ class KeystoreKeyValueStoreTest {
     }
 
     @Test
+    fun `a value that is too short reads as missing and is removed`() = runTest {
+        val store = plainStore()
+        // Valid Base64 of 12 bytes: only the IV, no ciphertext or tag.
+        newPrefs().edit().putString("token", "AAAAAAAAAAAAAAAA").commit()
+        assertNull(store.getString("token"))
+        assertFalse(newPrefs().contains("token"))
+    }
+
+    @Test
+    fun `an IllegalArgumentException from the keystore keeps the stored value`() = runTest {
+        val good = plainStore()
+        good.putString("token", "v")
+        val flaky = plainStore(object : KeystoreCipher(alias) {
+            override fun decrypt(entryKey: String, sealed: ByteArray): ByteArray =
+                throw IllegalArgumentException("keystore rejected the parameters")
+        })
+
+        assertNull(flaky.getString("token"))
+
+        assertEquals("v", good.getString("token"))
+    }
+
+    @Test
     fun `a key that is permanently invalidated removes the value`() = runTest {
         val good = plainStore()
         good.putString("token", "v")
@@ -312,6 +335,34 @@ class KeystoreKeyValueStoreTest {
     }
 
     @Test
+    fun `a failed marker commit keeps the old file`() = runTest {
+        createLegacy(mapOf("token" to "old-token"))
+        val store = plainStore(prefs = MarkerCommitFailsPrefs(newPrefs()))
+
+        migrateLegacyEncryptedPrefs(context, name, store)
+
+        assertTrue(prefsFile(name).exists())
+        assertFalse(store.isMigrated())
+        // The value was copied, and a later start with a working store finishes the move.
+        assertEquals("old-token", encryptedKeyValueStore(context, name).getString("token"))
+        assertFalse(prefsFile(name).exists())
+    }
+
+    @Test
+    fun `an old file that only has its xml bak backup is still migrated`() = runTest {
+        createLegacy(mapOf("token" to "old-token"))
+        // A crash during a save can leave only the backup, which Android restores on the next open.
+        val backup = File(prefsFile(name).path + ".bak")
+        check(prefsFile(name).renameTo(backup))
+
+        val store = encryptedKeyValueStore(context, name)
+
+        assertEquals("old-token", store.getString("token"))
+        assertFalse(prefsFile(name).exists())
+        assertFalse(backup.exists())
+    }
+
+    @Test
     fun `a failed delete of the old file does not bring tokens back after sign-out`() = runTest {
         createLegacy(mapOf("token" to "old-token"))
         val stuck = object : ContextWrapper(context) {
@@ -341,6 +392,19 @@ class KeystoreKeyValueStoreTest {
         } finally {
             FakeAndroidKeyStore.failDeletes = false
         }
+    }
+}
+
+/** A [SharedPreferences] whose `putBoolean` edits (the migration marker) never commit. */
+private class MarkerCommitFailsPrefs(private val delegate: SharedPreferences) : SharedPreferences by delegate {
+    override fun edit(): SharedPreferences.Editor = MarkerEditor(delegate.edit())
+
+    private class MarkerEditor(private val d: SharedPreferences.Editor) : SharedPreferences.Editor by d {
+        private var markerWritten = false
+        override fun putString(key: String?, value: String?): SharedPreferences.Editor = apply { d.putString(key, value) }
+        override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor =
+            apply { markerWritten = true }
+        override fun commit(): Boolean = if (markerWritten) false else d.commit()
     }
 }
 

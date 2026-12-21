@@ -128,7 +128,7 @@ private const val SUMMARY_REQUEST_CODE = -1
  * Posts every notification the app raises (event reminders, new events, topic replies,
  * private messages and group posts) and owns their channels.
  *
- * Notification IDs are derived from the event permalink so a reminder replaces its
+ * Event notification IDs are derived from the event permalink so a reminder replaces its
  * earlier sibling for the same event (the T-15m notification supersedes the T-24h one)
  * while different events stack.
  */
@@ -217,7 +217,7 @@ class SyncNotifier(private val context: Context) {
         batchCounts: Map<String, Int>,
         summaryText: (total: Int, groups: Int) -> String,
         summaryTag: String,
-        tapIntent: PendingIntent,
+        summaryIntent: PendingIntent,
     ) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val countsByTag = manager.activeNotifications
@@ -232,7 +232,7 @@ class SyncNotifier(private val context: Context) {
             .setSmallIcon(icon)
             .setContentTitle(title)
             .setContentText(summaryText(countsByTag.values.sum(), countsByTag.size))
-            .setContentIntent(tapIntent)
+            .setContentIntent(summaryIntent)
             .setAutoCancel(true)
             .setGroup(group)
             .setGroupSummary(true)
@@ -249,7 +249,7 @@ class SyncNotifier(private val context: Context) {
         batchCounts = batch.associate { "topic-${it.topicId}" to it.newReplyCount },
         summaryText = MyPostsNotificationContent::summaryText,
         summaryTag = MY_POSTS_SUMMARY_TAG,
-        tapIntent = myPostsTapIntent(SUMMARY_REQUEST_CODE),
+        summaryIntent = myPostsTapIntent(SUMMARY_REQUEST_CODE),
     )
 
     /**
@@ -298,7 +298,7 @@ class SyncNotifier(private val context: Context) {
         batchCounts = conversations.associate { messageTag(it.rootId) to it.count },
         summaryText = MessageNotificationContent::summaryText,
         summaryTag = MESSAGES_SUMMARY_TAG,
-        tapIntent = messagesTapIntent(SUMMARY_REQUEST_CODE),
+        summaryIntent = messagesTapIntent(SUMMARY_REQUEST_CODE),
     )
 
     /**
@@ -354,9 +354,9 @@ class SyncNotifier(private val context: Context) {
     private fun groupTapIntent(requestCode: Int, groupId: GroupId) =
         tapIntent(requestCode, "fibersocial://group/$groupId") { putExtra(EXTRA_GROUP_ID, groupId.value) }
 
-    // Shared URIs below are fine: the only caller of each is its group summary, and there
-    // is exactly one of those. Distinct from each other so the summaries' PendingIntents
-    // don't collapse under Intent.filterEquals.
+    // The shared URI is fine here: the only caller is the messages group summary, and there
+    // is exactly one of those. It is distinct from the other summary's URI so the two
+    // PendingIntents don't collapse under Intent.filterEquals.
     private fun messagesTapIntent(requestCode: Int) =
         tapIntent(requestCode, "fibersocial://messages") { putExtra(EXTRA_OPEN_MESSAGES, true) }
 
@@ -366,6 +366,7 @@ class SyncNotifier(private val context: Context) {
             putExtra(EXTRA_MESSAGE_ID, notification.messageId)
         }
 
+    // Shared URI, same reasoning as [messagesTapIntent]: its only caller is the My Posts summary.
     private fun myPostsTapIntent(requestCode: Int) =
         tapIntent(requestCode, "fibersocial://my-posts") { putExtra(EXTRA_OPEN_MY_POSTS, true) }
 
