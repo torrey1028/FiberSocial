@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Owns the writes of the app settings that the feed screen used to launch from composition:
@@ -15,7 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * destination.
  *
  * [scope] must be an app-lifetime scope (the one the other view models of the app use), not a
- * composition scope. Each write also runs under [NonCancellable], so a write that has started
+ * composition scope. Each write also runs under [launchDurable], so a write that has started
  * finishes even when [scope] is cancelled at that moment. Together they keep a write alive
  * when the user leaves the screen that started it.
  *
@@ -50,10 +51,17 @@ class SettingsViewModel(
      * Applies [transform] to the settings at once, then saves the result. Does nothing while
      * the settings are still loading. The whole object is saved, so one changed toggle cannot
      * overwrite the other fields.
+     *
+     * [transform] must be pure: it may run more than once when two updates race.
      */
     fun update(transform: (NotificationSettings) -> NotificationSettings) {
-        val updated = _settings.value?.let(transform) ?: return
-        _settings.value = updated
+        var applied: NotificationSettings? = null
+        _settings.update { current ->
+            val next = current?.let(transform)
+            applied = next
+            next ?: current
+        }
+        val updated = applied ?: return
         scope.launchDurable { notificationSettingsStore?.save(updated) }
     }
 

@@ -17,7 +17,10 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 object SupportGroup {
     const val PERMALINK = "fibersocial-app-support"
 
-    /** `forum_id` that feedback topics are created in. */
+    /**
+     * `forum_id` that feedback topics are created in. A plain `val`, like [GROUP_ID]: a value
+     * class cannot be a `const val`.
+     */
     val FORUM_ID = ForumId(50803L)
 
     val GROUP_ID = GroupId(50702L)

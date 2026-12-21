@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
  * @property bodyHtml HTML content of the post body, rendered server-side from [body].
  * @property createdAt When the post was submitted: the decoded instant (wire format
  *   `yyyy/MM/dd HH:mm:ss Z`, read by [RavelryTimestampSerializer]); null when missing or
- *   unparseable. Render it with [relativeTimeOf].
+ *   unparseable. Render it with [com.myhobbyislearning.fibersocial.feed.relativeTimeOf].
  * @property user Author of the post.
  * @property voteTotals Vote-type name (e.g. "love") to total vote count on this post.
  *   Only populated when requested via `include=vote_totals`.

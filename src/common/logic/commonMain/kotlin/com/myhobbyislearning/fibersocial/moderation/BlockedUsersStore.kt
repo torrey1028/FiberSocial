@@ -1,9 +1,9 @@
 package com.myhobbyislearning.fibersocial.moderation
 
-import com.myhobbyislearning.fibersocial.feed.models.Username
-import com.myhobbyislearning.fibersocial.feed.models.sameUsername
 import com.myhobbyislearning.fibersocial.auth.AccountScopedStore
 import com.myhobbyislearning.fibersocial.auth.AccountSelection
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.feed.models.sameUsername
 import com.myhobbyislearning.fibersocial.storage.JsonKeyValueEntry
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +27,7 @@ import kotlinx.serialization.builtins.serializer
  * requirement is that a blocked user's content disappear *instantly*, not on the next
  * screen refresh or app restart, so every surface that renders user content collects this
  * flow directly rather than reading a one-shot snapshot — see `filterBlocked` in
- * `FeedScreen.kt` and the post-list filtering in `TopicDetailScreen.kt`.
+ * `FeedList.kt` and the post-list filtering in `TopicDetailScreen.kt`.
  *
  * A single instance must be shared across the whole authenticated app tree (the same
  * convention `MutedTopicsStore`/`NotificationSettingsStore` already follow — constructed

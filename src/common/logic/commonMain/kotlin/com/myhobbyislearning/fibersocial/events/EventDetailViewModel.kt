@@ -133,10 +133,13 @@ class EventDetailViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
-                AppLog.d("EventDetailViewModel.load session expired")
                 // A reset or newer load() made this fetch stale: signalling now would log
                 // the user out again after the next login.
-                if (loadId != detailLoadId) return@launch
+                if (loadId != detailLoadId) {
+                    AppLog.d("EventDetailViewModel.load session expired (stale, ignored)")
+                    return@launch
+                }
+                AppLog.d("EventDetailViewModel.load session expired")
                 sessionExpirySignal.signal(expiryToken)
                 EventDetailState.Loading
             } catch (e: Exception) {

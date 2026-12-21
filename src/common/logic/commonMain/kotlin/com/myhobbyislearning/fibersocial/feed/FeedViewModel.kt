@@ -505,7 +505,11 @@ class FeedViewModel(
             if (generation != sessionGeneration) return@launch
             AppLog.d("FeedViewModel.load() restored destination: $restored")
             val result = when (restored) {
-                is LastDestination.Group -> fetchFeed(selectedGroupId = restored.id, generation = generation, expiryToken = expiryToken)
+                is LastDestination.Group -> fetchFeed(
+                    selectedGroupId = restored.id,
+                    generation = generation,
+                    expiryToken = expiryToken,
+                )
                 // myPostsNeedsGroups: a zero-groups user who once tapped Posts must not
                 // relaunch into the blank My Posts page forever (issue #456) — with no
                 // groups the restore falls back to the group feed, where the no-groups

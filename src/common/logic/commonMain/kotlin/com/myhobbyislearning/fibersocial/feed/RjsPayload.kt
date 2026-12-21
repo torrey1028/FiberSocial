@@ -14,7 +14,10 @@ package com.myhobbyislearning.fibersocial.feed
  * The text is read in a single pass, left to right, as a JS string literal is: each
  * escape is decoded once, and the result is never scanned again. So an escaped backslash
  * followed by a quote (backslash, backslash, backslash, quote) gives a backslash and a quote.
- * An escaped character with no special meaning stands for itself (`\$` is `$`). A malformed
+ * An escaped character with no special meaning stands for itself (`\$` is `$`). This
+ * is not a full JS decoder: `\0` and `\v` give `0` and `v` (not NUL and a vertical tab),
+ * and a backslash before a line break gives the line break (JS drops both); Ravelry's
+ * markup does not use these. A malformed
  * `\u`/`\x` escape, or a lone trailing backslash, is kept as it came.
  *
  * Plain HTML passes through unchanged in practice — the escape sequences this reverses

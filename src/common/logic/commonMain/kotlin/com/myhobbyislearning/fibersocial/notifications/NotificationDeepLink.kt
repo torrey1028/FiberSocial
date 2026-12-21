@@ -8,7 +8,7 @@ import com.myhobbyislearning.fibersocial.feed.models.TopicId
  *
  * Checked most-specific first: Event, Topic, Message, Group, Messages, My Posts. A reply
  * child carries a topic id and must open that thread, while the group summary carries only
- * a bare flag, so an intent with both opens the more specific one. The bare My Posts flag
+ * a bare flag, so a notification with both opens the more specific one. The bare My Posts flag
  * last also keeps a reply notification from a pre-#351 build working.
  *
  * A null argument means "absent". Each platform maps its own absent values (for example,
