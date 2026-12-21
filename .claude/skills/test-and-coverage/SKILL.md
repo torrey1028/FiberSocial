@@ -75,7 +75,7 @@ python3 scripts/compare_coverage.py <LABEL> <report.xml> [baseline.xml]
   with no baseline (floor check only, plus a warning). The lookup uses `--event push`, so a
   fork PR from a branch named `main` cannot become the baseline. The `composeApp` and `app`
   baselines come the same way from `android-build.yml`.
-- CI does the same and emits `::warning::` when a successful main run has no baseline artifact.
+- In CI, a successful main run with no baseline artifact gives a `::warning::` annotation, and the floor check still runs.
 - **Pass/fail is decided on the report-wide AGGREGATE** `INSTRUCTION`/`BRANCH` ratio
   (total covered ÷ total, per metric) vs the baseline, within `allowed_drop`. The
   per-method `(class, method, line)` breakdown only feeds the *diagnostic printout*

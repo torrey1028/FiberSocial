@@ -114,9 +114,9 @@ def render(svg: Path, dest: Path, size: int) -> None:
 def drop_alpha(path: Path, background: str) -> None:
     """Rewrite an RGBA PNG as 24-bit RGB composited over `background`.
 
-    App Store Connect rejects an app icon that carries an alpha channel, and
-    rsvg-convert always writes one. Only the flat single-layer icons go through
-    this; Android's foreground layer needs its alpha.
+    rsvg-convert always writes an alpha channel. The flat Play Store icon
+    (background baked in) goes through this to drop it. Android's foreground
+    layers need their alpha, so they do not.
     """
     bg = tuple(int(background.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4))
     width, height, channels, pixels = _decode_png(path)

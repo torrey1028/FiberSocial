@@ -46,6 +46,7 @@ device-only.
       send button)
 
 ## Look & feel
+- [ ] 📱 With VoiceOver on, a link in a post can be found and opened
 - [ ] App icon on the home screen ✅(sim)
 - [ ] Light/dark theme + in-app override ✅(sim)
 - [ ] Safe areas on the notch/Dynamic Island device (top bar, drawer, FABs)

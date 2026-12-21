@@ -63,6 +63,10 @@ COVERAGE_FLOORS_BY_LABEL = {
 # (about 0.3 points: 12 of 4291 branches on composeApp, 23 of 2733 instructions on app),
 # so the 0.1 point rule fails unrelated PRs. 0.5 points is above that noise and still
 # catches the loss of 20 or more branches. Floors are unchanged. JVM keeps the default rule.
+# Not all of the :app INSTRUCTION gap between a PR run and a main run is noise: PR runs build
+# with blank Ravelry credentials, so the blank-credential branch in
+# `AuthAndroidViewModel`'s init block (login/AuthAndroidViewModel.kt) runs on PRs only. That
+# is a fixed offset, not run-to-run variation.
 RATCHET_TOLERANCE_BY_LABEL = {
     "composeApp": 0.005,
     "app": 0.005,

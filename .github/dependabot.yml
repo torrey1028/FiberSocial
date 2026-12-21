@@ -16,7 +16,7 @@ updates:
         patterns:
           - "*"
     ignore:
-      # Stay on setup-gradle v5: v6 moves caching under separate Gradle terms.
+      # Stay on setup-gradle v5: v6 moves caching under separate Gradle terms (#616).
       - dependency-name: "gradle/actions*"
         update-types: ["version-update:semver-major"]
     commit-message:
@@ -59,12 +59,11 @@ updates:
       # `composeAndroidx`: must match the version that Compose Multiplatform pins.
       - dependency-name: "androidx.compose.ui:*"
       # `composeMaterial3`: stays at 1.9.0 until the move to 1.13.0 gets its own visual check.
-      # A minor bump needs the newer `menuAnchor` API and new Material defaults.
+      # A minor bump brings new Material defaults that change how the screens look.
       - dependency-name: "org.jetbrains.compose.material3:material3"
         update-types: ["version-update:semver-minor"]
       # `navigationEvent`: must match the version that Compose Multiplatform pins.
       - dependency-name: "org.jetbrains.androidx.navigationevent:navigationevent-compose"
-        update-types: ["version-update:semver-minor"]
       # `composeMultiplatform`: tied to the Kotlin version.
       - dependency-name: "org.jetbrains.compose*"
         update-types: ["version-update:semver-major"]

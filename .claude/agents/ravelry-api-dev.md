@@ -2,7 +2,8 @@
 name: ravelry-api-dev
 description: >-
   Use this agent to add or modify a Ravelry API call end-to-end in FiberSocial,
-  following the central-client pattern in RavelryApiClient.kt. Trigger examples:
+  following the central-client pattern in RavelryApiClient.kt (the facade + domain
+  XApi + RavelryEndpoints pattern). Trigger examples:
   "add an endpoint to fetch a user's favorites", "wire up a POST to flag a post",
   "the app needs to leave an event — there's no JSON API, scrape the web form",
   "add pagination to getGroupTopics", "expose the topic-lock action". It owns the
@@ -22,7 +23,7 @@ every call: the Ktor `HttpClient` wired in `net/RavelryClients.kt`. The code is 
   (`suspend fun getFoo(id: Long) = foo.getFoo(id)`) to a domain class. It keeps the caller-facing
   KDoc and the `...Page` result types. It builds `RavelryJsonTransport` and
   `RavelryWebTransport` once and hands them to each domain class.
-- **Domain classes** — `internal class XApi(json[, web])` in `groups/`, `forum/`, `events/`,
+- **Domain classes** — `internal class XApi(json[, web | httpClient])` in `groups/`, `forum/`, `events/`,
   `messages/`, `projects/`, `profile/`, `upload/` (e.g. `ForumApi.kt`). The calls live here.
 - **`net/RavelryJsonTransport`** — Bearer-token JSON calls (`json.get/post/delete`), with
   refresh, 401/403 handling and status mapping.

@@ -45,7 +45,7 @@ If you use `git worktree` that's fine, but nothing here requires it.
 
 You need:
 
-- **JDK 17** (the build targets Java 17).
+- **JDK 17 or newer** (the build targets Java 17).
 - **Android SDK** with platform **37.1** (`compileSdk` is 37 and `compileSdkMinor` is 1 for every module, set once in
   `gradle/libs.versions.toml`; `minSdk` is 26). Point Gradle at it
   with `ANDROID_HOME` or `sdk.dir=` in `local.properties`. Android Studio
@@ -175,7 +175,7 @@ This is a trial. We write commit messages in Simplified Technical English (ASD-S
 Example:
 
 ```
-fix: Stop the events list from failing on one timeout
+fix: stop the events list from failing on one timeout
 
 The list loaded every group in one call. One slow group made the
 whole call fail. Load each group on its own and show the groups that load.
