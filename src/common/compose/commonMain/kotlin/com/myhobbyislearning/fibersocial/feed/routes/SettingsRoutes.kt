@@ -160,7 +160,7 @@ internal fun SettingsRoute(
     themeMode: ThemeMode?,
     onThemeModeSelected: (ThemeMode) -> Unit,
     onPollCadenceChanged: (PollCadence) -> Unit,
-    onRunEventSync: () -> Unit,
+    onRunNotificationSync: () -> Unit,
     onLogout: () -> Unit,
     onSignOutAndErase: () -> Unit,
     signOutAndEraseEnabled: Boolean,
@@ -196,7 +196,7 @@ internal fun SettingsRoute(
             // it now, the same way an RSVP change already does (issue #185), so turning
             // reminders off actually silences an imminent one instead of letting it
             // fire anyway.
-            onRunEventSync()
+            onRunNotificationSync()
         },
         exactAlarmAccess = rememberExactAlarmAccess(),
         newGroupEventsEnabled = notificationSettings?.newGroupEventsEnabled ?: true,
@@ -209,14 +209,14 @@ internal fun SettingsRoute(
         },
         newMessagesEnabled = notificationSettings?.newMessagesEnabled ?: true,
         onNewMessagesEnabledChange = { enabled ->
-            // No onRunEventSync() here, unlike the reminders toggle above: messages
+            // No onRunNotificationSync() here, unlike the reminders toggle above: messages
             // schedule no OS alarms, so there's nothing already queued that a forced
             // sync would have to cancel.
             onUpdateSettings { it.copy(newMessagesEnabled = enabled) }
         },
         groupPostsEnabled = notificationSettings?.groupPostsEnabled ?: true,
         onGroupPostsEnabledChange = { enabled ->
-            // No onRunEventSync() here, same as the messages toggle. The per-group
+            // No onRunNotificationSync() here, same as the messages toggle. The per-group
             // subscriptions themselves are deliberately left alone, so turning it back on
             // restores the user's choices instead of asking them to pick every group again.
             onUpdateSettings { it.copy(groupPostsEnabled = enabled) }

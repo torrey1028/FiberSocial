@@ -108,7 +108,7 @@ fun FeedScreen(
     lastDestinationStore: LastDestinationStore? = null,
     onPollCadenceChanged: (PollCadence) -> Unit = {},
     debugPanelEnabled: Boolean = false,
-    onRunEventSync: () -> Unit = {},
+    onRunNotificationSync: () -> Unit = {},
     deviceInfo: String = "",
     // Platform flag for Messages (false in release builds). A parameter so a test can run the
     // screen with Messages off; production always uses the platform value.
@@ -694,7 +694,7 @@ fun FeedScreen(
                     themeMode = themeMode,
                     onThemeModeSelected = onThemeModeSelected,
                     onPollCadenceChanged = onPollCadenceChanged,
-                    onRunEventSync = onRunEventSync,
+                    onRunNotificationSync = onRunNotificationSync,
                     onLogout = onLogout,
                     onSignOutAndErase = onSignOutAndErase,
                     signOutAndEraseEnabled = signOutAndEraseEnabled,
@@ -725,7 +725,7 @@ fun FeedScreen(
                     DebugPanel(
                         onForceSessionExpiry = { viewModel.debugForceSessionExpiry() },
                         onForceFeedError = { viewModel.debugForceFeedError() },
-                        onRunEventSync = onRunEventSync,
+                        onRunNotificationSync = onRunNotificationSync,
                         onDismiss = { showDebugPanel = false },
                     )
                 }

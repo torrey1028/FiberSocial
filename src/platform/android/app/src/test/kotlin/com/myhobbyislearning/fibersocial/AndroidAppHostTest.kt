@@ -138,7 +138,7 @@ class AndroidAppHostTest {
     fun `no sync work is enqueued after logout and login enqueues it again`() = runBlocking {
         val host = host()
         host.onAuthenticated(PollCadence.HOURLY)
-        host.runEventSync()
+        host.runNotificationSync()
         assertEquals(listOf(WorkInfo.State.ENQUEUED), states("event_sync"))
 
         AndroidSessionPlatform(app).cancelBackgroundSync()

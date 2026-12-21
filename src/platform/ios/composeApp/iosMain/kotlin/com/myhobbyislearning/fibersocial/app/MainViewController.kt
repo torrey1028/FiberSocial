@@ -113,7 +113,7 @@ private class IosAppHost(private val authModel: IosAuthModel) : AppHost {
         NotificationSync.scheduleBackgroundRefresh(pollCadence)
     }
 
-    override fun runEventSync() {
+    override fun runNotificationSync() {
         NotificationSync.runOnce()
     }
 }

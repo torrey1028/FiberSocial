@@ -34,7 +34,7 @@ class DebugPanelTest {
         compose.setContent {
             DebugPanel(
                 onForceSessionExpiry = {},
-                onRunEventSync = {},
+                onRunNotificationSync = {},
                 onDismiss = {},
             )
         }
