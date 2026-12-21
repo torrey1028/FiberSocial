@@ -1021,6 +1021,27 @@ class FeedRepositoryTest {
         assertTrue(details.toList().isEmpty())
     }
 
+    @Test
+    fun `getMyPostsPage keeps a pin for a user in zero groups like the dot does`() = runTest {
+        val repo = repoWithRoute { path ->
+            when {
+                path.contains("filtered_topics") ->
+                    """{"topics":[{"id":100,"title":"Pin","forum_id":999,"sticky":true}]}"""
+                path.contains("/topics/100") -> topicDetailJson(100L, sticky = true)
+                else -> error("Unexpected: $path")
+            }
+        }
+        assertEquals(listOf(TopicId(100L)), repo.getMyPostsPage(emptyList(), page = 1).items.map { it.id })
+        // The dot skips the filter on an empty group set too, so page and dot agree.
+        val dotRepo = drawerRepo(
+            topicsByForumId = emptyMap(),
+            postingJson = """{"topics":[
+                {"id":100,"title":"Pin","forum_id":999,"sticky":true,"forum_posts_count":50,"last_read":0}
+            ]}""",
+        )
+        assertTrue(dotRepo.getYourPostsUnread(emptySet()))
+    }
+
     // ---- the messages leg (issue #372) ----
 
     /** An inbox row as `/messages/list.json` serves it. */

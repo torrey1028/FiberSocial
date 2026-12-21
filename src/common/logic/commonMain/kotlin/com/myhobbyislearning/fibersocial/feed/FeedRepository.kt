@@ -384,13 +384,15 @@ class FeedRepository(
                         runCatching {
                             // The sticky flag may be on the list entry, the detail or
                             // both; either one marks the topic as pinned (issue #458).
-                            // A list entry that says it needs no detail request.
-                            if (group == null && topic.sticky) {
+                            // A list entry that already says sticky needs no detail request.
+                            // With no groups at all every topic is unattributed, so the
+                            // pin filter is skipped, as in the dot and the planner.
+                            if (group == null && groups.isNotEmpty() && topic.sticky) {
                                 AppLog.d("getMyPostsPage: dropping injected pin ${topic.id} (${topic.title})")
                                 return@runCatching null
                             }
                             val detail = apiClient.getTopicDetail(topic.id)
-                            if (group == null && detail.sticky) {
+                            if (group == null && groups.isNotEmpty() && detail.sticky) {
                                 AppLog.d("getMyPostsPage: dropping injected pin ${topic.id} (${detail.title})")
                                 null
                             } else {
@@ -476,8 +478,8 @@ class FeedRepository(
  *   reads it. That is usually zero or a few requests. A read topic needs no check:
  *   it can neither light the dot nor notify, and the page resolves it on its own.
  *
- * A detail request that fails leaves the topic unresolved, so it counts as not a pin
- * (the behaviour before #458).
+ * A detail request that fails leaves the topic unresolved: any failure (a 401 included)
+ * counts as not a pin (the behaviour before #458).
  *
  * An empty [userForumIds] means the memberships are unknown, so nothing is a pin: with no
  * group list every topic would look unattributed.
