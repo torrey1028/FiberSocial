@@ -6,6 +6,10 @@ the `android-release` environment on that tag's `release-android.yml` run.
 Automated tests already ran as part of building the candidate — this is what
 they can't cover: does it actually behave right on a device.
 
+The exhaustive device test plan (upgrade path, R8 checks, per-screen tests)
+is in [`android-release-qa-plan.md`](android-release-qa-plan.md); this checklist
+is the quick pass.
+
 ## Setup
 - [ ] Install the release-candidate build (Play open testing track install, or
       sideload the prerelease APK — `adb install -d` if it needs to go over an

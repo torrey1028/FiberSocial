@@ -69,12 +69,41 @@ class DebugLogTest {
     }
 
     @Test
-    fun `urls are truncated outside a debug build`() {
-        // Fail-closed like everything else in DebugFlags: no initDebugBuild call means
-        // release rules. The 120-char cap is the pre-existing release behavior.
-        val long = "https://example.com/?q=" + "x".repeat(300)
+    fun `release builds drop the query of an auth callback url`() {
+        assertEquals(
+            "fibersocial://auth/callback?<query removed>",
+            describeUrlForLog("fibersocial://auth/callback?code=abc&state=x"),
+        )
+    }
 
-        assertEquals(long.take(120), describeUrlForLog(long))
+    @Test
+    fun `release builds drop the query of a long authorize url`() {
+        val url = "https://www.ravelry.com/oauth2/auth?client_id=" + "c".repeat(40) +
+            "&consent=123e4567-e89b-12d3-a456-426614174000&state=" + "s".repeat(200)
+
+        assertEquals("https://www.ravelry.com/oauth2/auth?<query removed>", describeUrlForLog(url))
+    }
+
+    @Test
+    fun `release builds drop a fragment too`() {
+        assertEquals(
+            "https://www.ravelry.com/login?<query removed>",
+            describeUrlForLog("https://www.ravelry.com/login#token=secret"),
+        )
+    }
+
+    @Test
+    fun `release builds keep a url without a query`() {
+        assertEquals("https://www.ravelry.com/login", describeUrlForLog("https://www.ravelry.com/login"))
+    }
+
+    @Test
+    fun `debug builds never log the code of an auth callback`() {
+        DebugFlags.initDebugBuild(true)
+
+        val line = describeUrlForLog("fibersocial://auth/callback?code=abc123&state=x")
+
+        assertEquals("fibersocial://auth/callback?<query removed>", line)
     }
 
     @Test
