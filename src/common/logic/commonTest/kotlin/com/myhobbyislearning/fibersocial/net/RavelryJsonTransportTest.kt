@@ -24,14 +24,12 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 
 /** Direct tests for [RavelryJsonTransport]: status mapping, the Bearer header and refresh. */
 class RavelryJsonTransportTest {
@@ -169,7 +167,8 @@ class RavelryJsonTransportTest {
 
     @Test
     fun `a permission 403 on the retry is Forbidden and an invalid-token 403 is session expiry`() = runTest {
-        for ((retryBody, expectExpired) in listOf("""{"errors":["no"]}""" to false, "OAuth 2 token is not valid" to true)) {
+        val cases = listOf("""{"errors":["no"]}""" to false, "OAuth 2 token is not valid" to true)
+        for ((retryBody, expectExpired) in cases) {
             val storage = FakeFeedTokenStorage(AuthToken("old", "r", farFuture))
             val t = transport(storage, refresh = { storage.save(AuthToken("new", "r", farFuture)) }) {
                 if (it.headers[HttpHeaders.Authorization] == "Bearer old") {
@@ -226,11 +225,13 @@ class RavelryJsonTransportTest {
         }
     }
 
-    // Real-time pause (not virtual): keeps the refresh in flight long enough that an
-    // unlocked second caller must overlap it, whatever thread it resumes on.
-    private suspend fun slowRefreshWindow() = withContext(Dispatchers.Default) { delay(50) }
+    // A suspension point inside the refresh: every caller already waited at the barrier, so an
+    // unlocked second caller runs while this refresh is still in flight. No real time is needed.
+    private suspend fun slowRefreshWindow() = yield()
 
-    private fun contendedHandler(barrier: Barrier): suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = {
+    private fun contendedHandler(
+        barrier: Barrier,
+    ): suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = {
         if (it.headers[HttpHeaders.Authorization] == "Bearer old") {
             barrier.await()
             respond("", HttpStatusCode.Unauthorized)
@@ -280,7 +281,8 @@ class RavelryJsonTransportTest {
     @Test
     fun `a cancellation from the proactive refresh is rethrown and sends nothing`() = runTest {
         var calls = 0
-        val t = transport(FakeFeedTokenStorage(AuthToken("old", "r", 0L)), refresh = { throw CancellationException("cancelled") }) {
+        val storage = FakeFeedTokenStorage(AuthToken("old", "r", 0L))
+        val t = transport(storage, refresh = { throw CancellationException("cancelled") }) {
             calls++
             respond("ok", HttpStatusCode.OK)
         }
@@ -291,7 +293,8 @@ class RavelryJsonTransportTest {
     @Test
     fun `a failing proactive refresh is swallowed and the request still runs`() = runTest {
         val auths = mutableListOf<String?>()
-        val t = transport(FakeFeedTokenStorage(AuthToken("old", "r", 0L)), refresh = { throw IllegalStateException("network down") }) {
+        val storage = FakeFeedTokenStorage(AuthToken("old", "r", 0L))
+        val t = transport(storage, refresh = { throw IllegalStateException("network down") }) {
             auths += it.headers[HttpHeaders.Authorization]
             respond("ok", HttpStatusCode.OK)
         }

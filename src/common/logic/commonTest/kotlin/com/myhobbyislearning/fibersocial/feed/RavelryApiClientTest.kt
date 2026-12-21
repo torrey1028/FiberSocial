@@ -669,8 +669,7 @@ class RavelryApiClientTest {
     fun `on 401 retries request after successful token refresh`() = runTest {
         val callCount = RequestCounter()
         val engine = MockEngine {
-            callCount.increment()
-            if (callCount.count == 1) respond("", HttpStatusCode.Unauthorized, headersOf())
+            if (callCount.increment() == 1) respond("", HttpStatusCode.Unauthorized, headersOf())
             else respond(CURRENT_USER_JSON, HttpStatusCode.OK,
                 headersOf("Content-Type", ContentType.Application.Json.toString()))
         }
@@ -795,8 +794,7 @@ class RavelryApiClientTest {
         // problem a refresh can't fix.
         val callCount = RequestCounter()
         val engine = MockEngine {
-            callCount.increment()
-            if (callCount.count == 1) {
+            if (callCount.increment() == 1) {
                 respond("403 Forbidden. OAuth 2 token is not valid.", HttpStatusCode.Forbidden,
                     headersOf("Content-Type", ContentType.Text.Html.toString()))
             } else {
@@ -850,8 +848,7 @@ class RavelryApiClientTest {
     fun `on 403 with the invalid OAuth token body in a different case still retries after refresh`() = runTest {
         val callCount = RequestCounter()
         val engine = MockEngine {
-            callCount.increment()
-            if (callCount.count == 1) {
+            if (callCount.increment() == 1) {
                 respond("403 FORBIDDEN. OAUTH 2 TOKEN IS NOT VALID.", HttpStatusCode.Forbidden,
                     headersOf("Content-Type", ContentType.Text.Html.toString()))
             } else {
@@ -918,8 +915,7 @@ class RavelryApiClientTest {
     fun `on 401 when retry returns 403 throws ForbiddenException`() = runTest {
         val callCount = RequestCounter()
         val engine = MockEngine {
-            callCount.increment()
-            if (callCount.count == 1) respond("", HttpStatusCode.Unauthorized, headersOf())
+            if (callCount.increment() == 1) respond("", HttpStatusCode.Unauthorized, headersOf())
             else respond("", HttpStatusCode.Forbidden, headersOf())
         }
         val httpClient = HttpClient(engine) {

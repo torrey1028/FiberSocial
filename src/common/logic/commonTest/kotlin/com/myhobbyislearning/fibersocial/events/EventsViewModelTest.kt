@@ -15,12 +15,14 @@ import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -128,10 +130,16 @@ class EventsViewModelTest {
      * Group page per permalink segment; [failing] ones answer with [status]. [failing] is read on
      * every request, so a test can change it between loads.
      */
+    private val unexpectedRequests = requestRecorder<String>()
+
+    /** A request [partialClient] did not expect fails the test here, not inside the engine. */
+    @AfterTest
+    fun noUnexpectedRequests() = assertEquals(emptyList(), unexpectedRequests.toList())
+
     private fun partialClient(failing: Set<String>, status: HttpStatusCode = HttpStatusCode.Forbidden): RavelryApiClient {
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
-            check(request.method == HttpMethod.Get) { "Unexpected ${request.method} $path" }
+            if (request.method != HttpMethod.Get) unexpectedRequests += "${request.method} $path"
             if (failing.any { path == "/groups/$it" }) {
                 respond("denied", status, headersOf("Content-Type", "text/html"))
             } else {

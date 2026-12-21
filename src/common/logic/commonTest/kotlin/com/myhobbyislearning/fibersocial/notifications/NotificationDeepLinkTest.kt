@@ -62,4 +62,19 @@ class NotificationDeepLinkTest {
 
     @Test
     fun `group beats my posts flag`() = assertEquals(DeepLink.Group(GroupId(1L)), resolve(groupId = 1L, myPosts = true))
+
+    @Test
+    fun `event beats every other field when all are set`() = assertEquals(
+        DeepLink.Event("e", GroupId(5L)),
+        resolve(
+            permalink = "e", eventGroupId = 5L, topicId = 7L, threadId = 3L, messageId = 9L,
+            groupId = 1L, messages = true, myPosts = true,
+        ),
+    )
+
+    @Test
+    fun `topic beats group and both flags`() = assertEquals(
+        DeepLink.Topic(TopicId(7L)),
+        resolve(topicId = 7L, groupId = 1L, messages = true, myPosts = true),
+    )
 }

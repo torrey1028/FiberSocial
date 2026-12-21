@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
@@ -7,11 +8,12 @@ import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.routingApiClientCapturing
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
+import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitChildrenExcept
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
-import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
+import com.myhobbyislearning.fibersocial.testing.withRealTimeout
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -26,12 +28,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.withTimeoutOrNull
-import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * One message as `/messages/list.json` serves it. [sender] and [recipient] are emitted as
@@ -762,15 +763,17 @@ class MessagesViewModelTest {
 
             rootListed = true
             vm.refresh()
-            vm.state.first { it is MessagesState.Loaded && !it.refreshing }
+            withRealTimeout { vm.state.first { it is MessagesState.Loaded && !it.refreshing } }
             assertEquals(1L, vm.openThread.value?.thread?.rootId)
             // MockEngine answers on its own threads and an unconfined coroutine resumes on the
             // thread that completed it. Release the gate only once the second backfill (the
             // body of message 1) has finished, or its updates run at the same time as the
             // first backfill's and one overwrites the other.
-            awaitChildrenExcept(parentJob, firstBackfill)
+            // Both waits are bounded: if the second backfill never starts, the test fails in seconds
+            // and not at the 60 s limit of runTest.
+            withRealTimeout { awaitChildrenExcept(parentJob, firstBackfill) }
             gate.complete(Unit)
-            awaitChildren(coroutineContext[Job]!!)
+            withRealTimeout { awaitChildren(parentJob) }
 
             assertEquals(false, vm.openThread.value?.loadingBodies)
             assertEquals(

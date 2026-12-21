@@ -99,8 +99,7 @@ class UserProfileViewModelTest {
         val vm = UserProfileViewModel(
             suspendableRoutingApiClient { url ->
                 if (url.encodedPath == "/people/yarnie.json") {
-                    calls.increment()
-                    if (calls.count == 1) error("boom") else """{"user":{"id":9,"username":"yarnie"}}"""
+                    if (calls.increment() == 1) error("boom") else """{"user":{"id":9,"username":"yarnie"}}"""
                 } else {
                     error("secondary")
                 }
