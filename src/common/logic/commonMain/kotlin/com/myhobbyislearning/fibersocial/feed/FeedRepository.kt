@@ -9,6 +9,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
 import com.myhobbyislearning.fibersocial.net.FAN_OUT_CONCURRENCY
@@ -168,7 +169,7 @@ class FeedRepository(
         groupLastViewed: Map<GroupId, Long>,
         now: Long,
     ): DrawerUnreadResult = coroutineScope {
-        val posting = async { getYourPostsUnread() }
+        val posting = async { getYourPostsUnread(groups.map { it.forumId }.toSet()) }
         val messages = async { probeMessagesUnread() }
         val activity = async { getGroupActivity(groups) }
         val dots = resolveGroupDots(
@@ -194,9 +195,23 @@ class FeedRepository(
      * "Posts" dot on its own, without the per-group fan-out. Exposed separately so
      * re-checking that dot after a read costs one request instead of a full
      * [getDrawerUnread] pass.
+     *
+     * Injected pins ([resolveInjectedPins], issue #458) do not count: [getMyPostsPage]
+     * hides them, and only reading a topic clears the dot, so a hidden one would keep it
+     * lit. Both callers ([getDrawerUnread] and `FeedViewModel.refreshDrawerUnreadAfterReading`)
+     * pass the forum ids of the user's loaded groups, and the pin flag is read the way
+     * the page and the reply planner read it: from the list entry, else from the detail
+     * of an unattributed unread topic. An empty set (groups unknown) skips the filter.
+     *
+     * @param userForumIds Forum ids of the user's groups.
      */
-    suspend fun getYourPostsUnread(): Boolean =
-        apiClient.getMyTopics(pageSize = UNREAD_SCAN_PAGE_SIZE).topics.any { it.hasUnread }
+    suspend fun getYourPostsUnread(userForumIds: Set<ForumId>): Boolean {
+        val unread = apiClient.getMyTopics(pageSize = UNREAD_SCAN_PAGE_SIZE).topics.filter { it.hasUnread }
+        // One unread topic in a user's own forum settles it, with no detail request.
+        if (unread.any { it.forumId in userForumIds || userForumIds.isEmpty() }) return true
+        val pins = apiClient.resolveInjectedPins(unread, userForumIds, topicFetchConcurrency)
+        return unread.any { it.id !in pins }
+    }
 
     /**
      * Whether the message inbox holds anything unread — the "Messages" dot on its own,
@@ -338,6 +353,14 @@ class FeedRepository(
      * the user's groups (e.g. posted in a since-left group) keeps an empty group name
      * rather than being dropped — it's still the user's post.
      *
+     * Exception (issue #458): a sticky topic in no group forum is dropped. `filtered_topics`
+     * (like the website's `/discuss/browse`) also returns topics pinned in the forums of
+     * the user's forum set whatever `status=posting` says, and that set includes Ravelry's
+     * main site forums, which belong to no group. Neither the list nor the detail says
+     * whether the user posted in a topic, so a pin of a since-left group or of a main
+     * forum that the user did post in is dropped too. That is the accepted cost; the
+     * user's posts in non-sticky topics still show.
+     *
      * @param groups The user's groups, for forum-to-group attribution.
      * @param page 1-based page number.
      */
@@ -359,8 +382,22 @@ class FeedRepository(
                     topicFetchConcurrency.withPermit {
                         val group = groupsByForumId[topic.forumId]
                         runCatching {
-                            apiClient.getTopicDetail(topic.id)
-                                .toFeedItem(group?.id ?: GroupId(0L), group?.name.orEmpty())
+                            // The sticky flag may be on the list entry, the detail or
+                            // both; either one marks the topic as pinned (issue #458).
+                            // A list entry that already says sticky needs no detail request.
+                            // With no groups at all every topic is unattributed, so the
+                            // pin filter is skipped, as in the dot and the planner.
+                            if (group == null && groups.isNotEmpty() && topic.sticky) {
+                                AppLog.d("getMyPostsPage: dropping injected pin ${topic.id} (${topic.title})")
+                                return@runCatching null
+                            }
+                            val detail = apiClient.getTopicDetail(topic.id)
+                            if (group == null && groups.isNotEmpty() && detail.sticky) {
+                                AppLog.d("getMyPostsPage: dropping injected pin ${topic.id} (${detail.title})")
+                                null
+                            } else {
+                                detail.toFeedItem(group?.id ?: GroupId(0L), group?.name.orEmpty())
+                            }
                         }.onFailure {
                             AppLog.error("getMyPostsPage: skipping topic ${topic.id}", it)
                         }.getOrNull()
@@ -427,4 +464,49 @@ class FeedRepository(
         )
     }
 
+}
+
+/**
+ * Resolves which of the user's `filtered_topics` entries are injected pins (issue #458):
+ * sticky and in none of [userForumIds]. This is the one rule the My Posts page, the
+ * drawer "Posts" dot and the reply planner share, so the three cannot disagree.
+ *
+ * Nothing shows that a list entry carries `sticky`, so the rule reads two sources:
+ * - a list entry that says `sticky` is a pin, with no request;
+ * - otherwise an unattributed topic with unread replies ([Topic.hasUnread]) gets its
+ *   detail fetched and the flag is read there, the same place [FeedRepository.getMyPostsPage]
+ *   reads it. That is usually zero or a few requests. A read topic needs no check:
+ *   it can neither light the dot nor notify, and the page resolves it on its own.
+ *
+ * A detail request that fails leaves the topic unresolved: any failure (a 401 included)
+ * counts as not a pin (the behaviour before #458).
+ *
+ * An empty [userForumIds] means the memberships are unknown, so nothing is a pin: with no
+ * group list every topic would look unattributed.
+ *
+ * @param permits Caps the concurrent detail requests.
+ * @return The ids of the topics that are injected pins.
+ */
+internal suspend fun RavelryApiClient.resolveInjectedPins(
+    topics: List<Topic>,
+    userForumIds: Set<ForumId>,
+    permits: Semaphore,
+): Set<TopicId> {
+    if (userForumIds.isEmpty()) return emptySet()
+    val unattributed = topics.filter { it.forumId !in userForumIds }
+    val (flagged, unflagged) = unattributed.partition { it.sticky }
+    val pins = flagged.map { it.id }.toMutableSet()
+    coroutineScope {
+        unflagged.filter { it.hasUnread }.map { topic ->
+            async {
+                val sticky = permits.withPermit {
+                    runCatching { getTopicDetail(topic.id).sticky }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrDefault(false)
+                }
+                topic.id.takeIf { sticky }
+            }
+        }.awaitAll().filterNotNull().forEach { pins += it }
+    }
+    return pins
 }

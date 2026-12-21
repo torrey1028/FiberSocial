@@ -71,6 +71,10 @@ object MyPostsNotificationPlanner {
      *   with a current count, so an unmute later measures growth from now rather than
      *   firing the backlog that accrued while muted (same seed-silently philosophy as the
      *   rest of the planner).
+     * @param injectedPinIds Topics of [myTopics] that are injected forum pins (issue #458),
+     *   as [com.myhobbyislearning.fibersocial.feed.FeedRepository.getMyPostsPage] decides
+     *   them (the runner resolves them with the same rule). Empty when the memberships
+     *   lookup failed or is incomplete: every topic then notifies as before #458.
      * @param nowMs Current epoch millis (for last-seen stamps and pruning).
      */
     fun plan(
@@ -79,12 +83,18 @@ object MyPostsNotificationPlanner {
         groupNamesByForumId: Map<ForumId, String>,
         nowMs: Long,
         mutedTopics: Set<TopicId> = emptySet(),
+        injectedPinIds: Set<TopicId> = emptySet(),
     ): MyPostsPlan {
+        // Injected forum pins (issue #458) are hidden from My Posts, so a notification
+        // for one would open a topic that is not on the page. Drop them before seeding too.
+        // A pin that an earlier build seeded is no longer refreshed, so it ages out of
+        // the known map through pruneByLastSeen.
+        val ownTopics = myTopics.filterNot { it.id in injectedPinIds }
         val known = knownTopics ?: emptyMap()
         val notifications = if (known.isEmpty()) {
             emptyList()
         } else {
-            myTopics.mapNotNull { topic ->
+            ownTopics.mapNotNull { topic ->
                 if (topic.id in mutedTopics) return@mapNotNull null
                 val prior = known[topic.id] ?: return@mapNotNull null
                 val baseline = maxOf(prior.postCount, topic.lastRead)
@@ -103,7 +113,7 @@ object MyPostsNotificationPlanner {
         // Every currently-seen topic gets its count and last-seen stamp refreshed; one
         // that stays off the first page for the whole retention window is forgotten and
         // re-seeds silently on return.
-        val newKnownTopics = retained + myTopics.associate { topic ->
+        val newKnownTopics = retained + ownTopics.associate { topic ->
             topic.id to KnownTopicActivity(postCount = topic.postsCount, lastSeenMs = nowMs)
         }
         return MyPostsPlan(notifications = notifications, newKnownTopics = newKnownTopics)

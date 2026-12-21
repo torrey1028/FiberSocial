@@ -9,6 +9,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TestDevice
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.topicDetailJson
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import com.myhobbyislearning.fibersocial.storage.StoreNames
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
@@ -365,6 +366,107 @@ class NotificationSyncRunnerTest {
         assertTrue(plan.newReplyNotifications.isEmpty())
         // The count still advances so the next growth is measured from here.
         assertEquals(5, plan.newState.knownTopics.getValue(TopicId(500L)).postCount)
+    }
+
+    /**
+     * My Posts topics from [topicsJson]; `/topics/{id}` details answer with `sticky` per
+     * [stickyDetailIds]; [membershipsStatus] lets the memberships lookup fail.
+     */
+    private fun syncApiClientWithPins(
+        topicsJson: () -> String,
+        stickyDetailIds: Set<Long> = emptySet(),
+        membershipsStatus: HttpStatusCode = HttpStatusCode.OK,
+        detailRequests: RequestRecorder<String>? = null,
+    ): RavelryApiClient {
+        val engine = MockEngine { request ->
+            val path = request.url.encodedPath
+            if (path.contains("/messages/list")) {
+                return@MockEngine respond(
+                    """{"messages":[]}""",
+                    HttpStatusCode.OK,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            }
+            if (path.contains("memberships") && membershipsStatus != HttpStatusCode.OK) {
+                return@MockEngine respondError(membershipsStatus)
+            }
+            val (body, type) = when {
+                path.contains("filtered_topics") -> topicsJson() to ContentType.Application.Json
+                path.contains("/topics/") -> {
+                    detailRequests?.add(path)
+                    val id = Regex("""/topics/(\d+)""").find(path)!!.groupValues[1].toLong()
+                    topicDetailJson(id, sticky = id in stickyDetailIds) to ContentType.Application.Json
+                }
+                path.contains("current_user") ->
+                    """{"user":{"username":"yarnie"}}""" to ContentType.Application.Json
+                path.contains("memberships") ->
+                    """<a href="https://www.ravelry.com/groups/example-fiber-circle-2">K</a>""" to ContentType.Text.Html
+                path.contains("groups/search") ->
+                    """{"groups":[{"id":1,"name":"Example Fiber Circle","permalink":"example-fiber-circle-2","forum_id":9}]}""" to ContentType.Application.Json
+                path.endsWith("/events/saved") ->
+                    """<div class="event_list"></div>""" to ContentType.Text.Html
+                path.contains("/groups/") ->
+                    """<div id="upcoming_events"></div>""" to ContentType.Text.Html
+                else -> error("Unexpected path: $path")
+            }
+            respond(body, HttpStatusCode.OK, headersOf("Content-Type", type.toString()))
+        }
+        val client = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        return RavelryApiClient(client, FakeFeedTokenStorage())
+    }
+
+    private fun pinTopicsJson(posts: Int, pinSticky: Boolean = false) =
+        """{"topics":[{"id":700,"title":"CFOM July 2026","forum_id":999,"sticky":$pinSticky,
+            "forum_posts_count":$posts,"last_read":0}]}"""
+
+    @Test
+    fun `a pin flagged sticky only on the detail never notifies and is never seeded`() = runTest {
+        var posts = 40
+        val store = InMemoryStateStore()
+        val runner = NotificationSyncRunner(
+            syncApiClientWithPins({ pinTopicsJson(posts) }, stickyDetailIds = setOf(700L)),
+            store, InMemorySettingsStore(), messagesEnabled = true,
+        )
+        val first = runner.sync(NOW, ZONE)
+        assertTrue(TopicId(700L) !in first.newState.knownTopics)
+
+        posts = 50
+        val second = runner.sync(NOW, ZONE)
+        assertTrue(second.newReplyNotifications.isEmpty())
+        assertTrue(TopicId(700L) !in second.newState.knownTopics)
+    }
+
+    @Test
+    fun `a pin flagged sticky on the list entry is dropped without a detail request`() = runTest {
+        val detailRequests = requestRecorder<String>()
+        val runner = NotificationSyncRunner(
+            syncApiClientWithPins({ pinTopicsJson(50, pinSticky = true) }, detailRequests = detailRequests),
+            InMemoryStateStore(), InMemorySettingsStore(), messagesEnabled = true,
+        )
+        val plan = runner.sync(NOW, ZONE)
+        assertTrue(TopicId(700L) !in plan.newState.knownTopics)
+        assertTrue(detailRequests.toList().isEmpty())
+    }
+
+    @Test
+    fun `a failed memberships lookup skips the pin filter so a sticky own-group topic still notifies`() = runTest {
+        var posts = 3
+        val topics = { """{"topics":[{"id":500,"title":"Pinned in my group","forum_id":9,"sticky":true,
+            "forum_posts_count":$posts,"last_read":0}]}""" }
+        val store = InMemoryStateStore()
+        val runner = NotificationSyncRunner(
+            syncApiClientWithPins(topics, membershipsStatus = HttpStatusCode.InternalServerError),
+            store, InMemorySettingsStore(), messagesEnabled = true,
+        )
+        // First sync under failure still seeds the sticky topic.
+        val first = runner.sync(NOW, ZONE)
+        assertEquals(3, first.newState.knownTopics.getValue(TopicId(500L)).postCount)
+
+        posts = 5
+        val second = runner.sync(NOW, ZONE)
+        assertEquals(2, second.newReplyNotifications.single().newReplyCount)
     }
 
     // --- Per-kind toggles (issue #335) ---

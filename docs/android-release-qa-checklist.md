@@ -59,8 +59,11 @@ build, so no automated job runs against minified code.
       `LegacyEncryptedPrefsMigration`, and it runs under R8. Pass = **still signed
       in** after the upgrade. A run without a crash proves nothing: a failed
       migration wipes the old file and silently signs the user out. One exception
-      is expected once (#392/#700): the app may ask to "sign in again" for Messages.
-      That prompt must appear at most once. After signing in, it must not come back.
+      is expected once (#392/#700): the app may show the notice "Please sign in again
+      to turn on Messages." That prompt must appear at most once. After signing in,
+      it must not come back. If the Messages screen instead shows "Your sign-in
+      predates FiberSocial's permission to read your Ravelry messages. Sign out and
+      back in to fix it.", that is a failure: report it.
 - [ ] After that upgrade, stored data written by the old build reads back:
   - [ ] The last destination reopens (group / My Posts / Messages)
   - [ ] No new terms prompt
