@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.feed
 
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.auth.AuthToken
@@ -2666,11 +2667,17 @@ class TopicDetailViewModelRefreshTest {
     fun `a loadMore in flight before a refresh does not append onto the fresh first page`() =
         runTest(UnconfinedTestDispatcher()) {
             val releasePage2 = CompletableDeferred<Unit>()
-            val pagesServed = mutableListOf<Int>()
+            val page2Requested = CompletableDeferred<Unit>()
+            // MockEngine runs the handler on its own threads, not the test's: a plain list lost
+            // appends when two requests overlapped.
+            val pagesServed = Channel<Int>(Channel.UNLIMITED)
             val engine = MockEngine { request ->
                 val page = request.url.parameters["page"]?.toInt() ?: 1
-                pagesServed.add(page)
-                if (page == 2) releasePage2.await()
+                pagesServed.trySend(page)
+                if (page == 2) {
+                    page2Requested.complete(Unit)
+                    releasePage2.await()
+                }
                 respond(
                     content = if (page == 2) postsPageJson(2, 3, 3L, 4L) else postsPageJson(1, 3, 1L, 2L),
                     status = HttpStatusCode.OK,
@@ -2689,6 +2696,9 @@ class TopicDetailViewModelRefreshTest {
 
             // Page 2 is on its way; then the user pulls to refresh and page 1 lands again.
             vm.loadMore()
+            // The handler runs off the test thread: refresh only once page 2 is really in
+            // flight, so the order of the two requests is fixed.
+            page2Requested.await()
             vm.load(TopicId(42L), refresh = true)
             // Wait until the refresh has landed: only then is the old page 2 not caught by the
             // refreshing guard.
@@ -2698,7 +2708,8 @@ class TopicDetailViewModelRefreshTest {
             // The old page 2 lands after the refresh: it belongs to the old thread.
             releasePage2.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
-            assertEquals(listOf(1, 2, 1), pagesServed)
+            val served = generateSequence { pagesServed.tryReceive().getOrNull() }.toList()
+            assertEquals(listOf(1, 2, 1), served)
             val after = assertIs<TopicDetailState.Loaded>(vm.state.value)
             assertEquals(listOf(1L, 2L), after.posts.map { it.id })
             assertFalse(after.isLoadingMore)
