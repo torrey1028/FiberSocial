@@ -106,7 +106,16 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
-            isMinifyEnabled = false
+            // R8 shrinks, optimises and obfuscates; resource shrinking drops unused resources.
+            // Release only: debug stays unminified so logcat and stack traces stay readable.
+            // Keep rules: proguard-rules.pro. The mapping file (build/outputs/mapping/release)
+            // must ship with every release; release-android.yml uploads it.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             // Signs both ./gradlew assembleRelease (APK) and bundleRelease (the .aab Play
             // requires) — the Android application plugin wires bundleRelease to whatever
             // signingConfig is set on this buildType automatically, no separate bundle{}

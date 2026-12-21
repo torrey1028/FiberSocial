@@ -37,6 +37,16 @@ device-only.
       group's feed. Subscription survives a relaunch; the bell disappears when
       the settings toggle is turned off.
 
+## Messages (TestFlight build)
+- [ ] The drawer has a "Messages" entry, with an unread dot while the inbox holds
+      anything unread
+- [ ] Open a conversation: it lands on the newest message; send a reply
+- [ ] Compose a new message and send it
+- [ ] Send message from a user's profile opens the composer addressed to that user
+- [ ] 📱 A new private message produces a "New messages" notification after the next
+      foreground sync (or background refresh); tapping it opens that conversation
+- [ ] Settings → "New messages" switch: off stops those notifications, on restores them
+
 ## Composers & uploads
 - [ ] Attach image from your projects ✅(sim)
 - [ ] Device photo upload: attach → Upload from device → pick a *camera* photo
