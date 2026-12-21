@@ -38,6 +38,7 @@ import com.myhobbyislearning.fibersocial.notifications.NotificationStateStore
 import com.myhobbyislearning.fibersocial.projects.ProjectPageState
 import com.myhobbyislearning.fibersocial.projects.ProjectPageViewModel
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -123,7 +124,7 @@ class SessionResetInFlightTest {
         vm.create(ForumId(42L), "new", "body")
         awaitChildren(coroutineContext[Job]!!)
 
-        assertEquals(7002L, assertIs<NewTopicState.Created>(vm.state.value).topic.id)
+        assertEquals(TopicId(7002L), assertIs<NewTopicState.Created>(vm.state.value).topic.id)
     }
 
     @Test
@@ -419,7 +420,7 @@ class SessionResetInFlightTest {
                 suspendableRoutingApiClient { if (hold) gate.await(); postsJson(1L, 2L) },
                 this,
             )
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
             assertIs<TopicDetailState.Loaded>(vm.state.value)
 
@@ -427,7 +428,7 @@ class SessionResetInFlightTest {
             assertIs<TopicDetailState.Loading>(vm.state.value)
 
             hold = true
-            vm.load(43L)
+            vm.load(TopicId(43L))
             vm.resetSession()
             gate.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)

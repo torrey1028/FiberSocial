@@ -19,6 +19,7 @@ import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Topic
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -166,7 +167,7 @@ class NewTopicScreenTest {
                 onCreated = { topic, group -> created = topic to group },
             )
         }
-        val topic = Topic(id = 7001L, title = "Show us your WIPs")
+        val topic = Topic(id = TopicId(7001L), title = "Show us your WIPs")
         compose.runOnIdle { state = NewTopicState.Created(topic) }
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(topic to kalHub, created) }

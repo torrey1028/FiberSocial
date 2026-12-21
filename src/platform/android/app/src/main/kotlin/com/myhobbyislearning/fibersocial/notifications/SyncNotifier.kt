@@ -13,6 +13,7 @@ import com.myhobbyislearning.fibersocial.MainActivity
 import com.myhobbyislearning.fibersocial.R
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /** Intent extra carrying an event permalink; MainActivity deep-links to its detail. */
 const val EXTRA_EVENT_PERMALINK = NotificationPayloadKeys.EVENT_PERMALINK
@@ -368,8 +369,8 @@ class SyncNotifier(private val context: Context) {
     private fun myPostsTapIntent(requestCode: Int) =
         tapIntent(requestCode, "fibersocial://my-posts") { putExtra(EXTRA_OPEN_MY_POSTS, true) }
 
-    private fun topicTapIntent(requestCode: Int, topicId: Long) =
-        tapIntent(requestCode, "fibersocial://topic/$topicId") { putExtra(EXTRA_TOPIC_ID, topicId) }
+    private fun topicTapIntent(requestCode: Int, topicId: TopicId) =
+        tapIntent(requestCode, "fibersocial://topic/$topicId") { putExtra(EXTRA_TOPIC_ID, topicId.value) }
 
     private fun eventTapIntent(requestCode: Int, eventPermalink: String, eventGroupId: GroupId?) =
         tapIntent(requestCode, "fibersocial://event/$eventPermalink") {

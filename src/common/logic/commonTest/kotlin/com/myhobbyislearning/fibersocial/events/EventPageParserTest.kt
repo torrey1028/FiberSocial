@@ -6,6 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 class EventPageParserGoldenTest {
     private val detail = assertNotNull(EventPageParser.parse(EVENT_PAGE_HTML))
@@ -48,14 +49,14 @@ class EventPageParserGoldenTest {
         assertEquals(10, detail.discussions.size)
         assertEquals(
             EventDiscussion(
-                topicId = 4410262,
+                topicId = TopicId(4410262),
                 groupPermalink = "example-fiber-circle-2",
                 title = "Felted bowl making oarty",
                 postsCount = 3,
             ),
             detail.discussions.first(),
         )
-        assertEquals(4381854, detail.discussions.last().topicId)
+        assertEquals(TopicId(4381854), detail.discussions.last().topicId)
         assertEquals(23, detail.discussions.last().postsCount)
     }
 
@@ -200,7 +201,7 @@ class EventPageParserLenienceTest {
             </table></div>
         """
         val detail = assertNotNull(EventPageParser.parse(html))
-        assertEquals(listOf(123L), detail.discussions.map { it.topicId })
+        assertEquals(listOf(TopicId(123L)), detail.discussions.map { it.topicId })
     }
 
     @Test

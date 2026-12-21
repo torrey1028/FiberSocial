@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import android.content.Intent
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * Reads the notification-tap destination this intent carries, if any (issue #351).
@@ -25,7 +26,7 @@ internal fun Intent.toDeepLink(): DeepLink? = resolveNotificationDeepLink(
     // 0 is not a valid Ravelry id, so every Long extra treats it as "absent".
     // Reminder notifications never carry an event group (see DeepLink.Event).
     eventGroupId = getLongExtra(EXTRA_EVENT_GROUP_ID, 0L).takeIf { it != 0L }?.let(::GroupId),
-    topicId = getLongExtra(EXTRA_TOPIC_ID, 0L).takeIf { it != 0L },
+    topicId = getLongExtra(EXTRA_TOPIC_ID, 0L).takeIf { it != 0L }?.let(::TopicId),
     messageThreadId = getLongExtra(EXTRA_MESSAGE_THREAD_ID, 0L).takeIf { it != 0L },
     messageId = getLongExtra(EXTRA_MESSAGE_ID, 0L),
     groupId = getLongExtra(EXTRA_GROUP_ID, 0L).takeIf { it != 0L }?.let(::GroupId),

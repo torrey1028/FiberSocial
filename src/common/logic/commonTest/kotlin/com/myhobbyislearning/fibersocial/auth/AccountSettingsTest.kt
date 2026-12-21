@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.notifications.KnownTopicActivity
 import com.myhobbyislearning.fibersocial.notifications.NotificationState
 import com.myhobbyislearning.fibersocial.storage.StoreNames
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -17,7 +18,7 @@ class AccountSettingsTest {
         val device = TestDevice()
 
         device.groupOrder.save(listOf(1L, 2L).map(::GroupId))
-        device.muted.save(setOf(9L))
+        device.muted.save(setOf(TopicId(9L)))
 
         assertNull(device.groupOrder.load())
         assertEquals(emptySet(), device.muted.load())
@@ -31,7 +32,7 @@ class AccountSettingsTest {
         device.logIn("1")
         device.groupOrder.save(listOf(3L, 1L).map(::GroupId))
         device.subscribed.setSubscribed(GroupId(10L), true)
-        device.muted.save(setOf(100L))
+        device.muted.save(setOf(TopicId(100L)))
         device.lastViewed.save(mapOf(3L to 5L).mapKeys { GroupId(it.key) })
         device.lastDestination.save(com.myhobbyislearning.fibersocial.feed.LastDestination.MyPosts)
 
@@ -44,20 +45,20 @@ class AccountSettingsTest {
         assertNull(device.lastDestination.load())
         device.groupOrder.save(listOf(7L).map(::GroupId))
         device.subscribed.setSubscribed(GroupId(20L), true)
-        device.muted.save(setOf(200L))
+        device.muted.save(setOf(TopicId(200L)))
 
         device.accounts.detachAccount()
         device.logIn("1")
         assertEquals(listOf(GroupId(3L), GroupId(1L)), device.groupOrder.load())
         assertEquals(setOf(GroupId(10L)), device.subscribed.subscribedGroupIds.value)
-        assertEquals(setOf(100L), device.muted.load())
+        assertEquals(setOf(TopicId(100L)), device.muted.load())
         assertEquals(mapOf(GroupId(3L) to 5L), device.lastViewed.load())
 
         device.accounts.detachAccount()
         device.logIn("2")
         assertEquals(listOf(GroupId(7L)), device.groupOrder.load())
         assertEquals(setOf(GroupId(20L)), device.subscribed.subscribedGroupIds.value)
-        assertEquals(setOf(200L), device.muted.load())
+        assertEquals(setOf(TopicId(200L)), device.muted.load())
     }
 
     @Test
@@ -110,10 +111,10 @@ class AccountSettingsTest {
 
         assertEquals(listOf(GroupId(5L), GroupId(6L)), device.groupOrder.load())
         assertEquals(mapOf(GroupId(5L) to 9L), device.lastViewed.load())
-        assertEquals(setOf(11L), device.muted.load())
+        assertEquals(setOf(TopicId(11L)), device.muted.load())
         assertEquals(setOf(GroupId(5L)), device.subscribed.subscribedGroupIds.value)
         assertEquals(com.myhobbyislearning.fibersocial.feed.LastDestination.MyPosts, device.lastDestination.load())
-        assertEquals(setOf(1L), device.state.load()?.knownTopics?.keys)
+        assertEquals(setOf(TopicId(1L)), device.state.load()?.knownTopics?.keys)
         // The plain keys are gone.
         assertNull(device.raw(StoreNames.GROUP_ORDER).getString("order"))
         assertNull(device.raw(StoreNames.NOTIFICATION_STATE).getString("subscribed_groups"))
@@ -165,7 +166,7 @@ class AccountSettingsTest {
         device.accounts.detachAccount()
         device.logIn("1")
         assertEquals(listOf(GroupId(5L), GroupId(6L)), device.groupOrder.load())
-        assertEquals(setOf(11L), device.muted.load())
+        assertEquals(setOf(TopicId(11L)), device.muted.load())
     }
 
     @Test
@@ -197,8 +198,8 @@ class AccountSettingsTest {
         val plain = mutableMapOf<String, com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore>()
         fun open(name: String) = plain.getOrPut(name) { com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore() }
         com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore(open(StoreNames.NOTIFICATION_STATE))
-            .save(NotificationState(knownTopics = mapOf(1L to KnownTopicActivity(1, 0))))
-        com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore(open(StoreNames.NOTIFICATION_STATE)).save(setOf(1L))
+            .save(NotificationState(knownTopics = mapOf(TopicId(1L) to KnownTopicActivity(1, 0))))
+        com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore(open(StoreNames.NOTIFICATION_STATE)).save(setOf(TopicId(1L)))
         com.myhobbyislearning.fibersocial.notifications.KeyValueSubscribedGroupsStore(open(StoreNames.NOTIFICATION_STATE))
             .setSubscribed(GroupId(1L), true)
         com.myhobbyislearning.fibersocial.notifications.ForegroundSyncThrottle(open(StoreNames.NOTIFICATION_STATE)).recordSuccess()

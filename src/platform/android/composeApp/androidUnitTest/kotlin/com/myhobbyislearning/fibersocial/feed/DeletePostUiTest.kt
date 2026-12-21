@@ -17,6 +17,7 @@ import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,7 +36,7 @@ class DeletePostUiTest {
     private val otherPost = Post(id = 2L, bodyHtml = "<p>theirs</p>", user = RavelryUser(username = "someone"))
 
     private val topic = FeedItem(
-        id = 10L, groupId = GroupId(1L), groupName = "G", lastPostAt = null,
+        id = TopicId(10L), groupId = GroupId(1L), groupName = "G", lastPostAt = null,
         author = RavelryUser(username = "someone"), title = "T",
         bodySummary = "", postCount = 2,
     )

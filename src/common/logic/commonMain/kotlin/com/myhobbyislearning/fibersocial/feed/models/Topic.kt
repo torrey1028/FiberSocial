@@ -44,7 +44,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class Topic(
-    val id: Long,
+    val id: TopicId,
     val title: String,
     @SerialName("forum_id") val forumId: ForumId = ForumId(0),
     @SerialName("forum_posts_count") val postsCount: Int = 0,

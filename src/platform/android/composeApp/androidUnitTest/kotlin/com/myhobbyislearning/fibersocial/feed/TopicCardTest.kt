@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,7 +41,7 @@ class TopicCardTest {
         lastPostAt: Instant? = null,
         createdAt: Instant? = null,
     ) = FeedItem(
-        id = 1L,
+        id = TopicId(1L),
         groupId = GroupId(10L),
         groupName = "KAL Hub",
         lastPostAt = lastPostAt,

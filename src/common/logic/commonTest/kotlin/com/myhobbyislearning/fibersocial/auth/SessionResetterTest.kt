@@ -12,6 +12,7 @@ import com.myhobbyislearning.fibersocial.notifications.ReminderKind
 import com.myhobbyislearning.fibersocial.notifications.ScheduledReminder
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.StoreNames
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -86,12 +87,12 @@ class SessionResetterTest {
         device.logIn("alice")
         device.state.save(
             NotificationState(
-                knownTopics = mapOf(3L to KnownTopicActivity(4, 5L)),
+                knownTopics = mapOf(TopicId(3L) to KnownTopicActivity(4, 5L)),
                 scheduledReminders = listOf(reminder),
                 unseededEventGroups = setOf(2L).map(::GroupId).toSet(),
             ),
         )
-        device.muted.save(setOf(5L))
+        device.muted.save(setOf(TopicId(5L)))
         device.subscribed.setSubscribed(GroupId(7L), true)
         device.groupOrder.save(listOf(2L, 1L).map(::GroupId))
         device.lastViewed.save(mapOf(1L to 3L).mapKeys { GroupId(it.key) })
@@ -121,7 +122,7 @@ class SessionResetterTest {
         // ... and she gets all of them back.
         f.device.logIn("alice")
         assertEquals(listOf(GroupId(2L), GroupId(1L)), f.device.groupOrder.load())
-        assertEquals(setOf(5L), f.device.muted.load())
+        assertEquals(setOf(TopicId(5L)), f.device.muted.load())
         assertEquals(setOf(GroupId(7L)), f.device.subscribed.subscribedGroupIds.value)
         assertEquals(mapOf(GroupId(1L) to 3L), f.device.lastViewed.load())
         assertEquals(LastDestination.MyPosts, f.device.lastDestination.load())
@@ -130,7 +131,7 @@ class SessionResetterTest {
         // The baselines stay. The reminders were cancelled with the OS, so the list is empty
         // and the next sync plans them again.
         val state = f.device.state.load()
-        assertEquals(setOf(3L), state?.knownTopics?.keys)
+        assertEquals(setOf(TopicId(3L)), state?.knownTopics?.keys)
         assertEquals(emptyList(), state?.scheduledReminders)
         assertEquals(setOf(GroupId(2L)), state?.unseededEventGroups)
         assertEquals(listOf(reminder), f.platform.cancelledReminders)

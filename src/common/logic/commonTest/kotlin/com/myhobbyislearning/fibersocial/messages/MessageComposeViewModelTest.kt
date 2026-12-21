@@ -839,30 +839,31 @@ class MessageComposeViewModelTest {
         }
 
     /**
-     * Sending before the feed has resolved the signed-in user. Nothing may be INVENTED for
-     * the sender — a fabricated username would be wrong about who wrote the message — so the
-     * message stays unattributed until the next refresh brings Ravelry's own copy.
+     * Sending before the list has loaded (issue #402 cause 3). INTENDED BEHAVIOUR CHANGE:
+     * this used to leave the sender unattributed, so the message showed as received. The
+     * feed now passes the signed-in username in through setUsername, with no extra request.
      */
     @Test
-    fun `a send with no known username leaves the sender unattributed`() =
+    fun `a send before the list has loaded takes the sender from the username the feed passed in`() =
         runTest(UnconfinedTestDispatcher()) {
             val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 composeApiClient(recorded) { path ->
-                    if (path == "/messages/create.json") {
-                        """{"message":${messageJson(id = 50, sender = null, recipient = null)}}"""
-                    } else {
-                        EMPTY_LIST_JSON
+                    when (path) {
+                        "/messages/create.json" ->
+                            """{"message":${messageJson(id = 50, sender = null, recipient = null)}}"""
+                        else -> EMPTY_LIST_JSON
                     }
                 },
                 this,
             )
-            // No load(), so currentUsername is still blank.
+            // No load(), so the list has given the view model no username; the feed has.
+            vm.setUsername(ME)
             vm.sendNewMessage("yarnbarn", "Hello", "Hi")
             awaitChildren(coroutineContext[Job]!!)
 
             val sent = assertIs<SendMessageState.Sent>(vm.sendState.value).message
-            assertNull(sent.sender)
+            assertEquals(ME, sent.sender?.username)
             // The recipient is still filled in — that one we do know, the user picked it.
             assertEquals("yarnbarn", sent.recipient?.username)
         }

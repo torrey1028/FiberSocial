@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import com.myhobbyislearning.fibersocial.MainActivity
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -101,9 +102,9 @@ class SyncNotifierPinTest {
 
     @Test
     fun `reply child and summary keep ids groups request codes and uris`() {
-        notifier.showNewReplies(listOf(NewReplyNotification(7L, "T", "KAL", 2)))
+        notifier.showNewReplies(listOf(NewReplyNotification(TopicId(7L), "T", "KAL", 2)))
         val child = manager.activeNotifications.single { it.tag == "topic-7" }
-        val id = MyPostsNotificationContent.replyNotificationId(7L)
+        val id = MyPostsNotificationContent.replyNotificationId(TopicId(7L))
         assertEquals(id, child.id)
         assertEquals("my_posts_replies", child.notification.channelId)
         assertEquals("my_posts_replies_group", child.notification.group)

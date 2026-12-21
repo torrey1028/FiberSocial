@@ -25,6 +25,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * One event-notification sync cycle: scrape → plan → persist.
@@ -459,7 +460,7 @@ class NotificationSyncRunner(
     private suspend fun resolveStarters(
         candidates: List<Topic>,
         snapshots: List<GroupTopicsSnapshot>,
-    ): Pair<List<GroupTopicsSnapshot>, Set<Long>> = coroutineScope {
+    ): Pair<List<GroupTopicsSnapshot>, Set<TopicId>> = coroutineScope {
         val details = candidates.distinctBy { it.id }.map { topic ->
             async {
                 scrapeConcurrency.withPermit {

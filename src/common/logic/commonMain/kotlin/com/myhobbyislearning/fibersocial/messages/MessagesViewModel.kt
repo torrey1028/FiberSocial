@@ -206,7 +206,8 @@ class MessagesViewModel(
      *
      * A blank value is survivable rather than fatal: [groupIntoThreads] documents that it
      * makes every message look inbound, which can only over-report unread, never
-     * under-report it.
+     * under-report it. A send that starts while it is blank is told the name by
+     * [setUsername], which the feed calls as soon as it knows the signed-in user.
      */
     private var currentUsername: String = ""
 
@@ -242,6 +243,21 @@ class MessagesViewModel(
      * and not global: one conversation's slow backfill must not block the next one's.
      */
     private val fetchingBodyIds = mutableSetOf<Long>()
+
+    /**
+     * Tells the view model who is signed in, without loading anything (issue #402 cause 3).
+     *
+     * A send can start before [load] has run, for example from a profile. Without a name,
+     * a sent message with no sender would show as received. The feed calls this as soon as
+     * its resolved user is known, so no extra request is needed. [resetSession] clears it,
+     * so a new account never sees the previous name. A blank name is ignored: nothing is
+     * invented, and the sender stays empty.
+     *
+     * @param username the signed-in user's username; see [currentUsername].
+     */
+    fun setUsername(username: String) {
+        if (username.isNotBlank()) currentUsername = username
+    }
 
     /**
      * Loads the first page of every listed folder, replacing whatever was there.
@@ -926,9 +942,20 @@ class MessagesViewModel(
         call: suspend () -> Message,
     ) {
         _sendState.value = try {
-            val sent = normalizeSent(call(), parentId, fallbackCounterpart)
+            val created = call()
+            val sent = normalizeSent(created, parentId, fallbackCounterpart)
             accumulated = accumulated + sent
             republish()
+            // A response without the body (Ravelry's `content` is write-only) would show an
+            // empty bubble until the next refresh, so fetch it for the open conversation.
+            val open = _openThread.value
+            if (sent.contentHtml.isNullOrBlank() && open != null && open.thread.messages.any { it.id == sent.id }) {
+                val rootId = open.thread.rootId
+                // Raised here and lowered by the backfill, so the empty bubble shows the
+                // loading notice and not just a blank.
+                updateOpen(rootId) { it.copy(loadingBodies = true) }
+                scope.launch { backfillBodies(rootId, expiry) }
+            }
             AppLog.d("MessagesViewModel sent message ${sent.id} parent=${sent.parentMessageId}")
             SendMessageState.Sent(sent)
         } catch (e: CancellationException) {

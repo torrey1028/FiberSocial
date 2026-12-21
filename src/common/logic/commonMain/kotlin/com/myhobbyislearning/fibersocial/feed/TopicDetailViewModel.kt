@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * Represents the state of a loaded topic's reply thread.
@@ -185,13 +186,13 @@ class TopicDetailViewModel(
     // plain `rememberLazyListState()`, along with it. This ViewModel is reused across the
     // whole feed session (see [load]) and outlives that teardown, so a plain field here is
     // what survives to restore the position once the screen is composed again.
-    private val scrollPositions = mutableMapOf<Long, ScrollPosition>()
+    private val scrollPositions = mutableMapOf<TopicId, ScrollPosition>()
 
     /** The last-recorded scroll position for [topicId], or [ScrollPosition.TOP] if none yet. */
-    fun scrollPositionFor(topicId: Long): ScrollPosition = scrollPositions[topicId] ?: ScrollPosition.TOP
+    fun scrollPositionFor(topicId: TopicId): ScrollPosition = scrollPositions[topicId] ?: ScrollPosition.TOP
 
     /** Records [topicId]'s current scroll position so re-entering the thread can restore it. */
-    fun setScrollPosition(topicId: Long, index: Int, offset: Int) {
+    fun setScrollPosition(topicId: TopicId, index: Int, offset: Int) {
         scrollPositions[topicId] = ScrollPosition(index, offset)
     }
 
@@ -240,7 +241,7 @@ class TopicDetailViewModel(
      *   shows the error instead of the stale thread but keeps it for a retry
      *   ([TopicDetailState.Error.stale]).
      */
-    fun load(topicId: Long, refresh: Boolean = false) {
+    fun load(topicId: TopicId, refresh: Boolean = false) {
         // The ViewModel is reused across topics: a new topic invalidates any leftover
         // composer state AND any in-flight send's right to touch state (topicGeneration).
         // A reload of the SAME topic — pull-to-refresh — must not: sendReply/deletePost/
@@ -436,7 +437,7 @@ class TopicDetailViewModel(
      *   behind this rather than fired alongside it: the POST and a concurrent GET race,
      *   and a GET that wins reports the *pre-read* state (issue #350 part 2).
      */
-    fun markRead(topicId: Long, lastRead: Int, onMarked: () -> Unit = {}) {
+    fun markRead(topicId: TopicId, lastRead: Int, onMarked: () -> Unit = {}) {
         if (lastRead <= 0) return
         val expiry = sessionExpirySignal.token()
         scope.launch { if (markReadBestEffort(topicId, lastRead, expiry)) onMarked() }
@@ -447,7 +448,7 @@ class TopicDetailViewModel(
      * @return Whether the marker actually advanced.
      */
     private suspend fun markReadBestEffort(
-        topicId: Long,
+        topicId: TopicId,
         lastRead: Int,
         expiry: SessionExpirySignal.Token,
     ): Boolean {
@@ -480,7 +481,7 @@ class TopicDetailViewModel(
      * @param topicId Topic being replied to.
      * @param body Plain-text reply content.
      */
-    fun sendReply(topicId: Long, body: String) {
+    fun sendReply(topicId: TopicId, body: String) {
         val trimmed = body.trim()
         if (trimmed.isEmpty() || _replyState.value is ReplyState.Sending) return
         // A send that outlives its topic (user navigated away mid-flight) must not
@@ -544,7 +545,7 @@ class TopicDetailViewModel(
     }
 
     /** The topic [load] most recently targeted; distinguishes a new topic from a refresh. */
-    private var loadedTopicId: Long? = null
+    private var loadedTopicId: TopicId? = null
 
     /** Highest post page fetched so far for [loadedTopicId]; [loadMore] fetches the next. */
     private var loadedPage: Int = 1

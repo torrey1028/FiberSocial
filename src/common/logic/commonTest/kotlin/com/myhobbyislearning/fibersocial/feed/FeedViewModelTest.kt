@@ -10,6 +10,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import com.myhobbyislearning.fibersocial.testing.awaitChildrenExcept
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.http.HttpStatusCode
 import kotlin.test.Test
@@ -337,7 +338,7 @@ class FeedViewModelTest {
             val state = assertIs<FeedState.Loaded>(vm.state.value)
             assertTrue(state.myPosts)
             assertNull(state.selectedGroup)
-            assertEquals(listOf(300L), state.items.map { it.id })
+            assertEquals(listOf(TopicId(300L)), state.items.map { it.id })
         }
 
     @Test
@@ -1432,7 +1433,7 @@ class FeedViewModelTest {
             vm.load()
             awaitChildren(coroutineContext[Job]!!)
             val state = assertIs<FeedState.Loaded>(vm.state.value)
-            assertEquals(listOf(100L), state.items.map { it.id })
+            assertEquals(listOf(TopicId(100L)), state.items.map { it.id })
             assertTrue(state.hasMore)
         }
 
@@ -1446,7 +1447,7 @@ class FeedViewModelTest {
             vm.loadMore()
             awaitChildren(coroutineContext[Job]!!)
             val after = assertIs<FeedState.Loaded>(vm.state.value)
-            assertEquals(listOf(100L, 200L), after.items.map { it.id })
+            assertEquals(listOf(TopicId(100L), TopicId(200L)), after.items.map { it.id })
             assertFalse(after.hasMore)
             assertFalse(after.loadingMore)
         }
@@ -1493,7 +1494,7 @@ class FeedViewModelTest {
             gate.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
             val after = assertIs<FeedState.Loaded>(vm.state.value)
-            assertEquals(listOf(100L, 200L), after.items.map { it.id })
+            assertEquals(listOf(TopicId(100L), TopicId(200L)), after.items.map { it.id })
         }
 
     /**
@@ -1534,7 +1535,7 @@ class FeedViewModelTest {
             val parentJob = coroutineContext[Job]!!
             vm.load()
             awaitChildren(parentJob)
-            assertEquals(listOf(100L), (vm.state.value as FeedState.Loaded).items.map { it.id })
+            assertEquals(listOf(TopicId(100L)), (vm.state.value as FeedState.Loaded).items.map { it.id })
 
             // Starts the page-2 fetch, which parks on `gate` — loadingMore stays true
             // until the test lets it through below. Capture its Job by reference so later
@@ -1548,7 +1549,7 @@ class FeedViewModelTest {
             vm.refresh()
             awaitChildrenExcept(parentJob, loadMoreJob)
             val refreshed = assertIs<FeedState.Loaded>(vm.state.value)
-            assertEquals(listOf(100L), refreshed.items.map { it.id })
+            assertEquals(listOf(TopicId(100L)), refreshed.items.map { it.id })
             assertFalse(refreshed.loadingMore)
 
             // Now let the stale page-2 fetch resolve. Before the fix, its guard only
@@ -1557,7 +1558,7 @@ class FeedViewModelTest {
             gate.complete(Unit)
             loadMoreJob.join()
             val after = assertIs<FeedState.Loaded>(vm.state.value)
-            assertEquals(listOf(100L), after.items.map { it.id })
+            assertEquals(listOf(TopicId(100L)), after.items.map { it.id })
             assertEquals(refreshed, after)
         }
 
@@ -1658,7 +1659,7 @@ class FeedViewModelTest {
             assertEquals(10, before.unreadCount)
 
             // Reading up to post 6 leaves posts 7..10 unread, first unread post 7.
-            vm.markTopicReadUpTo(100L, readUpTo = 6)
+            vm.markTopicReadUpTo(TopicId(100L), readUpTo = 6)
             val item = assertIs<FeedState.Loaded>(vm.state.value).items.single()
             assertEquals(4, item.unreadCount)
             assertEquals(7, item.firstUnreadPostNumber)
@@ -1671,7 +1672,7 @@ class FeedViewModelTest {
             vm.load()
             awaitChildren(coroutineContext[Job]!!)
 
-            vm.markTopicReadUpTo(100L, readUpTo = 10)
+            vm.markTopicReadUpTo(TopicId(100L), readUpTo = 10)
             val item = assertIs<FeedState.Loaded>(vm.state.value).items.single()
             assertEquals(0, item.unreadCount)
             assertNull(item.firstUnreadPostNumber)
@@ -1686,8 +1687,8 @@ class FeedViewModelTest {
             vm.load()
             awaitChildren(coroutineContext[Job]!!)
 
-            vm.markTopicReadUpTo(100L, readUpTo = 6) // unread -> 4
-            vm.markTopicReadUpTo(100L, readUpTo = 3) // would be 7 (>4): ignored
+            vm.markTopicReadUpTo(TopicId(100L), readUpTo = 6) // unread -> 4
+            vm.markTopicReadUpTo(TopicId(100L), readUpTo = 3) // would be 7 (>4): ignored
             val item = assertIs<FeedState.Loaded>(vm.state.value).items.single()
             assertEquals(4, item.unreadCount)
             assertEquals(7, item.firstUnreadPostNumber)
@@ -2216,8 +2217,8 @@ class FeedViewModelTest {
             // A group feed is showing, not My Posts, so this must not re-fetch — if it did,
             // it would observe the now-read payload and clear the dot.
             payload.value = readTopicJson
-            vm.markTopicReadUpTo(100L, readUpTo = 10)
-            vm.refreshDrawerUnreadAfterReading(100L)
+            vm.markTopicReadUpTo(TopicId(100L), readUpTo = 10)
+            vm.refreshDrawerUnreadAfterReading(TopicId(100L))
             awaitChildren(coroutineContext[Job]!!)
 
             assertTrue(vm.drawerUnread.value.yourPostsHasUnread)
@@ -2277,7 +2278,7 @@ class FeedViewModelTest {
             assertTrue(vm.drawerUnread.value.yourPostsHasUnread)
 
             payload.value = readTopicJson
-            vm.refreshDrawerUnreadAfterReading(999_999L)
+            vm.refreshDrawerUnreadAfterReading(TopicId(999_999L))
             awaitChildren(coroutineContext[Job]!!)
 
             assertTrue(vm.drawerUnread.value.yourPostsHasUnread)
@@ -2295,7 +2296,7 @@ class FeedViewModelTest {
                 FakeGroupLastViewedStore(),
             )
 
-            vm.refreshDrawerUnreadAfterReading(100L)
+            vm.refreshDrawerUnreadAfterReading(TopicId(100L))
             awaitChildren(coroutineContext[Job]!!)
 
             assertIs<FeedState.Loading>(vm.state.value)
@@ -2307,7 +2308,7 @@ class FeedViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             val vm = FeedViewModel(unreadRepo(), this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
             // No load(): state is still Loading, so there is nothing to update.
-            vm.markTopicReadUpTo(100L, readUpTo = 5)
+            vm.markTopicReadUpTo(TopicId(100L), readUpTo = 5)
             assertIs<FeedState.Loading>(vm.state.value)
         }
 
@@ -2319,7 +2320,7 @@ class FeedViewModelTest {
             awaitChildren(coroutineContext[Job]!!)
             val before = vm.state.value
 
-            vm.markTopicReadUpTo(999L, readUpTo = 5)
+            vm.markTopicReadUpTo(TopicId(999L), readUpTo = 5)
             assertEquals(before, vm.state.value)
         }
 
@@ -2364,7 +2365,7 @@ class FeedViewModelTest {
             val state = assertIs<FeedState.Loaded>(vm.state.value)
             assertTrue(state.myPosts)
             assertNull(state.selectedGroup)
-            assertEquals(listOf(300L), state.items.map { it.id })
+            assertEquals(listOf(TopicId(300L)), state.items.map { it.id })
             // Attributed to KAL Hub via the list entry's forum_id 42.
             assertEquals("KAL Hub", state.items.single().groupName)
             assertTrue(state.hasMore)
@@ -2384,7 +2385,7 @@ class FeedViewModelTest {
         val state = assertIs<FeedState.Loaded>(vm.state.value)
         assertFalse(state.myPosts)
         assertEquals(group, state.selectedGroup)
-        assertEquals(listOf(100L), state.items.map { it.id })
+        assertEquals(listOf(TopicId(100L)), state.items.map { it.id })
     }
 
     @Test
@@ -2401,7 +2402,7 @@ class FeedViewModelTest {
 
             val state = assertIs<FeedState.Loaded>(vm.state.value)
             assertTrue(state.myPosts)
-            assertEquals(listOf(300L, 301L), state.items.map { it.id })
+            assertEquals(listOf(TopicId(300L), TopicId(301L)), state.items.map { it.id })
             assertFalse(state.hasMore)
         }
 
@@ -3005,7 +3006,7 @@ class FeedViewModelTest {
             vm.loadMore()
             awaitChildren(parentJob)
             val appended = assertIs<FeedState.Loaded>(vm.state.value)
-            assertEquals(listOf(100L, 101L), appended.items.map { it.id })
+            assertEquals(listOf(TopicId(100L), TopicId(101L)), appended.items.map { it.id })
             assertFalse(appended.loadingMore)
         }
 

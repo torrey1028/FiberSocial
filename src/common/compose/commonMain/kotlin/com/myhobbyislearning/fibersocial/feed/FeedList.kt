@@ -117,7 +117,7 @@ internal fun FeedList(
                 )
             }
             if (!pinnedCollapsed) {
-                items(pinnedItems, key = { it.id }) { item ->
+                items(pinnedItems, key = { it.id.value }) { item ->
                     // Indented past the regular cards, with an accent rail in the
                     // header's tint attaching them to it, so the open section reads
                     // as "these belong to the header above" rather than more feed.
@@ -146,7 +146,7 @@ internal fun FeedList(
                 }
             }
         }
-        items(regularItems, key = { it.id }) { item ->
+        items(regularItems, key = { it.id.value }) { item ->
             TopicCard(
                 item = item,
                 onClick = { onTopicClick(item) },

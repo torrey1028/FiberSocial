@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -15,7 +16,7 @@ class NotificationDeepLinkTest {
         groupId: Long? = null,
         messages: Boolean = false,
         myPosts: Boolean = false,
-    ) = resolveNotificationDeepLink(permalink, eventGroupId?.let(::GroupId), topicId, threadId, messageId, groupId?.let(::GroupId), messages, myPosts)
+    ) = resolveNotificationDeepLink(permalink, eventGroupId?.let(::GroupId), topicId?.let(::TopicId), threadId, messageId, groupId?.let(::GroupId), messages, myPosts)
 
     @Test
     fun `nothing present gives no link`() = assertNull(resolve())
@@ -27,7 +28,7 @@ class NotificationDeepLinkTest {
     fun `event without group`() = assertEquals(DeepLink.Event("e", null), resolve(permalink = "e"))
 
     @Test
-    fun `topic alone`() = assertEquals(DeepLink.Topic(7L), resolve(topicId = 7L))
+    fun `topic alone`() = assertEquals(DeepLink.Topic(TopicId(7L)), resolve(topicId = 7L))
 
     @Test
     fun `message with id`() = assertEquals(DeepLink.Message(3L, 9L), resolve(threadId = 3L, messageId = 9L))
@@ -48,7 +49,7 @@ class NotificationDeepLinkTest {
     fun `event beats topic`() = assertEquals(DeepLink.Event("e", null), resolve(permalink = "e", topicId = 7L))
 
     @Test
-    fun `topic beats message`() = assertEquals(DeepLink.Topic(7L), resolve(topicId = 7L, threadId = 3L))
+    fun `topic beats message`() = assertEquals(DeepLink.Topic(TopicId(7L)), resolve(topicId = 7L, threadId = 3L))
 
     @Test
     fun `message beats group`() = assertEquals(DeepLink.Message(3L, 0L), resolve(threadId = 3L, groupId = 1L))

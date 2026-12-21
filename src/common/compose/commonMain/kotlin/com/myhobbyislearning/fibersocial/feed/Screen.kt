@@ -11,6 +11,7 @@ import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
 import kotlin.time.Instant
 
@@ -208,7 +209,7 @@ private fun decodeRecipient(s: List<Any?>) = UserSearchResult(
 )
 
 private fun encodeItem(i: FeedItem): List<Any?> = listOf(
-    i.id, i.groupId.value, i.groupName, i.lastPostAt?.toEpochMilliseconds(),
+    i.id.value, i.groupId.value, i.groupName, i.lastPostAt?.toEpochMilliseconds(),
     listOf(i.author.username, i.author.avatarUrl, i.author.id),
     i.title, i.bodySummary, i.bodySummaryHtml, i.postCount, i.unreadCount,
     i.firstUnreadPostNumber, i.sticky, i.createdAt?.toEpochMilliseconds(),
@@ -218,7 +219,7 @@ private fun encodeItem(i: FeedItem): List<Any?> = listOf(
 private fun decodeItem(s: List<Any?>): FeedItem {
     val author = s[4] as List<Any?>
     return FeedItem(
-        id = (s[0] as Number).toLong(),
+        id = TopicId((s[0] as Number).toLong()),
         groupId = GroupId((s[1] as Number).toLong()),
         groupName = s[2] as String,
         lastPostAt = (s[3] as Number?)?.let { Instant.fromEpochMilliseconds(it.toLong()) },

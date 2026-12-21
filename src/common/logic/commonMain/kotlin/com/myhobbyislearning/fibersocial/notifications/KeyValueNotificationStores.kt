@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.builtins.SetSerializer
-import kotlinx.serialization.builtins.serializer
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * [NotificationStateStore] backed by a [KeyValueStore]. Plain (non-secure) storage is
@@ -48,18 +48,18 @@ class KeyValueNotificationSettingsStore(store: KeyValueStore) : NotificationSett
  * (a distinct [KEY] within it), so no new per-platform prefs/suite name is needed.
  */
 class KeyValueMutedTopicsStore(store: KeyValueStore) : MutedTopicsStore, AccountDataStore {
-    private val entry = JsonKeyValueEntry(store, KEY, SetSerializer(Long.serializer()))
+    private val entry = JsonKeyValueEntry(store, KEY, SetSerializer(TopicId.serializer()))
 
-    override suspend fun load(): Set<Long> = entry.load() ?: emptySet()
+    override suspend fun load(): Set<TopicId> = entry.load() ?: emptySet()
 
-    override suspend fun save(mutedTopicIds: Set<Long>) = entry.save(mutedTopicIds)
+    override suspend fun save(mutedTopicIds: Set<TopicId>) = entry.save(mutedTopicIds)
 
     override suspend fun clearAccountData() = mutex.withLock { entry.clear() }
 
     // Process-wide (not per-instance): the UI and the background sync each construct
     // their own KeyValueMutedTopicsStore, so an instance-level lock wouldn't serialize
     // between them — they need to contend for the same lock object.
-    override suspend fun mutate(transform: (Set<Long>) -> Set<Long>): Set<Long> = mutex.withLock {
+    override suspend fun mutate(transform: (Set<TopicId>) -> Set<TopicId>): Set<TopicId> = mutex.withLock {
         val current = load()
         val updated = transform(current)
         if (updated != current) save(updated)

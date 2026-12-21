@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * Where a tapped notification should land the user (issue #351).
@@ -35,7 +36,7 @@ sealed interface DeepLink {
      * item from the loaded My Posts page rather than synthesizing one, because a
      * synthetic item would carry bogus unread counts and no first-unread anchor.
      */
-    data class Topic(val topicId: Long) : DeepLink
+    data class Topic(val topicId: TopicId) : DeepLink
 
     /**
      * Opens the cross-group "My Posts" feed with no topic selected. Used by Android's

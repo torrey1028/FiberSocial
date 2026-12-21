@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.notifications
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -75,7 +76,7 @@ class KeyValueNotificationStateStoreTest {
     fun `knownTopics round-trips`() = runTest {
         val store = KeyValueNotificationStateStore(FakeKeyValueStore())
         val state = NotificationState(
-            knownTopics = mapOf(500L to KnownTopicActivity(postCount = 7, lastSeenMs = 123L)),
+            knownTopics = mapOf(TopicId(500L) to KnownTopicActivity(postCount = 7, lastSeenMs = 123L)),
         )
         store.save(state)
         assertEquals(state, store.load())
@@ -116,8 +117,8 @@ class KeyValueMutedTopicsStoreTest {
     @Test
     fun `save then load round-trips`() = runTest {
         val store = KeyValueMutedTopicsStore(FakeKeyValueStore())
-        store.save(setOf(500L, 731L))
-        assertEquals(setOf(500L, 731L), store.load())
+        store.save(setOf(TopicId(500L), TopicId(731L)))
+        assertEquals(setOf(TopicId(500L), TopicId(731L)), store.load())
     }
 
     @Test
@@ -133,13 +134,13 @@ class KeyValueMutedTopicsStoreTest {
         // distinct keys); saving one must not disturb the other.
         val backing = FakeKeyValueStore()
         KeyValueNotificationStateStore(backing).save(
-            NotificationState(knownTopics = mapOf(500L to KnownTopicActivity(7, 123L))),
+            NotificationState(knownTopics = mapOf(TopicId(500L) to KnownTopicActivity(7, 123L))),
         )
-        KeyValueMutedTopicsStore(backing).save(setOf(500L))
+        KeyValueMutedTopicsStore(backing).save(setOf(TopicId(500L)))
 
-        assertEquals(setOf(500L), KeyValueMutedTopicsStore(backing).load())
+        assertEquals(setOf(TopicId(500L)), KeyValueMutedTopicsStore(backing).load())
         assertEquals(
-            mapOf(500L to KnownTopicActivity(7, 123L)),
+            mapOf(TopicId(500L) to KnownTopicActivity(7, 123L)),
             KeyValueNotificationStateStore(backing).load()?.knownTopics,
         )
     }
@@ -147,12 +148,12 @@ class KeyValueMutedTopicsStoreTest {
     @Test
     fun `mutate applies the transform and persists the result`() = runTest {
         val store = KeyValueMutedTopicsStore(FakeKeyValueStore())
-        store.save(setOf(500L))
+        store.save(setOf(TopicId(500L)))
 
-        val result = store.mutate { it + 731L }
+        val result = store.mutate { it + TopicId(731L) }
 
-        assertEquals(setOf(500L, 731L), result)
-        assertEquals(setOf(500L, 731L), store.load())
+        assertEquals(setOf(TopicId(500L), TopicId(731L)), result)
+        assertEquals(setOf(TopicId(500L), TopicId(731L)), store.load())
     }
 
     @Test
@@ -168,11 +169,11 @@ class KeyValueMutedTopicsStoreTest {
         val storeB = KeyValueMutedTopicsStore(backing)
 
         coroutineScope {
-            launch { storeA.mutate { it + 500L } }
-            launch { storeB.mutate { it + 731L } }
+            launch { storeA.mutate { it + TopicId(500L) } }
+            launch { storeB.mutate { it + TopicId(731L) } }
         }
 
-        assertEquals(setOf(500L, 731L), storeA.load())
+        assertEquals(setOf(TopicId(500L), TopicId(731L)), storeA.load())
     }
 }
 
@@ -234,12 +235,12 @@ class KeyValueSubscribedGroupsStoreTest {
         KeyValueNotificationStateStore(backing).save(
             NotificationState(knownGroups = mapOf(GroupId(1L) to KnownGroupPosts(123L, 456L))),
         )
-        KeyValueMutedTopicsStore(backing).save(setOf(500L))
+        KeyValueMutedTopicsStore(backing).save(setOf(TopicId(500L)))
         val store = KeyValueSubscribedGroupsStore(backing)
         store.setSubscribed(GroupId(1L), subscribed = true)
 
         assertEquals(setOf(GroupId(1L)), store.subscribedGroupIds.value)
-        assertEquals(setOf(500L), KeyValueMutedTopicsStore(backing).load())
+        assertEquals(setOf(TopicId(500L)), KeyValueMutedTopicsStore(backing).load())
         assertEquals(
             mapOf(GroupId(1L) to KnownGroupPosts(123L, 456L)),
             KeyValueNotificationStateStore(backing).load()?.knownGroups,
