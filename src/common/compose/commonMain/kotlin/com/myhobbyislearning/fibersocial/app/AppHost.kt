@@ -59,6 +59,11 @@ interface AppHost {
      */
     fun onPollCadenceChanged(pollCadence: PollCadence)
 
-    /** The "Run Notification Sync Now" button of the debug panel: runs the whole notification sync. Each platform has its own sync entry point. */
+    /**
+     * Runs the whole notification sync now (events, group posts, My Posts replies, messages).
+     * The debug panel's "Run Notification Sync Now" button calls it. So does Settings when the
+     * event reminders are switched, in release builds too: that forced sync cancels or moves a
+     * reminder alarm that is already scheduled (#185). Each platform has its own sync entry point.
+     */
     fun runNotificationSync()
 }
