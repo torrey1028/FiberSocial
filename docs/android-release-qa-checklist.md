@@ -37,6 +37,7 @@ they can't cover: does it actually behave right on a device.
       check each listed change/fix actually works as described
 
 ## Look & feel
+- [ ] With TalkBack on, a link in a post can be found and opened
 - [ ] App icon, light/dark theme (and in-app override) look right
 - [ ] No obvious layout breakage on a phone and a tablet/large-screen size, if
       available

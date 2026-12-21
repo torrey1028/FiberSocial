@@ -9,7 +9,7 @@ on:
   pull_request:
     branches: ["main"]
 
-# Cancel a superseded run on a branch or pull request. Do not cancel runs on
+# Cancel an older run on a branch or pull request. Do not cancel runs on
 # main: they publish the coverage baseline and the main-only artifacts.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -63,8 +63,12 @@ jobs:
             sleep 5
           done
           sort -u files.raw > files.txt
-          # Indent the names: a name that starts with "::" must not act as a workflow command.
+          # Stop workflow commands while the names print: a name that starts with
+          # "::" must not act as one. Indenting does not help, the runner trims it.
+          stop_token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$stop_token"
           sed 's/^/  /' files.txt
+          echo "::$stop_token::"
           # Docs-only paths: .claude/ (skills), docs/, legal/ and any Markdown file.
           # An empty list is not docs-only: run the jobs.
           if [ ! -s files.txt ] || grep -Evq '^(\.claude/|docs/|legal/)|\.md$' files.txt; then

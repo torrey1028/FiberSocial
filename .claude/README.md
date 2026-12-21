@@ -5,7 +5,7 @@ model — build, debug, extend, test, and ship FiberSocial to the project's stan
 without re-deriving the tribal knowledge each time. Every file here was authored
 against the real code. Check a claim against the code before you rely on it.
 
-These files are optional helpers for contributors using Claude Code; the project builds and tests without them. Commands assume you run from the repo root (`<repo-root>`) or your own worktree. `cut-release` is maintainer-only.
+These files are optional helpers for contributors using Claude Code; the project builds and tests without them. Commands assume you run from the repo root (`git rev-parse --show-toplevel`) or your own worktree. `cut-release` is maintainer-only.
 
 ## Start here
 

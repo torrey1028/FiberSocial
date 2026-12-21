@@ -5,14 +5,16 @@ root for the whole project**, including the shared and iOS code.
 
 ## Prerequisites
 
-- **JDK 17**
+- **JDK 17 or newer** (21 verified)
 - **Android SDK** with platform **36** (`platform-tools` for `adb`). Android
   Studio installs these; or with command-line tools:
   `sdkmanager "platform-tools" "platforms;android-36"`
-  (Gradle downloads build-tools as needed).
+  (Gradle downloads build-tools as needed). Accept the SDK licences once with
+  `sdkmanager --licenses`.
 - Tell Gradle where the SDK is: export `ANDROID_HOME`, or put
   `sdk.dir=/path/to/Android/Sdk` in `local.properties`.
 - Gradle itself: the wrapper (`./gradlew`) downloads 8.14.4 on first use.
+  The first build also downloads the dependencies and toolchains, which takes several minutes.
 
 ## `local.properties`
 
@@ -73,7 +75,7 @@ see [`../../README.md`](../../README.md#tests). Directly:
 | Problem | Fix |
 |---|---|
 | `SDK location not found` | Set `ANDROID_HOME` or `sdk.dir` in `local.properties` |
-| Wrong JDK / `Unsupported class file` | Use JDK 17 (`JAVA_HOME`) |
+| Wrong JDK / `Unsupported class file` | Use JDK 17 or newer (`JAVA_HOME`) |
 | Login fails with `invalid_client` | Missing credentials in `local.properties`; after adding them run `./gradlew clean` |
 | App crashes on launch with Tink / `EncryptedSharedPreferences` errors | `adb shell pm clear com.myhobbyislearning.fibersocial.debug` (only for builds older than the self-heal fix; current builds recover on their own and just ask you to log in again) |
 | Device not detected | `adb kill-server && adb start-server`; replug; on WSL re-run `attach-device.ps1` |

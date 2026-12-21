@@ -11,7 +11,7 @@ contains only the Xcode project, the two-file Swift host, and configuration.
   simulator runtime (the deployment target is iOS 16)
 - The Android SDK (platform 36): the shared Gradle build also applies the Android
   plugin. Put `sdk.dir=…` in `src/platform/android/local.properties` or export `ANDROID_HOME`
-- A JDK 17+ (the Xcode build phase probes `JAVA_HOME`, `/usr/libexec/java_home -v 17`,
+- A JDK 17 or newer, 21 verified (the Xcode build phase probes `JAVA_HOME`, `/usr/libexec/java_home -v 17`,
   then homebrew's `openjdk@17`)
 
 ## Secrets
@@ -46,6 +46,7 @@ The "Build ComposeApp framework" phase runs
 so the Kotlin side rebuilds automatically on every Xcode build.
 
 There is no over-the-air debug channel: without a Mac, iOS testing goes through TestFlight.
+iOS changes need a Mac; otherwise ask a maintainer.
 
 ## Maintainers only
 
@@ -116,7 +117,7 @@ as exempt so uploads skip the "Missing Compliance" prompt.
 
 ### TestFlight testers
 
-Anyone can test with a **free Apple ID** and the **TestFlight app** — no paid
+Testers need a **free Apple ID** and the **TestFlight app** — no paid
 Developer account required (that's only for whoever uploads). Every build goes
 to App Store Connect first; "internal" vs "external" is chosen there.
 
@@ -128,8 +129,8 @@ QA testers are added directly by Apple ID.
   Access**, then add them to the Internal Testing group. Trade-off: internal
   testers get a role (some visibility) in the App Store Connect account.
   Available minutes after a build finishes processing.
-- **External** (public self-serve link, ≤10,000): testers need only a free
-  Apple ID and get no account access. Add by email or share a public link; the
+- **External** (invite by email or link, ≤10,000; not used now): testers need only a free
+  Apple ID and get no account access. The
   **first build requires a one-time beta App Review** (lighter than full
   review, but it can surface third-party-content / "app-likeness" concerns).
 
@@ -140,7 +141,7 @@ the 100 internal cap is concurrent, not cumulative.
 **Contacting testers:** App Store Connect has no "email your testers" tool —
 only Apple's own invite / build-available notifications go out. To reach
 testers directly, use the testers' Apple ID emails and send from
-your own account (especially external public-link testers, whose emails you
+your own account (especially external link testers, whose emails you
 otherwise never see).
 
 **Testing the delivery flow needs a real device:** the TestFlight app does not

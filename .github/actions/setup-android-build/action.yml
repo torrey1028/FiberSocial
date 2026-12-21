@@ -140,8 +140,8 @@ runs:
       if: inputs.setup-gradle == 'true'
       uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
       with:
-        # Only main writes Gradle caches. PR and tag runs still restore main's.
-        cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+        # The action's default: only the default branch (main) writes Gradle
+        # caches. PR and tag runs still restore main's.
 
     # Cache keys are computed in the shell so they follow the exact inputs that
     # decide what gets downloaded, not whole build files that change daily.
@@ -161,7 +161,9 @@ runs:
             grep -rhoE --include=*.kt '@Config\([^)]*sdk[^)]*\)' src
           } | sort -u | sha256sum | cut -c1-16
         )
-        kotlin=$(grep -hE '^kotlin = ' src/platform/android/gradle/libs.versions.toml | grep -oE '[0-9][^"]*')
+        # `|| true`: under pipefail a missing match would fail the step, so the
+        # `unknown` fallback below could never apply.
+        kotlin=$(grep -hE '^kotlin = ' src/platform/android/gradle/libs.versions.toml | grep -oE '[0-9][^"]*' || true)
         echo "robolectric=$robolectric" >> "$GITHUB_OUTPUT"
         echo "kotlin=${kotlin:-unknown}" >> "$GITHUB_OUTPUT"
 
