@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.feed.routingApiClientCapturing
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitChildrenExcept
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
@@ -752,13 +753,21 @@ class MessagesViewModelTest {
             val vm = MessagesViewModel(client, this)
             vm.load("yarnie")
             awaitChildren(coroutineContext[Job]!!)
+            val parentJob = coroutineContext[Job]!!
             vm.openThread(rootId = 2)
             assertEquals(true, vm.openThread.value?.loadingBodies)
+            // The first backfill, parked on the gate with the bodies of 2 and 3 requested.
+            val firstBackfill = parentJob.children.single()
 
             rootListed = true
             vm.refresh()
             vm.state.first { it is MessagesState.Loaded && !it.refreshing }
             assertEquals(1L, vm.openThread.value?.thread?.rootId)
+            // MockEngine answers on its own threads and an unconfined coroutine resumes on the
+            // thread that completed it. Release the gate only once the second backfill (the
+            // body of message 1) has finished, or its updates run at the same time as the
+            // first backfill's and one overwrites the other.
+            awaitChildrenExcept(parentJob, firstBackfill)
             gate.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
 
