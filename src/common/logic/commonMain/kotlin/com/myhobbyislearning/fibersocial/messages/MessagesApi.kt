@@ -184,8 +184,9 @@ internal class MessagesApi(
      *
      * WHAT MUST NOT HAPPEN: neither cause is session expiry. [RavelryJsonTransport] already
      * gets this right — 403 becomes [ForbiddenException] and is never retried or refreshed
-     * into [com.myhobbyislearning.fibersocial.auth.SessionExpiredException] (issue #82) — and the message below deliberately
-     * contains no "403"/"401" digits, because `FeedErrorState` pattern-matches those in
+     * into [com.myhobbyislearning.fibersocial.auth.SessionExpiredException] (issue #82) —
+     * and the message below deliberately contains no "403"/"401" digits, because
+     * `FeedErrorState` pattern-matches those in
      * error text to route to the session-expired UI. Leaking the digits here would drop
      * the user into a forced logout for a permission problem.
      */
@@ -214,7 +215,8 @@ internal class MessagesApi(
      * The fix is a new sign-in, not a refresh. Ravelry fixes the scopes when it issues a
      * token. The copy has no "403"/"401" digits, because `FeedErrorState` matches those to
      * show the session-expired UI. A dead token is a different failure. It arrives as
-     * [com.myhobbyislearning.fibersocial.auth.SessionExpiredException], which this catch does not touch.
+     * [com.myhobbyislearning.fibersocial.auth.SessionExpiredException], which this catch
+     * does not touch.
      */
     private suspend fun <T> withMessageReadScopeMessage(block: suspend () -> T): T =
         try {

@@ -51,6 +51,8 @@ class SettingsViewModel(
      * Applies [transform] to the settings at once, then saves the result. Does nothing while
      * the settings are still loading. The whole object is saved, so one changed toggle cannot
      * overwrite the other fields.
+     *
+     * [transform] must be pure: it may run more than once when two updates race.
      */
     fun update(transform: (NotificationSettings) -> NotificationSettings) {
         var applied: NotificationSettings? = null
