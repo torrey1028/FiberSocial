@@ -231,8 +231,8 @@ class RavelryJsonTransportTest {
     // Keeps the first refresh in flight for 50 ms of real time. The other callers' 401s arrive
     // from IO threads, so a virtual-time or yield() window could end before a second caller
     // reaches tryRefresh. Real time costs 50 ms and never fails correct code: with the lock in
-    // place the window length does not matter. Without it, a second caller still sees the old
-    // token and refreshes again.
+    // place the window length does not matter. Without it, a second caller almost always still
+    // sees the old token and refreshes again.
     private suspend fun slowRefreshWindow() = withContext(Dispatchers.Default) { delay(50) }
 
     private fun contendedHandler(

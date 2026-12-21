@@ -186,9 +186,9 @@ internal class MessagesApi(
      * gets this right — 403 becomes [ForbiddenException] and is never retried or refreshed
      * into [com.myhobbyislearning.fibersocial.auth.SessionExpiredException] (issue #82) —
      * and the message below deliberately contains no "403"/"401" digits, because
-     * `FeedErrorState` pattern-matches those in
-     * error text to route to the session-expired UI. Leaking the digits here would drop
-     * the user into a forced logout for a permission problem.
+     * `FeedErrorState` pattern-matches those in error text to route to the session-expired
+     * UI. Leaking the digits here would drop the user into a forced logout for a permission
+     * problem.
      */
     private suspend fun <T> withMessagingForbiddenMessage(block: suspend () -> T): T =
         try {

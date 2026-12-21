@@ -126,7 +126,7 @@ fun routeDeepLink(
             )
         }
 
-    // Both Messages links act at once. Both are dropped where Messages is compiled out.
+    // Both Messages links act at once. Both are dropped while Messages is switched off (`messagesEnabled`, a run-time flag).
     // A Message link also names the conversation to open on top of the list.
     is DeepLink.Message ->
         if (!messagesEnabled) {

@@ -65,7 +65,7 @@ internal fun ProfileRoute(
     onOpenGroup: (Group) -> Unit,
 ) {
     val blockedUsernames by collectBlockedUsernames(blockedUsersStore)
-    val profileUriHandler = rememberLinkOpener()
+    val profileLinkOpener = rememberLinkOpener()
     val profileUsername = (state as? UserProfileState.Loaded)?.profile?.username
     UserProfileScreen(
         state = state,
@@ -81,7 +81,7 @@ internal fun ProfileRoute(
             if (profileUsername != null) {
                 moderation.block(profileUsername)
                 if (notifyDeveloper) {
-                    profileUriHandler.openSafely(blockUserEmailUri(profileUsername))
+                    profileLinkOpener.openSafely(blockUserEmailUri(profileUsername))
                 }
             }
         },

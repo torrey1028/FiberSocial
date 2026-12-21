@@ -23,8 +23,10 @@ every call: the Ktor `HttpClient` wired in `net/RavelryClients.kt`. The code is 
   (`suspend fun getFoo(id: Long) = foo.getFoo(id)`) to a domain class. It keeps the caller-facing
   KDoc and the `...Page` result types. It builds `RavelryJsonTransport` and
   `RavelryWebTransport` once and hands them to each domain class.
-- **Domain classes** — `internal class XApi(json[, web | httpClient])` in `groups/`, `forum/`, `events/`,
-  `messages/`, `projects/`, `profile/`, `upload/` (e.g. `ForumApi.kt`). The calls live here.
+- **Domain classes** — `internal class XApi(json, web)` in `groups/`, `forum/`, `events/`,
+  `messages/`, `projects/`, `profile/`, `upload/` (e.g. `ForumApi.kt`). `MessagesApi`,
+  `ProjectsApi` and `ProfileApi` take only `json`; `UploadApi` takes `json` and
+  `httpClient`. The calls live here.
 - **`net/RavelryJsonTransport`** — Bearer-token JSON calls (`json.get/post/delete`), with
   refresh, 401/403 handling and status mapping.
 - **`net/RavelryWebTransport`** — session-cookie website calls (`scrapeHtml`,
