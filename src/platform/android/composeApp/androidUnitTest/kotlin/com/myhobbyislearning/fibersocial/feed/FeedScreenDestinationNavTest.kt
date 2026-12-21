@@ -1,6 +1,5 @@
 package com.myhobbyislearning.fibersocial.feed
 
-import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,26 +10,28 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
+import com.myhobbyislearning.fibersocial.events.EventDetailState
+import com.myhobbyislearning.fibersocial.events.EventsState
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.MessagesState
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.profile.UserProfileState
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
 import com.myhobbyislearning.fibersocial.projects.ProjectPageState
-import com.myhobbyislearning.fibersocial.events.EventsState
-import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +72,6 @@ class FeedScreenDestinationNavTest {
 
     @After
     fun debugBuildOff() = DebugFlags.initDebugBuild(false)
-
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
@@ -212,7 +212,7 @@ class FeedScreenDestinationNavTest {
     }
 
     private fun openMessages() {
-        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         openFromDrawer("Messages")
         assertOnMessagesList()
     }
@@ -247,6 +247,12 @@ class FeedScreenDestinationNavTest {
         compose.awaitTag("ReplyFab")
     }
 
+    /** The event detail's title is on screen and its load has settled, so the screen is not the loading box. */
+    private fun awaitEventDetail() {
+        compose.awaitText("Event")
+        compose.awaitState { model.eventDetail.state.value !is EventDetailState.Loading }
+    }
+
     private fun linkTo(link: DeepLink) {
         deepLink = link
     }
@@ -266,6 +272,7 @@ class FeedScreenDestinationNavTest {
     private val about = Dest(
         open = {
             openSettings()
+            compose.awaitText("About FiberSocial")
             compose.onNodeWithText("About FiberSocial").performClick()
             compose.awaitText("Privacy Policy")
             assertOverSettings()
@@ -275,6 +282,7 @@ class FeedScreenDestinationNavTest {
     private val blockedUsers = Dest(
         open = {
             openSettings()
+            compose.awaitText("Blocked users")
             compose.onNodeWithText("Blocked users").performClick()
             assertOverSettings()
         },
@@ -318,7 +326,7 @@ class FeedScreenDestinationNavTest {
         open = {
             linkTo(DeepLink.Event(permalink = "spring-meetup", groupId = GroupId(10)))
             assertPushed()
-            compose.awaitText("Event")
+            awaitEventDetail()
         },
         parent = ::assertOnEventsList,
     )
@@ -572,6 +580,7 @@ class FeedScreenDestinationNavTest {
     fun `a deep link over the debug panel clears the panel`() {
         start(debugPanelEnabled = true)
         openSettings()
+        compose.awaitText("Debug panel")
         compose.onNodeWithText("Debug panel").performClick()
         compose.awaitText("Debug Panel")
         linkTo(DeepLink.MyPosts)
@@ -584,8 +593,10 @@ class FeedScreenDestinationNavTest {
     fun `a debug panel action closes the panel over Settings`() {
         start(debugPanelEnabled = true)
         openSettings()
+        compose.awaitText("Debug panel")
         compose.onNodeWithText("Debug panel").performClick()
         compose.awaitText("Debug Panel")
+        compose.awaitText("Force Feed Error")
         compose.onNodeWithText("Force Feed Error").performClick()
         compose.awaitNoText("Debug Panel")
         assertOnSettings()
@@ -595,6 +606,7 @@ class FeedScreenDestinationNavTest {
     fun `dismissing the debug panel returns to Settings and then Back reaches the feed`() {
         start(debugPanelEnabled = true)
         openSettings()
+        compose.awaitText("Debug panel")
         compose.onNodeWithText("Debug panel").performClick()
         compose.awaitText("Debug Panel")
         // Robolectric's activity Back never reaches the sheet's dialog window, so this closes
@@ -681,7 +693,7 @@ class FeedScreenDestinationNavTest {
     }
 
     private fun openMessagesAfterTopic() {
-        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         openTopic()
         linkTo(DeepLink.Message(threadRootId = 99, messageId = 99))
         assertOnMessagesList()
@@ -694,7 +706,7 @@ class FeedScreenDestinationNavTest {
      */
     @Test
     fun `the feed screen gives the signed-in user to the messages view model`() {
-        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         start()
         compose.runOnIdle { model.messages.retry() }
         compose.awaitState { model.messages.state.value is MessagesState.Loaded }
@@ -704,11 +716,17 @@ class FeedScreenDestinationNavTest {
         compose.runOnIdle { assertEquals(Username("yarnie"), model.messages.openThread.value?.currentUsername) }
     }
 
+    /**
+     * Pins the [DeepLinkRouter] path: with Messages off the router drops the link, so the screen
+     * never parks it. It does not reach the second gate in [FeedScreen] (the parked-link effect).
+     * The negative assertion runs only after the link is consumed and the screen is idle.
+     */
     @Test
     fun `a message deep link with messages off makes no messages request`() {
         val requests = mutableListOf<String>()
         start(messagesEnabled = false, requestLog = requests)
         linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
+        compose.waitUntil(timeoutMillis = 10_000) { compose.runOnIdle { deepLink == null } }
         assertOnFeed()
         compose.waitForIdle()
         assertTrue(requests.none { it.contains("/messages/") })
@@ -716,7 +734,7 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a message deep link opens that thread and Back returns to the messages list`() {
-        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         start()
         openTopic()
         linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
@@ -728,7 +746,7 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a message deep link finds the thread by message id when the root differs`() {
-        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         start()
         linkTo(DeepLink.Message(threadRootId = 99, messageId = 7))
         compose.awaitTag("ReplyFab")
@@ -736,7 +754,7 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a message deep link after an earlier messages visit opens the thread`() {
-        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         start()
         openMessages()
         compose.awaitText("Hello there")
@@ -749,7 +767,7 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a message deep link while the messages list is showing finds a message that arrived since`() {
-        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         var newMessageArrived = false
         start(messagesBody = { if (newMessageArrived) NAV_MESSAGES_WITH_NEW_JSON else NAV_MESSAGES_JSON })
         openMessages()
@@ -762,7 +780,7 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a message deep link whose load fails drops the link and a retry does not open the thread`() {
-        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         var failing = true
         start(messagesFailing = { failing })
         linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
@@ -776,7 +794,7 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a message deep link does not open its thread after the user left messages`() {
-        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         val gate = CompletableDeferred<Unit>()
         start(messagesGate = gate)
         linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
@@ -795,8 +813,24 @@ class FeedScreenDestinationNavTest {
     }
 
     @Test
+    fun `a message deep link opens its thread when the user returns to messages before the fetch lands`() {
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
+        val gate = CompletableDeferred<Unit>()
+        start(messagesGate = gate)
+        linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
+        compose.waitUntil(timeoutMillis = 10_000) { compose.runOnIdle { deepLink == null } }
+        // The fetch is held open. Leave Messages, then open it again before the fetch lands.
+        systemBack()
+        assertOnFeed()
+        openMessages()
+        gate.complete(Unit)
+        compose.awaitTag("ReplyFab")
+        assertPushed()
+    }
+
+    @Test
     fun `a messages deep link over Settings shows the messages list`() {
-        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         start()
         openSettings()
         linkTo(DeepLink.Messages)
@@ -843,15 +877,37 @@ class FeedScreenDestinationNavTest {
         compose.waitUntil(timeoutMillis = 10_000) { compose.runOnIdle { deepLink == null } }
         linkTo(DeepLink.Event(permalink = "spring-meetup", groupId = GroupId(10)))
         assertPushed()
-        compose.awaitText("Event")
+        awaitEventDetail()
         // Let the event group resolver run before anything else moves.
         compose.waitForIdle()
         gate.complete(Unit)
+        // The held My Posts page has landed before the check below, so the late topic had its chance.
+        compose.awaitState { (model.feed.state.value as? FeedState.Loaded)?.myPosts == true }
         compose.waitForIdle()
         // The late topic must not cover the event: Back reaches the events list.
         compose.awaitNoText("Topic 100")
         back()
         assertOnEventsList()
+    }
+
+    // The user leaves My Posts while its page is held: the parked topic is dropped, so it does
+    // not open minutes later out of nowhere.
+    @Test
+    fun `a parked topic link is dropped when the user selects a group before the load ends`() {
+        val gate = CompletableDeferred<Unit>()
+        val log = mutableListOf<String>()
+        start(myPostsGate = gate, requestLog = log)
+        linkTo(DeepLink.Topic(TopicId(100)))
+        compose.waitUntil(timeoutMillis = 10_000) { compose.runOnIdle { deepLink == null } }
+        openDrawer()
+        compose.awaitText("KAL Hub")
+        compose.onAllNodesWithText("KAL Hub").onFirst().performClick()
+        compose.awaitState { (model.feed.state.value as? FeedState.Loaded)?.myPosts == false }
+        gate.complete(Unit)
+        compose.waitForIdle()
+        // No topic opened: the group's feed is the screen, with no Back arrow.
+        assertOnFeed()
+        assertTrue(log.toString(), log.none { it.contains("/topics/100/posts") })
     }
 
     // ---- Recreation: today's behaviour ---------------------------------------------------
@@ -913,10 +969,14 @@ class FeedScreenDestinationNavTest {
     // entries, so a recreation keeps each open and Back still lands on its parent (#633).
     @Test
     fun `recreation keeps an open topic`() {
-        start()
+        val log = mutableListOf<String>()
+        start(requestLog = log)
         openTopic()
+        compose.awaitState { model.topicDetail.state.value !is TopicDetailState.Loading }
         recreate()
         assertPushed()
+        // The same view model survives, so the recreation does not load the topic a second time.
+        assertEquals(1, log.count { it == "GET /topics/100/posts.json" })
         back()
         assertOnFeed()
     }
@@ -948,7 +1008,7 @@ class FeedScreenDestinationNavTest {
         eventDetail.open()
         recreate()
         assertPushed()
-        compose.awaitText("Event")
+        awaitEventDetail()
         back()
         assertOnEventsList()
     }
@@ -1002,9 +1062,24 @@ class FeedScreenDestinationNavTest {
     }
 
     @Test
+    fun `recreation keeps the reply composer over an open thread`() {
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
+        start()
+        replyComposer.open()
+        recreate()
+        assertPushed()
+        compose.awaitText("Send")
+        compose.runOnIdle { assertNotNull(model.messages.openThread.value) }
+        back()
+        compose.awaitNoText("Send")
+        compose.awaitTag("ReplyFab")
+    }
+
+    @Test
     fun `recreation over a debug panel closes the panel and keeps Settings`() {
         start(debugPanelEnabled = true)
         openSettings()
+        compose.awaitText("Debug panel")
         compose.onNodeWithText("Debug panel").performClick()
         compose.awaitText("Debug Panel")
         recreate()
@@ -1125,7 +1200,7 @@ class FeedScreenDestinationNavTest {
         compose.awaitText("@sam")
         back()
         compose.awaitNoText("@sam")
-        compose.awaitText("Event")
+        awaitEventDetail()
         assertPushed()
         back()
         assertOnEventsList()
@@ -1287,7 +1362,7 @@ class FeedScreenDestinationNavTest {
     // ---- Message composer opened from a profile (issue #393) ---------------------------
 
     private fun openComposerFromProfile() {
-        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         openTopic()
         compose.runOnIdle { model.userProfile.open(Username("sam")) }
         compose.awaitText("Send message")

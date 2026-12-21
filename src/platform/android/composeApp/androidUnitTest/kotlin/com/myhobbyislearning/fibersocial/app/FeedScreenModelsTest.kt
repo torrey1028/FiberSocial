@@ -131,6 +131,7 @@ class FeedScreenModelsTest {
         for (viewModel in viewModels) {
             val signal = expirySignalOf(viewModel)
             signal.signal(signal.token())
+            // The signal is buffered, so it reaches the merged flow even though nothing collects yet.
             // A view model that is not in the merge makes this time out.
             withTimeout(1_000) { models.sessionExpired.first() }
         }

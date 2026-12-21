@@ -286,9 +286,21 @@ class NotificationSyncRunnerTest {
     }
 
     /** Like [syncApiClient] but with a My Posts topic whose post count is mutable. */
-    private fun syncApiClientWithMyTopic(postsCount: () -> Int, lastRead: () -> Int = { 0 }): RavelryApiClient {
+    private fun syncApiClientWithMyTopic(
+        postsCount: () -> Int,
+        lastRead: () -> Int = { 0 },
+        messagesStatus: HttpStatusCode = HttpStatusCode.OK,
+        messagesBody: String = """{"messages":[]}""",
+    ): RavelryApiClient {
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
+            if (path.contains("/messages/list")) {
+                return@MockEngine respond(
+                    messagesBody,
+                    messagesStatus,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            }
             val (body, type) = when {
                 path.contains("filtered_topics") ->
                     """{"topics":[{"id":500,"title":"Cast-on question","forum_id":9,
@@ -624,6 +636,31 @@ class NotificationSyncRunnerTest {
         ).sync(NOW, ZONE)
 
         assertEquals(setOf("sunday-circle"), plan.newState.knownEvents.keys)
+    }
+
+    @Test
+    fun `a message-list 403 does not stop the reply leg in the same cycle`() = runTest {
+        val bodies = listOf("""{"error":"message-read scope is required for this action"}""", "{}")
+        for (body in bodies) {
+            var posts = 3
+            val runner = NotificationSyncRunner(
+                syncApiClientWithMyTopic(
+                    postsCount = { posts },
+                    messagesStatus = HttpStatusCode.Forbidden,
+                    messagesBody = body,
+                ),
+                InMemoryStateStore(),
+                InMemorySettingsStore(),
+                messagesEnabled = true,
+            )
+            runner.sync(NOW, ZONE) // seeds the topic mark
+
+            posts = 5
+            val plan = runner.sync(NOW, ZONE)
+
+            assertTrue(plan.newMessageNotifications.isEmpty(), body)
+            assertEquals(2, plan.newReplyNotifications.single().newReplyCount, body)
+        }
     }
 
     @Test
@@ -1070,6 +1107,7 @@ class NotificationSyncRunnerTest {
         detailRequests: RequestRecorder<Long>? = null,
         detailFailure: HttpStatusCode = HttpStatusCode.InternalServerError,
         onRequest: suspend (String) -> Unit = {},
+        userId: () -> Long = { 42 },
     ): RavelryApiClient {
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
@@ -1089,7 +1127,7 @@ class NotificationSyncRunnerTest {
                     topics(path.substringAfter("/forums/").substringBefore("/").toLong()) to ContentType.Application.Json
                 path.contains("filtered_topics") -> """{"topics":[]}""" to ContentType.Application.Json
                 path.contains("/messages/list") -> """{"messages":[]}""" to ContentType.Application.Json
-                path.contains("current_user") -> """{"user":{"id":42,"username":"yarnie"}}""" to ContentType.Application.Json
+                path.contains("current_user") -> """{"user":{"id":${userId()},"username":"yarnie"}}""" to ContentType.Application.Json
                 path.contains("memberships") ->
                     """<a href="https://www.ravelry.com/groups/kirkland-fiber-arts-circle-2">K</a>
                        <a href="https://www.ravelry.com/groups/second-group">S</a>""" to ContentType.Text.Html
@@ -1347,6 +1385,7 @@ class NotificationSyncRunnerTest {
     @Test
     fun `the group leg selects the account of the signed-in user and filters with its list`() = runTest {
         var repliedAt = "2026/07/02 06:00:00 +0000"
+        var signedInUserId = 42L
         val store = InMemoryBlockedUsersStore(
             initial = emptySet(),
             perAccount = mapOf("42" to setOf(Username("troll")), "99" to emptySet()),
@@ -1359,6 +1398,7 @@ class NotificationSyncRunnerTest {
                 },
                 detail = { """{"topic":{"id":$it,"title":"Rude title","created_by_user":{"username":"Troll"}}}""" },
                 detailRequests = RequestRecorder(),
+                userId = { signedInUserId },
             ),
             InMemoryStateStore(),
             InMemorySettingsStore(),
@@ -1371,6 +1411,13 @@ class NotificationSyncRunnerTest {
         val result = runner.sync(NOW, ZONE)
         assertTrue(store.selected.isNotEmpty() && store.selected.all { it == "42" })
         assertTrue(result.newGroupPostsNotifications.isEmpty())
+
+        // Another account signs in: its own list ("99", empty) applies, so the same author notifies.
+        signedInUserId = 99L
+        repliedAt = "2026/07/04 06:00:00 +0000"
+        val switched = runner.sync(NOW, ZONE)
+        assertEquals("99", store.selected.last())
+        assertEquals(1, switched.newGroupPostsNotifications.size)
     }
 
     @Test
