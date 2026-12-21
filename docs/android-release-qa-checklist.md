@@ -1,13 +1,13 @@
 # Android release-candidate QA checklist
 
-Run this against the release-candidate build (the Play Console testing track,
+Run this against the release-candidate build (the Play Console open testing track,
 or the prerelease APK attached to the tag's GitHub Release) before approving
 the `android-release` environment on that tag's `release-android.yml` run.
 Automated tests already ran as part of building the candidate — this is what
 they can't cover: does it actually behave right on a device.
 
 ## Setup
-- [ ] Install the release-candidate build (Play testing track install, or
+- [ ] Install the release-candidate build (Play open testing track install, or
       sideload the prerelease APK — `adb install -d` if it needs to go over an
       existing debug/older build)
 - [ ] Fresh login with Ravelry works; existing session survives a relaunch
