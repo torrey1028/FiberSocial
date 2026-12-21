@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -31,7 +32,7 @@ import org.robolectric.annotation.Config
 
 private fun hit(username: String, displayName: String = username) = UserSearchResult(
     id = 7,
-    username = username,
+    username = Username(username),
     displayName = displayName,
     avatarUrl = null,
 )
@@ -144,7 +145,7 @@ class NewMessageScreenTest {
 
         compose.onNodeWithTag("SendMessageButton").performClick()
 
-        assertEquals("yarnbarn", sent?.recipient?.username)
+        assertEquals(Username("yarnbarn"), sent?.recipient?.username)
         assertEquals("Yarn swap", sent?.subject)
         assertEquals("Interested?", sent?.body)
     }
@@ -271,7 +272,7 @@ class NewMessageScreenTest {
         compose.onNodeWithTag("SendMessageButton").performClick()
 
         // create.json, addressed by the locked handle — not null the way a reply is.
-        assertEquals("yarnbarn", sent?.recipient?.username)
+        assertEquals(Username("yarnbarn"), sent?.recipient?.username)
         assertEquals("Yarn swap", sent?.subject)
         assertEquals("Interested?", sent?.body)
     }

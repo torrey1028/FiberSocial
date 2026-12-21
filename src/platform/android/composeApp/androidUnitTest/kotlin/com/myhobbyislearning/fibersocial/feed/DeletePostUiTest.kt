@@ -18,6 +18,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,12 +33,12 @@ class DeletePostUiTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val ownPost = Post(id = 1L, bodyHtml = "<p>mine</p>", user = RavelryUser(username = "me"))
-    private val otherPost = Post(id = 2L, bodyHtml = "<p>theirs</p>", user = RavelryUser(username = "someone"))
+    private val ownPost = Post(id = 1L, bodyHtml = "<p>mine</p>", user = RavelryUser(username = Username("me")))
+    private val otherPost = Post(id = 2L, bodyHtml = "<p>theirs</p>", user = RavelryUser(username = Username("someone")))
 
     private val topic = FeedItem(
         id = TopicId(10L), groupId = GroupId(1L), groupName = "G", lastPostAt = null,
-        author = RavelryUser(username = "someone"), title = "T",
+        author = RavelryUser(username = Username("someone")), title = "T",
         bodySummary = "", postCount = 2,
     )
 
@@ -52,7 +53,7 @@ class DeletePostUiTest {
                 postsState = TopicDetailState.Loaded(listOf(post)),
                 onBack = {},
                 onVote = { _, _ -> },
-                currentUsername = "me",
+                currentUsername = Username("me"),
             )
         }
     }
@@ -111,7 +112,7 @@ class DeletePostUiTest {
                 postsState = postsState,
                 onBack = {},
                 onVote = { _, _ -> },
-                currentUsername = "me",
+                currentUsername = Username("me"),
             )
         }
         compose.onNodeWithContentDescription("Edit post").performClick()
@@ -141,7 +142,7 @@ class DeletePostUiTest {
                 postsState = TopicDetailState.Loaded(listOf(ownPost.copy(editable = true, body = "original text"))),
                 onBack = {},
                 onVote = { _, _ -> },
-                currentUsername = "me",
+                currentUsername = Username("me"),
                 onEditPost = { post, body -> edited = post.id to body },
             )
         }
@@ -182,7 +183,7 @@ class DeletePostUiTest {
                 postsState = TopicDetailState.Loaded(listOf(ownPost, otherPost)),
                 onBack = {},
                 onVote = { _, _ -> },
-                currentUsername = "me",
+                currentUsername = Username("me"),
                 onDeletePost = { deleted = it },
             )
         }
@@ -202,7 +203,7 @@ class DeletePostUiTest {
                 postsState = TopicDetailState.Loaded(listOf(ownPost)),
                 onBack = {},
                 onVote = { _, _ -> },
-                currentUsername = "me",
+                currentUsername = Username("me"),
                 onDeletePost = { deleted = it },
             )
         }

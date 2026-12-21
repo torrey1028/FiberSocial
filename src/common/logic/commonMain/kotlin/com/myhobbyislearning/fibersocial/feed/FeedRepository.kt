@@ -9,6 +9,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
 import com.myhobbyislearning.fibersocial.net.FAN_OUT_CONCURRENCY
 import kotlinx.coroutines.CancellationException
@@ -78,7 +79,7 @@ data class DrawerUnreadResult(
  * It is data, not a label: a screen that shows an author checks for it and shows
  * the unknown-user label instead of "@unknown".
  */
-const val UNKNOWN_AUTHOR_USERNAME = "unknown"
+val UNKNOWN_AUTHOR_USERNAME = Username("unknown")
 
 // One page of most-recently-active posted-in topics is enough for a yes/no unread signal;
 // 100 is Ravelry's cap for the filtered_topics endpoint.
@@ -124,7 +125,7 @@ class FeedRepository(
     suspend fun getCurrentUser(): RavelryUser = apiClient.getCurrentUser()
 
     /** @see RavelryApiClient.getUserGroups */
-    suspend fun getUserGroups(username: String): List<Group> =
+    suspend fun getUserGroups(username: Username): List<Group> =
         apiClient.getUserGroups(username)
 
     /** @see RavelryApiClient.searchGroups */

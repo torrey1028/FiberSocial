@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.moderation
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -55,11 +56,11 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 fun BlockUserConfirmDialog(
-    username: String,
+    username: Username,
     onConfirm: (notifyDeveloper: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var notifyDeveloper by rememberSaveable(username) { mutableStateOf(false) }
+    var notifyDeveloper by rememberSaveable(username.value) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Block @$username?") },

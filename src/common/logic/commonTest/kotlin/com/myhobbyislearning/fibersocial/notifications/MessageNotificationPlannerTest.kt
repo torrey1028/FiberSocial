@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.Message
 import com.myhobbyislearning.fibersocial.messages.messagePreviewText
 import kotlin.test.Test
@@ -23,8 +24,8 @@ private fun message(
 ) = Message(
     id = id,
     subject = subject,
-    sender = from?.let { RavelryUser(username = it) },
-    recipient = RavelryUser(username = ME),
+    sender = from?.let { RavelryUser(username = Username(it)) },
+    recipient = RavelryUser(username = Username(ME)),
     readMessage = read,
     parentMessageId = parentMessageId,
     contentHtml = contentHtml,
@@ -45,7 +46,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = null,
             inboxMessages = listOf(message(10L), message(11L), message(12L)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertTrue(plan.notifications.isEmpty())
@@ -60,7 +61,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = KnownMessages(newestMessageId = 0L, lastSeenMs = NOW_MS - 1),
             inboxMessages = listOf(message(10L), message(11L)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertTrue(plan.notifications.isEmpty())
@@ -72,7 +73,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = null,
             inboxMessages = emptyList(),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertTrue(plan.notifications.isEmpty())
@@ -86,7 +87,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(message(11L, from = "knitter_beta", subject = "Yarn swap?")),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         val n = plan.notifications.single()
@@ -101,7 +102,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(11L),
             inboxMessages = listOf(message(10L), message(11L)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertTrue(plan.notifications.isEmpty())
@@ -116,7 +117,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(message(5L), message(12L)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertEquals(listOf(12L), plan.notifications.map { it.messageId })
@@ -127,7 +128,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(message(11L, read = true)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertTrue(plan.notifications.isEmpty())
@@ -140,7 +141,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(message(11L, from = ME)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertTrue(plan.notifications.isEmpty())
@@ -153,7 +154,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(message(11L, from = null)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertEquals("", plan.notifications.single().senderName)
@@ -163,11 +164,11 @@ class MessageNotificationPlannerTest {
     fun `a senderless message notifies whoever the recipient is`() {
         // The sender is absent, so direction is UNKNOWN or INBOUND by recipient. Both notify.
         val toMe = message(11L, from = null)
-        val toSomeoneElse = toMe.copy(id = 12L, recipient = RavelryUser(username = "knitter_gamma"))
+        val toSomeoneElse = toMe.copy(id = 12L, recipient = RavelryUser(username = Username("knitter_gamma")))
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(toSomeoneElse, toMe),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertEquals(listOf(11L, 12L), plan.notifications.map { it.messageId })
@@ -178,7 +179,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(message(11L, from = ME.uppercase())),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertTrue(plan.notifications.isEmpty())
@@ -189,7 +190,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(message(13L), message(11L), message(12L)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertEquals(listOf(11L, 12L, 13L), plan.notifications.map { it.messageId })
@@ -201,7 +202,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = emptyList(),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertEquals(KnownMessages(10L, NOW_MS), plan.newKnownMessages)
@@ -214,7 +215,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(message(11L), message(12L, parentMessageId = 11L)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertEquals(listOf(11L, 11L), plan.notifications.map { it.threadRootId })
@@ -226,7 +227,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(message(12L, parentMessageId = 99L)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertEquals(12L, plan.notifications.single().threadRootId)
@@ -239,7 +240,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(message(11L), message(12L, parentMessageId = 11L)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
             mutedThreads = setOf(11L),
         )
@@ -253,7 +254,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(message(11L), message(12L)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
             mutedThreads = setOf(11L),
         )
@@ -269,7 +270,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L, lastSeenMs = NOW_MS - 61 * DAY_MS),
             inboxMessages = listOf(message(500L), message(501L)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertTrue(plan.notifications.isEmpty())
@@ -281,7 +282,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L, lastSeenMs = NOW_MS - 59 * DAY_MS),
             inboxMessages = listOf(message(11L)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertEquals(1, plan.notifications.size)
@@ -292,7 +293,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L, lastSeenMs = NOW_MS - 59 * DAY_MS),
             inboxMessages = emptyList(),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertEquals(NOW_MS, plan.newKnownMessages?.lastSeenMs)
@@ -306,7 +307,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(message(11L)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertEquals("", plan.notifications.single().preview)
@@ -319,7 +320,7 @@ class MessageNotificationPlannerTest {
             inboxMessages = listOf(
                 message(11L, contentHtml = "<p>Hi   there!</p><p>Fancy a <b>swap</b> &amp; a chat?</p>"),
             ),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertEquals("Hi there! Fancy a swap & a chat?", plan.notifications.single().preview)
@@ -331,7 +332,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(message(11L, contentHtml = html)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         assertEquals("It's Sam\u2019s \"swap\"", plan.notifications.single().preview)
@@ -343,7 +344,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(message(11L, contentHtml = "w".repeat(400))),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         val preview = plan.notifications.single().preview
@@ -357,7 +358,7 @@ class MessageNotificationPlannerTest {
         val plan = MessageNotificationPlanner.plan(
             knownMessages = seeded(10L),
             inboxMessages = listOf(message(11L, contentHtml = html)),
-            currentUsername = ME,
+            currentUsername = Username(ME),
             nowMs = NOW_MS,
         )
         val preview = plan.notifications.single().preview

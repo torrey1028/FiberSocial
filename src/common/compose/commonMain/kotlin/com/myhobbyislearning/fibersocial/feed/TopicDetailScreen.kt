@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -93,7 +94,7 @@ fun TopicDetailScreen(
     postsState: TopicDetailState,
     onBack: () -> Unit,
     onVote: (Post, VoteType) -> Unit,
-    currentUsername: String? = null,
+    currentUsername: Username? = null,
     deleteState: DeleteState = DeleteState.Idle,
     onDeletePost: (Post) -> Unit = {},
     onDeleteErrorShown: () -> Unit = {},
@@ -113,7 +114,7 @@ fun TopicDetailScreen(
     // alongside Report (see the KDoc on ReplyItem.onBlock for why the menu was built to
     // make room for exactly this). onBlockUser fires after the confirmation dialog, with
     // whether the user also asked to notify the developer.
-    blockedUsernames: Set<String> = emptySet(),
+    blockedUsernames: Set<Username> = emptySet(),
     onBlockUser: (post: Post, notifyDeveloper: Boolean) -> Unit = { _, _ -> },
     replyState: ReplyState = ReplyState.Idle,
     onSendReply: (String) -> Unit = {},
@@ -549,7 +550,7 @@ fun TopicDetailScreen(
  * case-insensitively via [containsUsername]. A post with no known author ([Post.user]
  * `null`) is never filtered — there's no username to have blocked.
  */
-internal fun filterBlockedPosts(posts: List<Post>, blockedUsernames: Set<String>): List<Post> =
+internal fun filterBlockedPosts(posts: List<Post>, blockedUsernames: Set<Username>): List<Post> =
     posts.filterNot { blockedUsernames.containsUsername(it.user?.username) }
 
 @Composable

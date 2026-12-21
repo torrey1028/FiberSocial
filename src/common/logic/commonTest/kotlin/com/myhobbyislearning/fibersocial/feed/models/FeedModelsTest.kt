@@ -59,14 +59,14 @@ class RavelryUserTest {
         val u = json.decodeFromString<RavelryUser>(
             """{"username":"yarnie","small_photo_url":"https://example.com/avatar.jpg"}"""
         )
-        assertEquals("yarnie", u.username)
+        assertEquals(Username("yarnie"), u.username)
         assertEquals("https://example.com/avatar.jpg", u.avatarUrl)
     }
 
     @Test
     fun `avatar url defaults to null`() {
         val u = json.decodeFromString<RavelryUser>("""{"username":"yarnie"}""")
-        assertEquals("yarnie", u.username)
+        assertEquals(Username("yarnie"), u.username)
         assertNull(u.avatarUrl)
     }
 }
@@ -78,14 +78,14 @@ class TopicTest {
             id = TopicId(100L), title = "My New Sweater", forumId = ForumId(42L), postsCount = 5,
             imagesCount = 3, repliedAt = Instant.parse("2024-01-15T10:00:00Z"),
             createdAt = Instant.parse("2024-01-10T08:00:00Z"), sticky = true, archived = false,
-            createdByUser = RavelryUser(username = "yarnie"),
+            createdByUser = RavelryUser(username = Username("yarnie")),
             summary = "Working on a new colorwork sweater!",
         )
         assertEquals(t, t.copy())
         assertEquals(t.hashCode(), t.copy().hashCode())
         assertNotEquals(t, t.copy(id = TopicId(101L)))
         assertNotEquals(t, t.copy(sticky = false))
-        assertEquals("yarnie", t.copy(title = "Renamed").createdByUser?.username)
+        assertEquals(Username("yarnie"), t.copy(title = "Renamed").createdByUser?.username)
         assertTrue(t.toString().contains("My New Sweater"))
     }
 
@@ -110,7 +110,7 @@ class TopicTest {
         assertEquals(Instant.parse("2024-01-15T10:00:00Z"), t.repliedAt)
         assertEquals(false, t.sticky)
         assertEquals(false, t.archived)
-        assertEquals("yarnie", t.createdByUser?.username)
+        assertEquals(Username("yarnie"), t.createdByUser?.username)
         assertEquals("Working on a new colorwork sweater!", t.summary)
         assertEquals(4, t.lastRead)
     }
@@ -168,7 +168,7 @@ class TopicTest {
 }
 
 class FeedItemTest {
-    private val author = RavelryUser(username = "yarnie")
+    private val author = RavelryUser(username = Username("yarnie"))
 
     private fun item(
         sticky: Boolean = false,
@@ -192,7 +192,7 @@ class FeedItemTest {
     fun `exposes title starter post count and summary`() {
         val item = item()
         assertEquals("Yarn substitution help?", item.title)
-        assertEquals("yarnie", item.author.username)
+        assertEquals(Username("yarnie"), item.author.username)
         assertEquals(7, item.postCount)
         assertEquals("Can I sub DK for worsted? I have this beautiful skein...", item.bodySummary)
     }
@@ -239,7 +239,7 @@ class PostTest {
         assertEquals(1L, p.id)
         assertEquals("<p>Hello</p>", p.bodyHtml)
         assertEquals(Instant.parse("2024-01-15T10:00:00Z"), p.createdAt)
-        assertEquals("yarnie", p.user?.username)
+        assertEquals(Username("yarnie"), p.user?.username)
         assertEquals("https://example.com/a.jpg", p.user?.avatarUrl)
     }
 

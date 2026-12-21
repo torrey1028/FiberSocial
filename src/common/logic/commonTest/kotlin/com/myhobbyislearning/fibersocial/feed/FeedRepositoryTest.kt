@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -146,7 +147,7 @@ class FeedRepositoryTest {
         // Issue #185: the card is the topic starter's, taken from the detail's
         // created_by_user, not the latest replier.
         val item = singleTopicRepo(starter = "opener").singlePageItems().single()
-        assertEquals("opener", item.author.username)
+        assertEquals(Username("opener"), item.author.username)
     }
 
     @Test
@@ -159,7 +160,7 @@ class FeedRepositoryTest {
             }
         }
         val item = repo.singlePageItems().single()
-        assertEquals("unknown", item.author.username)
+        assertEquals(Username("unknown"), item.author.username)
     }
 
     @Test
@@ -370,7 +371,7 @@ class FeedRepositoryTest {
     @Test
     fun `getCurrentUser delegates to api client`() = runTest {
         val repo = FeedRepository(routingApiClient { CURRENT_USER_JSON }, messagesEnabled = true)
-        assertEquals("yarnie", repo.getCurrentUser().username)
+        assertEquals(Username("yarnie"), repo.getCurrentUser().username)
     }
 
     @Test
@@ -382,7 +383,7 @@ class FeedRepositoryTest {
                 else -> """{"groups":[]}"""
             }
         }, messagesEnabled = true)
-        val groups = repo.getUserGroups("yarnie")
+        val groups = repo.getUserGroups(Username("yarnie"))
         assertEquals(1, groups.size)
         assertEquals("KAL Hub", groups[0].name)
     }

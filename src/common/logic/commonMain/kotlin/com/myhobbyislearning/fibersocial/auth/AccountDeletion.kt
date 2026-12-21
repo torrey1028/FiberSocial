@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import io.ktor.http.encodeURLPathPart
 
 /**
@@ -31,7 +32,7 @@ import io.ktor.http.encodeURLPathPart
  * accepts `/people/edit` without a handle and redirects it to the signed-in user's own
  * editor, so the fallback still lands on the right page instead of a dead end.
  */
-fun ravelryAccountDeletionUrl(username: String?): String =
+fun ravelryAccountDeletionUrl(username: Username?): String =
     "https://www.ravelry.com${accountDeletionPath(username)}"
 
 /**
@@ -41,8 +42,8 @@ fun ravelryAccountDeletionUrl(username: String?): String =
 private const val HANDLELESS_EDITOR = "/people/edit"
 
 /** Path component of [ravelryAccountDeletionUrl], shared with the navigation allowlist. */
-private fun accountDeletionPath(username: String?): String {
-    val handle = username?.trim().orEmpty()
+private fun accountDeletionPath(username: Username?): String {
+    val handle = username?.value?.trim().orEmpty()
     // Ravelry accepts the handle-less form and redirects it to the signed-in user's own
     // editor, so the pre-`/current_user.json` case still lands on the right page.
     if (handle.isEmpty()) return HANDLELESS_EDITOR
@@ -90,7 +91,7 @@ private fun accountDeletionPath(username: String?): String {
  * from a trace, the way the login allowlist was built (issue #425) — reasoning from
  * outside got it wrong here, and quietly.
  */
-fun isAllowedAccountDeletionNavigation(url: String, username: String?): Boolean {
+fun isAllowedAccountDeletionNavigation(url: String, username: Username?): Boolean {
     val path = ravelrySafePath(url) ?: return false
     // Not user-scoped. /account/login is where Ravelry bounces a stale session (its form
     // POSTs back to the same path); /account/closed is where deletion lands afterwards,

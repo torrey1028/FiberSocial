@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.projects.ProjectSummary
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
@@ -24,7 +25,7 @@ sealed class UserProfileState {
     object Hidden : UserProfileState()
 
     /** Fetching [username]'s profile. */
-    data class Loading(val username: String) : UserProfileState()
+    data class Loading(val username: Username) : UserProfileState()
 
     /**
      * Profile loaded.
@@ -42,7 +43,7 @@ sealed class UserProfileState {
      * The profile fetch failed (private/deleted user, or a network error).
      * @property message Human-readable error description.
      */
-    data class Error(val username: String, val message: String) : UserProfileState()
+    data class Error(val username: Username, val message: String) : UserProfileState()
 }
 
 /**
@@ -83,7 +84,7 @@ class UserProfileViewModel(
      * failure is the page's error); projects and group memberships are best-effort and
      * load alongside it — either failing just yields an empty section.
      */
-    fun open(username: String) {
+    fun open(username: Username) {
         // Bump first: a late load of the old profile then fails its generation check.
         val gen = ++generation
         _openCount.update { it + 1 }

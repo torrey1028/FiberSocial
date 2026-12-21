@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.moderation
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.notifications.MutedTopicsStore
 import com.myhobbyislearning.fibersocial.storage.launchDurable
 import kotlinx.coroutines.CoroutineScope
@@ -29,13 +30,13 @@ class ModerationViewModel(
     val mutedTopicIds: StateFlow<Set<TopicId>> = _mutedTopicIds.asStateFlow()
 
     /** Blocks [username]. */
-    fun block(username: String) {
+    fun block(username: Username) {
         val store = blockedUsersStore ?: return
         scope.launchDurable { store.block(username) }
     }
 
     /** Unblocks [username]. */
-    fun unblock(username: String) {
+    fun unblock(username: Username) {
         val store = blockedUsersStore ?: return
         scope.launchDurable { store.unblock(username) }
     }

@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.profile
 
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -25,7 +26,7 @@ class UserProfileLogTest {
             AppLog.sink = { lines += it }
             DebugFlags.initDebugBuild(false)
             val vm = UserProfileViewModel(routingApiClient { error("no such person invented_knitter") }, this)
-            vm.open("invented_knitter")
+            vm.open(Username("invented_knitter"))
             do {
                 coroutineContext[Job]!!.children.toList().forEach { it.join() }
             } while (coroutineContext[Job]!!.children.any { it.isActive })

@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.test.assertTrue
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
@@ -28,7 +29,7 @@ class ProjectPageScreenTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val link = ProjectLink("yarnie", "autumn-socks")
+    private val link = ProjectLink(Username("yarnie"), "autumn-socks")
     private val project = ProjectDetail(
         id = 7L,
         name = "Autumn Socks",
@@ -46,13 +47,13 @@ class ProjectPageScreenTest {
         commentsState: ProjectCommentsState = ProjectCommentsState.Loaded(emptyList()),
         postState: CommentPostState = CommentPostState.Idle,
         pattern: PatternInfo? = null,
-        currentUsername: String? = null,
+        currentUsername: Username? = null,
         onBack: () -> Unit = {},
         onRetry: () -> Unit = {},
         onPostComment: (String) -> Unit = {},
         onPostErrorShown: () -> Unit = {},
         onDeleteComment: (ProjectComment) -> Unit = {},
-        blockedUsernames: Set<String> = emptySet(),
+        blockedUsernames: Set<Username> = emptySet(),
     ): @androidx.compose.runtime.Composable () -> Unit = {
         ProjectPageScreen(
             state = state,
@@ -122,7 +123,7 @@ class ProjectPageScreenTest {
         var posted: String? = null
         val comments = ProjectCommentsState.Loaded(
             listOf(ProjectComment(id = 1, commentHtml = "<p>lovely work</p>",
-                user = com.myhobbyislearning.fibersocial.feed.models.RavelryUser(username = "fan"))),
+                user = com.myhobbyislearning.fibersocial.feed.models.RavelryUser(username = Username("fan")))),
         )
         compose.setContent {
             screen(
@@ -141,14 +142,14 @@ class ProjectPageScreenTest {
     @Test
     fun `a comment from a blocked author is fully hidden from the comments list`() {
         val fromBlocked = ProjectComment(id = 1, commentHtml = "<p>lovely work</p>",
-            user = com.myhobbyislearning.fibersocial.feed.models.RavelryUser(username = "blocked-user"))
+            user = com.myhobbyislearning.fibersocial.feed.models.RavelryUser(username = Username("blocked-user")))
         val fromOther = ProjectComment(id = 2, commentHtml = "<p>great socks</p>",
-            user = com.myhobbyislearning.fibersocial.feed.models.RavelryUser(username = "someone-else"))
+            user = com.myhobbyislearning.fibersocial.feed.models.RavelryUser(username = Username("someone-else")))
         compose.setContent {
             screen(
                 ProjectPageState.Loaded(link, project),
                 commentsState = ProjectCommentsState.Loaded(listOf(fromBlocked, fromOther)),
-                blockedUsernames = setOf("blocked-user"),
+                blockedUsernames = setOf(Username("blocked-user")),
             )()
         }
         compose.onNodeWithText("lovely work").assertDoesNotExist()
@@ -179,13 +180,13 @@ class ProjectPageScreenTest {
     fun `own comment shows a delete affordance that confirms before deleting`() {
         var deleted: ProjectComment? = null
         val mine = ProjectComment(id = 1, commentHtml = "<p>my comment</p>",
-            user = com.myhobbyislearning.fibersocial.feed.models.RavelryUser(username = "yarnie"))
+            user = com.myhobbyislearning.fibersocial.feed.models.RavelryUser(username = Username("yarnie")))
         compose.setContent {
             screen(
                 // Minimal project so the comment sits near the top (on-screen).
                 ProjectPageState.Loaded(link, project.copy(photos = emptyList(), notes = null)),
                 commentsState = ProjectCommentsState.Loaded(listOf(mine)),
-                currentUsername = "yarnie",
+                currentUsername = Username("yarnie"),
                 onDeleteComment = { deleted = it },
             )()
         }
@@ -201,12 +202,12 @@ class ProjectPageScreenTest {
     @Test
     fun `others comments have no delete affordance`() {
         val theirs = ProjectComment(id = 2, commentHtml = "<p>hi</p>",
-            user = com.myhobbyislearning.fibersocial.feed.models.RavelryUser(username = "someone-else"))
+            user = com.myhobbyislearning.fibersocial.feed.models.RavelryUser(username = Username("someone-else")))
         compose.setContent {
             screen(
                 ProjectPageState.Loaded(link, project.copy(photos = emptyList(), notes = null)),
                 commentsState = ProjectCommentsState.Loaded(listOf(theirs)),
-                currentUsername = "yarnie",
+                currentUsername = Username("yarnie"),
             )()
         }
         compose.onNodeWithContentDescription("Delete comment").assertDoesNotExist()
@@ -215,7 +216,7 @@ class ProjectPageScreenTest {
     @Test
     fun `no delete affordance when the signed-in user is unknown`() {
         val mine = ProjectComment(id = 1, commentHtml = "<p>hi</p>",
-            user = com.myhobbyislearning.fibersocial.feed.models.RavelryUser(username = "yarnie"))
+            user = com.myhobbyislearning.fibersocial.feed.models.RavelryUser(username = Username("yarnie")))
         compose.setContent {
             screen(
                 ProjectPageState.Loaded(link, project.copy(photos = emptyList(), notes = null)),

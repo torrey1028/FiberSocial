@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.messages
 
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -107,7 +108,7 @@ class MessageOrderAfterSendTest {
 
     private suspend fun kotlinx.coroutines.test.TestScope.openedViewModel(h: Harness): MessagesViewModel {
         val vm = MessagesViewModel(h.client(), this, now = { SEND_TIME.toEpochMilliseconds() })
-        vm.load(ME)
+        vm.load(Username(ME))
         awaitChildren(coroutineContext[Job]!!)
         vm.openThread(1)
         awaitChildren(coroutineContext[Job]!!)
@@ -135,7 +136,7 @@ class MessageOrderAfterSendTest {
             awaitChildren(coroutineContext[Job]!!)
 
             val sent = vm.openThread.value!!.thread.messages.last()
-            assertEquals(MessageDirection.OUTBOUND, messageDirection(sent, ME))
+            assertEquals(MessageDirection.OUTBOUND, messageDirection(sent, Username(ME)))
             // 14:30 +0200 is 12:30 UTC: not 14:30 UTC, and not the clock's 12:00.
             assertEquals(REPLY_TIME, sent.sentAt)
             val loaded = vm.state.value as MessagesState.Loaded
@@ -155,7 +156,7 @@ class MessageOrderAfterSendTest {
             val thread = vm.openThread.value!!.thread
             assertEquals(listOf(1L, 2L, 3L, 20L), thread.messages.map { it.id })
             val sent = thread.messages.last()
-            assertEquals(MessageDirection.OUTBOUND, messageDirection(sent, ME))
+            assertEquals(MessageDirection.OUTBOUND, messageDirection(sent, Username(ME)))
             assertEquals(SEND_TIME, sent.sentAt)
         }
 
@@ -221,10 +222,10 @@ class MessageOrderAfterSendTest {
             val noBody = msg(20, ME, "friend", REPLY_WIRE_TIME, html = null)
             val h = Harness({ list(*CONVERSATION, OTHER_THREAD) }, noBody)
             val vm = MessagesViewModel(h.client(), this, now = { SEND_TIME.toEpochMilliseconds() })
-            vm.load(ME)
+            vm.load(Username(ME))
             awaitChildren(coroutineContext[Job]!!)
 
-            vm.sendNewMessage("friend", "Hello", "Hi")
+            vm.sendNewMessage(Username("friend"), "Hello", "Hi")
             awaitChildren(coroutineContext[Job]!!)
 
             assertIs<SendMessageState.Sent>(vm.sendState.value)
@@ -240,14 +241,14 @@ class MessageOrderAfterSendTest {
             val h = Harness({ list(*CONVERSATION, OTHER_THREAD) }, bare)
             val vm = MessagesViewModel(h.client(), this, now = { SEND_TIME.toEpochMilliseconds() })
             // No load(): the feed's resolved user arrives through setUsername.
-            vm.setUsername(ME)
+            vm.setUsername(Username(ME))
 
-            vm.sendNewMessage("friend", "Hello", "Hi")
+            vm.sendNewMessage(Username("friend"), "Hello", "Hi")
             awaitChildren(coroutineContext[Job]!!)
 
             val sent = assertIs<SendMessageState.Sent>(vm.sendState.value).message
-            assertEquals(ME, sent.sender?.username)
-            assertEquals(MessageDirection.OUTBOUND, messageDirection(sent, ME))
+            assertEquals(Username(ME), sent.sender?.username)
+            assertEquals(MessageDirection.OUTBOUND, messageDirection(sent, Username(ME)))
         }
 
     @Test
@@ -256,9 +257,9 @@ class MessageOrderAfterSendTest {
             val bare = msg(20, null, null, null)
             val h = Harness({ list(*CONVERSATION, OTHER_THREAD) }, bare)
             val vm = MessagesViewModel(h.client(), this, now = { SEND_TIME.toEpochMilliseconds() })
-            vm.setUsername("")
+            vm.setUsername(Username(""))
 
-            vm.sendNewMessage("friend", "Hello", "Hi")
+            vm.sendNewMessage(Username("friend"), "Hello", "Hi")
             awaitChildren(coroutineContext[Job]!!)
 
             // Nothing is invented: with no user known the sender stays empty.
@@ -272,19 +273,19 @@ class MessageOrderAfterSendTest {
             val bare = msg(20, null, null, null)
             val h = Harness({ list(*CONVERSATION, OTHER_THREAD) }, bare)
             val vm = MessagesViewModel(h.client(), this, now = { SEND_TIME.toEpochMilliseconds() })
-            vm.setUsername(ME)
+            vm.setUsername(Username(ME))
             vm.resetSession()
 
             // The new account has not been announced yet: the sender stays empty.
-            vm.sendNewMessage("friend", "Hello", "Hi")
+            vm.sendNewMessage(Username("friend"), "Hello", "Hi")
             awaitChildren(coroutineContext[Job]!!)
             assertNull(assertIs<SendMessageState.Sent>(vm.sendState.value).message.sender)
 
             // Once the new account is known the sender is that account, not the old one.
-            vm.setUsername("newcomer")
-            vm.sendNewMessage("friend", "Hello", "Hi")
+            vm.setUsername(Username("newcomer"))
+            vm.sendNewMessage(Username("friend"), "Hello", "Hi")
             awaitChildren(coroutineContext[Job]!!)
-            assertEquals("newcomer", assertIs<SendMessageState.Sent>(vm.sendState.value).message.sender?.username)
+            assertEquals(Username("newcomer"), assertIs<SendMessageState.Sent>(vm.sendState.value).message.sender?.username)
             assertFalse("/current_user.json" in h.requests)
         }
 

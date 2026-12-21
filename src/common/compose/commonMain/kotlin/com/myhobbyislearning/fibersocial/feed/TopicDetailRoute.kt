@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Post
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.models.VoteType
 import com.myhobbyislearning.fibersocial.projects.ProjectPhotoPickerDialog
 
@@ -36,7 +37,7 @@ internal fun TopicDetailRoute(
     onMarkRead: (Int) -> Unit = {},
     isMuted: Boolean = false,
     onToggleMute: () -> Unit = {},
-    currentUsername: String? = null,
+    currentUsername: Username? = null,
     deleteState: DeleteState = DeleteState.Idle,
     onDeletePost: (Post) -> Unit = {},
     onDeleteErrorShown: () -> Unit = {},
@@ -49,7 +50,7 @@ internal fun TopicDetailRoute(
     onDismissReport: () -> Unit = {},
     onReportSent: () -> Unit = {},
     onReportToDeveloper: (Post) -> Unit = {},
-    blockedUsernames: Set<String> = emptySet(),
+    blockedUsernames: Set<Username> = emptySet(),
     onBlockUser: (post: Post, notifyDeveloper: Boolean) -> Unit = { _, _ -> },
     attachment: ImageAttachmentState = ImageAttachmentState.Idle,
     onImagePicked: (String) -> Unit = {},

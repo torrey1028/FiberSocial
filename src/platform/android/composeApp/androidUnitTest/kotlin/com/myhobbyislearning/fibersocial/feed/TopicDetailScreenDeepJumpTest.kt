@@ -14,6 +14,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,7 +36,7 @@ class TopicDetailScreenDeepJumpTest {
         groupId = GroupId(2L),
         groupName = "Test Group",
         lastPostAt = null,
-        author = RavelryUser(username = "tester"),
+        author = RavelryUser(username = Username("tester")),
         title = "A topic",
         bodySummary = "",
         postCount = 300,
@@ -44,7 +45,7 @@ class TopicDetailScreenDeepJumpTest {
     )
 
     private fun posts(count: Int) = (1..count.toLong()).map { id ->
-        Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = "a"))
+        Post(id = id, bodyHtml = "<p>post $id</p>", user = RavelryUser(username = Username("a")))
     }
 
     private fun openJumpMenu() {

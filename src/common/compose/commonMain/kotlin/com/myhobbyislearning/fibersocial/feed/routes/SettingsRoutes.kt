@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed.routes
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -71,7 +72,7 @@ internal fun FeedbackRoute(
 internal fun DeleteAccountRoute(
     viewModel: FeedScreenModel,
     url: String,
-    username: String?,
+    username: Username?,
     onClose: () -> Unit,
 ) {
     // The web view is created once, by the platform view's factory, and loads
@@ -137,7 +138,7 @@ internal fun BlockedUsersRoute(
         // Sorted so the list has a stable, predictable order — a Set's iteration
         // order isn't guaranteed, and re-sorting on every recomposition (as opposed
         // to once when the set changes) would be wasted work.
-        blockedUsernames = remember(blockedUsernames) { blockedUsernames.sorted() },
+        blockedUsernames = remember(blockedUsernames) { blockedUsernames.sortedBy { it.value } },
         onBack = onBack,
         onUnblock = { username ->
             moderation.unblock(username)

@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.messages
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.routingApiClientCapturing
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
@@ -106,7 +107,7 @@ class MessagesViewModelTest {
             onRequest = { url -> url.parameters["folder"]?.let { folders += it } },
         ) { EMPTY_LIST_JSON }
 
-        MessagesViewModel(client, this).load("yarnie")
+        MessagesViewModel(client, this).load(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
 
         assertEquals(listOf("inbox", "sent"), folders.sorted())
@@ -137,14 +138,14 @@ class MessagesViewModelTest {
         }
 
         val vm = MessagesViewModel(client, this)
-        vm.load("yarnie")
+        vm.load(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
 
         val state = assertIs<MessagesState.Loaded>(vm.state.value)
         assertEquals(1, state.threads.size)
         assertEquals(listOf(1L, 2L), state.threads.single().messages.map { it.id })
         assertEquals("Yarn talk", state.threads.single().subject)
-        assertEquals("friend", state.threads.single().counterpart?.username)
+        assertEquals(Username("friend"), state.threads.single().counterpart?.username)
     }
 
     @Test
@@ -154,7 +155,7 @@ class MessagesViewModelTest {
                 routingApiClientCapturing(onRequest = {}) { EMPTY_LIST_JSON },
                 this,
             )
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             val state = assertIs<MessagesState.Loaded>(vm.state.value)
@@ -165,7 +166,7 @@ class MessagesViewModelTest {
     @Test
     fun `a failed load surfaces an error`() = runTest(UnconfinedTestDispatcher()) {
         val vm = MessagesViewModel(errorApiClient(), this)
-        vm.load("yarnie")
+        vm.load(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
 
         assertIs<MessagesState.Error>(vm.state.value)
@@ -187,7 +188,7 @@ class MessagesViewModelTest {
                 FakeFeedTokenStorage(),
             )
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             val state = assertIs<MessagesState.Error>(vm.state.value)
@@ -206,7 +207,7 @@ class MessagesViewModelTest {
                 )
             }
             val vm = MessagesViewModel(RavelryApiClient(HttpClient(engine), FakeFeedTokenStorage()), this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             val state = assertIs<MessagesState.Error>(vm.state.value)
@@ -226,7 +227,7 @@ class MessagesViewModelTest {
                 )
             }
             val vm = MessagesViewModel(RavelryApiClient(HttpClient(engine), FakeFeedTokenStorage()), this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             assertTrue(assertIs<MessagesState.Error>(vm.state.value).signInAgain)
@@ -248,7 +249,7 @@ class MessagesViewModelTest {
             }
 
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             assertIs<MessagesState.Error>(vm.state.value)
 
@@ -260,7 +261,7 @@ class MessagesViewModelTest {
             assertEquals(1, state.threads.size)
             // The retained username still drove the threading: `friend` is the counterpart
             // only if `yarnie` was recognised as us.
-            assertEquals("friend", state.threads.single().counterpart?.username)
+            assertEquals(Username("friend"), state.threads.single().counterpart?.username)
         }
 
     /** Page 2 must ADD conversations, not replace page 1's. */
@@ -280,7 +281,7 @@ class MessagesViewModelTest {
             }
 
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             val first = assertIs<MessagesState.Loaded>(vm.state.value)
@@ -310,7 +311,7 @@ class MessagesViewModelTest {
             }
 
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             vm.loadMore()
             awaitChildren(coroutineContext[Job]!!)
@@ -328,7 +329,7 @@ class MessagesViewModelTest {
     fun `session expiry signals instead of surfacing an error`() =
         runTest(UnconfinedTestDispatcher()) {
             val vm = MessagesViewModel(sessionExpiredApiClient(), this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             // Loading, not Error: the app is about to navigate to login, so an error
@@ -364,7 +365,7 @@ class MessagesViewModelTest {
             }
 
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             val state = assertIs<MessagesState.Loaded>(vm.state.value)
@@ -390,7 +391,7 @@ class MessagesViewModelTest {
             }
 
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             val state = assertIs<MessagesState.Loaded>(vm.state.value)
@@ -413,7 +414,7 @@ class MessagesViewModelTest {
             }
 
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             assertTrue(assertIs<MessagesState.Loaded>(vm.state.value).hasMore)
 
@@ -442,7 +443,7 @@ class MessagesViewModelTest {
             }
 
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             assertIs<MessagesState.Loaded>(vm.state.value)
 
@@ -471,7 +472,7 @@ class MessagesViewModelTest {
                 )
             }
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             vm.openThread(rootId = 1)
             awaitChildren(coroutineContext[Job]!!)
@@ -498,7 +499,7 @@ class MessagesViewModelTest {
                 }
             }
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             vm.openThread(rootId = 1)
             awaitChildren(coroutineContext[Job]!!)
@@ -536,7 +537,7 @@ class MessagesViewModelTest {
                 }
             }
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             vm.loadMore()
             awaitChildren(coroutineContext[Job]!!)
@@ -576,7 +577,7 @@ class MessagesViewModelTest {
                 }
             }
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             vm.openThread(rootId = 1)
             awaitChildren(coroutineContext[Job]!!)
@@ -596,7 +597,7 @@ class MessagesViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             val urls = requestRecorder<Url>()
             val vm = MessagesViewModel(conversationClient(onRequest = { urls += it }), this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             vm.openThread(rootId = 1)
             awaitChildren(coroutineContext[Job]!!)
@@ -640,7 +641,7 @@ class MessagesViewModelTest {
                 }
             }
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             var reProbes = 0
             vm.openThread(rootId = 1) { reProbes++ }
@@ -676,7 +677,7 @@ class MessagesViewModelTest {
                 }
             }
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             vm.openThread(rootId = 1)
             started.await()
@@ -714,7 +715,7 @@ class MessagesViewModelTest {
                 }
             }
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             vm.openThread(rootId = 1)
             started.await()
@@ -751,7 +752,7 @@ class MessagesViewModelTest {
                 }
             }
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             val parentJob = coroutineContext[Job]!!
             vm.openThread(rootId = 2)
@@ -790,7 +791,7 @@ class MessagesViewModelTest {
                 }
             }
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             vm.openThread(rootId = 1)
             awaitChildren(coroutineContext[Job]!!)
@@ -814,7 +815,7 @@ class MessagesViewModelTest {
                 listJson(listOf(messageJson(id = 1)))
             }
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             vm.openThread(rootId = 1)
             awaitChildren(coroutineContext[Job]!!)
@@ -836,7 +837,7 @@ class MessagesViewModelTest {
             }
 
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             val afterLoad = requests.count
 
@@ -859,7 +860,7 @@ class MessagesViewModelTest {
             }
 
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             val state = assertIs<MessagesState.Loaded>(vm.state.value)
@@ -880,7 +881,7 @@ class MessagesViewModelTest {
             }
 
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             val state = assertIs<MessagesState.Loaded>(vm.state.value)
@@ -895,7 +896,7 @@ class MessagesViewModelTest {
             val urls = requestRecorder<Url>()
             val client = routingApiClientCapturing(onRequest = { urls += it }) { EMPTY_LIST_JSON }
 
-            MessagesViewModel(client, this).load("yarnie")
+            MessagesViewModel(client, this).load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             assertTrue(urls.all { it.encodedPath == "/messages/list.json" })
@@ -956,7 +957,7 @@ class MessagesViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             val urls = requestRecorder<Url>()
             val vm = MessagesViewModel(conversationClient(onRequest = { urls += it }), this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 1)
@@ -970,7 +971,7 @@ class MessagesViewModelTest {
     fun `reading a thread clears the unread state on the thread and on its list row`() =
         runTest(UnconfinedTestDispatcher()) {
             val vm = MessagesViewModel(conversationClient(), this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
             assertTrue(assertIs<MessagesState.Loaded>(vm.state.value).threads.single().hasUnread)
 
@@ -995,7 +996,7 @@ class MessagesViewModelTest {
                 },
             )
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 1)
@@ -1018,13 +1019,13 @@ class MessagesViewModelTest {
     fun `the open thread publishes the username that interprets it`() =
         runTest(UnconfinedTestDispatcher()) {
             val vm = MessagesViewModel(conversationClient(), this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 1)
             awaitChildren(coroutineContext[Job]!!)
 
-            assertEquals("yarnie", vm.openThread.value?.currentUsername)
+            assertEquals(Username("yarnie"), vm.openThread.value?.currentUsername)
         }
 
     /**
@@ -1060,7 +1061,7 @@ class MessagesViewModelTest {
                 },
             )
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 1) { order += "re-probe" }
@@ -1088,7 +1089,7 @@ class MessagesViewModelTest {
                 }
             }
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 1) { probes++ }
@@ -1117,7 +1118,7 @@ class MessagesViewModelTest {
                 },
             )
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 1)
@@ -1136,7 +1137,7 @@ class MessagesViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             val urls = requestRecorder<Url>()
             val vm = MessagesViewModel(conversationClient(onRequest = { urls += it }), this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 1)
@@ -1161,7 +1162,7 @@ class MessagesViewModelTest {
                 },
             )
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 1)
@@ -1177,7 +1178,7 @@ class MessagesViewModelTest {
     fun `closing a thread returns to the list`() =
         runTest(UnconfinedTestDispatcher()) {
             val vm = MessagesViewModel(conversationClient(), this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 1)
@@ -1215,7 +1216,7 @@ class MessagesViewModelTest {
                 },
             )
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 1)
@@ -1246,7 +1247,7 @@ class MessagesViewModelTest {
                 },
             )
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 1)
@@ -1276,7 +1277,7 @@ class MessagesViewModelTest {
             )
             val vm = MessagesViewModel(client, this)
 
-            vm.sendNewMessage("friend", "Hello", "Body text")
+            vm.sendNewMessage(Username("friend"), "Hello", "Body text")
             postStarted.await()
             vm.resetSession()
             gate.complete(Unit)
@@ -1298,7 +1299,7 @@ class MessagesViewModelTest {
             )
             val vm = MessagesViewModel(client, this)
 
-            vm.sendNewMessage("friend", "Hello", "Body text")
+            vm.sendNewMessage(Username("friend"), "Hello", "Body text")
             awaitChildren(coroutineContext[Job]!!)
 
             assertEquals(Unit, vm.sessionExpired.awaitSignal())
@@ -1321,7 +1322,7 @@ class MessagesViewModelTest {
                 },
             )
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 1)
@@ -1349,7 +1350,7 @@ class MessagesViewModelTest {
                 },
             )
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 1)
@@ -1395,7 +1396,7 @@ class MessagesViewModelTest {
                 }
             }
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 1)
@@ -1433,7 +1434,7 @@ class MessagesViewModelTest {
                 }
             }
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 1)
@@ -1469,7 +1470,7 @@ class MessagesViewModelTest {
                 },
             )
             val vm = MessagesViewModel(client, this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 1)
@@ -1506,7 +1507,7 @@ class MessagesViewModelTest {
     fun `opening an unknown thread is a no-op`() =
         runTest(UnconfinedTestDispatcher()) {
             val vm = MessagesViewModel(conversationClient(), this)
-            vm.load("yarnie")
+            vm.load(Username("yarnie"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.openThread(rootId = 999)

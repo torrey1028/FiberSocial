@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.events
 import com.myhobbyislearning.fibersocial.feed.RequestGate
 import com.myhobbyislearning.fibersocial.feed.gatedApiClient
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
@@ -420,7 +421,7 @@ class EventDetailViewModelToggleAttendanceTest {
         assertEquals(null, vm.attendees.value)
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(listOf("knitter_alpha"), vm.attendees.value?.map { it.username })
+        assertEquals(listOf(Username("knitter_alpha")), vm.attendees.value?.map { it.username })
     }
 
     @Test
@@ -437,7 +438,7 @@ class EventDetailViewModelToggleAttendanceTest {
         people = peoplePage("knitter_alpha", "knitter_beta")
         vm.toggleAttendance()
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(listOf("knitter_alpha", "knitter_beta"), vm.attendees.value?.map { it.username })
+        assertEquals(listOf(Username("knitter_alpha"), Username("knitter_beta")), vm.attendees.value?.map { it.username })
     }
 
     @Test
@@ -458,7 +459,7 @@ class EventDetailViewModelToggleAttendanceTest {
         awaitChildren(coroutineContext[Job]!!)
         // The RSVP succeeded but the follow-up scrape failed: the populated list
         // must survive rather than the whole "Going" section vanishing.
-        assertEquals(listOf("knitter_alpha"), vm.attendees.value?.map { it.username })
+        assertEquals(listOf(Username("knitter_alpha")), vm.attendees.value?.map { it.username })
     }
 
     @Test
@@ -481,7 +482,7 @@ class EventDetailViewModelToggleAttendanceTest {
         failPeople = true
         vm.load("cozy-meetup")
         awaitChildren(coroutineContext[Job]!!)
-        assertEquals(listOf("knitter_alpha"), vm.attendees.value?.map { it.username })
+        assertEquals(listOf(Username("knitter_alpha")), vm.attendees.value?.map { it.username })
     }
 
     @Test
@@ -588,7 +589,7 @@ class EventDetailViewModelToggleAttendanceTest {
 
         // The post-toggle refresh (fetch #2) is newer; the parked load-time fetch
         // (#1) resolving late must not revert the list to the pre-toggle snapshot.
-        assertEquals(listOf("knitter_alpha", "knitter_beta"), vm.attendees.value?.map { it.username })
+        assertEquals(listOf(Username("knitter_alpha"), Username("knitter_beta")), vm.attendees.value?.map { it.username })
     }
 
     @Test
@@ -676,7 +677,7 @@ class EventDetailViewModelRefreshTest {
             val during = assertIs<EventDetailState.Loaded>(vm.state.value)
             assertTrue(during.refreshing)
             assertEquals(before.detail, during.detail)
-            assertEquals(listOf("knitter_alpha"), vm.attendees.value?.map { it.username })
+            assertEquals(listOf(Username("knitter_alpha")), vm.attendees.value?.map { it.username })
 
             gate.hold!!.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)

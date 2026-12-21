@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -143,7 +144,7 @@ private val FAB_MARGIN = 16.dp
 @Composable
 fun MessageThreadScreen(
     state: OpenThreadState,
-    currentUsername: String,
+    currentUsername: Username,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onReply: (() -> Unit)? = null,
@@ -210,7 +211,7 @@ fun MessageThreadScreen(
                         MessageBubble(
                             message = message,
                             direction = messageDirection(message, currentUsername),
-                            counterpartName = thread.counterpart?.username?.takeIf { it.isNotBlank() },
+                            counterpartName = thread.counterpart?.username?.value?.takeIf { it.isNotBlank() },
                         )
                     }
                 }
@@ -350,8 +351,8 @@ private fun MessageBubble(
     // Null for "You" and for an unnamed sender: neither is a profile to open (#400).
     val senderUsername = when {
         outbound -> null
-        !message.sender?.username.isNullOrBlank() -> message.sender!!.username
-        !counterpartName.isNullOrBlank() -> counterpartName
+        !message.sender?.username?.value.isNullOrBlank() -> message.sender!!.username
+        !counterpartName.isNullOrBlank() -> Username(counterpartName)
         else -> null
     }
     val timestamp = message.sentAt

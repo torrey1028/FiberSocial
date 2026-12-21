@@ -28,6 +28,7 @@ import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -67,7 +68,7 @@ class GroupDrawerTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val user = RavelryUser(username = "knitwit")
+    private val user = RavelryUser(username = Username("knitwit"))
 
     @Test
     fun `moveItem moves forward, backward, and ignores invalid indices`() {

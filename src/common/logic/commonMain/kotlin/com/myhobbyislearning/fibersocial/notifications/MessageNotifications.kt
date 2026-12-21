@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.Message
 import com.myhobbyislearning.fibersocial.messages.MessageDirection
 import com.myhobbyislearning.fibersocial.messages.groupIntoThreads
@@ -124,7 +125,7 @@ object MessageNotificationPlanner {
     fun plan(
         knownMessages: KnownMessages?,
         inboxMessages: List<Message>,
-        currentUsername: String,
+        currentUsername: Username,
         nowMs: Long,
         mutedThreads: Set<Long> = emptySet(),
     ): MessagesPlan {
@@ -151,7 +152,7 @@ object MessageNotificationPlanner {
                     NewMessageNotification(
                         threadRootId = rootId,
                         messageId = message.id,
-                        senderName = message.sender?.username.orEmpty(),
+                        senderName = message.sender?.username?.value.orEmpty(),
                         subject = message.subject,
                         preview = previewOf(message),
                     )
@@ -185,7 +186,7 @@ object MessageNotificationPlanner {
      */
     private fun threadRootIdsByMessageId(
         messages: List<Message>,
-        currentUsername: String,
+        currentUsername: Username,
     ): Map<Long, Long> = buildMap {
         for (thread in groupIntoThreads(messages, currentUsername)) {
             for (message in thread.messages) put(message.id, thread.rootId)

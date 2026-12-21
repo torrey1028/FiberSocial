@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.projects
 
 import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.lenientJson
@@ -19,7 +20,7 @@ internal class ProjectsApi(
     private val json: RavelryJsonTransport,
 ) {
 
-    suspend fun getProjects(username: String): List<ProjectSummary> {
+    suspend fun getProjects(username: Username): List<ProjectSummary> {
         // Ravelry reverses a sort with a trailing "_": "created_" is newest first.
         val raw = json.get(RavelryEndpoints.projectList(username)) {
             append("sort", "created_")
@@ -27,15 +28,15 @@ internal class ProjectsApi(
         return lenientJson.decodeFromString<ProjectsListResponse>(raw).projects
     }
 
-    suspend fun getProjectPhotos(username: String, projectId: Long): List<ProjectPhoto> =
+    suspend fun getProjectPhotos(username: Username, projectId: Long): List<ProjectPhoto> =
         getProjectDetail(username, projectId.toString()).photos
 
-    suspend fun getProjectDetail(username: String, idOrPermalink: String): ProjectDetail {
+    suspend fun getProjectDetail(username: Username, idOrPermalink: String): ProjectDetail {
         val raw = json.get(RavelryEndpoints.project(username, idOrPermalink))
         return lenientJson.decodeFromString<ProjectDetailResponse>(raw).project
     }
 
-    suspend fun getProjectComments(username: String, projectId: Long): List<ProjectComment> {
+    suspend fun getProjectComments(username: Username, projectId: Long): List<ProjectComment> {
         // Only the first page is fetched: ask for the maximum page size (100).
         val raw = json.get(RavelryEndpoints.projectComments(username, projectId)) {
             append("sort", "time")

@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.moderation
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.models.sameUsername
 import com.myhobbyislearning.fibersocial.auth.AccountScopedStore
 import com.myhobbyislearning.fibersocial.auth.AccountSelection
@@ -43,7 +44,7 @@ interface BlockedUsersStore {
      * [load] once, early (mirroring how `ThemeSettingsStore` callers call `load()` before
      * anything depends on the result), typically right after constructing the store.
      */
-    val blockedUsernames: StateFlow<Set<String>>
+    val blockedUsernames: StateFlow<Set<Username>>
 
     /**
      * Loads the persisted set of the account that was selected last into [blockedUsernames].
@@ -66,10 +67,10 @@ interface BlockedUsersStore {
     suspend fun selectAccount(accountKey: String) {}
 
     /** Adds [username] to the blocked set: updates [blockedUsernames] immediately, then persists. */
-    suspend fun block(username: String)
+    suspend fun block(username: Username)
 
     /** Removes [username] from the blocked set: updates [blockedUsernames] immediately, then persists. */
-    suspend fun unblock(username: String)
+    suspend fun unblock(username: Username)
 }
 
 /**
@@ -80,20 +81,20 @@ interface BlockedUsersStore {
  * blocked-username check — every surface that filters blocked content (feed cards, topic
  * replies, project comments, messages) goes through this, not its own `any { equals }`.
  */
-fun Set<String>.containsUsername(username: String?): Boolean =
+fun Set<Username>.containsUsername(username: Username?): Boolean =
     username != null && any { sameUsername(it, username) }
 
 /**
  * True if [username] is currently blocked, per this store's latest known state. See
  * [containsUsername] for the comparison rules.
  */
-fun BlockedUsersStore.isBlocked(username: String?): Boolean =
+fun BlockedUsersStore.isBlocked(username: Username?): Boolean =
     blockedUsernames.value.containsUsername(username)
 
 /** [BlockedUsersStore] backed by a [KeyValueStore]. */
 class KeyValueBlockedUsersStore(private val store: KeyValueStore) : BlockedUsersStore, AccountScopedStore {
-    private val _blockedUsernames = MutableStateFlow<Set<String>>(emptySet())
-    override val blockedUsernames: StateFlow<Set<String>> = _blockedUsernames.asStateFlow()
+    private val _blockedUsernames = MutableStateFlow<Set<Username>>(emptySet())
+    override val blockedUsernames: StateFlow<Set<Username>> = _blockedUsernames.asStateFlow()
 
     // The key of the account selected last, as stored on disk (`RavelryUser.accountKey`),
     // so a store built later (the sync, the next launch) shows the same list. Cleared by
@@ -102,10 +103,10 @@ class KeyValueBlockedUsersStore(private val store: KeyValueStore) : BlockedUsers
 
     // The list from before the lists were per account. Given to the first account that
     // is selected, then removed.
-    private val legacyEntry = JsonKeyValueEntry(store, LEGACY_KEY, SetSerializer(String.serializer()))
+    private val legacyEntry = JsonKeyValueEntry(store, LEGACY_KEY, SetSerializer(Username.serializer()))
 
     private fun accountEntry(account: String) =
-        JsonKeyValueEntry(store, ACCOUNT_KEY_PREFIX + account, SetSerializer(String.serializer()))
+        JsonKeyValueEntry(store, ACCOUNT_KEY_PREFIX + account, SetSerializer(Username.serializer()))
 
     // The list that block/unblock change: that of the selected account, or the old list
     // while no account is selected yet.
@@ -162,11 +163,11 @@ class KeyValueBlockedUsersStore(private val store: KeyValueStore) : BlockedUsers
     // case-sensitive, so block/unblock must compare case-insensitively themselves rather
     // than delegate to plain Set +/-, or unblock() from a differently-cased call site
     // would silently no-op instead of removing the stored entry.
-    override suspend fun block(username: String) = mutate { current ->
+    override suspend fun block(username: Username) = mutate { current ->
         if (current.containsUsername(username)) current else current + username
     }
 
-    override suspend fun unblock(username: String) = mutate { current ->
+    override suspend fun unblock(username: Username) = mutate { current ->
         current.filterNot { sameUsername(it, username) }.toSet()
     }
 
@@ -178,7 +179,7 @@ class KeyValueBlockedUsersStore(private val store: KeyValueStore) : BlockedUsers
     // KDoc), but a stale in-memory read would silently lose a concurrent instance's write
     // even though the mutex correctly serializes the two calls in time, since "serialized"
     // isn't "merged" when each side transforms its own stale snapshot.
-    private suspend fun mutate(transform: (Set<String>) -> Set<String>) {
+    private suspend fun mutate(transform: (Set<Username>) -> Set<Username>) {
         mutex.withLock {
             val entry = currentEntry()
             val current = entry.load() ?: emptySet()

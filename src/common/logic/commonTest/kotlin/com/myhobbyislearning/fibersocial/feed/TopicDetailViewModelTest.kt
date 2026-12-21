@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
@@ -1851,7 +1852,7 @@ class TopicDetailViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             // Topic failed to load (state = Error); the delete itself succeeded on the
             // server, so it must not crash trying to update a thread that isn't Loaded.
-            val fakePost = Post(id = 7L, bodyHtml = "<p>hi</p>", user = RavelryUser(username = "me"))
+            val fakePost = Post(id = 7L, bodyHtml = "<p>hi</p>", user = RavelryUser(username = Username("me")))
             val vm = TopicDetailViewModel(
                 routingApiClient { path ->
                     when {
@@ -1875,7 +1876,7 @@ class TopicDetailViewModelTest {
     @Test
     fun `an edit that succeeds while the thread is not loaded leaves state alone`() =
         runTest(UnconfinedTestDispatcher()) {
-            val fakePost = Post(id = 7L, bodyHtml = "<p>hi</p>", user = RavelryUser(username = "me"))
+            val fakePost = Post(id = 7L, bodyHtml = "<p>hi</p>", user = RavelryUser(username = Username("me")))
             val vm = TopicDetailViewModel(
                 routingApiClient { path ->
                     if (path.startsWith("/forum_posts/")) forumPostJson(id = 7L, body = "edited", bodyHtml = "<p>edited</p>")
@@ -1977,7 +1978,7 @@ class TopicDetailViewModelTest {
         }
     }
 
-    private val reportedPost = Post(id = 1L, user = RavelryUser(username = "someone"))
+    private val reportedPost = Post(id = 1L, user = RavelryUser(username = Username("someone")))
 
     /**
      * [reportRoutingClient] with the flag-form GET parked on [releaseForm] and/or the flag
@@ -2040,7 +2041,7 @@ class TopicDetailViewModelTest {
             // post's form/data.
             val releaseFirstForm = CompletableDeferred<Unit>()
             val releaseSecondForm = CompletableDeferred<Unit>()
-            val secondPost = Post(id = 2L, user = RavelryUser(username = "someone-else"))
+            val secondPost = Post(id = 2L, user = RavelryUser(username = Username("someone-else")))
             // Keyed on the POST ID in the URL, not on an arrival counter. Both requests
             // are deliberately in flight at once, so "first to reach this handler" is not
             // guaranteed to be the first post's — and a `formFetches++` shared between two

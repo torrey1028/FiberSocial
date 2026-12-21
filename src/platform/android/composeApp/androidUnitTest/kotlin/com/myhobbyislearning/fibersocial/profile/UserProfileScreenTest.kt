@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
 import com.myhobbyislearning.fibersocial.projects.ProjectPhoto
 import com.myhobbyislearning.fibersocial.projects.ProjectSummary
@@ -38,7 +39,7 @@ class UserProfileScreenTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val profile = UserProfile(
-        id = 9, username = "yarnie", firstName = "Yarnie", location = "Seattle",
+        id = 9, username = Username("yarnie"), firstName = "Yarnie", location = "Seattle",
         aboutHtml = "<p>I knit socks</p>",
     )
     private val kalHub = Group(id = GroupId(10), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42))
@@ -82,7 +83,7 @@ class UserProfileScreenTest {
             )
         }
         compose.onNodeWithContentDescription("Autumn Socks").performClick()
-        compose.runOnIdle { assertEquals(ProjectLink("yarnie", "autumn-socks"), opened) }
+        compose.runOnIdle { assertEquals(ProjectLink(Username("yarnie"), "autumn-socks"), opened) }
     }
 
     @Test
@@ -114,7 +115,7 @@ class UserProfileScreenTest {
         var retries = 0
         compose.setContent {
             UserProfileScreen(
-                UserProfileState.Error("yarnie", "private profile"),
+                UserProfileState.Error(Username("yarnie"), "private profile"),
                 onBack = {}, onRetry = { retries++ },
             )
         }
@@ -130,7 +131,7 @@ class UserProfileScreenTest {
         compose.setContent {
             UserProfileScreen(
                 UserProfileState.Loaded(profile, emptyList(), emptyList()),
-                onBack = {}, onRetry = {}, currentUsername = "someoneelse",
+                onBack = {}, onRetry = {}, currentUsername = Username("someoneelse"),
             )
         }
         compose.onNodeWithText("Send message").assertIsDisplayed()
@@ -138,18 +139,18 @@ class UserProfileScreenTest {
 
     @Test
     fun `tapping send message invokes onSendMessage with the profile username`() {
-        var messaged: String? = null
+        var messaged: Username? = null
         compose.setContent {
             UserProfileScreen(
                 UserProfileState.Loaded(profile, emptyList(), emptyList()),
                 onBack = {}, onRetry = {},
                 onSendMessage = { messaged = it },
-                currentUsername = "someoneelse",
+                currentUsername = Username("someoneelse"),
             )
         }
         compose.onNodeWithText("Send message").performClick()
         // The handle, never the display name — it is what create.json addresses.
-        compose.runOnIdle { assertEquals("yarnie", messaged) }
+        compose.runOnIdle { assertEquals(Username("yarnie"), messaged) }
     }
 
     @Test
@@ -157,7 +158,7 @@ class UserProfileScreenTest {
         compose.setContent {
             UserProfileScreen(
                 UserProfileState.Loaded(profile, emptyList(), emptyList()),
-                onBack = {}, onRetry = {}, currentUsername = "yarnie",
+                onBack = {}, onRetry = {}, currentUsername = Username("yarnie"),
             )
         }
         compose.onNodeWithText("Send message").assertDoesNotExist()
@@ -170,7 +171,7 @@ class UserProfileScreenTest {
         compose.setContent {
             UserProfileScreen(
                 UserProfileState.Loaded(profile, emptyList(), emptyList()),
-                onBack = {}, onRetry = {}, currentUsername = "YarNie",
+                onBack = {}, onRetry = {}, currentUsername = Username("YarNie"),
             )
         }
         compose.onNodeWithText("Send message").assertDoesNotExist()
@@ -193,8 +194,8 @@ class UserProfileScreenTest {
     fun `send message is absent in the loading and error states`() {
         compose.setContent {
             UserProfileScreen(
-                UserProfileState.Error("yarnie", "private profile"),
-                onBack = {}, onRetry = {}, currentUsername = "someoneelse",
+                UserProfileState.Error(Username("yarnie"), "private profile"),
+                onBack = {}, onRetry = {}, currentUsername = Username("someoneelse"),
             )
         }
         compose.onNodeWithText("Send message").assertDoesNotExist()
@@ -204,7 +205,7 @@ class UserProfileScreenTest {
     fun `back arrow invokes onBack`() {
         var backs = 0
         compose.setContent {
-            UserProfileScreen(UserProfileState.Loading("yarnie"), onBack = { backs++ }, onRetry = {})
+            UserProfileScreen(UserProfileState.Loading(Username("yarnie")), onBack = { backs++ }, onRetry = {})
         }
         compose.onNodeWithContentDescription("Back").performClick()
         compose.runOnIdle { assertEquals(1, backs) }
@@ -217,7 +218,7 @@ class UserProfileScreenTest {
         compose.setContent {
             UserProfileScreen(
                 UserProfileState.Loaded(profile, emptyList(), emptyList()),
-                onBack = {}, onRetry = {}, currentUsername = "someoneelse",
+                onBack = {}, onRetry = {}, currentUsername = Username("someoneelse"),
             )
         }
         compose.onNodeWithText("Block").assertIsDisplayed()
@@ -228,7 +229,7 @@ class UserProfileScreenTest {
         compose.setContent {
             UserProfileScreen(
                 UserProfileState.Loaded(profile, emptyList(), emptyList()),
-                onBack = {}, onRetry = {}, currentUsername = "yarnie",
+                onBack = {}, onRetry = {}, currentUsername = Username("yarnie"),
             )
         }
         compose.onNodeWithText("Block").assertDoesNotExist()
@@ -239,7 +240,7 @@ class UserProfileScreenTest {
         compose.setContent {
             UserProfileScreen(
                 UserProfileState.Loaded(profile, emptyList(), emptyList()),
-                onBack = {}, onRetry = {}, currentUsername = "someoneelse",
+                onBack = {}, onRetry = {}, currentUsername = Username("someoneelse"),
             )
         }
         compose.onNodeWithText("Block").performClick()
@@ -252,7 +253,7 @@ class UserProfileScreenTest {
         compose.setContent {
             UserProfileScreen(
                 UserProfileState.Loaded(profile, emptyList(), emptyList()),
-                onBack = {}, onRetry = {}, currentUsername = "someoneelse",
+                onBack = {}, onRetry = {}, currentUsername = Username("someoneelse"),
                 onBlockUser = { notify -> blocked = notify },
             )
         }
@@ -269,7 +270,7 @@ class UserProfileScreenTest {
         compose.setContent {
             UserProfileScreen(
                 UserProfileState.Loaded(profile, emptyList(), emptyList()),
-                onBack = {}, onRetry = {}, currentUsername = "someoneelse",
+                onBack = {}, onRetry = {}, currentUsername = Username("someoneelse"),
                 onBlockUser = { invoked = true },
             )
         }
@@ -285,7 +286,7 @@ class UserProfileScreenTest {
         compose.setContent {
             UserProfileScreen(
                 UserProfileState.Loaded(profile, emptyList(), emptyList()),
-                onBack = {}, onRetry = {}, currentUsername = "someoneelse",
+                onBack = {}, onRetry = {}, currentUsername = Username("someoneelse"),
                 isBlocked = true,
                 onUnblockUser = { unblocked = true },
             )

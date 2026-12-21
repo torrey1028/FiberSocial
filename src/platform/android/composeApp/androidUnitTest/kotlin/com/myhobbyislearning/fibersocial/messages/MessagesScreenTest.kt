@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.time.Instant
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,7 +33,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-private fun user(name: String) = RavelryUser(username = name)
+private fun user(name: String) = RavelryUser(username = Username(name))
 
 private fun message(
     id: Long,
@@ -78,7 +79,7 @@ class MessagesScreenTest {
         onRetry: () -> Unit = {},
         onLoadMore: () -> Unit = {},
         onThreadClick: (MessageThread) -> Unit = {},
-        onOpenProfile: ((String) -> Unit)? = null,
+        onOpenProfile: ((Username) -> Unit)? = null,
     ) = compose.setContent {
         CompositionLocalProvider(LocalProfileOpener provides onOpenProfile) {
             MessagesScreen(
@@ -93,7 +94,7 @@ class MessagesScreenTest {
 
     @Test
     fun `tapping the counterpart name opens their profile and not the thread`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         val clicked = mutableListOf<MessageThread>()
         setScreen(
             MessagesState.Loaded(threads = listOf(thread())),
@@ -103,13 +104,13 @@ class MessagesScreenTest {
 
         compose.onNodeWithText("@friend").performClick()
 
-        assertEquals(listOf("friend"), opened)
+        assertEquals(listOf(Username("friend")), opened)
         assertTrue(clicked.isEmpty())
     }
 
     @Test
     fun `tapping elsewhere on the row still opens the thread`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         val clicked = mutableListOf<MessageThread>()
         setScreen(
             MessagesState.Loaded(threads = listOf(thread())),
@@ -126,7 +127,7 @@ class MessagesScreenTest {
 
     @Test
     fun `tapping the blank first line beside a short name opens the thread`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         val clicked = mutableListOf<MessageThread>()
         setScreen(
             MessagesState.Loaded(threads = listOf(thread(counterpart = user("bo")))),
@@ -177,7 +178,7 @@ class MessagesScreenTest {
 
     @Test
     fun `an unknown counterpart is plain text that opens the thread`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         val clicked = mutableListOf<MessageThread>()
         setScreen(
             MessagesState.Loaded(threads = listOf(thread(counterpart = null))),

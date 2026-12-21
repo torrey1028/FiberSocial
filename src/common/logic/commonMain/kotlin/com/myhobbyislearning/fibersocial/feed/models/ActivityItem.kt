@@ -42,7 +42,7 @@ data class ActivityItem(
     val id: Long,
     val type: ActivityType,
     val relativeTime: String,
-    val actorUsername: String,
+    val actorUsername: Username,
     val title: String,
     val thumbnailUrl: String?,
     val targetUrl: String,
@@ -121,9 +121,9 @@ enum class ActivityType(val queryKey: String, val iconModifier: String) {
  *
  * @return The username, or an empty string when neither source yields one.
  */
-fun parseActorUsername(title: String, targetUrl: String): String {
+fun parseActorUsername(title: String, targetUrl: String): Username {
     val token = title.trim().substringBefore(' ').removeSuffix("'s").removeSuffix("'")
-    return token.ifEmpty { usernameFromPath(targetUrl).orEmpty() }
+    return Username(token.ifEmpty { usernameFromPath(targetUrl).orEmpty() })
 }
 
 /** `https://www.ravelry.com/projects/alice/socks` -> `alice`; null when the path has no

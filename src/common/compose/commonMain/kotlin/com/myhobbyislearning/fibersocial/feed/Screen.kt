@@ -13,6 +13,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.time.Instant
 
 /**
@@ -30,7 +31,7 @@ sealed interface Screen {
     val layer: Int
 
     data object Feedback : Screen { override val layer get() = LAYER_SETTINGS_CHILD }
-    data class DeleteAccount(val url: String, val username: String?) : Screen {
+    data class DeleteAccount(val url: String, val username: Username?) : Screen {
         override val layer get() = LAYER_SETTINGS_CHILD
     }
     data object About : Screen { override val layer get() = LAYER_SETTINGS_CHILD }
@@ -148,7 +149,7 @@ fun rememberScreenStack(): ScreenStack = rememberSaveable(saver = ScreenStack.sa
 
 private fun encode(screen: Screen): List<Any?> = when (screen) {
     Screen.Feedback -> listOf("feedback")
-    is Screen.DeleteAccount -> listOf("delete", screen.url, screen.username)
+    is Screen.DeleteAccount -> listOf("delete", screen.url, screen.username?.value)
     Screen.About -> listOf("about")
     Screen.BlockedUsers -> listOf("blocked")
     Screen.Settings -> listOf("settings")
@@ -171,7 +172,7 @@ private fun encode(screen: Screen): List<Any?> = when (screen) {
 private fun decode(saved: List<Any?>): Screen? = runCatching {
     when (saved[0] as String) {
         "feedback" -> Screen.Feedback
-        "delete" -> Screen.DeleteAccount(saved[1] as String, saved[2] as String?)
+        "delete" -> Screen.DeleteAccount(saved[1] as String, (saved[2] as String?)?.let(::Username))
         "about" -> Screen.About
         "blocked" -> Screen.BlockedUsers
         "settings" -> Screen.Settings
@@ -199,18 +200,18 @@ private fun decodeGroup(s: List<Any?>) = Group(
     shortDescription = s[5] as String?,
 )
 
-private fun encodeRecipient(r: UserSearchResult): List<Any?> = listOf(r.id, r.username, r.displayName, r.avatarUrl)
+private fun encodeRecipient(r: UserSearchResult): List<Any?> = listOf(r.id, r.username.value, r.displayName, r.avatarUrl)
 
 private fun decodeRecipient(s: List<Any?>) = UserSearchResult(
     id = (s[0] as Number?)?.toLong(),
-    username = s[1] as String,
+    username = Username(s[1] as String),
     displayName = s[2] as String,
     avatarUrl = s[3] as String?,
 )
 
 private fun encodeItem(i: FeedItem): List<Any?> = listOf(
     i.id.value, i.groupId.value, i.groupName, i.lastPostAt?.toEpochMilliseconds(),
-    listOf(i.author.username, i.author.avatarUrl, i.author.id),
+    listOf(i.author.username.value, i.author.avatarUrl, i.author.id),
     i.title, i.bodySummary, i.bodySummaryHtml, i.postCount, i.unreadCount,
     i.firstUnreadPostNumber, i.sticky, i.createdAt?.toEpochMilliseconds(),
 )
@@ -224,7 +225,7 @@ private fun decodeItem(s: List<Any?>): FeedItem {
         groupName = s[2] as String,
         lastPostAt = (s[3] as Number?)?.let { Instant.fromEpochMilliseconds(it.toLong()) },
         author = RavelryUser(
-            username = author[0] as String,
+            username = Username(author[0] as String),
             avatarUrl = author[1] as String?,
             id = (author[2] as Number?)?.toLong(),
         ),

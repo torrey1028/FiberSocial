@@ -25,6 +25,7 @@ import com.myhobbyislearning.fibersocial.feed.TopicDetailViewModel
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.postsJson
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
 import com.myhobbyislearning.fibersocial.feed.topicCreateResponseJson
@@ -463,14 +464,14 @@ class SessionResetInFlightTest {
                 },
                 this,
             )
-            vm.load("alice")
+            vm.load(Username("alice"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.resetSession()
 
             assertIs<MessagesState.Loading>(vm.state.value)
             requestedPages.clear()
-            vm.load("bob")
+            vm.load(Username("bob"))
             awaitChildren(coroutineContext[Job]!!)
             // Every folder starts at its first page again: no cursor of alice is left.
             assertEquals(true, requestedPages.isNotEmpty())
@@ -504,7 +505,7 @@ class SessionResetInFlightTest {
             suspendableRoutingApiClient { """{"project":{"id":7,"name":"Socks"}}""" },
             this,
         )
-        vm.open(ProjectLink("yarnie", "socks"))
+        vm.open(ProjectLink(Username("yarnie"), "socks"))
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ProjectPageState.Loaded>(vm.state.value)
 

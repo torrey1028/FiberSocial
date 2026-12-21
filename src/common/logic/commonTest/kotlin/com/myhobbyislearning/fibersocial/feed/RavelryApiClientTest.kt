@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.time.Instant
 import com.myhobbyislearning.fibersocial.net.redactedPath
 import com.myhobbyislearning.fibersocial.testing.requestMap
@@ -66,7 +67,7 @@ class RavelryApiClientTest {
     fun `getCurrentUser returns user from response`() = runTest {
         val client = routingApiClient { CURRENT_USER_JSON }
         val user = client.getCurrentUser()
-        assertEquals("yarnie", user.username)
+        assertEquals(Username("yarnie"), user.username)
         assertEquals("https://example.com/a.jpg", user.avatarUrl)
     }
 
@@ -84,9 +85,9 @@ class RavelryApiClientTest {
                 "about_me_html":"<p>hi</p>","large_photo_url":"https://img/l.jpg",
                 "photo_url":"https://img/p.jpg","small_photo_url":"https://img/s.jpg"}}"""
         }
-        val profile = client.getUserProfile("yarnie")
+        val profile = client.getUserProfile(Username("yarnie"))
         assertEquals("/people/yarnie.json", captured?.encodedPath)
-        assertEquals("yarnie", profile.username)
+        assertEquals(Username("yarnie"), profile.username)
         assertEquals("Yarnie", profile.firstName)
         assertEquals("Seattle", profile.location)
         assertEquals("https://img/l.jpg", profile.avatarUrl)
@@ -95,12 +96,12 @@ class RavelryApiClientTest {
     @Test
     fun `getUserProfile avatar falls back through the photo sizes`() = runTest {
         val client = routingApiClient { """{"user":{"id":9,"username":"yarnie","small_photo_url":"https://img/s.jpg"}}""" }
-        assertEquals("https://img/s.jpg", client.getUserProfile("yarnie").avatarUrl)
+        assertEquals("https://img/s.jpg", client.getUserProfile(Username("yarnie")).avatarUrl)
     }
 
     @Test
     fun `getUserProfile fails loudly when the response is missing the user`() = runTest {
-        assertFailsWith<Exception> { routingApiClient { "{}" }.getUserProfile("yarnie") }
+        assertFailsWith<Exception> { routingApiClient { "{}" }.getUserProfile(Username("yarnie")) }
     }
 
     @Test
@@ -114,7 +115,7 @@ class RavelryApiClientTest {
                     else -> """{"groups":[]}"""
                 }
             }
-            val groups = client.getUserGroups("yarnie")
+            val groups = client.getUserGroups(Username("yarnie"))
             val log = DebugLog.dump()
             assertTrue("scraped 1 groups" in log)
             assertFalse(groups.single().permalink in log)
@@ -134,7 +135,7 @@ class RavelryApiClientTest {
                 else -> """{"groups":[]}"""
             }
         }
-        val groups = client.getUserGroups("yarnie")
+        val groups = client.getUserGroups(Username("yarnie"))
         assertEquals(1, groups.size)
         assertEquals("KAL Hub", groups[0].name)
         assertEquals(ForumId(42L), groups[0].forumId)
@@ -152,7 +153,7 @@ class RavelryApiClientTest {
                 else -> """{"groups":[]}"""
             }
         }
-        assertEquals("https://img.example/kal.png", client.getUserGroups("yarnie").single().badgeUrl)
+        assertEquals("https://img.example/kal.png", client.getUserGroups(Username("yarnie")).single().badgeUrl)
     }
 
     @Test
@@ -170,7 +171,7 @@ class RavelryApiClientTest {
                     headersOf("Content-Type", ContentType.Text.Html.toString()))
             }
         })
-        assertFailsWith<SessionExpiredException> { client.getUserGroups("yarnie") }
+        assertFailsWith<SessionExpiredException> { client.getUserGroups(Username("yarnie")) }
     }
 
     @Test
@@ -178,7 +179,7 @@ class RavelryApiClientTest {
         val client = htmlApiClient(MockEngine { _ ->
             respond("", HttpStatusCode.Forbidden)
         })
-        val e = assertFailsWith<ForbiddenException> { client.getUserGroups("yarnie") }
+        val e = assertFailsWith<ForbiddenException> { client.getUserGroups(Username("yarnie")) }
         val message = e.message ?: ""
         assertFalse(message.contains("403"))
         assertFalse(message.contains("401"))
@@ -192,7 +193,7 @@ class RavelryApiClientTest {
                 else -> """{"groups":[]}"""
             }
         }
-        assertEquals(emptyList(), client.getUserGroups("yarnie"))
+        assertEquals(emptyList(), client.getUserGroups(Username("yarnie")))
     }
 
     @Test
@@ -206,7 +207,7 @@ class RavelryApiClientTest {
                 else -> """{"groups":[]}"""
             }
         }
-        val groups = client.getUserGroups("yarnie")
+        val groups = client.getUserGroups(Username("yarnie"))
         assertEquals(1, groups.size)
         assertTrue(groups.none { it.permalink == "unknown-group" })
     }
@@ -240,7 +241,7 @@ class RavelryApiClientTest {
         }
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
 
-        val groups = client.getUserGroups("yarnie")
+        val groups = client.getUserGroups(Username("yarnie"))
 
         assertEquals(1, groups.size)
         assertEquals(ForumId(77L), groups[0].forumId)
@@ -274,7 +275,7 @@ class RavelryApiClientTest {
         }
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
 
-        val groups = client.getUserGroups("yarnie")
+        val groups = client.getUserGroups(Username("yarnie"))
 
         assertEquals(setOf("kal-hub", "sock-knitters"), groups.map { it.permalink }.toSet())
     }
@@ -288,7 +289,7 @@ class RavelryApiClientTest {
                 else -> """{"groups":[]}"""
             }
         }
-        assertEquals(emptyList(), client.getUserGroups("yarnie"))
+        assertEquals(emptyList(), client.getUserGroups(Username("yarnie")))
     }
 
     @Test
@@ -300,7 +301,7 @@ class RavelryApiClientTest {
                 else -> "{}"
             }
         }
-        assertEquals(emptyList(), client.getUserGroups("yarnie"))
+        assertEquals(emptyList(), client.getUserGroups(Username("yarnie")))
     }
 
     @Test
@@ -315,7 +316,7 @@ class RavelryApiClientTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
-        val result = runCatching { client.getUserGroups("yarnie") }
+        val result = runCatching { client.getUserGroups(Username("yarnie")) }
         assertTrue(result.isFailure)
     }
 
@@ -325,7 +326,7 @@ class RavelryApiClientTest {
             initial = com.myhobbyislearning.fibersocial.auth.AuthToken("tok", "ref", Long.MAX_VALUE, null)
         )
         val client = routingApiClient(storage = storage) { "" }
-        val result = runCatching { client.getUserGroups("yarnie") }
+        val result = runCatching { client.getUserGroups(Username("yarnie")) }
         assertTrue(result.isFailure)
     }
 
@@ -435,7 +436,7 @@ class RavelryApiClientTest {
         val topic = client.getTopicDetail(TopicId(100L))
         assertEquals(TopicId(100L), topic.id)
         assertEquals(2, topic.imagesCount)
-        assertEquals("yarnie", topic.createdByUser?.username)
+        assertEquals(Username("yarnie"), topic.createdByUser?.username)
         assertEquals("Great WIP!", topic.summary)
     }
 
@@ -465,7 +466,7 @@ class RavelryApiClientTest {
         assertEquals(2, posts.size)
         assertEquals(1L, posts[0].id)
         assertEquals("<p>Reply 1</p>", posts[0].bodyHtml)
-        assertEquals("user1", posts[0].user?.username)
+        assertEquals(Username("user1"), posts[0].user?.username)
         assertEquals(Instant.parse("2024-01-15T10:00:00Z"), posts[0].createdAt)
     }
 
@@ -680,7 +681,7 @@ class RavelryApiClientTest {
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage(),
             refreshToken = { refreshCalled = true })
         val user = client.getCurrentUser()
-        assertEquals("yarnie", user.username)
+        assertEquals(Username("yarnie"), user.username)
         assertTrue(refreshCalled)
         assertEquals(2, callCount.count)
     }
@@ -810,7 +811,7 @@ class RavelryApiClientTest {
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage(),
             refreshToken = { refreshCalled = true })
         val user = client.getCurrentUser()
-        assertEquals("yarnie", user.username)
+        assertEquals(Username("yarnie"), user.username)
         assertTrue(refreshCalled)
         assertEquals(2, callCount.count)
     }
@@ -865,7 +866,7 @@ class RavelryApiClientTest {
         val client = RavelryApiClient(httpClient, FakeFeedTokenStorage(),
             refreshToken = { refreshCalled = true })
         val user = client.getCurrentUser()
-        assertEquals("yarnie", user.username)
+        assertEquals(Username("yarnie"), user.username)
         assertTrue(refreshCalled)
         assertEquals(2, callCount.count)
     }
@@ -1245,7 +1246,7 @@ class RavelryApiClientTest {
 
         assertEquals("https://www.ravelry.com/events/cozy-meetup/people", requestedUrl)
         assertEquals("sess=test", sentCookie)
-        assertEquals(listOf("knitwit"), attendees.map { it.username })
+        assertEquals(listOf(Username("knitwit")), attendees.map { it.username })
     }
 
     @Test
@@ -1540,7 +1541,7 @@ class RavelryApiClientTest {
         assertEquals("POST", capturedMethod)
         assertEquals("My new reply", capturedBody)
         assertEquals(99L, post.id)
-        assertEquals("yarnie", post.user?.username)
+        assertEquals(Username("yarnie"), post.user?.username)
         assertEquals("<p>My new reply</p>", post.bodyHtml)
     }
 
@@ -1573,7 +1574,7 @@ class RavelryApiClientTest {
         assertEquals(null, capturedForm!!["summary"])
         assertEquals(TopicId(7001L), topic.id)
         assertEquals("Show us your WIPs", topic.title)
-        assertEquals("yarnie", topic.createdByUser?.username)
+        assertEquals(Username("yarnie"), topic.createdByUser?.username)
     }
 
     @Test
@@ -2651,7 +2652,7 @@ class RavelryApiClientTest {
                  "first_photo":{"id":901,"square_url":"https://img.example/sq.jpg"},"photos_count":2}
             ]}"""
         }
-        val projects = client.getProjects("yarnie")
+        val projects = client.getProjects(Username("yarnie"))
         assertEquals("/projects/yarnie/list.json", captured?.encodedPath)
         // "created_" (trailing underscore) is Ravelry's descending sort — newest first.
         // Plain "created" would return oldest first, burying recent projects.
@@ -2665,7 +2666,7 @@ class RavelryApiClientTest {
     @Test
     fun `getProjects defaults to empty when the response omits the projects field`() = runTest {
         val client = routingApiClient { "{}" }
-        assertEquals(emptyList(), client.getProjects("yarnie"))
+        assertEquals(emptyList(), client.getProjects(Username("yarnie")))
     }
 
     @Test
@@ -2677,7 +2678,7 @@ class RavelryApiClientTest {
                 {"id":902,"medium_url":"https://img.example/m2.jpg"}
             ]}}"""
         }
-        val photos = client.getProjectPhotos("yarnie", 7L)
+        val photos = client.getProjectPhotos(Username("yarnie"), 7L)
         assertEquals("/projects/yarnie/7.json", captured?.encodedPath)
         assertEquals(listOf(901L, 902L), photos.map { it.id })
     }
@@ -2692,7 +2693,7 @@ class RavelryApiClientTest {
                 "notes":"So *cozy*","notes_html":"<p>So <em>cozy</em></p>","tag_names":["socks","gift"],
                 "photos":[{"id":901,"medium_url":"https://img.example/m1.jpg"}]}}"""
         }
-        val project = client.getProjectDetail("yarnie", "autumn-socks")
+        val project = client.getProjectDetail(Username("yarnie"), "autumn-socks")
         assertEquals("/projects/yarnie/autumn-socks.json", captured?.encodedPath)
         assertEquals("Autumn Socks", project.name)
         assertEquals("Vanilla Socks", project.patternName)
@@ -2708,7 +2709,7 @@ class RavelryApiClientTest {
     @Test
     fun `getProjectDetail fails loudly when the response is missing the project`() = runTest {
         val client = routingApiClient { "{}" }
-        assertFailsWith<Exception> { client.getProjectDetail("yarnie", "autumn-socks") }
+        assertFailsWith<Exception> { client.getProjectDetail(Username("yarnie"), "autumn-socks") }
     }
 
     @Test
@@ -2721,7 +2722,7 @@ class RavelryApiClientTest {
                 "tag_names":["socks","gift"],
                 "photos":[{"id":901,"medium_url":"https://img.example/m1.jpg"}]}}"""
         }
-        val p = client.getProjectDetail("yarnie", "autumn-socks")
+        val p = client.getProjectDetail(Username("yarnie"), "autumn-socks")
         assertEquals(42L, p.patternId)
         assertEquals("In progress", p.statusName)
         assertEquals(60, p.progress)
@@ -2744,19 +2745,19 @@ class RavelryApiClientTest {
                 {"id":2,"comment_html":"<p>thanks</p>"}
             ]}"""
         }
-        val comments = client.getProjectComments("yarnie", 7L)
+        val comments = client.getProjectComments(Username("yarnie"), 7L)
         assertEquals("/projects/yarnie/7/comments.json", captured?.encodedPath)
         // Ask for the max page (Ravelry defaults to 25) so short threads aren't truncated.
         assertEquals("100", captured?.parameters?.get("page_size"))
         assertEquals(listOf(1L, 2L), comments.map { it.id })
-        assertEquals("fan", comments[0].user?.username)
+        assertEquals(Username("fan"), comments[0].user?.username)
         assertEquals("https://img/f.jpg", comments[0].user?.avatarUrl)
         assertEquals(null, comments[1].user)
     }
 
     @Test
     fun `getProjectComments defaults to empty when the field is absent`() = runTest {
-        assertEquals(emptyList(), routingApiClient { "{}" }.getProjectComments("yarnie", 7L))
+        assertEquals(emptyList(), routingApiClient { "{}" }.getProjectComments(Username("yarnie"), 7L))
     }
 
     @Test
@@ -2840,19 +2841,19 @@ class RavelryApiClientTest {
     @Test
     fun `getProjectPhotos defaults to empty when the project has no photos field`() = runTest {
         val client = routingApiClient { """{"project":{"id":7,"name":"Autumn Socks"}}""" }
-        assertEquals(emptyList(), client.getProjectPhotos("yarnie", 7L))
+        assertEquals(emptyList(), client.getProjectPhotos(Username("yarnie"), 7L))
     }
 
     @Test
     fun `getProjects fails loudly when a project is missing its id`() = runTest {
         val client = routingApiClient { """{"projects":[{}]}""" }
-        assertFailsWith<Exception> { client.getProjects("yarnie") }
+        assertFailsWith<Exception> { client.getProjects(Username("yarnie")) }
     }
 
     @Test
     fun `getProjectPhotos fails loudly when the response is missing the project`() = runTest {
         val client = routingApiClient { "{}" }
-        assertFailsWith<Exception> { client.getProjectPhotos("yarnie", 7L) }
+        assertFailsWith<Exception> { client.getProjectPhotos(Username("yarnie"), 7L) }
     }
 
     @Test
@@ -3333,8 +3334,8 @@ class RavelryApiClientTest {
         assertEquals(listOf(1001L, 1002L), page.messages.map { it.id })
         val first = page.messages.first()
         assertEquals("Hello there", first.subject)
-        assertEquals("yarnie", first.sender?.username)
-        assertEquals("me", first.recipient?.username)
+        assertEquals(Username("yarnie"), first.sender?.username)
+        assertEquals(Username("me"), first.recipient?.username)
         assertEquals(Instant.parse("2026-07-18T16:00:00Z"), first.sentAt)
         assertFalse(first.readMessage)
         assertNull(first.contentHtml)
@@ -3557,7 +3558,7 @@ class RavelryApiClientTest {
         }
 
         RavelryApiClient(httpClient, FakeFeedTokenStorage())
-            .sendMessage("yarnie", "Yarn swap?", "Do you still have that skein?")
+            .sendMessage(Username("yarnie"), "Yarn swap?", "Do you still have that skein?")
 
         assertEquals("/messages/create.json", path)
         assertEquals("POST", method)
@@ -3579,7 +3580,7 @@ class RavelryApiClientTest {
         // optimistically reusing its own input.
         val client = routingApiClient { MESSAGE_CREATED_JSON }
 
-        val message = client.sendMessage("yarnie", "Yarn swap?", "Do you still have that skein?")
+        val message = client.sendMessage(Username("yarnie"), "Yarn swap?", "Do you still have that skein?")
 
         assertEquals(2001L, message.id)
         assertEquals("Yarn swap?", message.subject)
@@ -3659,7 +3660,7 @@ class RavelryApiClientTest {
             refreshToken = { refreshCalled = true })
 
         val e = assertFailsWith<ForbiddenException> {
-            client.sendMessage("yarnie", "Hi", "Hello")
+            client.sendMessage(Username("yarnie"), "Hi", "Hello")
         }
 
         assertFalse(refreshCalled)
@@ -3824,7 +3825,7 @@ class RavelryApiClientTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
 
-        RavelryApiClient(httpClient, FakeFeedTokenStorage()).sendMessage("yarnie", "Hi", "Hello")
+        RavelryApiClient(httpClient, FakeFeedTokenStorage()).sendMessage(Username("yarnie"), "Hi", "Hello")
 
         assertEquals("Bearer test-token", auth)
     }
@@ -3847,7 +3848,7 @@ class RavelryApiClientTest {
         val first = results.first()
         // permalink, not title, is the addressable handle that /people/{username} and
         // recipient_username both take.
-        assertEquals("yarnie", first.username)
+        assertEquals(Username("yarnie"), first.username)
         assertEquals("Yarnie McKnits", first.displayName)
         assertEquals(4242L, first.id)
         // tiny_image_url is ~24x24 and sized for a picker row; image_url is ~500px.
@@ -3892,7 +3893,7 @@ class RavelryApiClientTest {
             ]}"""
         }
 
-        assertEquals(listOf("notype", "odd"), client.searchUsers("x").map { it.username })
+        assertEquals(listOf(Username("notype"), Username("odd")), client.searchUsers("x").map { it.username })
     }
 
     @Test
@@ -3906,7 +3907,7 @@ class RavelryApiClientTest {
             ]}"""
         }
 
-        assertEquals(listOf("yarnie"), client.searchUsers("yarn").map { it.username })
+        assertEquals(listOf(Username("yarnie")), client.searchUsers("yarn").map { it.username })
     }
 
     @Test
@@ -3943,7 +3944,7 @@ class RavelryApiClientTest {
 
         val result = client.searchUsers("quiet").single()
 
-        assertEquals("quietone", result.username)
+        assertEquals(Username("quietone"), result.username)
         assertEquals("quietone", result.displayName)
     }
 
@@ -3956,7 +3957,7 @@ class RavelryApiClientTest {
 
         val result = client.searchUsers("lonely").single()
 
-        assertEquals("lonelytitle", result.username)
+        assertEquals(Username("lonelytitle"), result.username)
         assertNull(result.id)
         assertNull(result.avatarUrl)
     }

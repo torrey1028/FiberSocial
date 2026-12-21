@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.feed.DEFAULT_MESSAGES_PAGE_SIZE
 import com.myhobbyislearning.fibersocial.feed.MessagesPage
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.net.Paginator
 import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
@@ -69,7 +70,7 @@ internal class MessagesApi(
         }
     }
 
-    suspend fun sendMessage(recipientUsername: String, subject: String, content: String): Message {
+    suspend fun sendMessage(recipientUsername: Username, subject: String, content: String): Message {
         val raw = withMessagingForbiddenMessage {
             json.post(RavelryEndpoints.MESSAGES_CREATE, form = messageBody(subject, content, recipientUsername))
         }
@@ -148,9 +149,9 @@ internal class MessagesApi(
      *   recipient_user_id or recipient_login". We send `recipient_username`, the name in
      *   the row itself and the one third-party clients use.
      */
-    private fun messageBody(subject: String, content: String, recipientUsername: String?) =
+    private fun messageBody(subject: String, content: String, recipientUsername: Username?) =
         Parameters.build {
-            recipientUsername?.let { append("recipient_username", it) }
+            recipientUsername?.let { append("recipient_username", it.value) }
             append("subject", subject)
             append("content", content)
         }

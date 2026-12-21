@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
 import com.myhobbyislearning.fibersocial.auth.AccountPin
@@ -71,19 +72,19 @@ private class InMemoryMutedTopicsStore(initial: Set<TopicId> = emptySet()) : Mut
 }
 
 private class InMemoryBlockedUsersStore(
-    initial: Set<String> = emptySet(),
-    private val perAccount: Map<String, Set<String>> = emptyMap(),
+    initial: Set<Username> = emptySet(),
+    private val perAccount: Map<String, Set<Username>> = emptyMap(),
 ) : BlockedUsersStore {
     private val flow = MutableStateFlow(initial)
-    override val blockedUsernames: StateFlow<Set<String>> = flow
+    override val blockedUsernames: StateFlow<Set<Username>> = flow
     val selected = mutableListOf<String>()
     override suspend fun load() = Unit
     override suspend fun selectAccount(accountKey: String) {
         selected += accountKey
         perAccount[accountKey]?.let { flow.value = it }
     }
-    override suspend fun block(username: String) = Unit
-    override suspend fun unblock(username: String) = Unit
+    override suspend fun block(username: Username) = Unit
+    override suspend fun unblock(username: Username) = Unit
 }
 
 private class InMemorySubscribedGroupsStore(initial: Set<GroupId> = emptySet()) : SubscribedGroupsStore {
@@ -1306,7 +1307,7 @@ class NotificationSyncRunnerTest {
     // The real list endpoint omits created_by_user (only /topics/{id}.json carries it), so
     // the list fixture here deliberately does not either.
     private suspend fun blockedLegNotifications(
-        blocked: Set<String>,
+        blocked: Set<Username>,
         detail: (Long) -> String?,
         requests: RequestRecorder<Long>,
     ): List<NewGroupPostsNotification> {
@@ -1333,7 +1334,7 @@ class NotificationSyncRunnerTest {
     fun `a blocked user's topic does not notify on the group leg`() = runTest {
         val requests = requestRecorder<Long>()
         val result = blockedLegNotifications(
-            blocked = setOf("troll"),
+            blocked = setOf(Username("troll")),
             detail = { """{"topic":{"id":$it,"title":"Rude title","created_by_user":{"username":"Troll"}}}""" },
             requests = requests,
         )
@@ -1346,7 +1347,7 @@ class NotificationSyncRunnerTest {
         var repliedAt = "2026/07/02 06:00:00 +0000"
         val store = InMemoryBlockedUsersStore(
             initial = emptySet(),
-            perAccount = mapOf("42" to setOf("troll"), "99" to emptySet()),
+            perAccount = mapOf("42" to setOf(Username("troll")), "99" to emptySet()),
         )
         val runner = NotificationSyncRunner(
             twoGroupClient(
@@ -1374,10 +1375,10 @@ class NotificationSyncRunnerTest {
     fun `the group leg loads the stored list when no user was fetched`() = runTest {
         var loads = 0
         val store = object : BlockedUsersStore {
-            override val blockedUsernames: StateFlow<Set<String>> = MutableStateFlow(emptySet())
+            override val blockedUsernames: StateFlow<Set<Username>> = MutableStateFlow(emptySet())
             override suspend fun load() { loads++ }
-            override suspend fun block(username: String) = Unit
-            override suspend fun unblock(username: String) = Unit
+            override suspend fun block(username: Username) = Unit
+            override suspend fun unblock(username: Username) = Unit
         }
         val runner = NotificationSyncRunner(
             twoGroupClient(topics = { _ -> """{"topics":[]}""" }, detail = { null }, detailRequests = RequestRecorder()),
@@ -1400,7 +1401,7 @@ class NotificationSyncRunnerTest {
     @Test
     fun `an unblocked starter still gets the banner when others are blocked`() = runTest {
         val result = blockedLegNotifications(
-            blocked = setOf("troll"),
+            blocked = setOf(Username("troll")),
             detail = { """{"topic":{"id":$it,"title":"Rude title","created_by_user":{"username":"friend"}}}""" },
             requests = requestRecorder(),
         )
@@ -1422,7 +1423,7 @@ class NotificationSyncRunnerTest {
     @Test
     fun `a failed starter lookup withholds the title but keeps the count`() = runTest {
         val result = blockedLegNotifications(
-            blocked = setOf("troll"),
+            blocked = setOf(Username("troll")),
             detail = { null },
             requests = requestRecorder(),
         )

@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -227,7 +228,7 @@ class MarkdownPostParserTest {
         groupId = GroupId(1L),
         groupName = "G",
         lastPostAt = null,
-        author = RavelryUser(username = "u"),
+        author = RavelryUser(username = Username("u")),
         title = "T",
         bodySummary = bodySummary,
         bodySummaryHtml = bodySummaryHtml,

@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.relativeTimeOf
 import kotlin.time.Instant
 import com.myhobbyislearning.fibersocial.profile.UsernameLink
@@ -25,7 +26,7 @@ import com.myhobbyislearning.fibersocial.profile.UsernameLink
 @Composable
 fun AuthorRow(
     avatarUrl: String?,
-    username: String?,
+    username: Username?,
     nameStyle: TextStyle,
     avatarSize: Dp,
     modifier: Modifier = Modifier,

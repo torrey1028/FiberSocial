@@ -15,6 +15,7 @@ import com.myhobbyislearning.fibersocial.feed.FakeFeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.FeedScreen
 import com.myhobbyislearning.fibersocial.feed.MemoryTokens
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -50,8 +51,8 @@ class ProjectPageBackTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val linkA = ProjectLink("exampleknitter", "autumn-socks")
-    private val linkB = ProjectLink("examplecrocheter", "granny-blanket")
+    private val linkA = ProjectLink(Username("exampleknitter"), "autumn-socks")
+    private val linkB = ProjectLink(Username("examplecrocheter"), "granny-blanket")
     private val projectA = ProjectDetail(
         id = 1L, name = "Autumn Socks", permalink = "autumn-socks", statusName = "In progress",
         craftName = "Knitting", progress = 60, notes = "Cozy socks in an example yarn.",

@@ -5,6 +5,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.NewMessageScreen
 import com.myhobbyislearning.fibersocial.messages.MessageThreadScreen
 import com.myhobbyislearning.fibersocial.messages.MessagesState
@@ -59,7 +60,7 @@ internal fun MessageComposerRoute(
         lockedRecipient = lockedRecipient,
         replyTo = replyThread?.let {
             ReplyContext(
-                counterpartName = it.counterpart?.username?.takeIf { name -> name.isNotBlank() }
+                counterpartName = it.counterpart?.username?.value?.takeIf { name -> name.isNotBlank() }
                     ?: "this conversation",
                 subject = replySubject(it.subject),
             )

@@ -23,6 +23,7 @@ import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.MessagesState
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.profile.UserProfileState
@@ -222,13 +223,13 @@ class FeedScreenDestinationNavTest {
     }
 
     private fun openProfile() {
-        compose.runOnIdle { model.userProfile.open("sam") }
+        compose.runOnIdle { model.userProfile.open(Username("sam")) }
         assertPushed()
         compose.awaitText("@sam")
     }
 
     private fun openProject() {
-        compose.runOnIdle { model.projectPage.open(ProjectLink("sam", "socks")) }
+        compose.runOnIdle { model.projectPage.open(ProjectLink(Username("sam"), "socks")) }
         assertPushed()
         compose.awaitText("Project")
     }
@@ -467,7 +468,7 @@ class FeedScreenDestinationNavTest {
     fun `a profile opened over a topic returns to the topic`() {
         start()
         openTopic()
-        compose.runOnIdle { model.userProfile.open("sam") }
+        compose.runOnIdle { model.userProfile.open(Username("sam")) }
         compose.awaitText("@sam")
         back()
         assertPushed()
@@ -482,7 +483,7 @@ class FeedScreenDestinationNavTest {
     fun `a project page opened over a topic returns to the topic`() {
         start()
         openTopic()
-        compose.runOnIdle { model.projectPage.open(ProjectLink("sam", "socks")) }
+        compose.runOnIdle { model.projectPage.open(ProjectLink(Username("sam"), "socks")) }
         compose.awaitText("Project")
         back()
         compose.awaitNoText("Project")
@@ -495,7 +496,7 @@ class FeedScreenDestinationNavTest {
     fun `a project page opened over a profile returns to the profile`() {
         start()
         profile.open()
-        compose.runOnIdle { model.projectPage.open(ProjectLink("sam", "socks")) }
+        compose.runOnIdle { model.projectPage.open(ProjectLink(Username("sam"), "socks")) }
         compose.awaitText("Project")
         back()
         compose.awaitText("@sam")
@@ -1000,7 +1001,7 @@ class FeedScreenDestinationNavTest {
         // stack entry now, so Back from the profile lands on the topic and not on the feed.
         start()
         openTopic()
-        compose.runOnIdle { model.userProfile.open("sam") }
+        compose.runOnIdle { model.userProfile.open(Username("sam")) }
         compose.awaitText("@sam")
         recreate()
         compose.awaitText("@sam")
@@ -1030,7 +1031,7 @@ class FeedScreenDestinationNavTest {
     // ---- Group screen opened from a profile (issue #538) -------------------------------
 
     private fun openProfileOf(username: String) {
-        compose.runOnIdle { model.userProfile.open(username) }
+        compose.runOnIdle { model.userProfile.open(Username(username)) }
         compose.awaitText("@$username")
     }
 
@@ -1215,7 +1216,7 @@ class FeedScreenDestinationNavTest {
         compose.awaitText("Topic 100")
         compose.onNodeWithText("Topic 100").performClick()
         compose.awaitNoGroupScreen()
-        compose.runOnIdle { model.projectPage.open(ProjectLink("sam", "socks")) }
+        compose.runOnIdle { model.projectPage.open(ProjectLink(Username("sam"), "socks")) }
         compose.awaitText("Project")
         back()
         compose.awaitNoText("Project")
@@ -1271,7 +1272,7 @@ class FeedScreenDestinationNavTest {
     private fun openComposerFromProfile() {
         assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
         openTopic()
-        compose.runOnIdle { model.userProfile.open("sam") }
+        compose.runOnIdle { model.userProfile.open(Username("sam")) }
         compose.awaitText("Send message")
         compose.onNodeWithText("Send message").performClick()
         compose.awaitText("New message")
