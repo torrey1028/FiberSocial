@@ -41,9 +41,10 @@ suspend fun awaitChildrenExcept(job: Job, excluded: Job) {
  *
  * The limit is real time because under virtual time the clock jumps ahead while a request still
  * runs on an IO thread (see [awaitSignal]). A watchdog on `Dispatchers.Default` cancels the
- * calling coroutine. This does not use `withContext` or `coroutineScope`: either would add a
- * child job to the test job, and `awaitChildren(coroutineContext[Job]!!)` in [block] would then
- * wait for that child, that is, for itself.
+ * calling coroutine; the resulting [CancellationException] is turned into an [AssertionError] so
+ * the runner reports a failure. This does not use `withContext` or `coroutineScope`: either
+ * would add a child job to the test job, and `awaitChildren(coroutineContext[Job]!!)` in
+ * [block] would then wait for that child, that is, for itself.
  */
 suspend fun <T> withRealTimeout(timeout: Duration = 5.seconds, block: suspend () -> T): T {
     val caller = currentCoroutineContext()[Job]!!

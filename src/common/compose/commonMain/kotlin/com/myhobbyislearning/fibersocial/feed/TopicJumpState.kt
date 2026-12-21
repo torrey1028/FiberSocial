@@ -64,7 +64,8 @@ internal class TopicJumpState internal constructor(
     // composition is safe here: they are plain mirrors of the caller's arguments. They are
     // written before anything in this composition reads them, and rewritten with the same
     // values on every pass, so the write never invalidates the composition again. They are
-    // state so that the derived jump buttons recompute.
+    // state so that derived values recompute when they change. isLoadingMore is also a key
+    // of the LaunchedEffects in rememberTopicJumpState, which restart when it changes.
     private var jumpTarget by mutableIntStateOf(0)
     private var postCount by mutableIntStateOf(0)
     private var hasMore by mutableStateOf<Boolean?>(null)
