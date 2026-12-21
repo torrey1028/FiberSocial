@@ -222,7 +222,7 @@ fun App(host: AppHost, models: FeedScreenModels) {
                                 lastDestinationStore = lastDestinationStore,
                                 onPollCadenceChanged = { host.onPollCadenceChanged(it) },
                                 debugPanelEnabled = host.isDebugBuild,
-                                onRunEventSync = { host.runEventSync() },
+                                onRunNotificationSync = { host.runNotificationSync() },
                                 deviceInfo = host.deviceInfo,
                             )
                         }

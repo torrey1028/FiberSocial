@@ -99,7 +99,7 @@ class AppTest {
         override fun handleAuthCode(code: String, state: String?, sessionCookie: String) {}
         override suspend fun onAuthenticated(pollCadence: PollCadence) { authenticatedCadence = pollCadence }
         override fun onPollCadenceChanged(pollCadence: PollCadence) {}
-        override fun runEventSync() {}
+        override fun runNotificationSync() {}
     }
 
     /** A store that counts its reads and, when [gate] is set, holds each read until it opens. */

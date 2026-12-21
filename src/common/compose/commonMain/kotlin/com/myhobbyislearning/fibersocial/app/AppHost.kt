@@ -59,6 +59,6 @@ interface AppHost {
      */
     fun onPollCadenceChanged(pollCadence: PollCadence)
 
-    /** The "sync now" button of the debug panel. Each platform has its own sync entry point. */
-    fun runEventSync()
+    /** The "Run Notification Sync Now" button of the debug panel: runs the whole notification sync. Each platform has its own sync entry point. */
+    fun runNotificationSync()
 }
