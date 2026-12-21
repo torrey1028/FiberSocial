@@ -206,18 +206,6 @@ class ProjectPageBackTest {
     }
 
     @Test
-    fun `render before and after`() {
-        if (System.getenv("FIBERSOCIAL_RENDER_DIR") == null) return
-        var state by mutableStateOf<ProjectPageState>(ProjectPageState.Loaded(linkB, projectB))
-        show { state }
-        snapshot("1-page-B")
-        state = ProjectPageState.Loading(linkA) // what Back showed before the fix
-        snapshot("2-back-before")
-        state = ProjectPageState.Loaded(linkA, projectA) // what Back shows now
-        snapshot("3-back-after")
-    }
-
-    @Test
     fun `render scrolled A after Back`() {
         if (System.getenv("FIBERSOCIAL_RENDER_DIR") == null) return
         var offset = 0

@@ -36,7 +36,7 @@ internal open class KeystoreCipher(private val keyAlias: String) {
     }
 
     open fun decrypt(entryKey: String, sealed: ByteArray): ByteArray {
-        require(sealed.size > IV_BYTES) { "sealed value too short" }
+        require(sealed.size >= IV_BYTES + TAG_BITS / 8) { "sealed value too short" }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES))
         cipher.updateAAD(entryKey.toByteArray(Charsets.UTF_8))

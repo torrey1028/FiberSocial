@@ -82,6 +82,15 @@ class NewMessageScreenBackTest {
     }
 
     @Test
+    fun `back with only a recipient query typed shows the discard dialog`() {
+        setScreen(sending = false)
+        compose.onNodeWithTag("RecipientQueryField").performTextInput("someone")
+        pressBack()
+        compose.onNodeWithTag("MessageDiscardConfirm").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, backs) }
+    }
+
+    @Test
     fun `back while sending with a draft shows no dialog`() {
         setScreen(sending = false)
         compose.onNodeWithTag("MessageBodyField").performTextInput("Half a thought")
