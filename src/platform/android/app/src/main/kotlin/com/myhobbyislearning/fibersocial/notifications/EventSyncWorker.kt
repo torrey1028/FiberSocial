@@ -84,9 +84,8 @@ class EventSyncWorker(
         val notifier = SyncNotifier(applicationContext).apply { ensureChannels() }
         plan.newEventNotifications.forEach { notifier.showNewEvent(it) }
         notifier.showNewReplies(plan.newReplyNotifications)
-        // Messages is gated out of release builds at run time (FeatureFlags.messagesEnabled
-        // reads DebugFlags) — a notification that deep-links to a hidden destination would be a
-        // dead end.
+        // Gated by FeatureFlags.messagesEnabled (on in every build) — when off, a notification
+        // that deep-links to a hidden destination would be a dead end.
         if (FeatureFlags.messagesEnabled) notifier.showNewMessages(plan.newMessageNotifications)
         notifier.showGroupPosts(plan.newGroupPostsNotifications)
         val scheduler = ReminderScheduler(applicationContext)
