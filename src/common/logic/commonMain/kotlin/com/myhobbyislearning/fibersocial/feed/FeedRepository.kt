@@ -110,8 +110,8 @@ private const val MESSAGES_UNREAD_PROBE_PAGE_SIZE = 1
  */
 class FeedRepository(
     private val apiClient: RavelryApiClient,
-    // Platform feature flag (FeatureFlags.messagesEnabled): false in release builds, where
-    // Messages is hidden. Then no inbox request is made and the Messages dot never lights.
+    // Feature flag (FeatureFlags.messagesEnabled, on in every build). When false, no inbox
+    // request is made and the Messages dot never lights.
     private val messagesEnabled: Boolean,
 ) {
 

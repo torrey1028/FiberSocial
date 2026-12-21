@@ -365,10 +365,9 @@ internal fun GroupDrawer(
                 },
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
-            // Messages is gated out of release builds at run time (drawer entry, deep links,
-            // and new-message notifications all key off the same FeatureFlags.messagesEnabled)
-            // — hidden here rather than merely disabled so a release build never shows an
-            // entry point to a destination it can't reach.
+            // The drawer entry, deep links and new-message notifications all key off the same
+            // FeatureFlags.messagesEnabled. It is on in every build; when off, the entry is
+            // hidden rather than disabled so no entry point leads to an unreachable destination.
             if (FeatureFlags.messagesEnabled) {
                 Spacer(Modifier.height(8.dp))
                 HorizontalDivider(Modifier.testTag("DrawerNavDividerAboveMessages"))

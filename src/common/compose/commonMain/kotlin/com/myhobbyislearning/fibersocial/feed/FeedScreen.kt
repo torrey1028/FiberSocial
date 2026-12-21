@@ -115,8 +115,8 @@ fun FeedScreen(
     debugPanelEnabled: Boolean = false,
     onRunNotificationSync: () -> Unit = {},
     deviceInfo: String = "",
-    // Platform flag for Messages (false in release builds). A parameter so a test can run the
-    // screen with Messages off; production always uses the platform value.
+    // Flag for Messages (on in every build). A parameter so a test can run the
+    // screen with Messages off; production always uses the flag value.
     messagesEnabled: Boolean = FeatureFlags.messagesEnabled,
 ) {
     val state by viewModel.feed.state.collectAsState()
@@ -952,7 +952,7 @@ internal fun filterBlockedThreads(threads: List<MessageThread>, blockedUsernames
  *   data) leaves the feed's own default in place.
  * - A pending [deepLink] wins outright: a notification tapped on a cold start must land
  *   where it points, not where the user happened to be last.
- * - Messages is gated out of release builds at run time, and a gated build has no
+ * - A build with Messages off (a test can run one) has no
  *   drawer row to navigate back out with.
  */
 internal fun shouldRestoreMessages(
