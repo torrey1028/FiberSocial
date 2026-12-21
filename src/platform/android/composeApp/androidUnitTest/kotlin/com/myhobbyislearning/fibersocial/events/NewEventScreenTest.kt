@@ -30,6 +30,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.util.TimeZone
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 private val FORM = NewEventForm(
@@ -587,6 +588,33 @@ class NewEventScreenTest {
     @Test
     fun `a description is progress`() = assertAsksBeforeDiscarding { type("Description (optional)", "Bring a wheel") }
 
+    @Test
+    fun `an end date is progress`() = assertAsksBeforeDiscarding { pickTyped(1, "06162027") }
+
+    @Test
+    fun `an end time is progress`() = assertAsksBeforeDiscarding { pickTimeDefault(1) }
+
+    @Test
+    fun `a time zone is progress`() = assertAsksBeforeDiscarding {
+        compose.onNodeWithText("Online").performScrollTo().performClick()
+        pick("Time zone", "UTC")
+    }
+
+    @Test
+    fun `a country is progress`() = assertAsksBeforeDiscarding { pick("Country", "Iceland") }
+
+    @Test
+    fun `a venue name is progress`() = assertAsksBeforeDiscarding { type("Venue name", "Town hall") }
+
+    @Test
+    fun `a street address is progress`() = assertAsksBeforeDiscarding { type("Street address", "1 Main St") }
+
+    @Test
+    fun `an attendance estimate is progress`() = assertAsksBeforeDiscarding { pick("# of attendees (estimate)", "1-10") }
+
+    @Test
+    fun `other editors are progress`() = assertAsksBeforeDiscarding { type("Other editors (optional)", "someone") }
+
     // ---- rotation ----
 
     // StateRestorationTester has no v2 variant yet, so this uses the v1 class with the v2 rule.
@@ -651,11 +679,23 @@ class NewEventScreenTest {
         setScreen(state = NewEventState.Ready(form = FORM, sending = true))
         compose.onNodeWithContentDescription("Back").assertIsNotEnabled()
         createButton().assertDoesNotExist()
+        // The spinner has no description or tag; a progress bar has a range-info semantics.
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertExists()
         compose.onNodeWithText("Event name").assertIsNotEnabled()
         compose.onNodeWithText("City").assertIsNotEnabled()
         compose.onNodeWithText("Category").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Back").performClick()
         assertEquals(0, backs)
+    }
+
+    @Test
+    fun `system back while sending is ignored`() {
+        setScreen(state = NewEventState.Ready(form = FORM, sending = true))
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(0, backs)
+        assertFalse(compose.activity.isFinishing)
+        compose.onNodeWithText("Discard this event?").assertDoesNotExist()
     }
 
     @Test
