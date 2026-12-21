@@ -84,10 +84,6 @@ internal fun MessageThreadRoute(
         // The same refresh model as the conversation list (issue #403).
         refreshing = (listState as? MessagesState.Loaded)?.refreshing == true,
         onRefresh = { viewModel.messages.refresh() },
-        // From the retained ViewModel, not the feed's `user`: the feed reloads after a
-        // rotation, so its user is null for a frame and sent messages looked received
-        // (issue #406).
-        currentUsername = threadState.currentUsername,
         // Read state is already applied by the time this fires: openThread() marked the
         // thread read when it opened it.
         onBack = { viewModel.messages.closeThread() },

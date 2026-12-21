@@ -176,11 +176,11 @@ fun NewMessageScreen(
         (replyTo == null && (subjectDraft.isNotBlank() || query.isNotBlank() || pickedRecipient != null))
     val attemptBack = { if (hasDraft) showDiscardConfirm = true else onBack() }
 
+    LaunchedEffect(sendState) { if (sendState is SendMessageState.Sent) onSent() }
+
     // BackScaffold ignores Back while sending (and swallows it, so Back stays inside the app):
     // leaving now unmounts this screen's observer, so a Sent/Error landing afterwards would
     // never navigate or surface.
-    LaunchedEffect(sendState) { if (sendState is SendMessageState.Sent) onSent() }
-
     BackScaffold(
         modifier = modifier.testTag("NewMessageScreen"),
         title = if (replyTo != null) UiStrings.REPLY else UiStrings.NEW_MESSAGE,

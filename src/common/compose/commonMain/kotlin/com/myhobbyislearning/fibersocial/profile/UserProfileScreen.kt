@@ -116,7 +116,7 @@ fun UserProfileScreen(
         is UserProfileState.Error -> state.username
         is UserProfileState.Hidden -> return
     }
-    val uriHandler = rememberLinkOpener()
+    val linkOpener = rememberLinkOpener()
 
     BackScaffold(title = "@$username", onBack = onBack) { padding ->
         when (state) {
@@ -127,7 +127,7 @@ fun UserProfileScreen(
                 onRetry = onRetry,
                 modifier = Modifier.padding(padding),
                 secondaryAction = {
-                    TextButton(onClick = { uriHandler.openSafely("https://www.ravelry.com/people/$username") }) {
+                    TextButton(onClick = { linkOpener.openSafely("https://www.ravelry.com/people/$username") }) {
                         Text(UiStrings.OPEN_ON_RAVELRY)
                     }
                 },

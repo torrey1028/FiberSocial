@@ -7,8 +7,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
@@ -226,8 +228,20 @@ class MessagesScreenTest {
     }
 
     @Test
-    fun `an unread thread shows the unread dot`() {
+    fun `an unread thread says unread once in the row description and not on the dot`() {
         setScreen(MessagesState.Loaded(threads = listOf(thread(hasUnread = true))))
+
+        val row = compose.onNodeWithTag("MessageThreadRow-1").fetchSemanticsNode().config
+        val description = row.getOrNull(SemanticsProperties.ContentDescription).toString()
+        assertTrue(description, description.contains("Unread messages"))
+        // The dot is decorative here: TalkBack would read it a second time otherwise.
+        compose.onAllNodesWithContentDescription("Unread messages", useUnmergedTree = true)
+            .assertCountEquals(0)
+    }
+
+    @Test
+    fun `an unread thread with no counterpart announces unread on the dot`() {
+        setScreen(MessagesState.Loaded(threads = listOf(thread(counterpart = null, hasUnread = true))))
 
         compose.onNodeWithContentDescription("Unread messages").assertIsDisplayed()
     }

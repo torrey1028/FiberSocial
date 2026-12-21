@@ -241,7 +241,6 @@ fun FeedbackScreen(
     }
 }
 
-
 @Composable
 private fun SentConfirmation(modifier: Modifier = Modifier, onDone: () -> Unit) {
     Column(

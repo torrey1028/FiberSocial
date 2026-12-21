@@ -240,12 +240,12 @@ fun SettingsScreen(
                     checked = groupPostsEnabled,
                     onCheckedChange = onGroupPostsEnabledChange,
                 )
-                // Messages is compile-time gated out of release builds (see FeatureFlags) —
+                // Messages is gated out of release builds at run time (see FeatureFlags) —
                 // this toggle would otherwise control notifications for a destination the
                 // user has no way to open.
                 if (FeatureFlags.messagesEnabled) {
                     SwitchSettingRow(
-                        title = "New messages",
+                        title = UiStrings.NEW_MESSAGES,
                         subtitle = "When someone sends you a private message",
                         checked = newMessagesEnabled,
                         onCheckedChange = onNewMessagesEnabledChange,

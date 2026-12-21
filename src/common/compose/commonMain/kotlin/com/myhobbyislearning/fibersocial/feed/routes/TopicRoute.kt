@@ -5,7 +5,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.ProjectPhotoPickerHost
 import com.myhobbyislearning.fibersocial.feed.TopicDetailRoute
@@ -41,7 +40,7 @@ internal fun TopicRoute(
     val reportState by viewModel.topicDetail.reportState.collectAsState()
     val replyAttachment by viewModel.replyImage.state.collectAsState()
     val blockedUsernames by collectBlockedUsernames(blockedUsersStore)
-    val uriHandler = rememberLinkOpener()
+    val linkOpener = rememberLinkOpener()
     // Best-effort group permalink for the "report to app developer" email's post
     // link (issue #409): neither FeedItem nor Post carries a Ravelry permalink of
     // its own (see reportPostEmailUri), so this resolves it from whichever groups
@@ -110,7 +109,7 @@ internal fun TopicRoute(
         // mechanism as AboutScreen's onReportChildSafetyConcern — that the user still
         // has to send themself. Never auto-sent.
         onReportToDeveloper = { post ->
-            uriHandler.openSafely(reportPostEmailUri(topic, post, groupPermalink))
+            linkOpener.openSafely(reportPostEmailUri(topic, post, groupPermalink))
         },
         // Block a user (issue #410): the per-post overflow menu's second action.
         // blockedUsernames drives the reply list's instant filtering; onBlockUser
@@ -123,7 +122,7 @@ internal fun TopicRoute(
             if (username != null) {
                 moderation.block(username)
                 if (notifyDeveloper) {
-                    uriHandler.openSafely(blockUserEmailUri(username, topic, post, groupPermalink))
+                    linkOpener.openSafely(blockUserEmailUri(username, topic, post, groupPermalink))
                 }
             }
         },

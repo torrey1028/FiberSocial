@@ -365,7 +365,7 @@ internal fun GroupDrawer(
                 },
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
-            // Messages is compile-time gated out of release builds (drawer entry, deep links,
+            // Messages is gated out of release builds at run time (drawer entry, deep links,
             // and new-message notifications all key off the same FeatureFlags.messagesEnabled)
             // — hidden here rather than merely disabled so a release build never shows an
             // entry point to a destination it can't reach.

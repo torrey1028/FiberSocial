@@ -1,9 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
-import com.myhobbyislearning.fibersocial.feed.models.Username
-import com.myhobbyislearning.fibersocial.ui.UiStrings
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -37,15 +33,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -53,11 +51,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.PostBody
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.relativeTimeSince
 import com.myhobbyislearning.fibersocial.profile.UsernameLink
-import com.myhobbyislearning.fibersocial.ui.UserAvatar
 import com.myhobbyislearning.fibersocial.ui.BackScaffold
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
+import com.myhobbyislearning.fibersocial.ui.UiStrings
+import com.myhobbyislearning.fibersocial.ui.UserAvatar
 
 /** Label an outbound message is attributed to, in place of the signed-in user's own name. */
 private const val SELF_LABEL = "You"
@@ -110,9 +110,9 @@ private val FAB_MARGIN = 16.dp
  * documented fallback for every caller that doesn't set it, and wiring it here would mean
  * pushing a project page over a screen that is itself pushed over the messages list.
  *
- * @param state The open conversation and its body-backfill status.
- * @param currentUsername Signed-in user's username, used to tell sent from received. Blank
- *   makes everything read as received — see [messageDirection].
+ * @param state The open conversation and its body-backfill status. Its
+ *   [OpenThreadState.currentUsername] tells sent from received; blank makes everything read
+ *   as received — see [messageDirection].
  * @param onBack Returns to the conversation list. Wired to BOTH the top-bar arrow and the
  *   system back gesture, and the read state is already applied by the time it fires: the
  *   mark-read POSTs are issued on open, not on exit (unlike `TopicDetailScreen`, whose
@@ -144,7 +144,6 @@ private val FAB_MARGIN = 16.dp
 @Composable
 fun MessageThreadScreen(
     state: OpenThreadState,
-    currentUsername: Username,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onReply: (() -> Unit)? = null,
@@ -157,8 +156,9 @@ fun MessageThreadScreen(
     // Height of the Reply button in pixels, measured once it is laid out. The Scaffold floats
     // the button over the list and reserves no room for it, so the list pads itself by this
     // amount (issue #401). Stays 0 when there is no button, so a thread with no composer
-    // gets no extra gap.
-    var fabHeightPx by remember { mutableIntStateOf(0) }
+    // gets no extra gap. Keyed on whether the button exists, so the height resets to 0 when the
+    // button goes away and a stale measurement never pads the list.
+    var fabHeightPx by remember(onReply != null) { mutableIntStateOf(0) }
     val fabClearance = with(LocalDensity.current) { fabHeightPx.toDp() }
     val listState = rememberLazyListState()
     FollowNewestMessage(listState = listState, messages = thread.messages, bottomClearanceKey = fabHeightPx)
@@ -173,7 +173,7 @@ fun MessageThreadScreen(
                 ExtendedFloatingActionButton(
                     onClick = it,
                     modifier = Modifier
-                        .onSizeChanged { fabHeightPx = it.height }
+                        .onSizeChanged { size -> fabHeightPx = size.height }
                         .testTag("ReplyFab"),
                     icon = { Icon(Icons.Default.Edit, contentDescription = null) },
                     text = { Text(UiStrings.REPLY) },
@@ -210,7 +210,7 @@ fun MessageThreadScreen(
                     items(thread.messages, key = { it.id }) { message ->
                         MessageBubble(
                             message = message,
-                            direction = messageDirection(message, currentUsername),
+                            direction = messageDirection(message, state.currentUsername),
                             counterpartName = thread.counterpart?.username?.value?.takeIf { it.isNotBlank() },
                         )
                     }

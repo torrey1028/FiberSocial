@@ -260,6 +260,8 @@ fun FeedScreen(
         }
     }
     // Declared here (not at the feed chrome below) so the Settings block above can open it (#207).
+    // Settings is the only way to open it, and the panel is a modal dialog, so Settings cannot
+    // leave the stack while it shows: no reset is needed when Settings is removed.
     var showDebugPanel by remember { mutableStateOf(false) }
     // The persistence view models run their writes in the app-lifetime scope of the view
     // models, not in a composition scope: the Settings, topic and profile blocks are early
@@ -391,9 +393,11 @@ fun FeedScreen(
     // The message id is the exact key. A best-effort root may no longer be a root.
     // The root id is the fallback. Only page 1 is searched.
     // A thread that is not found, or a failed load, leaves the list showing. A later Retry
-    // does not open the thread, because the park is already gone.
-    // The thread opens only if Messages is still showing when the fetch lands. If the user
-    // left Messages while it ran, the park is dropped, so a late thread cannot open over the
+    // does not open the thread, because the effect has already cleared the parked link.
+    // `showingMessages` means the Messages tab is selected, not that Messages is the screen on
+    // top: a screen pushed onto the stack can sit over it, and the thread then opens beneath
+    // that screen. The thread opens only if Messages is still showing when the fetch lands. If the user
+    // left Messages while it ran, the effect drops the parked link, so a late thread cannot open over the
     // screen they went to.
     LaunchedEffect(pendingDeepLinkMessage, user?.username) {
         val (rootId, messageId) = pendingDeepLinkMessage ?: return@LaunchedEffect
@@ -577,6 +581,9 @@ fun FeedScreen(
     // same profile opened again from a topic in the group, is a different open: that
     // profile shows. The count is read as state, so no timing of Loading is needed.
     val profileOpenCount by viewModel.userProfile.openCount.collectAsState()
+    // groupOverProfileOpen is saved across process death, but the open count it is compared
+    // to is not: [GroupPreviewViewModel] state is not restored, so the preview is Hidden after
+    // a restart and the saved value is cleared by the effect below before it can match.
     var groupOverProfileOpen by rememberSaveable { mutableIntStateOf(NO_PROFILE_OPEN) }
     var groupOverProfileDepth by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(previewOpen) { if (!previewOpen) groupOverProfileOpen = NO_PROFILE_OPEN }
@@ -906,7 +913,7 @@ internal fun filterBlockedThreads(threads: List<MessageThread>, blockedUsernames
  *   data) leaves the feed's own default in place.
  * - A pending [deepLink] wins outright: a notification tapped on a cold start must land
  *   where it points, not where the user happened to be last.
- * - Messages is compile-time gated out of release builds, and a gated build has no
+ * - Messages is gated out of release builds at run time, and a gated build has no
  *   drawer row to navigate back out with.
  */
 internal fun shouldRestoreMessages(
@@ -945,4 +952,3 @@ internal fun backGoesToDefault(
 
 // No profile open recorded for the group screen opened from a profile (issue #538).
 private const val NO_PROFILE_OPEN = -1
-

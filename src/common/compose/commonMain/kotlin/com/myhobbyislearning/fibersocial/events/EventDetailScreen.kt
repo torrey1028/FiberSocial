@@ -63,9 +63,6 @@ fun EventDetailScreen(
     onToggleAttendance: () -> Unit,
     onRefresh: () -> Unit = {},
 ) {
-    // System back must mirror the top-bar back arrow instead of exiting the app
-    // (same contract as TopicDetailScreen; see issue #38 / PR #56).
-
     // Pull-to-refresh calls onRefresh(); the view model keeps the loaded event in its
     // state with `refreshing` set (and keeps its attendee list on a reload of the same
     // event), so the event stays on screen under the compact pull spinner instead of
@@ -216,7 +213,7 @@ internal fun AttendButton(attending: Boolean, onClick: () -> Unit) {
 @Composable
 private fun VenueCard(venue: EventVenue) {
     val mapsUrl = venue.mapsUrl()
-    val uriHandler = rememberLinkOpener()
+    val linkOpener = rememberLinkOpener()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -230,7 +227,7 @@ private fun VenueCard(venue: EventVenue) {
                     ) {
                         // A device with no browser/Maps handler throws instead of
                         // opening; a dead tap beats a crash.
-                        uriHandler.openSafely(mapsUrl)
+                        linkOpener.openSafely(mapsUrl)
                     }
                 } else {
                     base
