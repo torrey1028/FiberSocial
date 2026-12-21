@@ -722,7 +722,13 @@ class MessagesViewModel(
         val regrouped = groupIntoThreads(accumulated, currentUsername)
         (_state.value as? MessagesState.Loaded)?.let { _state.value = it.copy(threads = regrouped) }
         _openThread.value?.let { open ->
-            val refreshed = regrouped.firstOrNull { it.rootId == open.thread.rootId } ?: return
+            // A regroup can give the open conversation a new rootId: a newly fetched older
+            // message with the same counterpart and subject merges in and becomes the root.
+            // Then follow it by its messages, as [followOpenThread] does.
+            val ids = open.thread.messages.mapTo(HashSet()) { it.id }
+            val refreshed = regrouped.firstOrNull { it.rootId == open.thread.rootId }
+                ?: regrouped.firstOrNull { thread -> thread.messages.any { it.id in ids } }
+                ?: return
             _openThread.value = open.copy(thread = refreshed)
         }
     }

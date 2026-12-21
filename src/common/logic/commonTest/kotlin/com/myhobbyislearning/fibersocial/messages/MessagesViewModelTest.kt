@@ -274,10 +274,11 @@ class MessagesViewModelTest {
                 val folder = url.parameters["folder"]
                 when {
                     // Only the inbox has a second page; `sent` finishes at page 1. The
-                    // folders therefore page independently, which is the point.
-                    folder == "sent" -> listJson(listOf(messageJson(id = 100)), pageCount = 1)
-                    page == 1 -> listJson(listOf(messageJson(id = 1)), page = 1, pageCount = 2)
-                    else -> listJson(listOf(messageJson(id = 2)), page = 2, pageCount = 2)
+                    // folders therefore page independently, which is the point. Distinct
+                    // subjects keep the three conversations apart.
+                    folder == "sent" -> listJson(listOf(messageJson(id = 100, subject = "Sent talk")), pageCount = 1)
+                    page == 1 -> listJson(listOf(messageJson(id = 1, subject = "Page one")), page = 1, pageCount = 2)
+                    else -> listJson(listOf(messageJson(id = 2, subject = "Page two")), page = 2, pageCount = 2)
                 }
             }
 
@@ -294,6 +295,68 @@ class MessagesViewModelTest {
 
             val second = assertIs<MessagesState.Loaded>(vm.state.value)
             assertEquals(setOf(1L, 2L, 100L), second.threads.map { it.rootId }.toSet())
+        }
+
+    /**
+     * A reply whose parent id we do not have joins its conversation by counterpart and
+     * subject. When the older start of that conversation arrives on a later page, the
+     * merged thread's rootId becomes the older root. A reply sent from the open
+     * conversation after that must still reach the open conversation.
+     */
+    @Test
+    fun `a reply reaches the open thread after loadMore gives it an older root`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val client = suspendableRoutingApiClient { url ->
+                val page = url.parameters["page"]?.toInt() ?: 1
+                when {
+                    url.encodedPath == "/messages/10/reply.json" -> """{"message":${
+                        messageJson(
+                            id = 11,
+                            subject = "Re: Yarn talk",
+                            sender = "yarnie",
+                            recipient = "friend",
+                            sentAt = "2026/07/12 10:00:00 +0000",
+                            parentId = 10,
+                        )
+                    }}"""
+                    url.parameters["folder"] == "sent" -> EMPTY_LIST_JSON
+                    page == 1 -> listJson(
+                        listOf(
+                            messageJson(
+                                id = 10,
+                                subject = "Re: Yarn talk",
+                                sentAt = "2026/07/10 10:00:00 +0000",
+                                parentId = 999,
+                            ),
+                        ),
+                        page = 1,
+                        pageCount = 2,
+                    )
+                    else -> listJson(
+                        listOf(messageJson(id = 1, subject = "Yarn talk", sentAt = "2026/07/01 10:00:00 +0000")),
+                        page = 2,
+                        pageCount = 2,
+                    )
+                }
+            }
+            val vm = MessagesViewModel(client, this)
+            vm.load(Username("yarnie"))
+            awaitChildren(coroutineContext[Job]!!)
+            vm.openThread(rootId = 10)
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.loadMore()
+            awaitChildren(coroutineContext[Job]!!)
+            val merged = assertIs<MessagesState.Loaded>(vm.state.value).threads.single()
+            assertEquals(1L, merged.rootId)
+
+            vm.sendReply(rootId = 10, content = "Yes please")
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertIs<SendMessageState.Sent>(vm.sendState.value)
+            val open = assertNotNull(vm.openThread.value).thread
+            assertEquals(1L, open.rootId)
+            assertEquals(listOf(1L, 10L, 11L), open.messages.map { it.id })
         }
 
     /** A folder that ran out must not keep being asked for pages past its end. */
