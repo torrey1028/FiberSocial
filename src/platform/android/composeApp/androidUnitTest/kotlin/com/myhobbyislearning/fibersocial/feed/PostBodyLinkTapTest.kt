@@ -204,6 +204,20 @@ class PostBodyLinkTapTest {
     }
 
     @Test
+    fun `tapping the emoji inside a link opens the link`() {
+        val emoji = Inline.Image("https://img.example/smile.png", "smile", "emo", 20, 20)
+        show(
+            PostDocument(listOf(PostBlock.Paragraph(listOf(
+                Inline.Link("https://example.com/in", listOf(Inline.Text("LINKLINKLINKLINKLINK "), emoji)),
+            )))),
+        )
+        // The emoji is the last thing in the Text node, so its right edge is the placeholder.
+        compose.onNodeWithText("LINKLINKLINKLINKLINK", substring = true)
+            .performTouchInput { click(Offset(width - 3f, centerY)) }
+        compose.runOnIdle { assertEquals(listOf("https://example.com/in"), opened) }
+    }
+
+    @Test
     fun `a link in a table cell opens`() {
         show(
             PostDocument(listOf(PostBlock.Table(
@@ -228,6 +242,8 @@ class PostBodyLinkTapTest {
             )))),
         )
         val text = compose.onNodeWithText("AAAAAAAAAAAABBBBBBBBBBBB", substring = true)
+        // The 0.1 and 0.9 fractions rely on the Text node wrapping its text (PostBody gives it no
+        // fillMaxWidth), so the node's width is the text's width and each end lands in its own link.
         text.performTouchInput { click(Offset(width * 0.1f, centerY)) }
         compose.runOnIdle { assertEquals(listOf("https://example.com/first"), opened) }
         text.performTouchInput { click(Offset(width * 0.9f, centerY)) }

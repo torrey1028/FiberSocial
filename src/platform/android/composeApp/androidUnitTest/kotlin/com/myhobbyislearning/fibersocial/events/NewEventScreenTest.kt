@@ -675,6 +675,13 @@ class NewEventScreenTest {
     }
 
     @Test
+    fun `an idle form shows no spinner`() {
+        setScreen(state = NewEventState.Ready(form = FORM))
+        createButton().assertExists()
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertDoesNotExist()
+    }
+
+    @Test
     fun `sending disables back and the fields and replaces create with a spinner`() {
         setScreen(state = NewEventState.Ready(form = FORM, sending = true))
         compose.onNodeWithContentDescription("Back").assertIsNotEnabled()
