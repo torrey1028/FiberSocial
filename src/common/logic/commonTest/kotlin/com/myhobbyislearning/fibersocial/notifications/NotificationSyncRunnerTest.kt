@@ -180,6 +180,8 @@ class NotificationSyncRunnerTest {
             val (body, type) = when {
                 path.contains("filtered_topics") ->
                     """{"topics":[]}""" to ContentType.Application.Json
+                path.contains("/messages/list") ->
+                    """{"messages":[]}""" to ContentType.Application.Json
                 path.contains("current_user") ->
                     """{"user":{"username":"yarnie"}}""" to ContentType.Application.Json
                 path.contains("memberships") ->
@@ -304,8 +306,6 @@ class NotificationSyncRunnerTest {
                     """{"topics":[{"id":500,"title":"Cast-on question","forum_id":9,
                         "forum_posts_count":${postsCount()},"last_read":${lastRead()}}]}""" to
                         ContentType.Application.Json
-                path.contains("/messages/list") ->
-                    """{"messages":[]}""" to ContentType.Application.Json
                 path.contains("current_user") ->
                     """{"user":{"username":"yarnie"}}""" to ContentType.Application.Json
                 path.contains("memberships") ->
