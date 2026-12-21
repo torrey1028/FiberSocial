@@ -67,7 +67,7 @@ class ActivityItemTest {
     @Test
     fun `project photo takes the username from the possessive title`() {
         assertEquals(
-            "knitter_alpha",
+            Username("knitter_alpha"),
             parseActorUsername(
                 title = "knitter_alpha's Example Dove V-neck",
                 targetUrl = "https://www.ravelry.com/projects/knitter_alpha/example-dove-v-neck",
@@ -78,7 +78,7 @@ class ActivityItemTest {
     @Test
     fun `stash photo takes the username from the title`() {
         assertEquals(
-            "yarnfox",
+            Username("yarnfox"),
             parseActorUsername(
                 title = "yarnfox stashed Sample Star Cluster",
                 targetUrl = "https://www.ravelry.com/people/yarnfox/stash/sample-star-cluster-3",
@@ -90,7 +90,7 @@ class ActivityItemTest {
     fun `favorite takes the username from the title when the pattern url has none`() {
         // The dominant shape on a real captured page: most items were favorites like this.
         assertEquals(
-            "woolbat42",
+            Username("woolbat42"),
             parseActorUsername(
                 title = "woolbat42 favorited Sample Shawl by Jörn Beispiel",
                 targetUrl = "https://www.ravelry.com/patterns/library/sample-shawl-5",
@@ -101,7 +101,7 @@ class ActivityItemTest {
     @Test
     fun `queued pattern takes the username from the title too`() {
         assertEquals(
-            "purlpanda",
+            Username("purlpanda"),
             parseActorUsername(
                 title = "purlpanda queued HARBOR Tote by Mia Beispiel",
                 targetUrl = "https://www.ravelry.com/patterns/library/harbor-tote",
@@ -113,14 +113,14 @@ class ActivityItemTest {
     fun `a username ending in s survives the possessive apostrophe`() {
         // The trap: splitting on "'s" would yield "yarnotter" / "spindlewhale".
         assertEquals(
-            "yarnotters",
+            Username("yarnotters"),
             parseActorUsername(
                 title = "yarnotters' Example Rainbow Sock",
                 targetUrl = "https://www.ravelry.com/patterns/library/example-rainbow-sock",
             ),
         )
         assertEquals(
-            "spindlewhales",
+            Username("spindlewhales"),
             parseActorUsername(
                 title = "spindlewhales' Sample Striped Beanie",
                 targetUrl = "https://www.ravelry.com/patterns/library/sample-striped-beanie",
@@ -131,7 +131,7 @@ class ActivityItemTest {
     @Test
     fun `an ordinary possessive is stripped from the title`() {
         assertEquals(
-            "gaugegoat",
+            Username("gaugegoat"),
             parseActorUsername(
                 title = "gaugegoat's Scrap Ruffle Shorties",
                 targetUrl = "https://www.ravelry.com/patterns/library/scrap-shorty-set",
@@ -142,7 +142,7 @@ class ActivityItemTest {
     @Test
     fun `the title wins over the url because the url names the target's owner`() {
         assertEquals(
-            "alice",
+            Username("alice"),
             parseActorUsername(
                 title = "alice favorited bob's Socks",
                 targetUrl = "https://www.ravelry.com/projects/bob/socks",
@@ -153,11 +153,11 @@ class ActivityItemTest {
     @Test
     fun `a blank title falls back to the username in the url`() {
         assertEquals(
-            "alice",
+            Username("alice"),
             parseActorUsername(title = "   ", targetUrl = "https://www.ravelry.com/projects/alice/socks"),
         )
         assertEquals(
-            "alice",
+            Username("alice"),
             parseActorUsername(title = "", targetUrl = "https://www.ravelry.com/people/alice/stash/wool"),
         )
     }
@@ -165,7 +165,7 @@ class ActivityItemTest {
     @Test
     fun `a relative target url still yields the username`() {
         assertEquals(
-            "alice",
+            Username("alice"),
             parseActorUsername(title = "", targetUrl = "/projects/alice/socks"),
         )
     }
@@ -173,7 +173,7 @@ class ActivityItemTest {
     @Test
     fun `a query string on the target url does not leak into the username`() {
         assertEquals(
-            "alice",
+            Username("alice"),
             parseActorUsername(
                 title = "",
                 targetUrl = "https://www.ravelry.com/projects/alice/socks?page=2",
@@ -184,7 +184,7 @@ class ActivityItemTest {
     @Test
     fun `a url with no username slot and an empty title yields an empty string`() {
         assertEquals(
-            "",
+            Username(""),
             parseActorUsername(title = "", targetUrl = "https://www.ravelry.com/patterns/library/x"),
         )
     }
@@ -192,7 +192,7 @@ class ActivityItemTest {
     @Test
     fun `a truncated path does not throw`() {
         assertEquals(
-            "",
+            Username(""),
             parseActorUsername(title = "", targetUrl = "https://www.ravelry.com/projects"),
         )
     }
@@ -205,7 +205,7 @@ class ActivityItemTest {
             id = 100000001L,
             type = ActivityType.StashPhoto,
             relativeTime = "less than a minute ago",
-            actorUsername = "yarnfox",
+            actorUsername = Username("yarnfox"),
             title = "yarnfox stashed Sample Star Cluster",
             thumbnailUrl = null,
             targetUrl = "https://www.ravelry.com/people/yarnfox/stash/sample-star-cluster-3",

@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -11,7 +12,7 @@ class AccountDeletionTest {
     fun `deletion url points at the signed-in user's profile editor`() {
         assertEquals(
             "https://www.ravelry.com/people/knitter_gamma/edit",
-            ravelryAccountDeletionUrl("knitter_gamma"),
+            ravelryAccountDeletionUrl(Username("knitter_gamma")),
         )
     }
 
@@ -22,15 +23,15 @@ class AccountDeletionTest {
 
     @Test
     fun `a blank or whitespace handle takes the same fallback as null`() {
-        assertEquals("https://www.ravelry.com/people/edit", ravelryAccountDeletionUrl(""))
-        assertEquals("https://www.ravelry.com/people/edit", ravelryAccountDeletionUrl("   "))
+        assertEquals("https://www.ravelry.com/people/edit", ravelryAccountDeletionUrl(Username("")))
+        assertEquals("https://www.ravelry.com/people/edit", ravelryAccountDeletionUrl(Username("   ")))
     }
 
     @Test
     fun `surrounding whitespace is trimmed rather than escaped into the path`() {
         assertEquals(
             "https://www.ravelry.com/people/knitter_gamma/edit",
-            ravelryAccountDeletionUrl("  knitter_gamma  "),
+            ravelryAccountDeletionUrl(Username("  knitter_gamma  ")),
         )
     }
 
@@ -38,7 +39,7 @@ class AccountDeletionTest {
     fun `a handle carrying path syntax is escaped instead of redirecting the URL`() {
         // The guard that matters: an unescaped "../.." would walk the URL somewhere else
         // entirely, and a bare slash would silently address a different Ravelry route.
-        val url = ravelryAccountDeletionUrl("evil/../../account")
+        val url = ravelryAccountDeletionUrl(Username("evil/../../account"))
         assertTrue(url.startsWith("https://www.ravelry.com/people/"), url)
         assertTrue(url.endsWith("/edit"), url)
         val segment = url.removePrefix("https://www.ravelry.com/people/").removeSuffix("/edit")
@@ -49,7 +50,7 @@ class AccountDeletionTest {
     fun `handles stay on ravelry's own host`() {
         // Whatever the handle, the link must not become a hand-off to somewhere else —
         // this URL is opened in the user's real browser, already-authenticated.
-        for (handle in listOf("knitter_gamma", "a b", "user@example.com", "..", "%2e%2e", null)) {
+        for (handle in listOf(Username("knitter_gamma"), Username("a b"), Username("user@example.com"), Username(".."), Username("%2e%2e"), null)) {
             assertTrue(
                 ravelryAccountDeletionUrl(handle).startsWith("https://www.ravelry.com/people/"),
                 "handle $handle produced ${ravelryAccountDeletionUrl(handle)}",
@@ -59,7 +60,7 @@ class AccountDeletionTest {
 
     // --- Navigation allowlist for the in-app deletion page (issues #481, #425) ---
 
-    private fun allowed(url: String) = isAllowedAccountDeletionNavigation(url, "knitter_gamma")
+    private fun allowed(url: String) = isAllowedAccountDeletionNavigation(url, Username("knitter_gamma"))
 
     @Test
     fun `the profile editor and its tab sub-paths are allowed`() {
@@ -194,7 +195,7 @@ class AccountDeletionTest {
     fun `the url the app opens is itself allowed`() {
         // Pins the two against each other: if the URL builder ever changes shape, the
         // allowlist cannot silently stop covering the page the app actually opens.
-        for (handle in listOf("knitter_gamma", null)) {
+        for (handle in listOf(Username("knitter_gamma"), null)) {
             assertTrue(
                 isAllowedAccountDeletionNavigation(ravelryAccountDeletionUrl(handle), handle),
                 "handle $handle",
@@ -215,10 +216,10 @@ class AccountDeletionTest {
     @Test
     fun `a handle the path encoder has to escape still opens a page the allowlist permits`() {
         for (handle in listOf("a b", "ün", "a/b", "a%b", "a#b", "a?b")) {
-            val url = ravelryAccountDeletionUrl(handle)
+            val url = ravelryAccountDeletionUrl(Username(handle))
             assertTrue('%' !in url, "handle $handle built an unopenable escaped URL: $url")
             assertTrue(
-                isAllowedAccountDeletionNavigation(url, handle),
+                isAllowedAccountDeletionNavigation(url, Username(handle)),
                 "handle $handle built $url which its own allowlist rejects",
             )
         }

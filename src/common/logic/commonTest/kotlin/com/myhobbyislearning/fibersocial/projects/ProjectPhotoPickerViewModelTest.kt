@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.nullMessageApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
@@ -38,7 +39,7 @@ class ProjectPhotoPickerViewModelTest {
     @Test
     fun `open loads projects and drops the photoless ones`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPhotoPickerViewModel(projectsApiClient(), this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         val state = assertIs<ProjectPickerState.ProjectList>(vm.state.value)
         // "Empty Cowl" has photos_count 0; the nameless project 3 keeps its defaults.
@@ -49,7 +50,7 @@ class ProjectPhotoPickerViewModelTest {
     @Test
     fun `selectProject loads the photo grid and drops photos with no usable URL`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPhotoPickerViewModel(projectsApiClient(), this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         val projects = assertIs<ProjectPickerState.ProjectList>(vm.state.value).projects
         vm.selectProject(projects.first())
@@ -67,7 +68,7 @@ class ProjectPhotoPickerViewModelTest {
             else """{"project":{"id":1,"name":"Autumn Socks","photos":[{},{"id":902}]}}"""
         }
         val vm = ProjectPhotoPickerViewModel(client, this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         val projects = assertIs<ProjectPickerState.ProjectList>(vm.state.value).projects
         vm.selectProject(projects.first())
@@ -78,7 +79,7 @@ class ProjectPhotoPickerViewModelTest {
     @Test
     fun `backToProjects returns to the loaded list without refetching`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPhotoPickerViewModel(projectsApiClient(), this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         val projects = assertIs<ProjectPickerState.ProjectList>(vm.state.value).projects
         vm.selectProject(projects.first())
@@ -91,7 +92,7 @@ class ProjectPhotoPickerViewModelTest {
     @Test
     fun `dismiss hides the dialog and a late load result is ignored`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPhotoPickerViewModel(projectsApiClient(), this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         vm.dismiss()
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ProjectPickerState.Hidden>(vm.state.value)
@@ -100,7 +101,7 @@ class ProjectPhotoPickerViewModelTest {
     @Test
     fun `load failure reports the error`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPhotoPickerViewModel(errorApiClient(), this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ProjectPickerState.Error>(vm.state.value)
     }
@@ -108,7 +109,7 @@ class ProjectPhotoPickerViewModelTest {
     @Test
     fun `session expiry hides the dialog and signals sessionExpired`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPhotoPickerViewModel(sessionExpiredApiClient(FakeFeedTokenStorage()), this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ProjectPickerState.Hidden>(vm.state.value)
         assertEquals(Unit, vm.sessionExpired.awaitSignal())
@@ -117,7 +118,7 @@ class ProjectPhotoPickerViewModelTest {
     @Test
     fun `load failure without a message uses a fallback`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPhotoPickerViewModel(nullMessageApiClient(), this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         assertEquals("Failed to load your projects", assertIs<ProjectPickerState.Error>(vm.state.value).message)
     }
@@ -130,7 +131,7 @@ class ProjectPhotoPickerViewModelTest {
             PROJECTS_JSON
         }
         val vm = ProjectPhotoPickerViewModel(client, this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         assertIs<ProjectPickerState.LoadingProjects>(vm.state.value)
         vm.dismiss()
         gate.complete(Unit)
@@ -147,7 +148,7 @@ class ProjectPhotoPickerViewModelTest {
             throw SessionExpiredException("Token expired")
         }
         val vm = ProjectPhotoPickerViewModel(client, this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         assertIs<ProjectPickerState.LoadingProjects>(vm.state.value)
         vm.dismiss()          // supersedes the load
         gate.complete(Unit)   // the now-stale load throws SessionExpiredException
@@ -165,7 +166,7 @@ class ProjectPhotoPickerViewModelTest {
             if (url.encodedPath.endsWith("/list.json")) PROJECTS_JSON else PROJECT_DETAIL_JSON
         }
         val vm = ProjectPhotoPickerViewModel(client, this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         val projects = assertIs<ProjectPickerState.ProjectList>(vm.state.value).projects
         vm.selectProject(projects.first())
@@ -183,7 +184,7 @@ class ProjectPhotoPickerViewModelTest {
             routingApiClient { path -> if (path.endsWith("/list.json")) PROJECTS_JSON else error("boom") },
             this,
         )
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         val projects = assertIs<ProjectPickerState.ProjectList>(vm.state.value).projects
         vm.selectProject(projects.first())
@@ -199,7 +200,7 @@ class ProjectPhotoPickerViewModelTest {
             },
             this,
         )
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         val projects = assertIs<ProjectPickerState.ProjectList>(vm.state.value).projects
         vm.selectProject(projects.first())
@@ -219,7 +220,7 @@ class ProjectPhotoPickerViewModelTest {
             },
             this,
         )
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         val projects = assertIs<ProjectPickerState.ProjectList>(vm.state.value).projects
         vm.selectProject(projects.first())
@@ -282,7 +283,7 @@ class ProjectPhotoPickerViewModelTest {
     @Test
     fun `markdownFor links the largest medium image to the project page`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPhotoPickerViewModel(projectsApiClient(), this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         val project = assertIs<ProjectPickerState.ProjectList>(vm.state.value).projects.first()
         val photo = ProjectPhoto(id = 901L, mediumUrl = "https://img.example/m.jpg")
@@ -295,7 +296,7 @@ class ProjectPhotoPickerViewModelTest {
     @Test
     fun `markdownFor falls back to a bare image when the project has no permalink`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPhotoPickerViewModel(projectsApiClient(), this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         val project = ProjectSummary(id = 1L, name = "Autumn Socks", permalink = "")
         val photo = ProjectPhoto(id = 901L, smallUrl = "https://img.example/s.jpg")
@@ -314,7 +315,7 @@ class ProjectPhotoPickerViewModelTest {
     @Test
     fun `markdownFor returns null for a photo with no URLs`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPhotoPickerViewModel(projectsApiClient(), this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         val project = assertIs<ProjectPickerState.ProjectList>(vm.state.value).projects.first()
         assertEquals(null, vm.markdownFor(project, ProjectPhoto(id = 901L)))
@@ -323,7 +324,7 @@ class ProjectPhotoPickerViewModelTest {
     @Test
     fun `markdownFor strips markdown-breaking characters from the project name`() = runTest(UnconfinedTestDispatcher()) {
         val vm = ProjectPhotoPickerViewModel(projectsApiClient(), this)
-        vm.open("yarnie")
+        vm.open(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         // Brackets/parens in the name would close the ![alt](url) syntax early.
         val project = ProjectSummary(id = 1L, name = "Cowl [WIP] (v2)", permalink = "cowl")

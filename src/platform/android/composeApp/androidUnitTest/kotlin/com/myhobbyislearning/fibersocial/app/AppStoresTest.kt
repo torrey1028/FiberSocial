@@ -1,10 +1,13 @@
 package com.myhobbyislearning.fibersocial.app
 
+import com.myhobbyislearning.fibersocial.auth.AccountSelection
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import com.myhobbyislearning.fibersocial.storage.StoreNames
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -46,7 +49,7 @@ class AppStoresTest {
             val blockedFile = files.getValue(StoreNames.BLOCKED_USERS) as MemoryStore
 
             // The first feed load selects the account and stops inside the account settings.
-            val select = launch { stores.selectAccount("alice") }
+            val select = launch { stores.selectAccount("alice", AccountSelection.generation) }
             reached.await()
             // The sign-out resets the stores in the order of the session reset.
             val reset = launch { stores.accountScopedStores().forEach { it.detachAccount() } }
@@ -59,4 +62,23 @@ class AppStoresTest {
             assertNull(blockedFile.values["blocked_active_account"])
             assertEquals(emptySet(), stores.blockedUsers.blockedUsernames.value)
         }
+
+    @Test
+    fun `an account select that started before a sign out is refused after it`() = runTest {
+        val files = mutableMapOf<String, KeyValueStore>()
+        val stores = AppStores { name -> files.getOrPut(name) { MemoryStore() } }
+        val blockedFile = files.getOrPut(StoreNames.BLOCKED_USERS) { MemoryStore() } as MemoryStore
+
+        // The caller read the generation, then waited for Ravelry to name the user (a slow request).
+        val generation = AccountSelection.generation
+        stores.accountScopedStores().forEach { it.detachAccount() }
+        val selected = stores.selectAccount("alice", generation)
+
+        assertFalse(selected)
+        assertNull(stores.accountSettings.active())
+        assertNull(blockedFile.values["blocked_active_account"])
+        // A select that starts after the sign-out is a new login and goes through.
+        assertTrue(stores.selectAccount("bob", AccountSelection.generation))
+        assertEquals("bob", stores.accountSettings.active())
+    }
 }

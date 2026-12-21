@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -11,7 +12,7 @@ class EventPeopleParserGoldenTest {
     @Test
     fun `parses the attendee from the captured page`() {
         assertEquals(1, attendees.size)
-        assertEquals("knitter_alpha", attendees.single().username)
+        assertEquals(Username("knitter_alpha"), attendees.single().username)
     }
 
     @Test
@@ -35,7 +36,7 @@ class EventPeopleParserLenienceTest {
             details = """<a href="https://www.ravelry.com/people/knitwit" class="login">knitwit</a>""",
         )
         assertEquals(
-            listOf(EventAttendee(username = "knitwit", avatarUrl = "https://cdn.ravelrycache.com/avatars/knitwit.jpg")),
+            listOf(EventAttendee(username = Username("knitwit"), avatarUrl = "https://cdn.ravelrycache.com/avatars/knitwit.jpg")),
             EventPeopleParser.parse(html),
         )
     }
@@ -67,7 +68,7 @@ class EventPeopleParserLenienceTest {
         // degrade instead of crashing the screen with a duplicate LazyColumn key.
         val one = """<div class="user_card"><div class="details"><a class="login" href="/people/x">x</a></div></div>"""
         val html = """<div class="event__user_cards">$one$one</div>"""
-        assertEquals(listOf("x"), EventPeopleParser.parse(html).map { it.username })
+        assertEquals(listOf(Username("x")), EventPeopleParser.parse(html).map { it.username })
     }
 
     @Test
@@ -105,7 +106,7 @@ class EventPeopleParserLenienceTest {
             <div class="user_card"><div class="details"><a class="login" href="/people/b">b</a></div></div>
             </div>
         """
-        assertEquals(listOf("a", "b"), EventPeopleParser.parse(html).map { it.username })
+        assertEquals(listOf(Username("a"), Username("b")), EventPeopleParser.parse(html).map { it.username })
     }
 
     @Test

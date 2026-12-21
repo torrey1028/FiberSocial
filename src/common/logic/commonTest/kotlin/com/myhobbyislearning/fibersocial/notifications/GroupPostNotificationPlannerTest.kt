@@ -2,10 +2,12 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.time.Instant
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -29,13 +31,13 @@ private fun topic(
     lastRead: Int = 0,
     starter: String? = null,
 ) = Topic(
-    id = id,
+    id = TopicId(id),
     title = "Topic $id",
     forumId = GROUP.forumId,
     postsCount = postsCount,
     lastRead = lastRead,
     repliedAt = repliedAt(day, hour),
-    createdByUser = starter?.let { RavelryUser(username = it) },
+    createdByUser = starter?.let { RavelryUser(username = Username(it)) },
 )
 
 /** Epoch millis of the timestamp [topic] builds, for asserting on the persisted mark. */
@@ -122,7 +124,7 @@ class GroupPostsNotificationPlannerTest {
             knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1)),
             snapshots = listOf(GroupTopicsSnapshot(GROUP, listOf(topic(1L, day = 2, hour = 6)))),
             nowMs = NOW_MS,
-            mutedTopics = setOf(1L),
+            mutedTopics = setOf(TopicId(1L)),
         )
         assertTrue(plan.notifications.isEmpty())
         assertEquals(repliedAtMs(2, 6), plan.newKnownGroups.getValue(GROUP.id).latestActivityMs)
@@ -213,7 +215,7 @@ class GroupPostsNotificationPlannerTest {
             ),
             nowMs = NOW_MS,
             // Case-insensitive, like every other blocked-user check.
-            blockedUsernames = setOf("troll"),
+            blockedUsernames = setOf(Username("troll")),
         )
         assertEquals(listOf("Topic 2"), plan.notifications.single().topicTitles)
         assertEquals(repliedAtMs(2, 6), plan.newKnownGroups.getValue(GROUP.id).latestActivityMs)
@@ -225,7 +227,7 @@ class GroupPostsNotificationPlannerTest {
             knownGroups = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1)),
             snapshots = listOf(GroupTopicsSnapshot(GROUP, listOf(topic(1L, day = 2, hour = 6, starter = "troll")))),
             nowMs = NOW_MS,
-            blockedUsernames = setOf("troll"),
+            blockedUsernames = setOf(Username("troll")),
         )
         assertTrue(plan.notifications.isEmpty())
     }
@@ -241,7 +243,7 @@ class GroupPostsNotificationPlannerTest {
         val known = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1))
         val blocked = GroupPostsNotificationPlanner.plan(
             knownGroups = known, snapshots = snaps, nowMs = NOW_MS,
-            blockedUsernames = setOf("troll"), unresolvedStarterTopics = setOf(1L),
+            blockedUsernames = setOf(Username("troll")), unresolvedStarterTopics = setOf(TopicId(1L)),
         ).notifications.single()
         assertEquals(listOf("Topic 2"), blocked.topicTitles)
         assertEquals(1, blocked.untitledTopicCount)
@@ -249,7 +251,7 @@ class GroupPostsNotificationPlannerTest {
 
         val nobody = GroupPostsNotificationPlanner.plan(
             knownGroups = known, snapshots = snaps, nowMs = NOW_MS,
-            unresolvedStarterTopics = setOf(1L),
+            unresolvedStarterTopics = setOf(TopicId(1L)),
         ).notifications.single()
         assertEquals(listOf("Topic 1", "Topic 2"), nobody.topicTitles)
     }
@@ -264,8 +266,8 @@ class GroupPostsNotificationPlannerTest {
         )
         val known = mapOf(GROUP.id to KnownGroupPosts(repliedAtMs(2, 0), NOW_MS - 1))
         assertEquals(
-            listOf(1L),
-            GroupPostsNotificationPlanner.candidateTopics(known, snaps, mutedTopics = setOf(2L)).map { it.id },
+            listOf(TopicId(1L)),
+            GroupPostsNotificationPlanner.candidateTopics(known, snaps, mutedTopics = setOf(TopicId(2L))).map { it.id },
         )
         // An unseeded group announces nothing, so nothing is worth a detail fetch.
         assertTrue(GroupPostsNotificationPlanner.candidateTopics(null, snaps).isEmpty())
@@ -282,7 +284,7 @@ class GroupPostsNotificationPlannerTest {
                 ),
             ),
             nowMs = NOW_MS,
-            alreadyNotifiedTopics = setOf(1L),
+            alreadyNotifiedTopics = setOf(TopicId(1L)),
         )
         assertEquals(listOf("Topic 2"), plan.notifications.single().topicTitles)
         assertEquals(repliedAtMs(2, 6), plan.newKnownGroups.getValue(GROUP.id).latestActivityMs)
@@ -341,6 +343,21 @@ class GroupPostsNotificationContentTest {
             "3 topics, including WIP Wednesday",
             GroupPostsNotificationContent.groupPostsText(
                 notification("WIP Wednesday", "Yarn swap", "Finished objects"),
+            ),
+        )
+    }
+
+    @Test
+    fun `several withheld titles show only a count`() {
+        assertEquals(
+            "2 topics with new posts",
+            GroupPostsNotificationContent.groupPostsText(
+                NewGroupPostsNotification(
+                    groupId = GroupId(1L),
+                    groupName = "Loom Knitters",
+                    topicTitles = emptyList(),
+                    untitledTopicCount = 2,
+                ),
             ),
         )
     }

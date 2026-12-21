@@ -2,11 +2,12 @@ package com.myhobbyislearning.fibersocial.moderation
 
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Post
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import io.ktor.http.encodeURLParameter
 
 /**
  * Where every "contact the developer" mailto in the app is addressed — the report-post
- * and block-user drafts below, and the About screen's child-safety report wired above.
+ * and block-user drafts below, and the About screen's child-safety report.
  */
 private const val DEVELOPER_EMAIL = "myhobbyislearning@gmail.com"
 
@@ -14,7 +15,8 @@ private const val DEVELOPER_EMAIL = "myhobbyislearning@gmail.com"
  * Builds the pre-addressed "report to app developer" mailto URI for [post] in [topic]
  * (issue #409's secondary reporting channel — the same private-mailto mechanism as
  * [com.myhobbyislearning.fibersocial.about.AboutScreen]'s onReportChildSafetyConcern,
- * wired the same way in [FeedScreen] rather than triggering any network call itself).
+ * wired the same way in [com.myhobbyislearning.fibersocial.feed.FeedScreen] rather than
+ * triggering any network call itself).
  *
  * Neither [FeedItem] nor [Post] carries a Ravelry permalink of its own, so [groupPermalink]
  * (resolved from whichever groups the feed already has loaded) is best-effort: when it's
@@ -54,7 +56,7 @@ internal fun reportPostEmailUri(topic: FeedItem, post: Post, groupPermalink: Str
  *   real topic link when [topic] is supplied and the group is known.
  */
 internal fun blockUserEmailUri(
-    username: String,
+    username: Username,
     topic: FeedItem? = null,
     post: Post? = null,
     groupPermalink: String? = null,

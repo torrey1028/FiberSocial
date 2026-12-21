@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.profile
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.feed.models.sameUsername
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -81,8 +83,8 @@ import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
  *   user yet) HIDES the action rather than showing it: offering "message yourself" is a
  *   worse failure than briefly omitting an affordance, and the profile is only reachable
  *   from screens the loaded feed already backs. Also hidden outright when
- *   [FeatureFlags.messagesEnabled] is false — Messages is gated by a runtime flag, seeded at
- *   start-up, that is off in release builds, and this is one of its entry points.
+ *   [FeatureFlags.messagesEnabled] is false (it is on in every build today), and this is one
+ *   of Messages' entry points.
  * @param onSendMessage Invoked with the profile owner's username.
  * @param isBlocked Whether the profile owner is on the local blocked-users list (issue
  *   #410). Drives the header's Block/Unblock action; like [onSendMessage] this is gated
@@ -101,8 +103,8 @@ fun UserProfileScreen(
     onRetry: () -> Unit,
     onOpenProject: (ProjectLink) -> Unit = {},
     onGroupClick: (Group) -> Unit = {},
-    onSendMessage: (String) -> Unit = {},
-    currentUsername: String? = null,
+    onSendMessage: (Username) -> Unit = {},
+    currentUsername: Username? = null,
     isBlocked: Boolean = false,
     onBlockUser: (notifyDeveloper: Boolean) -> Unit = {},
     onUnblockUser: () -> Unit = {},
@@ -114,7 +116,7 @@ fun UserProfileScreen(
         is UserProfileState.Error -> state.username
         is UserProfileState.Hidden -> return
     }
-    val uriHandler = rememberLinkOpener()
+    val linkOpener = rememberLinkOpener()
 
     BackScaffold(title = "@$username", onBack = onBack) { padding ->
         when (state) {
@@ -125,7 +127,7 @@ fun UserProfileScreen(
                 onRetry = onRetry,
                 modifier = Modifier.padding(padding),
                 secondaryAction = {
-                    TextButton(onClick = { uriHandler.openSafely("https://www.ravelry.com/people/$username") }) {
+                    TextButton(onClick = { linkOpener.openSafely("https://www.ravelry.com/people/$username") }) {
                         Text(UiStrings.OPEN_ON_RAVELRY)
                     }
                 },
@@ -143,7 +145,7 @@ fun UserProfileScreen(
                 onSendMessage = if (
                     FeatureFlags.messagesEnabled &&
                     currentUsername != null &&
-                    !currentUsername.equals(state.profile.username, ignoreCase = true)
+                    !sameUsername(currentUsername, state.profile.username)
                 ) {
                     { onSendMessage(state.profile.username) }
                 } else {
@@ -154,7 +156,7 @@ fun UserProfileScreen(
                 // throughout this app (see BlockedUsersStore.isBlocked).
                 onBlockUser = if (
                     currentUsername != null &&
-                    !currentUsername.equals(state.profile.username, ignoreCase = true)
+                    !sameUsername(currentUsername, state.profile.username)
                 ) {
                     onBlockUser
                 } else {
@@ -189,7 +191,7 @@ private fun ProfileContent(
     modifier: Modifier = Modifier,
 ) {
     val profile = state.profile
-    var showBlockConfirm by rememberSaveable(profile.username) { mutableStateOf(false) }
+    var showBlockConfirm by rememberSaveable(profile.username.value) { mutableStateOf(false) }
     if (showBlockConfirm) {
         BlockUserConfirmDialog(
             username = profile.username,

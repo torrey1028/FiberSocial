@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -131,7 +132,7 @@ class SyncNotifierTest {
     }
 
     private fun reply(topicId: Long, count: Int, title: String = "Topic $topicId") =
-        NewReplyNotification(topicId = topicId, topicTitle = title, groupName = "KAL Hub", newReplyCount = count)
+        NewReplyNotification(topicId = TopicId(topicId), topicTitle = title, groupName = "KAL Hub", newReplyCount = count)
 
     @Test
     fun `a reply batch posts one child per topic plus a totalling summary`() {
@@ -401,6 +402,13 @@ class SyncNotifierTest {
     fun `nothing is posted for group posts without the notification permission`() {
         shadowOf(app).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         notifier.showGroupPosts(listOf(groupPosts(1L, "Yarn swap")))
+        assertTrue(shadowOf(manager).allNotifications.isEmpty())
+    }
+
+    @Test
+    fun `nothing is posted for replies without the notification permission`() {
+        shadowOf(app).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        notifier.showNewReplies(listOf(reply(1L, 2)))
         assertTrue(shadowOf(manager).allNotifications.isEmpty())
     }
 

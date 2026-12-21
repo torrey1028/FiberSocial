@@ -4,7 +4,9 @@ import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.moderation.reportPostEmailUri
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -18,11 +20,11 @@ import kotlin.test.assertTrue
 class ReportPostEmailUriTest {
 
     private val topic = FeedItem(
-        id = 10L, groupId = GroupId(1L), groupName = "Fiber Fans", lastPostAt = null,
-        author = RavelryUser(username = "starter"), title = "Anyone else finish the sock?",
+        id = TopicId(10L), groupId = GroupId(1L), groupName = "Fiber Fans", lastPostAt = null,
+        author = RavelryUser(username = Username("starter")), title = "Anyone else finish the sock?",
         bodySummary = "", postCount = 3,
     )
-    private val post = Post(id = 555L, user = RavelryUser(username = "someone"))
+    private val post = Post(id = 555L, user = RavelryUser(username = Username("someone")))
 
     @Test
     fun `mailto targets the developer address with a subject naming the app`() {

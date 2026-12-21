@@ -90,6 +90,9 @@ class SessionResetter(
 
         // Stop background work first, so a running sync cannot write state of the old account.
         step("cancel background sync") { platform.cancelBackgroundSync() }
+        // Bump the sign-out count now, so a sync cycle that is still running is refused from here
+        // on, also before the notifications and the stores are cleared.
+        AccountSelection.endSession {}
         // The view models next: from now on a request of the old account that is still
         // running drops its store writes.
         viewModels.forEachIndexed { index, viewModel ->
@@ -136,6 +139,12 @@ class SessionResetter(
             step("detach account store $index") { store.detachAccount() }
         }
         step("clear token") { authRepository.logout() }
+        // Again, after the token is cleared: a sync cycle that read the sign-out count between the
+        // first detach and the clear would otherwise still select its account. Detach is idempotent.
+        // This pass also bumps the count, so such a cycle is refused.
+        accountScopedStores.forEachIndexed { index, store ->
+            step("detach account store $index again") { store.detachAccount() }
+        }
         step("clear api cache") { clearApiCache() }
         step("clear web session") { platform.clearWebSession() }
         failure?.let { throw it }

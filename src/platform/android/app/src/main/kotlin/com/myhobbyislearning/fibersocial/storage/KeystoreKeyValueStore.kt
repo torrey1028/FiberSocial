@@ -36,7 +36,7 @@ internal open class KeystoreCipher(private val keyAlias: String) {
     }
 
     open fun decrypt(entryKey: String, sealed: ByteArray): ByteArray {
-        require(sealed.size > IV_BYTES) { "sealed value too short" }
+        require(sealed.size >= IV_BYTES + TAG_BITS / 8) { "sealed value too short" }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES))
         cipher.updateAAD(entryKey.toByteArray(Charsets.UTF_8))
@@ -132,8 +132,21 @@ internal class KeystoreKeyValueStore(
 
     private fun readString(key: String): String? {
         val sealed = prefs.getString(key, null) ?: return null
+        // Bad Base64 or a value shorter than the IV plus the tag can never decrypt. Check it
+        // here, before the Keystore call, so an IllegalArgumentException from the Keystore is
+        // not taken as this.
+        val bytes = try {
+            Base64.decode(sealed, Base64.NO_WRAP)
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+        if (bytes == null || bytes.size < KeystoreCipher.IV_BYTES + KeystoreCipher.TAG_BITS / 8) {
+            DebugLog.log("stored value is not valid sealed data; removing it")
+            removeIfUnchanged(key, sealed)
+            return null
+        }
         return try {
-            String(cipher.decrypt(key, Base64.decode(sealed, Base64.NO_WRAP)), Charsets.UTF_8)
+            String(cipher.decrypt(key, bytes), Charsets.UTF_8)
         } catch (e: Exception) {
             if (isPermanent(e)) {
                 DebugLog.log("stored value unreadable (${describeException(e)}); removing it")
@@ -154,9 +167,7 @@ internal class KeystoreKeyValueStore(
     }
 
     private fun isPermanent(e: Exception): Boolean =
-        e is AEADBadTagException ||
-            e is KeyPermanentlyInvalidatedException ||
-            e is IllegalArgumentException // bad Base64 or a value that is too short
+        e is AEADBadTagException || e is KeyPermanentlyInvalidatedException
 
     private companion object {
         const val MIGRATED_MARKER = "__migrated"

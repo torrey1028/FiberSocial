@@ -15,6 +15,7 @@ import com.myhobbyislearning.fibersocial.feed.FakeFeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.FeedScreen
 import com.myhobbyislearning.fibersocial.feed.MemoryTokens
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -50,8 +51,8 @@ class ProjectPageBackTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val linkA = ProjectLink("exampleknitter", "autumn-socks")
-    private val linkB = ProjectLink("examplecrocheter", "granny-blanket")
+    private val linkA = ProjectLink(Username("exampleknitter"), "autumn-socks")
+    private val linkB = ProjectLink(Username("examplecrocheter"), "granny-blanket")
     private val projectA = ProjectDetail(
         id = 1L, name = "Autumn Socks", permalink = "autumn-socks", statusName = "In progress",
         craftName = "Knitting", progress = 60, notes = "Cozy socks in an example yarn.",
@@ -89,6 +90,11 @@ class ProjectPageBackTest {
         }
     }
 
+    /**
+     * This drives the screen's state directly, so it checks only how the screen draws a state it
+     * is given. The real check of the Back flow is the view-model test below, which runs the
+     * real `ProjectRoute` and view models.
+     */
     @Test
     fun `Back from B shows A at once without a spinner`() {
         var state by mutableStateOf<ProjectPageState>(ProjectPageState.Loaded(linkB, projectB))
@@ -197,18 +203,6 @@ class ProjectPageBackTest {
         img.getPixels(px, 0, img.width, 0, 0, img.width, img.height)
         bi.setRGB(0, 0, img.width, img.height, px, 0, img.width)
         ImageIO.write(bi, "png", File(dir, "$name.png"))
-    }
-
-    @Test
-    fun `render before and after`() {
-        if (System.getenv("FIBERSOCIAL_RENDER_DIR") == null) return
-        var state by mutableStateOf<ProjectPageState>(ProjectPageState.Loaded(linkB, projectB))
-        show { state }
-        snapshot("1-page-B")
-        state = ProjectPageState.Loading(linkA) // what Back showed before the fix
-        snapshot("2-back-before")
-        state = ProjectPageState.Loaded(linkA, projectA) // what Back shows now
-        snapshot("3-back-after")
     }
 
     @Test

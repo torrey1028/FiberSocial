@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
 import com.myhobbyislearning.fibersocial.auth.AccountPin
@@ -10,6 +11,7 @@ import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import com.myhobbyislearning.fibersocial.storage.StoreNames
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -22,8 +24,11 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
@@ -50,16 +55,16 @@ private class InMemorySettingsStore(
     override suspend fun save(settings: NotificationSettings) = Unit
 }
 
-private class InMemoryMutedTopicsStore(initial: Set<Long> = emptySet()) : MutedTopicsStore {
-    var muted: Set<Long> = initial
+private class InMemoryMutedTopicsStore(initial: Set<TopicId> = emptySet()) : MutedTopicsStore {
+    var muted: Set<TopicId> = initial
         private set
     var saveCount = 0
-    override suspend fun load(): Set<Long> = muted
-    override suspend fun save(mutedTopicIds: Set<Long>) {
+    override suspend fun load(): Set<TopicId> = muted
+    override suspend fun save(mutedTopicIds: Set<TopicId>) {
         muted = mutedTopicIds
         saveCount++
     }
-    override suspend fun mutate(transform: (Set<Long>) -> Set<Long>): Set<Long> {
+    override suspend fun mutate(transform: (Set<TopicId>) -> Set<TopicId>): Set<TopicId> {
         val updated = transform(muted)
         if (updated != muted) save(updated)
         return updated
@@ -67,19 +72,19 @@ private class InMemoryMutedTopicsStore(initial: Set<Long> = emptySet()) : MutedT
 }
 
 private class InMemoryBlockedUsersStore(
-    initial: Set<String> = emptySet(),
-    private val perAccount: Map<String, Set<String>> = emptyMap(),
+    initial: Set<Username> = emptySet(),
+    private val perAccount: Map<String, Set<Username>> = emptyMap(),
 ) : BlockedUsersStore {
     private val flow = MutableStateFlow(initial)
-    override val blockedUsernames: StateFlow<Set<String>> = flow
+    override val blockedUsernames: StateFlow<Set<Username>> = flow
     val selected = mutableListOf<String>()
     override suspend fun load() = Unit
     override suspend fun selectAccount(accountKey: String) {
         selected += accountKey
         perAccount[accountKey]?.let { flow.value = it }
     }
-    override suspend fun block(username: String) = Unit
-    override suspend fun unblock(username: String) = Unit
+    override suspend fun block(username: Username) = Unit
+    override suspend fun unblock(username: Username) = Unit
 }
 
 private class InMemorySubscribedGroupsStore(initial: Set<GroupId> = emptySet()) : SubscribedGroupsStore {
@@ -281,16 +286,26 @@ class NotificationSyncRunnerTest {
     }
 
     /** Like [syncApiClient] but with a My Posts topic whose post count is mutable. */
-    private fun syncApiClientWithMyTopic(postsCount: () -> Int, lastRead: () -> Int = { 0 }): RavelryApiClient {
+    private fun syncApiClientWithMyTopic(
+        postsCount: () -> Int,
+        lastRead: () -> Int = { 0 },
+        messagesStatus: HttpStatusCode = HttpStatusCode.OK,
+        messagesBody: String = """{"messages":[]}""",
+    ): RavelryApiClient {
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
+            if (path.contains("/messages/list")) {
+                return@MockEngine respond(
+                    messagesBody,
+                    messagesStatus,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            }
             val (body, type) = when {
                 path.contains("filtered_topics") ->
                     """{"topics":[{"id":500,"title":"Cast-on question","forum_id":9,
                         "forum_posts_count":${postsCount()},"last_read":${lastRead()}}]}""" to
                         ContentType.Application.Json
-                path.contains("/messages/list") ->
-                    """{"messages":[]}""" to ContentType.Application.Json
                 path.contains("current_user") ->
                     """{"user":{"username":"yarnie"}}""" to ContentType.Application.Json
                 path.contains("memberships") ->
@@ -319,18 +334,18 @@ class NotificationSyncRunnerTest {
 
         val first = runner.sync(NOW, ZONE)
         assertTrue(first.newReplyNotifications.isEmpty()) // first sync seeds silently
-        assertEquals(3, first.newState.knownTopics.getValue(500L).postCount)
+        assertEquals(3, first.newState.knownTopics.getValue(TopicId(500L)).postCount)
 
         posts = 5
         val second = runner.sync(NOW, ZONE)
 
         val notification = second.newReplyNotifications.single()
-        assertEquals(500L, notification.topicId)
+        assertEquals(TopicId(500L), notification.topicId)
         assertEquals("Cast-on question", notification.topicTitle)
         // Attributed via the list entry's forum_id 9 -> the user's group.
         assertEquals("Example Fiber Circle", notification.groupName)
         assertEquals(2, notification.newReplyCount)
-        assertEquals(5, second.newState.knownTopics.getValue(500L).postCount)
+        assertEquals(5, second.newState.knownTopics.getValue(TopicId(500L)).postCount)
     }
 
     @Test
@@ -349,7 +364,7 @@ class NotificationSyncRunnerTest {
 
         assertTrue(plan.newReplyNotifications.isEmpty())
         // The count still advances so the next growth is measured from here.
-        assertEquals(5, plan.newState.knownTopics.getValue(500L).postCount)
+        assertEquals(5, plan.newState.knownTopics.getValue(TopicId(500L)).postCount)
     }
 
     // --- Per-kind toggles (issue #335) ---
@@ -390,7 +405,7 @@ class NotificationSyncRunnerTest {
         val reenabled = NotificationSyncRunner(syncApiClientWithMyTopic({ posts }), store, enabled, messagesEnabled = true).sync(NOW, ZONE)
 
         assertTrue(reenabled.newReplyNotifications.isEmpty())
-        assertEquals(30, reenabled.newState.knownTopics.getValue(500L).postCount)
+        assertEquals(30, reenabled.newState.knownTopics.getValue(TopicId(500L)).postCount)
 
         // A genuine new reply after re-seeding notifies from the fresh baseline.
         posts = 32
@@ -420,7 +435,7 @@ class NotificationSyncRunnerTest {
     fun `a muted topic yields no reply notification but keeps advancing its count`() = runTest {
         var posts = 3
         val store = InMemoryStateStore()
-        val muted = InMemoryMutedTopicsStore(setOf(500L))
+        val muted = InMemoryMutedTopicsStore(setOf(TopicId(500L)))
         val runner = NotificationSyncRunner(
             syncApiClientWithMyTopic({ posts }),
             store,
@@ -434,7 +449,7 @@ class NotificationSyncRunnerTest {
         val plan = runner.sync(NOW, ZONE)
 
         assertTrue(plan.newReplyNotifications.isEmpty())
-        assertEquals(8, plan.newState.knownTopics.getValue(500L).postCount)
+        assertEquals(8, plan.newState.knownTopics.getValue(TopicId(500L)).postCount)
     }
 
     @Test
@@ -442,7 +457,7 @@ class NotificationSyncRunnerTest {
         // 999 isn't among the user's My Posts topics, so it never enters knownTopics;
         // its mute is pruned so the set can't grow forever.
         val store = InMemoryStateStore()
-        val muted = InMemoryMutedTopicsStore(setOf(999L))
+        val muted = InMemoryMutedTopicsStore(setOf(TopicId(999L)))
         NotificationSyncRunner(syncApiClient(), store, InMemorySettingsStore(), muted, messagesEnabled = true).sync(NOW, ZONE)
 
         assertTrue(muted.muted.isEmpty())
@@ -452,7 +467,7 @@ class NotificationSyncRunnerTest {
     @Test
     fun `mutes are left untouched when replies are disabled`() = runTest {
         val store = InMemoryStateStore()
-        val muted = InMemoryMutedTopicsStore(setOf(500L))
+        val muted = InMemoryMutedTopicsStore(setOf(TopicId(500L)))
         NotificationSyncRunner(
             syncApiClientWithMyTopic({ 5 }),
             store,
@@ -461,7 +476,7 @@ class NotificationSyncRunnerTest {
             messagesEnabled = true,
         ).sync(NOW, ZONE)
 
-        assertEquals(setOf(500L), muted.muted)
+        assertEquals(setOf(TopicId(500L)), muted.muted)
         assertEquals(0, muted.saveCount)
     }
 
@@ -619,6 +634,31 @@ class NotificationSyncRunnerTest {
         ).sync(NOW, ZONE)
 
         assertEquals(setOf("sunday-circle"), plan.newState.knownEvents.keys)
+    }
+
+    @Test
+    fun `a message-list 403 does not stop the reply leg in the same cycle`() = runTest {
+        val bodies = listOf("""{"error":"message-read scope is required for this action"}""", "{}")
+        for (body in bodies) {
+            var posts = 3
+            val runner = NotificationSyncRunner(
+                syncApiClientWithMyTopic(
+                    postsCount = { posts },
+                    messagesStatus = HttpStatusCode.Forbidden,
+                    messagesBody = body,
+                ),
+                InMemoryStateStore(),
+                InMemorySettingsStore(),
+                messagesEnabled = true,
+            )
+            runner.sync(NOW, ZONE) // seeds the topic mark
+
+            posts = 5
+            val plan = runner.sync(NOW, ZONE)
+
+            assertTrue(plan.newMessageNotifications.isEmpty(), body)
+            assertEquals(2, plan.newReplyNotifications.single().newReplyCount, body)
+        }
     }
 
     @Test
@@ -974,7 +1014,7 @@ class NotificationSyncRunnerTest {
             syncApiClientWithGroupTopic({ repliedAt }),
             store,
             InMemorySettingsStore(),
-            InMemoryMutedTopicsStore(setOf(800L)),
+            InMemoryMutedTopicsStore(setOf(TopicId(800L))),
             InMemorySubscribedGroupsStore(setOf(1L).map(::GroupId).toSet()),
             messagesEnabled = true,
         )
@@ -1037,7 +1077,7 @@ class NotificationSyncRunnerTest {
     fun `a mute on a topic seen only in a subscribed group survives pruning`() = runTest {
         // knownTopics never sees topic 800 (the user hasn't posted in it), so pruning
         // against knownTopics alone would silently un-mute it on the next sync.
-        val muted = InMemoryMutedTopicsStore(setOf(800L))
+        val muted = InMemoryMutedTopicsStore(setOf(TopicId(800L)))
         NotificationSyncRunner(
             syncApiClientWithGroupTopic({ "2026/07/02 06:00:00 +0000" }),
             InMemoryStateStore(),
@@ -1047,7 +1087,7 @@ class NotificationSyncRunnerTest {
             messagesEnabled = true,
         ).sync(NOW, ZONE)
 
-        assertEquals(setOf(800L), muted.muted)
+        assertEquals(setOf(TopicId(800L)), muted.muted)
     }
 
     // --- Review fixes on #514 ---
@@ -1063,14 +1103,18 @@ class NotificationSyncRunnerTest {
         topics: (Long) -> String = { """{"topics":[]}""" },
         detail: ((Long) -> String?)? = null,
         detailRequests: RequestRecorder<Long>? = null,
+        detailFailure: HttpStatusCode = HttpStatusCode.InternalServerError,
+        onRequest: suspend (String) -> Unit = {},
+        userId: () -> Long = { 42 },
     ): RavelryApiClient {
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
+            onRequest(path)
             Regex("/topics/(\\d+)\\.json").find(path)?.let { m ->
                 val id = m.groupValues[1].toLong()
                 detailRequests?.add(id)
                 val body = detail?.invoke(id)
-                    ?: return@MockEngine respond("boom", HttpStatusCode.InternalServerError, headersOf("Content-Type", "text/plain"))
+                    ?: return@MockEngine respond("boom", detailFailure, headersOf("Content-Type", "text/plain"))
                 return@MockEngine respond(body, HttpStatusCode.OK, headersOf("Content-Type", "application/json"))
             }
             if (path.contains("groups/search") && searchFails(request.url.parameters["query"].orEmpty())) {
@@ -1081,7 +1125,7 @@ class NotificationSyncRunnerTest {
                     topics(path.substringAfter("/forums/").substringBefore("/").toLong()) to ContentType.Application.Json
                 path.contains("filtered_topics") -> """{"topics":[]}""" to ContentType.Application.Json
                 path.contains("/messages/list") -> """{"messages":[]}""" to ContentType.Application.Json
-                path.contains("current_user") -> """{"user":{"id":42,"username":"yarnie"}}""" to ContentType.Application.Json
+                path.contains("current_user") -> """{"user":{"id":${userId()},"username":"yarnie"}}""" to ContentType.Application.Json
                 path.contains("memberships") ->
                     """<a href="https://www.ravelry.com/groups/kirkland-fiber-arts-circle-2">K</a>
                        <a href="https://www.ravelry.com/groups/second-group">S</a>""" to ContentType.Text.Html
@@ -1099,6 +1143,125 @@ class NotificationSyncRunnerTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         return RavelryApiClient(client, FakeFeedTokenStorage())
+    }
+
+    @Test
+    fun `a sign out while the sync asks who is signed in does not select the old account again`() = runTest {
+        // Bob is the active account on disk, the token of this cycle belongs to user 42 (Ravelry id).
+        val device = TestDevice()
+        device.logIn("bob")
+        val syncDevice = TestDevice(device.files)
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val cycle = async {
+            runCatching {
+                NotificationSyncRunner(
+                    twoGroupClient(
+                        onRequest = { path ->
+                            if (path.contains("current_user")) {
+                                reached.complete(Unit)
+                                release.await()
+                            }
+                        },
+                    ),
+                    syncDevice.state,
+                    InMemorySettingsStore(),
+                    accountSettings = syncDevice.accounts,
+                    messagesEnabled = true,
+                ).sync(NOW, ZONE)
+            }
+        }
+        reached.await()
+
+        // The sign-out detaches every account store, then the cycle goes on with its old token.
+        device.scopedStores.forEach { it.detachAccount() }
+        release.complete(Unit)
+        cycle.await()
+
+        assertNull(syncDevice.accounts.active())
+        assertNull(device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:42:state"))
+    }
+
+    @Test
+    fun `a sign out during the group leg does not select the old account in the blocked users store`() = runTest {
+        val device = TestDevice()
+        device.logIn("42")
+        device.subscribed.setSubscribed(GroupId(1L), true)
+        val syncDevice = TestDevice(device.files)
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val cycle = async {
+            runCatching {
+                NotificationSyncRunner(
+                    twoGroupClient(
+                        topics = { _ -> """{"topics":[]}""" },
+                        onRequest = { path ->
+                            if (path.contains("/topics.json")) {
+                                reached.complete(Unit)
+                                release.await()
+                            }
+                        },
+                    ),
+                    syncDevice.state,
+                    InMemorySettingsStore(),
+                    subscribedGroupsStore = syncDevice.subscribed,
+                    blockedUsersStore = syncDevice.blocked,
+                    accountSettings = syncDevice.accounts,
+                    messagesEnabled = true,
+                ).sync(NOW, ZONE)
+            }
+        }
+        reached.await()
+
+        device.scopedStores.forEach { it.detachAccount() }
+        release.complete(Unit)
+        // The cycle ends with no plan, and not with a cancellation nobody asked for.
+        val plan = cycle.await().getOrThrow()
+        assertEquals(setOf(SyncLeg.CURRENT_USER), plan.failedLegs)
+        assertNull(device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:42:state"))
+        assertNull(device.raw(StoreNames.BLOCKED_USERS).getString("blocked_active_account"))
+        assertNull(syncDevice.accounts.active())
+    }
+
+    @Test
+    fun `a sign out during a cycle that needed no select saves no state and returns no plan`() = runTest {
+        // The token's user is already the active account, so the cycle selects nothing. The
+        // sign-out comes after the user lookup, while the inbox leg runs.
+        val device = TestDevice()
+        device.logIn("42")
+        device.state.save(NotificationState(knownTopics = mapOf(TopicId(3L) to KnownTopicActivity(4, 5L))))
+        val stateBefore = device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:42:state")
+        assertNotNull(stateBefore)
+        val syncDevice = TestDevice(device.files)
+        val pin = AccountPin()
+        val pinned = syncDevice.accounts.keyed(StoreNames.NOTIFICATION_STATE, pin)
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val cycle = async {
+            NotificationSyncRunner(
+                twoGroupClient(
+                    onRequest = { path ->
+                        if (path.contains("messages/list")) {
+                            reached.complete(Unit)
+                            release.await()
+                        }
+                    },
+                ),
+                KeyValueNotificationStateStore(pinned),
+                InMemorySettingsStore(),
+                accountSettings = syncDevice.accounts,
+                accountPin = pin,
+                messagesEnabled = true,
+            ).sync(NOW, ZONE)
+        }
+        reached.await()
+
+        device.scopedStores.forEach { it.detachAccount() }
+        release.complete(Unit)
+        val plan = cycle.await()
+
+        assertEquals(setOf(SyncLeg.CURRENT_USER), plan.failedLegs)
+        assertEquals(stateBefore, device.raw(StoreNames.NOTIFICATION_STATE).getString("acct:42:state"))
     }
 
     @Test
@@ -1134,7 +1297,7 @@ class NotificationSyncRunnerTest {
     @Test
     fun `a mute survives when its topic falls off the subscribed group's page`() = runTest {
         // Topic 800 is muted but the page the sync reads only holds newer topics.
-        val muted = InMemoryMutedTopicsStore(setOf(800L))
+        val muted = InMemoryMutedTopicsStore(setOf(TopicId(800L)))
         NotificationSyncRunner(
             twoGroupClient(topics = {
                 """{"topics":[{"id":900,"title":"Newer","forum_id":9,"forum_posts_count":3,
@@ -1147,7 +1310,7 @@ class NotificationSyncRunnerTest {
             messagesEnabled = true,
         ).sync(NOW, ZONE)
 
-        assertEquals(setOf(800L), muted.muted)
+        assertEquals(setOf(TopicId(800L)), muted.muted)
     }
 
     @Test
@@ -1181,9 +1344,10 @@ class NotificationSyncRunnerTest {
     // The real list endpoint omits created_by_user (only /topics/{id}.json carries it), so
     // the list fixture here deliberately does not either.
     private suspend fun blockedLegNotifications(
-        blocked: Set<String>,
+        blocked: Set<Username>,
         detail: (Long) -> String?,
         requests: RequestRecorder<Long>,
+        detailFailure: HttpStatusCode = HttpStatusCode.InternalServerError,
     ): List<NewGroupPostsNotification> {
         var repliedAt = "2026/07/02 06:00:00 +0000"
         val topics = { _: Long ->
@@ -1191,7 +1355,7 @@ class NotificationSyncRunnerTest {
                 "replied_at":"$repliedAt"}]}"""
         }
         val runner = NotificationSyncRunner(
-            twoGroupClient(topics = topics, detail = detail, detailRequests = requests),
+            twoGroupClient(topics = topics, detail = detail, detailRequests = requests, detailFailure = detailFailure),
             InMemoryStateStore(),
             InMemorySettingsStore(),
             subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L).map(::GroupId).toSet()),
@@ -1208,7 +1372,7 @@ class NotificationSyncRunnerTest {
     fun `a blocked user's topic does not notify on the group leg`() = runTest {
         val requests = requestRecorder<Long>()
         val result = blockedLegNotifications(
-            blocked = setOf("troll"),
+            blocked = setOf(Username("troll")),
             detail = { """{"topic":{"id":$it,"title":"Rude title","created_by_user":{"username":"Troll"}}}""" },
             requests = requests,
         )
@@ -1219,9 +1383,10 @@ class NotificationSyncRunnerTest {
     @Test
     fun `the group leg selects the account of the signed-in user and filters with its list`() = runTest {
         var repliedAt = "2026/07/02 06:00:00 +0000"
+        var signedInUserId = 42L
         val store = InMemoryBlockedUsersStore(
             initial = emptySet(),
-            perAccount = mapOf("42" to setOf("troll"), "99" to emptySet()),
+            perAccount = mapOf("42" to setOf(Username("troll")), "99" to emptySet()),
         )
         val runner = NotificationSyncRunner(
             twoGroupClient(
@@ -1231,6 +1396,7 @@ class NotificationSyncRunnerTest {
                 },
                 detail = { """{"topic":{"id":$it,"title":"Rude title","created_by_user":{"username":"Troll"}}}""" },
                 detailRequests = RequestRecorder(),
+                userId = { signedInUserId },
             ),
             InMemoryStateStore(),
             InMemorySettingsStore(),
@@ -1243,16 +1409,23 @@ class NotificationSyncRunnerTest {
         val result = runner.sync(NOW, ZONE)
         assertTrue(store.selected.isNotEmpty() && store.selected.all { it == "42" })
         assertTrue(result.newGroupPostsNotifications.isEmpty())
+
+        // Another account signs in: its own list ("99", empty) applies, so the same author notifies.
+        signedInUserId = 99L
+        repliedAt = "2026/07/04 06:00:00 +0000"
+        val switched = runner.sync(NOW, ZONE)
+        assertEquals("99", store.selected.last())
+        assertEquals(1, switched.newGroupPostsNotifications.size)
     }
 
     @Test
     fun `the group leg loads the stored list when no user was fetched`() = runTest {
         var loads = 0
         val store = object : BlockedUsersStore {
-            override val blockedUsernames: StateFlow<Set<String>> = MutableStateFlow(emptySet())
+            override val blockedUsernames: StateFlow<Set<Username>> = MutableStateFlow(emptySet())
             override suspend fun load() { loads++ }
-            override suspend fun block(username: String) = Unit
-            override suspend fun unblock(username: String) = Unit
+            override suspend fun block(username: Username) = Unit
+            override suspend fun unblock(username: Username) = Unit
         }
         val runner = NotificationSyncRunner(
             twoGroupClient(topics = { _ -> """{"topics":[]}""" }, detail = { null }, detailRequests = RequestRecorder()),
@@ -1275,7 +1448,7 @@ class NotificationSyncRunnerTest {
     @Test
     fun `an unblocked starter still gets the banner when others are blocked`() = runTest {
         val result = blockedLegNotifications(
-            blocked = setOf("troll"),
+            blocked = setOf(Username("troll")),
             detail = { """{"topic":{"id":$it,"title":"Rude title","created_by_user":{"username":"friend"}}}""" },
             requests = requestRecorder(),
         )
@@ -1297,7 +1470,7 @@ class NotificationSyncRunnerTest {
     @Test
     fun `a failed starter lookup withholds the title but keeps the count`() = runTest {
         val result = blockedLegNotifications(
-            blocked = setOf("troll"),
+            blocked = setOf(Username("troll")),
             detail = { null },
             requests = requestRecorder(),
         )
@@ -1305,5 +1478,30 @@ class NotificationSyncRunnerTest {
         assertTrue(n.topicTitles.isEmpty())
         assertEquals(1, n.untitledTopicCount)
         assertEquals("New posts", GroupPostsNotificationContent.groupPostsText(n))
+    }
+
+    @Test
+    fun `a 403 on the starter lookup is swallowed and the title is withheld`() = runTest {
+        val result = blockedLegNotifications(
+            blocked = setOf(Username("troll")),
+            detail = { null },
+            requests = requestRecorder(),
+            detailFailure = HttpStatusCode.Forbidden,
+        )
+        val n = result.single()
+        assertTrue(n.topicTitles.isEmpty())
+        assertEquals(1, n.untitledTopicCount)
+    }
+
+    @Test
+    fun `a 401 on the starter lookup ends the sync as a session expiry`() = runTest {
+        assertFailsWith<SessionExpiredException> {
+            blockedLegNotifications(
+                blocked = setOf(Username("troll")),
+                detail = { null },
+                requests = requestRecorder(),
+                detailFailure = HttpStatusCode.Unauthorized,
+            )
+        }
     }
 }

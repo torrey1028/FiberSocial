@@ -5,8 +5,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.NewMessageScreen
 import com.myhobbyislearning.fibersocial.messages.MessageThreadScreen
+import com.myhobbyislearning.fibersocial.messages.MessagesState
 import com.myhobbyislearning.fibersocial.messages.OpenThreadState
 import com.myhobbyislearning.fibersocial.messages.ReplyContext
 import com.myhobbyislearning.fibersocial.messages.replySubject
@@ -58,7 +60,7 @@ internal fun MessageComposerRoute(
         lockedRecipient = lockedRecipient,
         replyTo = replyThread?.let {
             ReplyContext(
-                counterpartName = it.counterpart?.username?.takeIf { name -> name.isNotBlank() }
+                counterpartName = it.counterpart?.username?.value?.takeIf { name -> name.isNotBlank() }
                     ?: "this conversation",
                 subject = replySubject(it.subject),
             )
@@ -76,12 +78,14 @@ internal fun MessageThreadRoute(
     threadState: OpenThreadState,
     onReply: (rootId: Long) -> Unit,
 ) {
+    val listState by viewModel.messages.state.collectAsState()
     MessageThreadScreen(
+        // The signed-in user comes from this state, not the feed: the feed's user is null for a
+        // frame after rotation, so sent messages looked received (#406).
         state = threadState,
-        // From the retained ViewModel, not the feed's `user`: the feed reloads after a
-        // rotation, so its user is null for a frame and sent messages looked received
-        // (issue #406).
-        currentUsername = threadState.currentUsername,
+        // The same refresh model as the conversation list (issue #403).
+        refreshing = (listState as? MessagesState.Loaded)?.refreshing == true,
+        onRefresh = { viewModel.messages.refresh() },
         // Read state is already applied by the time this fires: openThread() marked the
         // thread read when it opened it.
         onBack = { viewModel.messages.closeThread() },

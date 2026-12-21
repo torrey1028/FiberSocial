@@ -12,6 +12,9 @@ internal val KNOWN_RETENTION = 60.days
 /**
  * Drops the entries whose last-seen time is [KNOWN_RETENTION] or more before [nowMs].
  * [lastSeenMs] reads an entry's last-seen epoch millis.
+ *
+ * Used by the event, group-post and My Posts planners. The message planner has one mark
+ * and not a map, so it applies the same rule through `MessageNotifications.isLiveAt`.
  */
 internal fun <K, V> Map<K, V>.pruneByLastSeen(nowMs: Long, lastSeenMs: (V) -> Long): Map<K, V> =
     filterValues { nowMs - lastSeenMs(it) < KNOWN_RETENTION.inWholeMilliseconds }

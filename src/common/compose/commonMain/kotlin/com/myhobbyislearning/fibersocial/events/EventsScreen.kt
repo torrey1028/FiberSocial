@@ -26,11 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import com.myhobbyislearning.fibersocial.ui.BackScaffold
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,22 +52,11 @@ fun EventsScreen(
     onRefresh: () -> Unit = {},
     onAddEvent: (() -> Unit)? = null,
 ) {
-    // System back must mirror the top-bar back arrow instead of exiting the app
-    // (same contract as TopicDetailScreen; see issue #38 / PR #56).
-
-    // Pull-to-refresh calls onRefresh(), which re-triggers a full load(); that briefly
-    // reports EventsState.Loading again. Falling back to the last Loaded snapshot while
-    // isRefreshing is in flight keeps the list on screen under the compact pull spinner
-    // instead of replacing it with the full-screen loading indicator.
-    var isRefreshing by remember(group.id) { mutableStateOf(false) }
-    var lastLoaded by remember(group.id) { mutableStateOf<EventsState.Loaded?>(null) }
-    LaunchedEffect(state) {
-        if (state is EventsState.Loaded) lastLoaded = state
-        if (state !is EventsState.Loading) isRefreshing = false
-    }
-    val displayState = if (state is EventsState.Loading && lastLoaded != null) lastLoaded!! else state
+    // Pull-to-refresh calls onRefresh(); the view model keeps the loaded events in its
+    // state with `refreshing` set, so the list stays on screen under the compact pull
+    // spinner instead of giving way to the full-screen loading indicator.
     val canAddEvent = onAddEvent != null &&
-        (displayState as? EventsState.Loaded)?.moderatedGroupIds?.contains(group.id) == true
+        (state as? EventsState.Loaded)?.moderatedGroupIds?.contains(group.id) == true
 
     BackScaffold(
         title = "${group.name} events",
@@ -85,26 +69,26 @@ fun EventsScreen(
             }
         },
     ) { padding ->
-        when (displayState) {
+        when (state) {
             is EventsState.Loading -> LoadingBox(Modifier.padding(padding))
 
             is EventsState.Error -> PullToRefreshBox(
-                refreshing = isRefreshing,
-                onRefresh = { isRefreshing = true; onRefresh() },
+                refreshing = false,
+                onRefresh = onRefresh,
                 modifier = Modifier.padding(padding),
             ) {
                 ErrorState(
                     message = "Couldn't load events. Check your connection and try again.",
-                    onRetry = { isRefreshing = true; onRefresh() },
+                    onRetry = onRefresh,
                 )
             }
 
             is EventsState.Loaded -> PullToRefreshBox(
-                refreshing = isRefreshing,
-                onRefresh = { isRefreshing = true; onRefresh() },
+                refreshing = state.refreshing,
+                onRefresh = onRefresh,
                 modifier = Modifier.padding(padding),
             ) {
-                val events = displayState.events.filter { it.group.id == group.id }
+                val events = state.events.filter { it.group.id == group.id }
                 if (events.isEmpty()) {
                     // Scrollable (like FeedScreen's FeedErrorState/UnreadFilterEmptyState) so
                     // the surrounding PullToRefreshBox still has a nested-scrolling child to
@@ -112,7 +96,7 @@ fun EventsScreen(
                     // gesture dead whenever the group has no events yet.
                     EmptyStateColumn {
                         Text(
-                            if (group.id in displayState.failedGroupIds) {
+                            if (group.id in state.failedGroupIds) {
                                 "Couldn't load this group's events. Pull down to try again."
                             } else {
                                 "No upcoming events in this group."

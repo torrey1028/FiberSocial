@@ -65,6 +65,7 @@ internal fun planLastReadJump(effectiveTarget: Int, loadedCount: Int, hasMore: B
 
 internal fun planNewestJump(loadedCount: Int, hasMore: Boolean?): JumpPlan =
     if (hasMore != true) {
+        // Same count twice: nothing more to load, so the newest post is the last loaded item.
         JumpPlan.ScrollNow(clampLandingTarget(loadedCount, loadedCount))
     } else {
         // MAX_VALUE makes the load loop run until no page remains, whatever the last number is.

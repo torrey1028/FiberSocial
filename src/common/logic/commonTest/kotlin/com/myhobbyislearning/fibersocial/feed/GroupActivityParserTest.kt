@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.feed.models.ActivityType
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,8 +30,8 @@ class GroupActivityParserTest {
     fun `both possessive forms yield the bare username`() {
         val actors = GroupActivityParser.parse(GROUP_ACTIVITY_PAGE_HTML).items.associate { it.id to it.actorUsername }
         // Ordinary `'s` form, and the `s'` form for a username already ending in s.
-        assertEquals("knitter_alpha", actors[800000003L])
-        assertEquals("spindlewhales", actors[800000002L])
+        assertEquals(Username("knitter_alpha"), actors[800000003L])
+        assertEquals(Username("spindlewhales"), actors[800000002L])
     }
 
     @Test
@@ -70,7 +71,7 @@ class GroupActivityParserTest {
             .items.single { it.id == 800000009L }
 
         assertEquals(ActivityType.StashPhoto, item.type)
-        assertEquals("yarnfox", item.actorUsername)
+        assertEquals(Username("yarnfox"), item.actorUsername)
         assertEquals("yarnfox stashed Sample Star Cluster", item.title)
         assertEquals("https://www.ravelry.com/people/yarnfox/stash/sample-star-cluster-3", item.targetUrl)
         assertEquals("less than a minute ago", item.relativeTime)
@@ -94,14 +95,14 @@ class GroupActivityParserTest {
         // Favorites and queued patterns dominate a real page and none of their URLs name
         // the member, so a URL-only parse would leave these blank.
         assertTrue(patternTargeted.isNotEmpty(), "fixture should contain pattern-targeted items")
-        assertTrue(patternTargeted.all { it.actorUsername.isNotEmpty() })
+        assertTrue(patternTargeted.all { it.actorUsername.value.isNotEmpty() })
     }
 
     @Test
     fun `never leaves a possessive apostrophe in a username`() {
         val page = GroupActivityParser.parse(GROUP_ACTIVITY_PAGE_HTML)
-        assertTrue(page.items.none { it.actorUsername.endsWith("'") })
-        assertTrue(page.items.none { it.actorUsername.endsWith("'s") })
+        assertTrue(page.items.none { it.actorUsername.value.endsWith("'") })
+        assertTrue(page.items.none { it.actorUsername.value.endsWith("'s") })
     }
 
     @Test
@@ -264,7 +265,7 @@ class GroupActivityParserTest {
         assertNull(item.thumbnailUrl)
         // The id is still recoverable from the title link's id when the photo anchor is gone.
         assertEquals(900000005L, item.id)
-        assertEquals("bob", item.actorUsername)
+        assertEquals(Username("bob"), item.actorUsername)
     }
 
     @Test

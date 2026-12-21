@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,7 +37,7 @@ class BlockedUsersScreenTest {
     fun `populated list shows every blocked username`() {
         compose.setContent {
             BlockedUsersScreen(
-                blockedUsernames = listOf("alice", "bob"),
+                blockedUsernames = listOf(Username("alice"), Username("bob")),
                 onBack = {},
                 onUnblock = {},
             )
@@ -47,16 +48,16 @@ class BlockedUsersScreenTest {
 
     @Test
     fun `tapping unblock invokes the callback with that username`() {
-        var unblocked: String? = null
+        var unblocked: Username? = null
         compose.setContent {
             BlockedUsersScreen(
-                blockedUsernames = listOf("alice", "bob"),
+                blockedUsernames = listOf(Username("alice"), Username("bob")),
                 onBack = {},
                 onUnblock = { unblocked = it },
             )
         }
         compose.onNodeWithTag("Unblock-alice").performClick()
-        compose.runOnIdle { assertEquals("alice", unblocked) }
+        compose.runOnIdle { assertEquals(Username("alice"), unblocked) }
     }
 
     @Test

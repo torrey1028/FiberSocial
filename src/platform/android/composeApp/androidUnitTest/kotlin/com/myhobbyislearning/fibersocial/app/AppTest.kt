@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.app
 
+import com.myhobbyislearning.fibersocial.auth.AccountSelection
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -98,7 +99,7 @@ class AppTest {
         override fun handleAuthCode(code: String, state: String?, sessionCookie: String) {}
         override suspend fun onAuthenticated(pollCadence: PollCadence) { authenticatedCadence = pollCadence }
         override fun onPollCadenceChanged(pollCadence: PollCadence) {}
-        override fun runEventSync() {}
+        override fun runNotificationSync() {}
     }
 
     /** A store that counts its reads and, when [gate] is set, holds each read until it opens. */
@@ -199,7 +200,7 @@ class AppTest {
         val f = fixture(loggedIn = true, termsVersion = CURRENT_TERMS_VERSION, loginPredatesMessageScope = true)
         // The settings of the signed-in account (the test user has id 42).
         runBlocking {
-            f.stores.selectAccount("42")
+            f.stores.selectAccount("42", AccountSelection.generation)
             f.stores.newGroupOrder().save(listOf(3L, 1L, 2L).map(::GroupId))
         }
         compose.setContent { App(f.host, f.models) }
@@ -214,7 +215,7 @@ class AppTest {
         assertEquals(
             listOf(GroupId(3L), GroupId(1L), GroupId(2L)),
             runBlocking {
-                f.stores.selectAccount("42")
+                f.stores.selectAccount("42", AccountSelection.generation)
                 f.stores.newGroupOrder().load()
             },
         )

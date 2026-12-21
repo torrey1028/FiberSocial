@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun DebugPanel(
     onForceSessionExpiry: () -> Unit,
-    onRunEventSync: () -> Unit,
+    onRunNotificationSync: () -> Unit,
     onDismiss: () -> Unit,
     onForceFeedError: () -> Unit = {},
 ) {
@@ -56,10 +56,10 @@ fun DebugPanel(
                 Text("Force Session Expiry")
             }
             TextButton(
-                onClick = { onRunEventSync(); onDismiss() },
+                onClick = { onRunNotificationSync(); onDismiss() },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Run Event Sync Now")
+                Text("Run Notification Sync Now")
             }
             TextButton(
                 onClick = { onForceFeedError(); onDismiss() },

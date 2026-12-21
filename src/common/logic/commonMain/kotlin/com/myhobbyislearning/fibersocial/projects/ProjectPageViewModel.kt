@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.models.sameUsername
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -153,7 +154,7 @@ class ProjectPageViewModel(
     }
 
     private fun ProjectLink.sameProjectAs(other: ProjectLink) =
-        username.equals(other.username, ignoreCase = true) && permalink == other.permalink
+        sameUsername(username, other.username) && permalink == other.permalink
 
     private fun snapshotOfScreen(): Snapshot? {
         val loaded = _state.value as? ProjectPageState.Loaded ?: return null
@@ -191,7 +192,11 @@ class ProjectPageViewModel(
      * project. A saved copy is updated, not reloaded on Back, so Back stays instant and
      * the result is kept even if Back comes before the request ends.
      */
-    private fun applyLateCommentChange(projectId: Long, epoch: Int, change: (List<ProjectComment>) -> List<ProjectComment>) {
+    private fun applyLateCommentChange(
+        projectId: Long,
+        epoch: Int,
+        change: (List<ProjectComment>) -> List<ProjectComment>,
+    ) {
         if (epoch != sessionEpoch) return
         val live = _state.value as? ProjectPageState.Loaded
         val liveComments = _commentsState.value

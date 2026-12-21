@@ -8,6 +8,8 @@ import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,12 +29,12 @@ class TopicDetailReplySnackbarTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val topic = FeedItem(
-        id = 1L, groupId = GroupId(2L), groupName = "Example Group", lastPostAt = null,
-        author = RavelryUser(username = "tester"), title = "A topic", bodySummary = "",
+        id = TopicId(1L), groupId = GroupId(2L), groupName = "Example Group", lastPostAt = null,
+        author = RavelryUser(username = Username("tester")), title = "A topic", bodySummary = "",
         postCount = 40, unreadCount = 0, firstUnreadPostNumber = null,
     )
     private val posts = (1L..3L).map {
-        Post(id = it, bodyHtml = "<p>Invented post $it</p>", user = RavelryUser(username = "user$it"))
+        Post(id = it, bodyHtml = "<p>Invented post $it</p>", user = RavelryUser(username = Username("user$it")))
     }
 
     private fun show(reply: androidx.compose.runtime.MutableState<ReplyState>) {

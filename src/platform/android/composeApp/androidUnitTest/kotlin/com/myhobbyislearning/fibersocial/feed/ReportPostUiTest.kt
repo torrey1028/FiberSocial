@@ -12,6 +12,8 @@ import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,11 +29,11 @@ class ReportPostUiTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val post = Post(id = 1L, bodyHtml = "<p>hello</p>", user = RavelryUser(username = "someone"))
+    private val post = Post(id = 1L, bodyHtml = "<p>hello</p>", user = RavelryUser(username = Username("someone")))
 
     private val topic = FeedItem(
-        id = 10L, groupId = GroupId(1L), groupName = "G", lastPostAt = null,
-        author = RavelryUser(username = "someone"), title = "T",
+        id = TopicId(10L), groupId = GroupId(1L), groupName = "G", lastPostAt = null,
+        author = RavelryUser(username = Username("someone")), title = "T",
         bodySummary = "", postCount = 1,
     )
 

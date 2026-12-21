@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -23,7 +24,7 @@ class ShouldRestoreMessagesTest {
         // restore stomping it would make the notification silently do nothing.
         assertFalse(shouldRestoreMessages(LastDestination.Messages, DeepLink.Messages, messagesEnabled = true))
         assertFalse(shouldRestoreMessages(LastDestination.Messages, DeepLink.MyPosts, messagesEnabled = true))
-        assertFalse(shouldRestoreMessages(LastDestination.Messages, DeepLink.Topic(7L), messagesEnabled = true))
+        assertFalse(shouldRestoreMessages(LastDestination.Messages, DeepLink.Topic(TopicId(7L)), messagesEnabled = true))
     }
 
     @Test
@@ -37,8 +38,8 @@ class ShouldRestoreMessagesTest {
 
     @Test
     fun `never restores Messages when the feature flag gates it out`() {
-        // Release builds compile Messages out — restoring there would strand the user on
-        // a destination with no drawer row to navigate back from.
+        // A build with Messages off (a test can run one) has no drawer row, so restoring
+        // there would strand the user on a destination with no way back.
         assertFalse(shouldRestoreMessages(LastDestination.Messages, deepLink = null, messagesEnabled = false))
     }
 }

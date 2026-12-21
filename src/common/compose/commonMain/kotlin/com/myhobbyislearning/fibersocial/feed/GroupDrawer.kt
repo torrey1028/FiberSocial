@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -364,10 +365,9 @@ internal fun GroupDrawer(
                 },
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
-            // Messages is compile-time gated out of release builds (drawer entry, deep links,
-            // and new-message notifications all key off the same FeatureFlags.messagesEnabled)
-            // — hidden here rather than merely disabled so a release build never shows an
-            // entry point to a destination it can't reach.
+            // The drawer entry, deep links and new-message notifications all key off the same
+            // FeatureFlags.messagesEnabled. It is on in every build; when off, the entry is
+            // hidden rather than disabled so no entry point leads to an unreachable destination.
             if (FeatureFlags.messagesEnabled) {
                 Spacer(Modifier.height(8.dp))
                 HorizontalDivider(Modifier.testTag("DrawerNavDividerAboveMessages"))
@@ -667,7 +667,7 @@ private fun ProfileFooter(user: RavelryUser?, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = user?.username ?: "Account",
+                text = user?.username?.value ?: "Account",
                 style = MaterialTheme.typography.titleSmall,
             )
             Text(

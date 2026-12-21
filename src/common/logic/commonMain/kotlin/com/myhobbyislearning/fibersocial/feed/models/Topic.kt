@@ -44,7 +44,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class Topic(
-    val id: Long,
+    val id: TopicId,
     val title: String,
     @SerialName("forum_id") val forumId: ForumId = ForumId(0),
     @SerialName("forum_posts_count") val postsCount: Int = 0,
@@ -66,6 +66,9 @@ data class Topic(
      */
     val unreadCount: Int get() = (postsCount - lastRead).coerceAtLeast(0)
 
-    /** Whether any post lies beyond the user's read marker. True exactly when [unreadCount] > 0. */
+    /**
+     * Whether any post lies beyond the user's read marker. True exactly when
+     * [unreadCount] > 0 (ignoring `Int` overflow).
+     */
     val hasUnread: Boolean get() = postsCount > lastRead
 }

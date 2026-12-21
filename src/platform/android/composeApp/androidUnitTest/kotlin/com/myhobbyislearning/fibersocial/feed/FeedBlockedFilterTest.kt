@@ -3,8 +3,10 @@ package com.myhobbyislearning.fibersocial.feed
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.Message
 import com.myhobbyislearning.fibersocial.messages.MessageThread
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -17,11 +19,11 @@ import kotlin.test.assertEquals
 class FeedBlockedFilterTest {
 
     private fun item(id: Long, authorUsername: String) = FeedItem(
-        id = id,
+        id = TopicId(id),
         groupId = GroupId(1L),
         groupName = "Group",
         lastPostAt = null,
-        author = RavelryUser(username = authorUsername),
+        author = RavelryUser(username = Username(authorUsername)),
         title = "Topic $id",
         bodySummary = "",
         postCount = 5,
@@ -38,7 +40,7 @@ class FeedBlockedFilterTest {
         val fromAlice = item(1, "alice")
         val fromBob = item(2, "bob")
 
-        val result = filterBlocked(listOf(fromAlice, fromBob), blockedUsernames = setOf("alice"))
+        val result = filterBlocked(listOf(fromAlice, fromBob), blockedUsernames = setOf(Username("alice")))
 
         assertEquals(listOf(fromBob), result)
     }
@@ -46,7 +48,7 @@ class FeedBlockedFilterTest {
     @Test
     fun `matching is case-insensitive`() {
         val fromAlice = item(1, "Alice")
-        assertEquals(emptyList(), filterBlocked(listOf(fromAlice), blockedUsernames = setOf("alice")))
+        assertEquals(emptyList(), filterBlocked(listOf(fromAlice), blockedUsernames = setOf(Username("alice"))))
     }
 }
 
@@ -58,9 +60,9 @@ class FeedBlockedThreadsFilterTest {
 
     private fun thread(rootId: Long, counterpartUsername: String?) = MessageThread(
         rootId = rootId,
-        messages = listOf(Message(id = rootId, sender = counterpartUsername?.let { RavelryUser(username = it) })),
+        messages = listOf(Message(id = rootId, sender = counterpartUsername?.let { RavelryUser(username = Username(it)) })),
         subject = "Subject $rootId",
-        counterpart = counterpartUsername?.let { RavelryUser(username = it) },
+        counterpart = counterpartUsername?.let { RavelryUser(username = Username(it)) },
         lastActivityAt = 0L,
         hasUnread = false,
     )
@@ -76,7 +78,7 @@ class FeedBlockedThreadsFilterTest {
         val withAlice = thread(1, "alice")
         val withBob = thread(2, "bob")
 
-        val result = filterBlockedThreads(listOf(withAlice, withBob), blockedUsernames = setOf("alice"))
+        val result = filterBlockedThreads(listOf(withAlice, withBob), blockedUsernames = setOf(Username("alice")))
 
         assertEquals(listOf(withBob), result)
     }
@@ -84,12 +86,12 @@ class FeedBlockedThreadsFilterTest {
     @Test
     fun `a thread with no resolvable counterpart is never filtered`() {
         val unknown = thread(1, counterpartUsername = null)
-        assertEquals(listOf(unknown), filterBlockedThreads(listOf(unknown), blockedUsernames = setOf("alice")))
+        assertEquals(listOf(unknown), filterBlockedThreads(listOf(unknown), blockedUsernames = setOf(Username("alice"))))
     }
 
     @Test
     fun `matching is case-insensitive`() {
         val withAlice = thread(1, "Alice")
-        assertEquals(emptyList(), filterBlockedThreads(listOf(withAlice), blockedUsernames = setOf("alice")))
+        assertEquals(emptyList(), filterBlockedThreads(listOf(withAlice), blockedUsernames = setOf(Username("alice"))))
     }
 }

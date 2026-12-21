@@ -1,8 +1,8 @@
 package com.myhobbyislearning.fibersocial.feed
 
-import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.feed.models.ActivityItem
 import com.myhobbyislearning.fibersocial.feed.models.ActivityType
 import com.myhobbyislearning.fibersocial.feed.models.parseActorUsername
@@ -124,7 +124,7 @@ object GroupActivityParser {
         if (type == null) {
             // Not a defect: Ravelry can add a ninth activity type whenever it likes. Naming
             // the modifier is what turns a silently missing row into a diagnosable report.
-            AppLog.d("GroupActivityParser: skipping activity $id — unknown type icon '$iconModifier'")
+            AppLog.d("GroupActivityParser: skipping activity $id — unknown type icon modifiers $iconModifiers")
             return null
         }
 

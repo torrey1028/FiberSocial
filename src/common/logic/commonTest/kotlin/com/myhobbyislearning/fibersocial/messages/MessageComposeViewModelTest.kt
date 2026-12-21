@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
@@ -149,7 +150,7 @@ class MessageComposeViewModelTest {
         awaitChildren(coroutineContext[Job]!!)
 
         val results = assertIs<RecipientSearchState.Results>(vm.recipientSearch.value)
-        assertEquals(listOf("yarnbarn", "yarnly"), results.users.map { it.username })
+        assertEquals(listOf(Username("yarnbarn"), Username("yarnly")), results.users.map { it.username })
         assertEquals("https://example.com/yarnbarn.jpg", results.users.first().avatarUrl)
     }
 
@@ -215,10 +216,10 @@ class MessageComposeViewModelTest {
                 },
                 this,
             )
-            vm.load(ME)
+            vm.load(Username(ME))
             awaitChildren(coroutineContext[Job]!!)
 
-            vm.sendNewMessage("yarnbarn", "Hello", "Want to swap yarn?")
+            vm.sendNewMessage(Username("yarnbarn"), "Hello", "Want to swap yarn?")
             awaitChildren(coroutineContext[Job]!!)
 
             val create = recorded.single { it.path == "/messages/create.json" }
@@ -243,17 +244,17 @@ class MessageComposeViewModelTest {
                 },
                 this,
             )
-            vm.load(ME)
+            vm.load(Username(ME))
             awaitChildren(coroutineContext[Job]!!)
             val listCallsBefore = recorded.count { it.path == "/messages/list.json" }
 
-            vm.sendNewMessage("yarnbarn", "Hello", "Want to swap yarn?")
+            vm.sendNewMessage(Username("yarnbarn"), "Hello", "Want to swap yarn?")
             awaitChildren(coroutineContext[Job]!!)
 
             val loaded = assertIs<MessagesState.Loaded>(vm.state.value)
             assertEquals(listOf(50L), loaded.threads.map { it.rootId })
             assertEquals("Hello", loaded.threads.single().subject)
-            assertEquals("yarnbarn", loaded.threads.single().counterpart?.username)
+            assertEquals(Username("yarnbarn"), loaded.threads.single().counterpart?.username)
             // The whole point: no list request was issued to make that happen.
             assertEquals(listCallsBefore, recorded.count { it.path == "/messages/list.json" })
         }
@@ -277,10 +278,10 @@ class MessageComposeViewModelTest {
                 // stamped conversation sorts above a real one rather than merely existing.
                 now = { 1_790_000_000_000 },
             )
-            vm.load(ME)
+            vm.load(Username(ME))
             awaitChildren(coroutineContext[Job]!!)
 
-            vm.sendNewMessage("yarnbarn", "Hello", "Want to swap yarn?")
+            vm.sendNewMessage(Username("yarnbarn"), "Hello", "Want to swap yarn?")
             awaitChildren(coroutineContext[Job]!!)
 
             val loaded = assertIs<MessagesState.Loaded>(vm.state.value)
@@ -302,18 +303,18 @@ class MessageComposeViewModelTest {
                 },
                 this,
             )
-            vm.load(ME)
+            vm.load(Username(ME))
             awaitChildren(coroutineContext[Job]!!)
 
-            vm.sendNewMessage("yarnbarn", "Hello", "Hi there")
+            vm.sendNewMessage(Username("yarnbarn"), "Hello", "Hi there")
             awaitChildren(coroutineContext[Job]!!)
 
             val sent = assertIs<SendMessageState.Sent>(vm.sendState.value).message
-            assertEquals(ME, sent.sender?.username)
-            assertEquals("yarnbarn", sent.recipient?.username)
+            assertEquals(Username(ME), sent.sender?.username)
+            assertEquals(Username("yarnbarn"), sent.recipient?.username)
             assertEquals(
                 MessageDirection.OUTBOUND,
-                messageDirection(sent, ME),
+                messageDirection(sent, Username(ME)),
                 "an unattributed send would render as someone else's message",
             )
         }
@@ -333,7 +334,7 @@ class MessageComposeViewModelTest {
             },
             this,
         )
-        vm.load(ME)
+        vm.load(Username(ME))
         awaitChildren(coroutineContext[Job]!!)
         vm.openThread(1)
         awaitChildren(coroutineContext[Job]!!)
@@ -363,7 +364,7 @@ class MessageComposeViewModelTest {
             },
             this,
         )
-        vm.load(ME)
+        vm.load(Username(ME))
         awaitChildren(coroutineContext[Job]!!)
         vm.openThread(1)
         awaitChildren(coroutineContext[Job]!!)
@@ -390,7 +391,7 @@ class MessageComposeViewModelTest {
                 },
                 this,
             )
-            vm.load(ME)
+            vm.load(Username(ME))
             awaitChildren(coroutineContext[Job]!!)
             vm.openThread(1)
             awaitChildren(coroutineContext[Job]!!)
@@ -417,7 +418,7 @@ class MessageComposeViewModelTest {
                 composeApiClient(recorded) { listJson(messageJson(id = 1, sender = ME, recipient = "friend")) },
                 this,
             )
-            vm.load(ME)
+            vm.load(Username(ME))
             awaitChildren(coroutineContext[Job]!!)
             vm.openThread(1)
             awaitChildren(coroutineContext[Job]!!)
@@ -436,7 +437,7 @@ class MessageComposeViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(composeApiClient(recorded) { EMPTY_LIST_JSON }, this)
-            vm.load(ME)
+            vm.load(Username(ME))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.sendReply(rootId = 999, content = "Hello")
@@ -453,7 +454,7 @@ class MessageComposeViewModelTest {
         val recorded = requestRecorder<Recorded>()
         val vm = MessagesViewModel(composeApiClient(recorded) { EMPTY_LIST_JSON }, this)
 
-        vm.sendNewMessage("yarnbarn", "   ", "A real body")
+        vm.sendNewMessage(Username("yarnbarn"), "   ", "A real body")
         awaitChildren(coroutineContext[Job]!!)
 
         assertIs<SendMessageState.Error>(vm.sendState.value)
@@ -465,7 +466,7 @@ class MessageComposeViewModelTest {
         val recorded = requestRecorder<Recorded>()
         val vm = MessagesViewModel(composeApiClient(recorded) { EMPTY_LIST_JSON }, this)
 
-        vm.sendNewMessage("yarnbarn", "A subject", "  \n ")
+        vm.sendNewMessage(Username("yarnbarn"), "A subject", "  \n ")
         awaitChildren(coroutineContext[Job]!!)
 
         assertIs<SendMessageState.Error>(vm.sendState.value)
@@ -477,7 +478,7 @@ class MessageComposeViewModelTest {
         val recorded = requestRecorder<Recorded>()
         val vm = MessagesViewModel(composeApiClient(recorded) { EMPTY_LIST_JSON }, this)
 
-        vm.sendNewMessage("", "A subject", "A real body")
+        vm.sendNewMessage(Username(""), "A subject", "A real body")
         awaitChildren(coroutineContext[Job]!!)
 
         assertIs<SendMessageState.Error>(vm.sendState.value)
@@ -488,7 +489,7 @@ class MessageComposeViewModelTest {
     fun `a blank reply body blocks the send`() = runTest(UnconfinedTestDispatcher()) {
         val recorded = requestRecorder<Recorded>()
         val vm = MessagesViewModel(composeApiClient(recorded) { inboxWithOneInboundMessage() }, this)
-        vm.load(ME)
+        vm.load(Username(ME))
         awaitChildren(coroutineContext[Job]!!)
         vm.openThread(1)
         awaitChildren(coroutineContext[Job]!!)
@@ -523,9 +524,9 @@ class MessageComposeViewModelTest {
         }
         val vm = MessagesViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
 
-        vm.sendNewMessage("yarnbarn", "Hello", "First")
+        vm.sendNewMessage(Username("yarnbarn"), "Hello", "First")
         assertEquals(SendMessageState.Sending, vm.sendState.value)
-        vm.sendNewMessage("yarnbarn", "Hello", "Second")
+        vm.sendNewMessage(Username("yarnbarn"), "Hello", "Second")
         gate.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
 
@@ -547,10 +548,10 @@ class MessageComposeViewModelTest {
                 ) { EMPTY_LIST_JSON },
                 this,
             )
-            vm.load(ME)
+            vm.load(Username(ME))
             awaitChildren(coroutineContext[Job]!!)
 
-            vm.sendNewMessage("yarnbarn", "Hello", "Want to swap yarn?")
+            vm.sendNewMessage(Username("yarnbarn"), "Hello", "Want to swap yarn?")
             awaitChildren(coroutineContext[Job]!!)
 
             val error = assertIs<SendMessageState.Error>(vm.sendState.value)
@@ -577,7 +578,7 @@ class MessageComposeViewModelTest {
                 ) { inboxWithOneInboundMessage() },
                 this,
             )
-            vm.load(ME)
+            vm.load(Username(ME))
             awaitChildren(coroutineContext[Job]!!)
             vm.openThread(1)
             awaitChildren(coroutineContext[Job]!!)
@@ -608,10 +609,10 @@ class MessageComposeViewModelTest {
                 ) { EMPTY_LIST_JSON },
                 this,
             )
-            vm.load(ME)
+            vm.load(Username(ME))
             awaitChildren(coroutineContext[Job]!!)
 
-            vm.sendNewMessage("yarnbarn", "Hello", "Want to swap yarn?")
+            vm.sendNewMessage(Username("yarnbarn"), "Hello", "Want to swap yarn?")
             awaitChildren(coroutineContext[Job]!!)
 
             val error = assertIs<SendMessageState.Error>(vm.sendState.value)
@@ -628,7 +629,7 @@ class MessageComposeViewModelTest {
             }
             val vm = MessagesViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
 
-            vm.sendNewMessage("yarnbarn", "Hello", "Want to swap yarn?")
+            vm.sendNewMessage(Username("yarnbarn"), "Hello", "Want to swap yarn?")
             awaitChildren(coroutineContext[Job]!!)
 
             assertEquals(Unit, vm.sessionExpired.awaitSignal())
@@ -644,7 +645,7 @@ class MessageComposeViewModelTest {
             val vm = MessagesViewModel(composeApiClient(recorded) { searchJson("yarnbarn") }, this)
             vm.searchRecipients("yarn")
             awaitChildren(coroutineContext[Job]!!)
-            vm.sendNewMessage("", "", "")
+            vm.sendNewMessage(Username(""), "", "")
 
             vm.resetCompose()
 
@@ -665,9 +666,9 @@ class MessageComposeViewModelTest {
             },
             this,
         )
-        vm.load(ME)
+        vm.load(Username(ME))
         awaitChildren(coroutineContext[Job]!!)
-        vm.sendNewMessage("yarnbarn", "Hello", "Hi")
+        vm.sendNewMessage(Username("yarnbarn"), "Hello", "Hi")
         awaitChildren(coroutineContext[Job]!!)
         assertIs<SendMessageState.Sent>(vm.sendState.value)
 
@@ -699,7 +700,7 @@ class MessageComposeViewModelTest {
                 },
                 this,
             )
-            vm.load(ME)
+            vm.load(Username(ME))
             awaitChildren(coroutineContext[Job]!!)
             vm.openThread(1)
             awaitChildren(coroutineContext[Job]!!)
@@ -727,7 +728,7 @@ class MessageComposeViewModelTest {
                 },
                 this,
             )
-            vm.load(ME)
+            vm.load(Username(ME))
             awaitChildren(coroutineContext[Job]!!)
             vm.openThread(1)
             awaitChildren(coroutineContext[Job]!!)
@@ -754,7 +755,7 @@ class MessageComposeViewModelTest {
                 },
                 this,
             )
-            vm.load(ME)
+            vm.load(Username(ME))
             awaitChildren(coroutineContext[Job]!!)
             vm.openThread(1)
             awaitChildren(coroutineContext[Job]!!)
@@ -789,7 +790,7 @@ class MessageComposeViewModelTest {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
         val vm = MessagesViewModel(RavelryApiClient(client, FakeFeedTokenStorage()), this)
-        vm.load(ME)
+        vm.load(Username(ME))
         awaitChildren(coroutineContext[Job]!!)
         vm.openThread(1)
         awaitChildren(coroutineContext[Job]!!)
@@ -828,10 +829,10 @@ class MessageComposeViewModelTest {
                 scope = this,
                 now = { 1_790_000_000_000 },
             )
-            vm.load(ME)
+            vm.load(Username(ME))
             awaitChildren(coroutineContext[Job]!!)
 
-            vm.sendNewMessage("yarnbarn", "Hello", "Hi")
+            vm.sendNewMessage(Username("yarnbarn"), "Hello", "Hi")
             awaitChildren(coroutineContext[Job]!!)
 
             val loaded = assertIs<MessagesState.Loaded>(vm.state.value)
@@ -839,32 +840,33 @@ class MessageComposeViewModelTest {
         }
 
     /**
-     * Sending before the feed has resolved the signed-in user. Nothing may be INVENTED for
-     * the sender — a fabricated username would be wrong about who wrote the message — so the
-     * message stays unattributed until the next refresh brings Ravelry's own copy.
+     * Sending before the list has loaded (issue #402 cause 3). INTENDED BEHAVIOUR CHANGE:
+     * this used to leave the sender unattributed, so the message showed as received. The
+     * feed now passes the signed-in username in through setUsername, with no extra request.
      */
     @Test
-    fun `a send with no known username leaves the sender unattributed`() =
+    fun `a send before the list has loaded takes the sender from the username the feed passed in`() =
         runTest(UnconfinedTestDispatcher()) {
             val recorded = requestRecorder<Recorded>()
             val vm = MessagesViewModel(
                 composeApiClient(recorded) { path ->
-                    if (path == "/messages/create.json") {
-                        """{"message":${messageJson(id = 50, sender = null, recipient = null)}}"""
-                    } else {
-                        EMPTY_LIST_JSON
+                    when (path) {
+                        "/messages/create.json" ->
+                            """{"message":${messageJson(id = 50, sender = null, recipient = null)}}"""
+                        else -> EMPTY_LIST_JSON
                     }
                 },
                 this,
             )
-            // No load(), so currentUsername is still blank.
-            vm.sendNewMessage("yarnbarn", "Hello", "Hi")
+            // No load(), so the list has given the view model no username; the feed has.
+            vm.setUsername(Username(ME))
+            vm.sendNewMessage(Username("yarnbarn"), "Hello", "Hi")
             awaitChildren(coroutineContext[Job]!!)
 
             val sent = assertIs<SendMessageState.Sent>(vm.sendState.value).message
-            assertNull(sent.sender)
+            assertEquals(Username(ME), sent.sender?.username)
             // The recipient is still filled in — that one we do know, the user picked it.
-            assertEquals("yarnbarn", sent.recipient?.username)
+            assertEquals(Username("yarnbarn"), sent.recipient?.username)
         }
 
     // ---- pure helpers -------------------------------------------------------------------

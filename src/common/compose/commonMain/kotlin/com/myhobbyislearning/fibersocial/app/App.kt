@@ -91,17 +91,17 @@ fun App(host: AppHost, models: FeedScreenModels) {
             //    frame. The normal branches in that gap showed feed content, started its network
             //    load, and (on iOS) popped the notification-permission prompt for a launch that then
             //    needed the gate. That is content before agreement, which Guideline 1.2 forbids.
-            // 2. The gate outranks showWebView: agreeing leaves showWebView alone, so a login web
-            //    view that waits behind the gate opens right after.
+            // 2. Defensive: the gate outranks showWebView. Agreeing leaves showWebView alone, so a
+            //    login web view that was waiting behind the gate would open right after.
             // 3. The Error-retry path (issue #149) is unaffected: shouldShowTermsGate never gates
             //    AuthState.Error, so a retry still re-opens the web view.
             if (termsAcceptance == null) {
                 Box(Modifier.fillMaxSize())
             } else if (shouldShowTermsGate(authState, termsAcceptance)) {
-                val uriHandler = rememberLinkOpener()
+                val linkOpener = rememberLinkOpener()
                 TermsGateScreen(
                     onOpenFullTerms = {
-                        uriHandler.openSafely("https://torrey1028.github.io/FiberSocial/terms-of-use.html")
+                        linkOpener.openSafely("https://torrey1028.github.io/FiberSocial/terms-of-use.html")
                     },
                     onAgree = {
                         val updated = TermsAcceptance(version = CURRENT_TERMS_VERSION)
@@ -222,7 +222,7 @@ fun App(host: AppHost, models: FeedScreenModels) {
                                 lastDestinationStore = lastDestinationStore,
                                 onPollCadenceChanged = { host.onPollCadenceChanged(it) },
                                 debugPanelEnabled = host.isDebugBuild,
-                                onRunEventSync = { host.runEventSync() },
+                                onRunNotificationSync = { host.runNotificationSync() },
                                 deviceInfo = host.deviceInfo,
                             )
                         }

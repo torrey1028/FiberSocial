@@ -28,8 +28,8 @@ class RavelryAuthManager {
         // reads need no scope. Both are wrong: the API answers a read with 403
         // `{"error":"message-read scope is required for this action"}` without it.
         //
-        // Refs #484: the messages feature is debug-only. Before the next store release,
-        // decide whether release builds request this scope.
+        // Refs #484: release builds request this scope too. v1.0.0 turns Messages on in
+        // every build (owner decision, 2026-12-21).
         const val SCOPE = "forum-write message-write message-read offline"
     }
 

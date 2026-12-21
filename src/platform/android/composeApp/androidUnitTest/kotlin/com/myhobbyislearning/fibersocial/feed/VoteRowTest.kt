@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.test.assertEquals
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
@@ -33,7 +34,7 @@ class VoteRowTest {
     private fun post(votes: Map<String, Int>, userVotes: List<String> = emptyList()) = Post(
         id = 1L,
         bodyHtml = "<p>hi</p>",
-        user = RavelryUser(username = "a"),
+        user = RavelryUser(username = Username("a")),
         voteTotals = votes,
         userVotes = userVotes,
     )

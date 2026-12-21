@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,7 +29,7 @@ class UserAvatarTest {
     @Test
     fun `shows the image for an https avatar url`() {
         compose.setContent {
-            UserAvatar(RavelryUser(username = "yarnie", avatarUrl = "https://img.example/a.png"), 32.dp)
+            UserAvatar(RavelryUser(username = Username("yarnie"), avatarUrl = "https://img.example/a.png"), 32.dp)
         }
         compose.onNodeWithTag("AvatarImage").assertIsDisplayed()
         compose.onNodeWithTag("UserAvatarIcon").assertDoesNotExist()
@@ -36,15 +37,15 @@ class UserAvatarTest {
 
     @Test
     fun `a javascript avatar url shows the account icon`() =
-        assertIconFor(RavelryUser(username = "yarnie", avatarUrl = "javascript:alert(1)"))
+        assertIconFor(RavelryUser(username = Username("yarnie"), avatarUrl = "javascript:alert(1)"))
 
     @Test
     fun `a file avatar url shows the account icon`() =
-        assertIconFor(RavelryUser(username = "yarnie", avatarUrl = "file:///x"))
+        assertIconFor(RavelryUser(username = Username("yarnie"), avatarUrl = "file:///x"))
 
     @Test
     fun `a missing avatar url shows the account icon`() =
-        assertIconFor(RavelryUser(username = "yarnie"))
+        assertIconFor(RavelryUser(username = Username("yarnie")))
 
     @Test
     fun `an unknown user shows the account icon`() = assertIconFor(null)

@@ -5,6 +5,8 @@ import com.myhobbyislearning.fibersocial.auth.HttpException
 import com.myhobbyislearning.fibersocial.auth.RavelryException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -41,7 +43,7 @@ class RavelryApiClientHttpStatusTest {
     }
 
     private val unitWrites: List<Pair<String, suspend RavelryApiClient.() -> Unit>> = listOf(
-        "markTopicRead" to { markTopicRead(1L, 2) },
+        "markTopicRead" to { markTopicRead(TopicId(1L), 2) },
         "markMessageRead" to { markMessageRead(1L) },
         "markMessageUnread" to { markMessageUnread(1L) },
         "archiveMessage" to { archiveMessage(1L) },
@@ -70,14 +72,14 @@ class RavelryApiClientHttpStatusTest {
     @Test
     fun `a paged read throws on a JSON error body with 500 instead of returning an empty page`() = runTest {
         val c = client(HttpStatusCode.InternalServerError, """{"error":"boom"}""")
-        assertFailsWith<HttpException> { c.getTopicPosts(1L) }
+        assertFailsWith<HttpException> { c.getTopicPosts(TopicId(1L)) }
         assertFailsWith<HttpException> { c.getGroupTopics(ForumId(1L)) }
     }
 
     @Test
     fun `an HTML 500 body gives HttpException with no decoder text`() = runTest {
         val c = client(HttpStatusCode.InternalServerError, "<html>oops</html>", ContentType.Text.Html)
-        val e = assertFailsWith<HttpException> { c.getTopicPosts(1L) }
+        val e = assertFailsWith<HttpException> { c.getTopicPosts(TopicId(1L)) }
         assertFalse("JSON" in e.message.orEmpty())
         assertFalse("<html" in e.message.orEmpty())
     }
@@ -85,7 +87,7 @@ class RavelryApiClientHttpStatusTest {
     @Test
     fun `the HttpException message holds no status digits and no path`() = runTest {
         for (status in listOf(HttpStatusCode.NotFound, HttpStatusCode.TooManyRequests)) {
-            val e = assertFailsWith<HttpException> { client(status, "{}").getTopicPosts(4242L) }
+            val e = assertFailsWith<HttpException> { client(status, "{}").getTopicPosts(TopicId(4242L)) }
             val message = e.message.orEmpty()
             assertFalse(status.value.toString() in message)
             assertFalse("4242" in message)
@@ -97,7 +99,7 @@ class RavelryApiClientHttpStatusTest {
     @Test
     fun `a 403 stays ForbiddenException and is not an HttpException`() = runTest {
         val e = assertFailsWith<RavelryException> {
-            client(HttpStatusCode.Forbidden, """{"errors":["no"]}""").markTopicRead(1L, 2)
+            client(HttpStatusCode.Forbidden, """{"errors":["no"]}""").markTopicRead(TopicId(1L), 2)
         }
         assertTrue(e is ForbiddenException)
     }
@@ -139,14 +141,14 @@ class RavelryApiClientHttpStatusTest {
     @Test
     fun `a missing token throws SessionExpiredException`() = runTest {
         val c = client(HttpStatusCode.OK, "{}", storage = FakeFeedTokenStorage(initial = null))
-        assertFailsWith<SessionExpiredException> { c.getTopicPosts(1L) }
+        assertFailsWith<SessionExpiredException> { c.getTopicPosts(TopicId(1L)) }
     }
 
     @Test
     fun `a missing session cookie throws SessionExpiredException`() = runTest {
         val token = FakeFeedTokenStorage().load()!!.copy(sessionCookie = null)
         val c = client(HttpStatusCode.OK, "<html></html>", storage = FakeFeedTokenStorage(initial = token))
-        assertFailsWith<SessionExpiredException> { c.getUserGroups("someone") }
+        assertFailsWith<SessionExpiredException> { c.getUserGroups(Username("someone")) }
     }
 
     @Test

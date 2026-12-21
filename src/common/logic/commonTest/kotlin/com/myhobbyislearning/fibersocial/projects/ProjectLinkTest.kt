@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.projects
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -9,14 +10,14 @@ class ProjectLinkTest {
     @Test
     fun `parses the canonical project url`() {
         assertEquals(
-            ProjectLink("yarnie", "autumn-socks"),
+            ProjectLink(Username("yarnie"), "autumn-socks"),
             parseProjectLink("https://www.ravelry.com/projects/yarnie/autumn-socks"),
         )
     }
 
     @Test
     fun `tolerates scheme host-case slash query and fragment variants`() {
-        val expected = ProjectLink("yarnie", "autumn-socks")
+        val expected = ProjectLink(Username("yarnie"), "autumn-socks")
         assertEquals(expected, parseProjectLink("http://ravelry.com/projects/yarnie/autumn-socks"))
         assertEquals(expected, parseProjectLink("https://ravelry.com/projects/yarnie/autumn-socks/"))
         assertEquals(expected, parseProjectLink("https://www.ravelry.com/projects/yarnie/autumn-socks?iid=1"))
@@ -39,7 +40,7 @@ class ProjectLinkTest {
     fun `webUrl reconstructs the canonical form`() {
         assertEquals(
             "https://www.ravelry.com/projects/yarnie/autumn-socks",
-            ProjectLink("yarnie", "autumn-socks").webUrl,
+            ProjectLink(Username("yarnie"), "autumn-socks").webUrl,
         )
     }
 }

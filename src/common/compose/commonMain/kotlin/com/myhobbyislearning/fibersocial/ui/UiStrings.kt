@@ -19,6 +19,7 @@ object UiStrings {
     const val JOINED = "Joined"
     const val LOAD_MORE = "Load more"
     const val OPEN_ON_RAVELRY = "Open on Ravelry"
+    const val OPEN_PATTERN_ON_RAVELRY = "Open pattern on Ravelry"
     const val OPEN_IN_MAPS = "Open in Maps"
     const val MORE_OPTIONS = "More options"
     const val MUTE_NOTIFICATIONS = "Mute notifications"
@@ -42,6 +43,8 @@ object UiStrings {
     const val FIND_GROUPS = "Find groups"
     const val NEW_TOPIC = "New topic"
     const val NEW_MESSAGE = "New message"
+    const val NEW_MESSAGES = "New messages"
+    const val REPORT_POST = "Report post"
     const val TITLE = "Title"
 
     // --- Messages and descriptions ---

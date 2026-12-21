@@ -9,6 +9,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
 import com.myhobbyislearning.fibersocial.net.FAN_OUT_CONCURRENCY
 import kotlinx.coroutines.CancellationException
@@ -78,7 +79,7 @@ data class DrawerUnreadResult(
  * It is data, not a label: a screen that shows an author checks for it and shows
  * the unknown-user label instead of "@unknown".
  */
-const val UNKNOWN_AUTHOR_USERNAME = "unknown"
+val UNKNOWN_AUTHOR_USERNAME = Username("unknown")
 
 // One page of most-recently-active posted-in topics is enough for a yes/no unread signal;
 // 100 is Ravelry's cap for the filtered_topics endpoint.
@@ -104,13 +105,13 @@ private const val MESSAGES_UNREAD_PROBE_PAGE_SIZE = 1
  *
  * @param apiClient Low-level Ravelry HTTP client.
  * @param messagesEnabled Platform flag for Messages. When false, no inbox request is made and
- *   the Messages dot never lights. Required, so a new caller cannot probe in a release build
+ *   the Messages dot never lights. Required, so a new caller cannot probe the inbox
  *   by leaving it out.
  */
 class FeedRepository(
     private val apiClient: RavelryApiClient,
-    // Platform feature flag (FeatureFlags.messagesEnabled): false in release builds, where
-    // Messages is hidden. Then no inbox request is made and the Messages dot never lights.
+    // Feature flag (FeatureFlags.messagesEnabled, on in every build). When false, no inbox
+    // request is made and the Messages dot never lights.
     private val messagesEnabled: Boolean,
 ) {
 
@@ -124,7 +125,7 @@ class FeedRepository(
     suspend fun getCurrentUser(): RavelryUser = apiClient.getCurrentUser()
 
     /** @see RavelryApiClient.getUserGroups */
-    suspend fun getUserGroups(username: String): List<Group> =
+    suspend fun getUserGroups(username: Username): List<Group> =
         apiClient.getUserGroups(username)
 
     /** @see RavelryApiClient.searchGroups */
@@ -406,8 +407,7 @@ class FeedRepository(
         // latest post number (Ravelry's latest_reply field comes back 0 in practice, so
         // the total-count is the reliable upper bound). Guarded so a marker transiently
         // ahead of the count never yields a negative.
-        val unread = unreadCount
-        val firstUnread = if (unread > 0) lastRead + 1 else null
+        val firstUnread = if (unreadCount > 0) lastRead + 1 else null
         return FeedItem(
             id = id,
             groupId = groupId,
@@ -420,7 +420,7 @@ class FeedRepository(
             postCount = postsCount,
             bodySummary = summary.orEmpty(),
             bodySummaryHtml = summaryHtml.orEmpty(),
-            unreadCount = unread,
+            unreadCount = unreadCount,
             firstUnreadPostNumber = firstUnread,
             sticky = sticky,
             createdAt = createdAt,

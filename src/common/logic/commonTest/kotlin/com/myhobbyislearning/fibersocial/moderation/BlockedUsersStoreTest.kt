@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.moderation
 
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import kotlinx.coroutines.coroutineScope
@@ -29,36 +30,36 @@ class KeyValueBlockedUsersStoreTest {
     @Test
     fun `block updates blockedUsernames immediately`() = runTest {
         val store = KeyValueBlockedUsersStore(FakeKeyValueStore())
-        store.block("someone")
-        assertEquals(setOf("someone"), store.blockedUsernames.value)
+        store.block(Username("someone"))
+        assertEquals(setOf(Username("someone")), store.blockedUsernames.value)
     }
 
     @Test
     fun `block then load round-trips through persistence`() = runTest {
         val backing = FakeKeyValueStore()
-        KeyValueBlockedUsersStore(backing).block("someone")
+        KeyValueBlockedUsersStore(backing).block(Username("someone"))
 
         val reloaded = KeyValueBlockedUsersStore(backing)
         reloaded.load()
 
-        assertEquals(setOf("someone"), reloaded.blockedUsernames.value)
+        assertEquals(setOf(Username("someone")), reloaded.blockedUsernames.value)
     }
 
     @Test
     fun `unblock removes a username and updates immediately`() = runTest {
         val store = KeyValueBlockedUsersStore(FakeKeyValueStore())
-        store.block("someone")
-        store.block("someone-else")
+        store.block(Username("someone"))
+        store.block(Username("someone-else"))
 
-        store.unblock("someone")
+        store.unblock(Username("someone"))
 
-        assertEquals(setOf("someone-else"), store.blockedUsernames.value)
+        assertEquals(setOf(Username("someone-else")), store.blockedUsernames.value)
     }
 
     @Test
     fun `unblocking a username that was never blocked is a no-op`() = runTest {
         val store = KeyValueBlockedUsersStore(FakeKeyValueStore())
-        store.unblock("nobody")
+        store.unblock(Username("nobody"))
         assertEquals(emptySet(), store.blockedUsernames.value)
     }
 
@@ -70,9 +71,9 @@ class KeyValueBlockedUsersStoreTest {
         // match rather than delegate to Set's case-sensitive equals/hashCode, or a
         // differently-cased unblock call silently leaves the entry stuck forever.
         val store = KeyValueBlockedUsersStore(FakeKeyValueStore())
-        store.block("SomeUser")
+        store.block(Username("SomeUser"))
 
-        store.unblock("someuser")
+        store.unblock(Username("someuser"))
 
         assertEquals(emptySet(), store.blockedUsernames.value)
     }
@@ -80,11 +81,11 @@ class KeyValueBlockedUsersStoreTest {
     @Test
     fun `blocking an already-blocked username under different casing does not add a duplicate entry`() = runTest {
         val store = KeyValueBlockedUsersStore(FakeKeyValueStore())
-        store.block("SomeUser")
+        store.block(Username("SomeUser"))
 
-        store.block("someuser")
+        store.block(Username("someuser"))
 
-        assertEquals(setOf("SomeUser"), store.blockedUsernames.value)
+        assertEquals(setOf(Username("SomeUser")), store.blockedUsernames.value)
     }
 
     @Test
@@ -109,13 +110,13 @@ class KeyValueBlockedUsersStoreTest {
         val storeB = KeyValueBlockedUsersStore(backing)
 
         coroutineScope {
-            launch { storeA.block("alice") }
-            launch { storeB.block("bob") }
+            launch { storeA.block(Username("alice")) }
+            launch { storeB.block(Username("bob")) }
         }
 
         val reloaded = KeyValueBlockedUsersStore(backing)
         reloaded.load()
-        assertEquals(setOf("alice", "bob"), reloaded.blockedUsernames.value)
+        assertEquals(setOf(Username("alice"), Username("bob")), reloaded.blockedUsernames.value)
     }
 }
 
@@ -123,16 +124,16 @@ class BlockedUsersStoreIsBlockedTest {
     @Test
     fun `isBlocked is true for an exact username match`() = runTest {
         val store = KeyValueBlockedUsersStore(FakeKeyValueStore())
-        store.block("someone")
-        assertTrue(store.isBlocked("someone"))
+        store.block(Username("someone"))
+        assertTrue(store.isBlocked(Username("someone")))
     }
 
     @Test
     fun `isBlocked compares case-insensitively`() = runTest {
         val store = KeyValueBlockedUsersStore(FakeKeyValueStore())
-        store.block("Someone")
-        assertTrue(store.isBlocked("someone"))
-        assertTrue(store.isBlocked("SOMEONE"))
+        store.block(Username("Someone"))
+        assertTrue(store.isBlocked(Username("someone")))
+        assertTrue(store.isBlocked(Username("SOMEONE")))
     }
 
     @Test
@@ -144,15 +145,15 @@ class BlockedUsersStoreIsBlockedTest {
     @Test
     fun `isBlocked is false for someone not on the list`() = runTest {
         val store = KeyValueBlockedUsersStore(FakeKeyValueStore())
-        store.block("someone")
-        assertFalse(store.isBlocked("someone-else"))
+        store.block(Username("someone"))
+        assertFalse(store.isBlocked(Username("someone-else")))
     }
 }
 
 class ContainsUsernameTest {
     @Test
     fun `containsUsername is true for an exact match`() {
-        assertTrue(setOf("someone").containsUsername("someone"))
+        assertTrue(setOf(Username("someone")).containsUsername(Username("someone")))
     }
 
     @Test
@@ -161,39 +162,39 @@ class ContainsUsernameTest {
         val store = KeyValueBlockedUsersStore(backing)
 
         store.selectAccount("Alice")
-        store.block("x")
+        store.block(Username("x"))
         store.detachAccount()
         assertEquals(emptySet(), store.blockedUsernames.value)
 
         // B logs in: A's block is not applied to B.
         store.selectAccount("bob")
         assertEquals(emptySet(), store.blockedUsernames.value)
-        store.block("y")
+        store.block(Username("y"))
         store.detachAccount()
 
         // A logs in again: the block is back, B's block is not.
         store.selectAccount("ALICE")
-        assertEquals(setOf("x"), store.blockedUsernames.value)
+        assertEquals(setOf(Username("x")), store.blockedUsernames.value)
     }
 
     @Test
     fun `a rename does not orphan the list when the account is keyed by the user id`() = runTest {
         val store = KeyValueBlockedUsersStore(FakeKeyValueStore())
-        val before = RavelryUser(username = "OldName", id = 7L)
-        val renamed = RavelryUser(username = "NewName", id = 7L)
+        val before = RavelryUser(username = Username("OldName"), id = 7L)
+        val renamed = RavelryUser(username = Username("NewName"), id = 7L)
 
         store.selectAccount(before.accountKey)
-        store.block("x")
+        store.block(Username("x"))
         store.detachAccount()
         store.selectAccount(renamed.accountKey)
 
-        assertEquals(setOf("x"), store.blockedUsernames.value)
+        assertEquals(setOf(Username("x")), store.blockedUsernames.value)
     }
 
     @Test
     fun `the account key is the id and falls back to the lowercased username`() {
-        assertEquals("7", RavelryUser(username = "Alice", id = 7L).accountKey)
-        assertEquals("alice", RavelryUser(username = "Alice").accountKey)
+        assertEquals("7", RavelryUser(username = Username("Alice"), id = 7L).accountKey)
+        assertEquals("alice", RavelryUser(username = Username("Alice")).accountKey)
     }
 
     @Test
@@ -201,12 +202,12 @@ class ContainsUsernameTest {
         val backing = FakeKeyValueStore()
         KeyValueBlockedUsersStore(backing).run {
             selectAccount("alice")
-            block("x")
+            block(Username("x"))
         }
 
         val later = KeyValueBlockedUsersStore(backing)
         later.load()
-        assertEquals(setOf("x"), later.blockedUsernames.value)
+        assertEquals(setOf(Username("x")), later.blockedUsernames.value)
 
         later.detachAccount()
         val afterLogout = KeyValueBlockedUsersStore(backing)
@@ -218,20 +219,20 @@ class ContainsUsernameTest {
     fun `a list from before the update goes to the first account that signs in and to no other`() = runTest {
         val backing = FakeKeyValueStore()
         // The old version stored one list without an account.
-        KeyValueBlockedUsersStore(backing).block("old-block")
+        KeyValueBlockedUsersStore(backing).block(Username("old-block"))
 
         val store = KeyValueBlockedUsersStore(backing)
         store.load()
-        assertEquals(setOf("old-block"), store.blockedUsernames.value)
+        assertEquals(setOf(Username("old-block")), store.blockedUsernames.value)
 
         store.selectAccount("Alice")
-        assertEquals(setOf("old-block"), store.blockedUsernames.value)
+        assertEquals(setOf(Username("old-block")), store.blockedUsernames.value)
         store.detachAccount()
         store.selectAccount("bob")
         assertEquals(emptySet(), store.blockedUsernames.value)
         store.detachAccount()
         store.selectAccount("alice")
-        assertEquals(setOf("old-block"), store.blockedUsernames.value)
+        assertEquals(setOf(Username("old-block")), store.blockedUsernames.value)
     }
 
     @Test
@@ -239,7 +240,7 @@ class ContainsUsernameTest {
         val backing = FakeKeyValueStore()
         KeyValueBlockedUsersStore(backing).run {
             selectAccount("alice")
-            block("new")
+            block(Username("new"))
             detachAccount()
         }
         // An old list appears again (for example a restored backup).
@@ -248,27 +249,27 @@ class ContainsUsernameTest {
         val store = KeyValueBlockedUsersStore(backing)
         store.selectAccount("alice")
 
-        assertEquals(setOf("new", "Old"), store.blockedUsernames.value)
+        assertEquals(setOf(Username("new"), Username("Old")), store.blockedUsernames.value)
     }
 
     @Test
     fun `containsUsername compares case-insensitively`() {
-        assertTrue(setOf("Someone").containsUsername("sOMEONE"))
+        assertTrue(setOf(Username("Someone")).containsUsername(Username("sOMEONE")))
     }
 
     @Test
     fun `containsUsername is false for a null username`() {
-        assertFalse(setOf("someone").containsUsername(null))
+        assertFalse(setOf(Username("someone")).containsUsername(null))
     }
 
     @Test
     fun `containsUsername is false for someone not on the list`() {
-        assertFalse(setOf("someone").containsUsername("someone-else"))
+        assertFalse(setOf(Username("someone")).containsUsername(Username("someone-else")))
     }
 
     @Test
     fun `containsUsername is false on an empty set`() {
-        assertFalse(emptySet<String>().containsUsername("someone"))
+        assertFalse(emptySet<Username>().containsUsername(Username("someone")))
     }
 }
 

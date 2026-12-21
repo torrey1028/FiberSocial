@@ -8,9 +8,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasProgressBarRangeInfo
@@ -24,6 +23,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import kotlin.test.assertEquals
 
+private fun idle() = mutableStateOf(false)
+
 @RunWith(RobolectricTestRunner::class)
 class ListAtomsTest {
 
@@ -33,7 +34,7 @@ class ListAtomsTest {
     /** A 10-row list in a 100dp window with 20dp rows: rows 0 to 4 are laid out at first. */
     private fun setList(
         hasMore: Boolean,
-        loading: Boolean,
+        loading: State<Boolean>,
         threshold: Int,
         requireItems: Boolean = false,
         rows: Int = 10,
@@ -46,7 +47,7 @@ class ListAtomsTest {
                 LazyColumn(state = state, modifier = Modifier.height(100.dp)) {
                     items((0 until rows).toList()) { Text("row $it", modifier = Modifier.height(20.dp)) }
                 }
-                LoadMoreEffect(state, hasMore, loading, threshold, onLoadMore, requireItems)
+                LoadMoreEffect(state, hasMore, loading.value, threshold, onLoadMore, requireItems)
             }
         }
         return { state }
@@ -55,7 +56,7 @@ class ListAtomsTest {
     @Test
     fun `load more waits until the list is within the threshold of its end`() {
         var loads = 0
-        val state = setList(hasMore = true, loading = false, threshold = 2) { loads++ }
+        val state = setList(hasMore = true, loading = idle(), threshold = 2) { loads++ }
         compose.runOnIdle { assertEquals(0, loads) }
         compose.runOnIdle { kotlinx.coroutines.runBlocking { state().scrollToItem(9) } }
         compose.runOnIdle { assertEquals(1, loads) }
@@ -64,7 +65,7 @@ class ListAtomsTest {
     @Test
     fun `load more fires at the exact threshold row and not one row before`() {
         var loads = 0
-        val state = setList(hasMore = true, loading = false, threshold = 2) { loads++ }
+        val state = setList(hasMore = true, loading = idle(), threshold = 2) { loads++ }
         // 10 rows and threshold 2: the first row that counts as near the end is index 7.
         compose.runOnIdle { kotlinx.coroutines.runBlocking { state().scrollToItem(2) } }
         compose.runOnIdle {
@@ -81,57 +82,48 @@ class ListAtomsTest {
     @Test
     fun `load more fires again when a page finishes and the list is still near the end`() {
         var loads = 0
-        var loading by mutableStateOf(false)
-        lateinit var state: LazyListState
-        compose.setContent {
-            state = rememberLazyListState()
-            Column {
-                LazyColumn(state = state, modifier = Modifier.height(100.dp)) {
-                    items((0 until 10).toList()) { Text("row $it", modifier = Modifier.height(20.dp)) }
-                }
-                LoadMoreEffect(state, hasMore = true, loading = loading, threshold = 2, onLoadMore = { loads++ })
-            }
-        }
-        compose.runOnIdle { kotlinx.coroutines.runBlocking { state.scrollToItem(9) } }
+        val loading = mutableStateOf(false)
+        val state = setList(hasMore = true, loading = loading, threshold = 2) { loads++ }
+        compose.runOnIdle { kotlinx.coroutines.runBlocking { state().scrollToItem(9) } }
         compose.runOnIdle { assertEquals(1, loads) }
-        loading = true
+        loading.value = true
         compose.runOnIdle { assertEquals(1, loads) }
-        loading = false
+        loading.value = false
         compose.runOnIdle { assertEquals(2, loads) }
     }
 
     @Test
     fun `a larger threshold loads sooner`() {
         var loads = 0
-        setList(hasMore = true, loading = false, threshold = 5) { loads++ }
+        setList(hasMore = true, loading = idle(), threshold = 5) { loads++ }
         compose.runOnIdle { assertEquals(1, loads) }
     }
 
     @Test
     fun `load more stays quiet when nothing more is left`() {
         var loads = 0
-        setList(hasMore = false, loading = false, threshold = 9) { loads++ }
+        setList(hasMore = false, loading = idle(), threshold = 9) { loads++ }
         compose.runOnIdle { assertEquals(0, loads) }
     }
 
     @Test
     fun `load more stays quiet while a page loads`() {
         var loads = 0
-        setList(hasMore = true, loading = true, threshold = 9) { loads++ }
+        setList(hasMore = true, loading = mutableStateOf(true), threshold = 9) { loads++ }
         compose.runOnIdle { assertEquals(0, loads) }
     }
 
     @Test
     fun `an empty list asks for its first page unless items are required`() {
         var loads = 0
-        setList(hasMore = true, loading = false, threshold = 2, rows = 0) { loads++ }
+        setList(hasMore = true, loading = idle(), threshold = 2, rows = 0) { loads++ }
         compose.runOnIdle { assertEquals(1, loads) }
     }
 
     @Test
     fun `an empty list asks for nothing when items are required`() {
         var loads = 0
-        setList(hasMore = true, loading = false, threshold = 2, requireItems = true, rows = 0) { loads++ }
+        setList(hasMore = true, loading = idle(), threshold = 2, requireItems = true, rows = 0) { loads++ }
         compose.runOnIdle { assertEquals(0, loads) }
     }
 

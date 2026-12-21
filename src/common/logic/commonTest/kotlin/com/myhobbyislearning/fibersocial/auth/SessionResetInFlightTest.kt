@@ -25,6 +25,7 @@ import com.myhobbyislearning.fibersocial.feed.TopicDetailViewModel
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.postsJson
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
 import com.myhobbyislearning.fibersocial.feed.topicCreateResponseJson
@@ -38,6 +39,7 @@ import com.myhobbyislearning.fibersocial.notifications.NotificationStateStore
 import com.myhobbyislearning.fibersocial.projects.ProjectPageState
 import com.myhobbyislearning.fibersocial.projects.ProjectPageViewModel
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -123,7 +125,7 @@ class SessionResetInFlightTest {
         vm.create(ForumId(42L), "new", "body")
         awaitChildren(coroutineContext[Job]!!)
 
-        assertEquals(7002L, assertIs<NewTopicState.Created>(vm.state.value).topic.id)
+        assertEquals(TopicId(7002L), assertIs<NewTopicState.Created>(vm.state.value).topic.id)
     }
 
     @Test
@@ -419,7 +421,7 @@ class SessionResetInFlightTest {
                 suspendableRoutingApiClient { if (hold) gate.await(); postsJson(1L, 2L) },
                 this,
             )
-            vm.load(42L)
+            vm.load(TopicId(42L))
             awaitChildren(coroutineContext[Job]!!)
             assertIs<TopicDetailState.Loaded>(vm.state.value)
 
@@ -427,7 +429,7 @@ class SessionResetInFlightTest {
             assertIs<TopicDetailState.Loading>(vm.state.value)
 
             hold = true
-            vm.load(43L)
+            vm.load(TopicId(43L))
             vm.resetSession()
             gate.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
@@ -462,14 +464,14 @@ class SessionResetInFlightTest {
                 },
                 this,
             )
-            vm.load("alice")
+            vm.load(Username("alice"))
             awaitChildren(coroutineContext[Job]!!)
 
             vm.resetSession()
 
             assertIs<MessagesState.Loading>(vm.state.value)
             requestedPages.clear()
-            vm.load("bob")
+            vm.load(Username("bob"))
             awaitChildren(coroutineContext[Job]!!)
             // Every folder starts at its first page again: no cursor of alice is left.
             assertEquals(true, requestedPages.isNotEmpty())
@@ -503,7 +505,7 @@ class SessionResetInFlightTest {
             suspendableRoutingApiClient { """{"project":{"id":7,"name":"Socks"}}""" },
             this,
         )
-        vm.open(ProjectLink("yarnie", "socks"))
+        vm.open(ProjectLink(Username("yarnie"), "socks"))
         awaitChildren(coroutineContext[Job]!!)
         assertIs<ProjectPageState.Loaded>(vm.state.value)
 

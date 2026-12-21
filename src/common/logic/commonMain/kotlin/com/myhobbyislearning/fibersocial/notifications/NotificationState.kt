@@ -7,6 +7,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * Persistent state of the notification system, updated by each sync cycle.
@@ -37,7 +38,7 @@ import kotlinx.serialization.Serializable
 data class NotificationState(
     val knownEvents: Map<String, Long> = emptyMap(),
     val scheduledReminders: List<ScheduledReminder> = emptyList(),
-    val knownTopics: Map<Long, KnownTopicActivity> = emptyMap(),
+    val knownTopics: Map<TopicId, KnownTopicActivity> = emptyMap(),
     val knownMessages: KnownMessages? = null,
     val knownGroups: Map<GroupId, KnownGroupPosts> = emptyMap(),
     val unseededEventGroups: Set<GroupId> = emptySet(),
@@ -182,9 +183,9 @@ interface NotificationSettingsStore {
  */
 interface MutedTopicsStore {
     /** Returns the muted topic ids, or an empty set when none were saved. */
-    suspend fun load(): Set<Long>
+    suspend fun load(): Set<TopicId>
 
-    suspend fun save(mutedTopicIds: Set<Long>)
+    suspend fun save(mutedTopicIds: Set<TopicId>)
 
     /**
      * Atomically loads the current set, applies [transform], and saves the result if it
@@ -197,18 +198,18 @@ interface MutedTopicsStore {
      *
      * @return The set after applying [transform] (whether or not anything changed).
      */
-    suspend fun mutate(transform: (Set<Long>) -> Set<Long>): Set<Long>
+    suspend fun mutate(transform: (Set<TopicId>) -> Set<TopicId>): Set<TopicId>
 
     companion object {
         /**
          * A store that mutes nothing and persists nothing — the null-object default for
-         * an [NotificationSyncRunner] whose caller doesn't wire mute persistence (and for tests
+         * a [NotificationSyncRunner] whose caller doesn't wire mute persistence (and for tests
          * that don't exercise muting). Real callers inject a [KeyValueMutedTopicsStore].
          */
         val EMPTY: MutedTopicsStore = object : MutedTopicsStore {
-            override suspend fun load(): Set<Long> = emptySet()
-            override suspend fun save(mutedTopicIds: Set<Long>) = Unit
-            override suspend fun mutate(transform: (Set<Long>) -> Set<Long>): Set<Long> = transform(emptySet())
+            override suspend fun load(): Set<TopicId> = emptySet()
+            override suspend fun save(mutedTopicIds: Set<TopicId>) = Unit
+            override suspend fun mutate(transform: (Set<TopicId>) -> Set<TopicId>): Set<TopicId> = transform(emptySet())
         }
     }
 }
@@ -254,7 +255,7 @@ interface SubscribedGroupsStore {
     companion object {
         /**
          * A store that subscribes to nothing and persists nothing — the null-object
-         * default for an [NotificationSyncRunner] whose caller doesn't wire subscriptions (and
+         * default for a [NotificationSyncRunner] whose caller doesn't wire subscriptions (and
          * for tests that don't exercise them). Real callers inject a
          * [KeyValueSubscribedGroupsStore].
          */

@@ -2,10 +2,12 @@ package com.myhobbyislearning.fibersocial.auth
 
 import com.myhobbyislearning.fibersocial.feed.LastDestination
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationSettingsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
-import com.myhobbyislearning.fibersocial.notifications.NotificationSettings
 import com.myhobbyislearning.fibersocial.notifications.KnownTopicActivity
+import com.myhobbyislearning.fibersocial.notifications.NotificationSettings
 import com.myhobbyislearning.fibersocial.notifications.NotificationState
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
 import com.myhobbyislearning.fibersocial.notifications.ReminderKind
@@ -86,18 +88,18 @@ class SessionResetterTest {
         device.logIn("alice")
         device.state.save(
             NotificationState(
-                knownTopics = mapOf(3L to KnownTopicActivity(4, 5L)),
+                knownTopics = mapOf(TopicId(3L) to KnownTopicActivity(4, 5L)),
                 scheduledReminders = listOf(reminder),
                 unseededEventGroups = setOf(2L).map(::GroupId).toSet(),
             ),
         )
-        device.muted.save(setOf(5L))
+        device.muted.save(setOf(TopicId(5L)))
         device.subscribed.setSubscribed(GroupId(7L), true)
         device.groupOrder.save(listOf(2L, 1L).map(::GroupId))
         device.lastViewed.save(mapOf(1L to 3L).mapKeys { GroupId(it.key) })
         device.lastDestination.save(LastDestination.MyPosts)
         device.throttle.recordSuccess()
-        device.blocked.block("someone")
+        device.blocked.block(Username("someone"))
         settings.save(NotificationSettings(pollCadence = PollCadence.HOURLY))
     }
 
@@ -121,16 +123,16 @@ class SessionResetterTest {
         // ... and she gets all of them back.
         f.device.logIn("alice")
         assertEquals(listOf(GroupId(2L), GroupId(1L)), f.device.groupOrder.load())
-        assertEquals(setOf(5L), f.device.muted.load())
+        assertEquals(setOf(TopicId(5L)), f.device.muted.load())
         assertEquals(setOf(GroupId(7L)), f.device.subscribed.subscribedGroupIds.value)
         assertEquals(mapOf(GroupId(1L) to 3L), f.device.lastViewed.load())
         assertEquals(LastDestination.MyPosts, f.device.lastDestination.load())
-        assertEquals(setOf("someone"), f.device.blocked.blockedUsernames.value)
+        assertEquals(setOf(Username("someone")), f.device.blocked.blockedUsernames.value)
         assertEquals(false, f.device.throttle.isDue())
         // The baselines stay. The reminders were cancelled with the OS, so the list is empty
         // and the next sync plans them again.
         val state = f.device.state.load()
-        assertEquals(setOf(3L), state?.knownTopics?.keys)
+        assertEquals(setOf(TopicId(3L)), state?.knownTopics?.keys)
         assertEquals(emptyList(), state?.scheduledReminders)
         assertEquals(setOf(GroupId(2L)), state?.unseededEventGroups)
         assertEquals(listOf(reminder), f.platform.cancelledReminders)
@@ -141,7 +143,7 @@ class SessionResetterTest {
         val f = Fixture()
         f.device.logIn("bob")
         f.device.groupOrder.save(listOf(9L).map(::GroupId))
-        f.device.blocked.block("bobsblock")
+        f.device.blocked.block(Username("bobsblock"))
         f.device.accounts.detachAccount()
         f.device.blocked.detachAccount()
         f.seed(reminder)
@@ -163,7 +165,7 @@ class SessionResetterTest {
         f.device.blocked.detachAccount()
         f.device.logIn("bob")
         assertEquals(listOf(GroupId(9L)), f.device.groupOrder.load())
-        assertEquals(setOf("bobsblock"), f.device.blocked.blockedUsernames.value)
+        assertEquals(setOf(Username("bobsblock")), f.device.blocked.blockedUsernames.value)
     }
 
     @Test
@@ -228,10 +230,11 @@ class SessionResetterTest {
         identifyAccount: suspend () -> Unit,
         legacyReminders: suspend () -> List<ScheduledReminder>,
         scoped: List<AccountScopedStore> = device.scopedStores,
+        stores: List<AccountDataStore> = device.accountStores,
     ) = SessionResetter(
         authRepository = AuthRepository(mockOAuthClient(TOKEN_JSON), tokenStorage),
         viewModels = listOf(viewModel),
-        accountStores = device.accountStores,
+        accountStores = stores,
         accountScopedStores = scoped,
         notificationState = device.state,
         platform = platform,
@@ -253,10 +256,95 @@ class SessionResetterTest {
 
         f.resetterWith({}, { emptyList() }, scoped = f.device.scopedStores + probe).signOut()
 
-        // A process that dies after the detach leaves a token with no account, never the reverse.
-        assertEquals(listOf(true), tokenPresentAtDetach)
+        // A process that dies after the first detach leaves a token with no account, never the
+        // reverse. The second pass runs after the token is cleared.
+        assertEquals(listOf(true, false), tokenPresentAtDetach)
         assertNull(f.tokenStorage.load())
         assertNull(f.device.accounts.active())
+    }
+
+    @Test
+    fun `the erase clears the account stores while the account is active and the token is present`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+        val windows = mutableListOf<Pair<String?, Boolean>>()
+        val probe = object : AccountDataStore {
+            override suspend fun clearAccountData() {
+                windows += f.device.accounts.active() to (f.tokenStorage.load() != null)
+            }
+        }
+
+        f.resetterWith({}, { emptyList() }, stores = f.device.accountStores + probe).signOutAndErase()
+
+        // A store reads the active account to find its keys, so a clear after the detach would
+        // miss them. The token goes last: a process that dies in between still has a session.
+        assertEquals(listOf<Pair<String?, Boolean>>("alice" to true), windows)
+        assertNull(f.tokenStorage.load())
+        assertNull(f.device.accounts.active())
+    }
+
+    @Test
+    fun `a sign out that keeps the settings never clears the account stores`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+        var cleared = 0
+        val probe = object : AccountDataStore {
+            override suspend fun clearAccountData() { cleared++ }
+        }
+
+        f.resetterWith({}, { emptyList() }, stores = f.device.accountStores + probe).signOut()
+
+        assertEquals(0, cleared)
+    }
+
+    @Test
+    fun `a select whose count was read between the first detach and the token clear is refused`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+        var lateGeneration = -1L
+        val probe = object : AccountScopedStore {
+            override suspend fun detachAccount() {
+                // The first pass has bumped the count already; this reader started after it.
+                if (lateGeneration < 0) lateGeneration = AccountSelection.generation
+            }
+        }
+
+        f.resetterWith({}, { emptyList() }, scoped = f.device.scopedStores + probe).signOut()
+        val selected = AccountSelection.selectIf(lateGeneration) { f.device.accounts.select("alice") }
+
+        assertTrue(!selected)
+        assertNull(f.device.accounts.active())
+    }
+
+    @Test
+    fun `a sync cycle that passes its checks early in the reset is refused`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+        // The cycle read the count before the sign-out and acts while the reset clears the
+        // delivered notifications, before any detach.
+        val cycleGeneration = AccountSelection.generation
+        var cycleActed = false
+        val platform = object : SessionPlatform {
+            override suspend fun cancelBackgroundSync() {}
+            override suspend fun cancelReminders(reminders: List<ScheduledReminder>) {}
+            override suspend fun clearDeliveredNotifications() {
+                cycleActed = AccountSelection.selectIf(cycleGeneration) {}
+            }
+            override suspend fun clearWebSession() {}
+        }
+        val resetter = SessionResetter(
+            authRepository = AuthRepository(mockOAuthClient(TOKEN_JSON), f.tokenStorage),
+            viewModels = listOf(f.viewModel),
+            accountStores = f.device.accountStores,
+            accountScopedStores = f.device.scopedStores,
+            notificationState = f.device.state,
+            platform = platform,
+            clearApiCache = {},
+        )
+
+        resetter.signOut()
+
+        assertEquals(false, cycleActed)
     }
 
     @Test

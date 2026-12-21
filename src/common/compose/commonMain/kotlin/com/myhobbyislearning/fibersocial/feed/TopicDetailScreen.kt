@@ -1,13 +1,5 @@
 package com.myhobbyislearning.fibersocial.feed
 
-import com.myhobbyislearning.fibersocial.ui.UiStrings
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import com.myhobbyislearning.fibersocial.ui.AppBackHandler
-import com.myhobbyislearning.fibersocial.ui.LoadMoreEffect
-import com.myhobbyislearning.fibersocial.ui.AuthorRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,15 +10,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -34,15 +26,14 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,10 +47,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -69,23 +60,32 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import com.myhobbyislearning.fibersocial.feed.html.parseBodyDocument
 import com.myhobbyislearning.fibersocial.feed.html.parseSummaryDocument
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Post
-import com.myhobbyislearning.fibersocial.moderation.BlockUserConfirmDialog
-import com.myhobbyislearning.fibersocial.moderation.containsUsername
-import com.myhobbyislearning.fibersocial.ui.DeleteConfirmDialog
-import com.myhobbyislearning.fibersocial.ui.ErrorText
-import com.myhobbyislearning.fibersocial.ui.MessageComposer
-import com.myhobbyislearning.fibersocial.ui.SendingSpinner
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.models.VoteType
 import com.myhobbyislearning.fibersocial.feed.models.hasVoted
 import com.myhobbyislearning.fibersocial.feed.models.voteCount
+import com.myhobbyislearning.fibersocial.moderation.BlockUserConfirmDialog
+import com.myhobbyislearning.fibersocial.moderation.containsUsername
+import com.myhobbyislearning.fibersocial.ui.AppBackHandler
+import com.myhobbyislearning.fibersocial.ui.AuthorRow
+import com.myhobbyislearning.fibersocial.ui.DeleteConfirmDialog
+import com.myhobbyislearning.fibersocial.ui.ErrorText
+import com.myhobbyislearning.fibersocial.ui.LoadMoreEffect
+import com.myhobbyislearning.fibersocial.ui.MessageComposer
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
+import com.myhobbyislearning.fibersocial.ui.SendingSpinner
+import com.myhobbyislearning.fibersocial.ui.UiStrings
+import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TopicDetailScreen(
@@ -93,7 +93,7 @@ fun TopicDetailScreen(
     postsState: TopicDetailState,
     onBack: () -> Unit,
     onVote: (Post, VoteType) -> Unit,
-    currentUsername: String? = null,
+    currentUsername: Username? = null,
     deleteState: DeleteState = DeleteState.Idle,
     onDeletePost: (Post) -> Unit = {},
     onDeleteErrorShown: () -> Unit = {},
@@ -113,7 +113,7 @@ fun TopicDetailScreen(
     // alongside Report (see the KDoc on ReplyItem.onBlock for why the menu was built to
     // make room for exactly this). onBlockUser fires after the confirmation dialog, with
     // whether the user also asked to notify the developer.
-    blockedUsernames: Set<String> = emptySet(),
+    blockedUsernames: Set<Username> = emptySet(),
     onBlockUser: (post: Post, notifyDeveloper: Boolean) -> Unit = { _, _ -> },
     replyState: ReplyState = ReplyState.Idle,
     onSendReply: (String) -> Unit = {},
@@ -193,21 +193,9 @@ fun TopicDetailScreen(
         }
     }
 
-    // Pull-to-refresh calls onRefresh(), which re-triggers load(topic.id); that briefly
-    // reports TopicDetailState.Loading again. Falling back to the last Loaded snapshot
-    // while isRefreshing is in flight keeps the reply thread on screen under the compact
-    // pull spinner instead of replacing it with the mid-list loading indicator.
-    var isRefreshing by remember(topic.id) { mutableStateOf(false) }
-    var lastLoaded by remember(topic.id) { mutableStateOf<TopicDetailState.Loaded?>(null) }
-    LaunchedEffect(postsState) {
-        if (postsState is TopicDetailState.Loaded) lastLoaded = postsState
-        if (postsState !is TopicDetailState.Loading) isRefreshing = false
-    }
-    val displayState = if (postsState is TopicDetailState.Loading && lastLoaded != null) {
-        lastLoaded!!
-    } else {
-        postsState
-    }
+    // Pull-to-refresh calls onRefresh(); the view model keeps the loaded posts in its state
+    // with `refreshing` set, so the reply thread stays on screen under the compact pull
+    // spinner instead of giving way to the mid-list loading indicator.
 
     // Read-marker and jump state (issues #206, #257, #309). The list state is hoisted here, not
     // created inside the Scaffold, because the back handlers below read the furthest-seen mark.
@@ -218,7 +206,7 @@ fun TopicDetailScreen(
         initialFirstVisibleItemIndex = initialScrollPosition.index,
         initialFirstVisibleItemScrollOffset = initialScrollPosition.offset,
     )
-    val loaded = displayState as? TopicDetailState.Loaded
+    val loaded = postsState as? TopicDetailState.Loaded
     val jump = rememberTopicJumpState(listState, topic, loaded, onLoadUntil)
     // Every way out of the thread (system back, top-bar arrow) syncs the marker first.
     val handleBack: () -> Unit = {
@@ -233,15 +221,14 @@ fun TopicDetailScreen(
     // of a modal dialog so the text field and its confirm/cancel controls sit directly
     // above the keyboard rather than being covered by it. Saveable as an ID so the bar
     // (and its draft) survives rotation; resolving through the loaded posts also
-    // auto-dismisses it if the post vanishes. Reads displayState, not postsState — the
-    // pull-to-refresh fallback above exists precisely so a transient Loading during a
-    // refresh doesn't yank the loaded content (and here, the open edit bar) off screen.
+    // auto-dismisses it if the post vanishes. A refresh keeps the loaded state (see above),
+    // so it doesn't yank the open edit bar off screen.
     var editingPostId by rememberSaveable { mutableStateOf<Long?>(null) }
     // Hoisted: the bottomBar swaps ReplyComposer out for the EditBar, and a branch
     // swap disposes composition state (rememberSaveable does not restore across
     // leave/re-enter) — an in-progress reply draft must survive a quick edit.
     var replyDraft by rememberSaveable { mutableStateOf("") }
-    val editingPost = (displayState as? TopicDetailState.Loaded)
+    val editingPost = (postsState as? TopicDetailState.Loaded)
         ?.posts?.firstOrNull { it.id == editingPostId }
 
     // A reply to a partly loaded topic is not in the list yet. Without a message the user
@@ -347,8 +334,8 @@ fun TopicDetailScreen(
         val showJumpToNewest = jump.showJumpToNewest
         Box(modifier = Modifier.padding(padding)) {
         PullToRefreshBox(
-            refreshing = isRefreshing,
-            onRefresh = { isRefreshing = true; onRefresh() },
+            refreshing = loaded?.refreshing == true,
+            onRefresh = onRefresh,
         ) {
             LazyColumn(
                 state = listState,
@@ -392,7 +379,7 @@ fun TopicDetailScreen(
                     Spacer(Modifier.height(8.dp))
                 }
 
-                when (displayState) {
+                when (postsState) {
                     is TopicDetailState.Loading -> item(key = "loading") {
                         Box(
                             modifier = Modifier
@@ -421,7 +408,7 @@ fun TopicDetailScreen(
                     // isn't needed either: filtering a post page is cheap enough to just
                     // recompute on every recomposition of this block.
                     is TopicDetailState.Loaded -> {
-                    val visiblePosts = filterBlockedPosts(displayState.posts, blockedUsernames)
+                    val visiblePosts = filterBlockedPosts(postsState.posts, blockedUsernames)
                     items(visiblePosts, key = { it.id }) { post ->
                         val mine = currentUsername != null && post.user?.username == currentUsername
                         ReplyItem(
@@ -460,7 +447,7 @@ fun TopicDetailScreen(
 
                 // Bottom-of-thread affordance (issue #202): a spinner while the next page
                 // loads, then a one-time "all caught up" marker once the newest post is in.
-                if (displayState is TopicDetailState.Loaded && displayState.posts.isNotEmpty()) {
+                if (postsState is TopicDetailState.Loaded && postsState.posts.isNotEmpty()) {
                     item(key = "footer") {
                         Box(
                             modifier = Modifier
@@ -469,9 +456,9 @@ fun TopicDetailScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             when {
-                                displayState.isLoadingMore ->
+                                postsState.isLoadingMore ->
                                     CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                                !displayState.hasMore -> Text(
+                                !postsState.hasMore -> Text(
                                     text = UiStrings.ALL_CAUGHT_UP,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -562,7 +549,7 @@ fun TopicDetailScreen(
  * case-insensitively via [containsUsername]. A post with no known author ([Post.user]
  * `null`) is never filtered — there's no username to have blocked.
  */
-internal fun filterBlockedPosts(posts: List<Post>, blockedUsernames: Set<String>): List<Post> =
+internal fun filterBlockedPosts(posts: List<Post>, blockedUsernames: Set<Username>): List<Post> =
     posts.filterNot { blockedUsernames.containsUsername(it.user?.username) }
 
 @Composable
@@ -629,7 +616,7 @@ internal fun ReplyItem(
                 }
                 DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
                     DropdownMenuItem(
-                        text = { Text("Report post") },
+                        text = { Text(UiStrings.REPORT_POST) },
                         onClick = {
                             overflowOpen = false
                             onReport()

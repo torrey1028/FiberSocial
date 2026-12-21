@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.settings
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -155,7 +156,7 @@ fun SettingsScreen(
                 Spacer(Modifier.width(16.dp))
                 Column {
                     Text(
-                        text = user?.username ?: "Signed in",
+                        text = user?.username?.value ?: "Signed in",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
@@ -239,12 +240,11 @@ fun SettingsScreen(
                     checked = groupPostsEnabled,
                     onCheckedChange = onGroupPostsEnabledChange,
                 )
-                // Messages is compile-time gated out of release builds (see FeatureFlags) —
-                // this toggle would otherwise control notifications for a destination the
-                // user has no way to open.
+                // Gated by FeatureFlags.messagesEnabled (on in every build) — when off, this
+                // toggle would control notifications for a destination the user cannot open.
                 if (FeatureFlags.messagesEnabled) {
                     SwitchSettingRow(
-                        title = "New messages",
+                        title = UiStrings.NEW_MESSAGES,
                         subtitle = "When someone sends you a private message",
                         checked = newMessagesEnabled,
                         onCheckedChange = onNewMessagesEnabledChange,

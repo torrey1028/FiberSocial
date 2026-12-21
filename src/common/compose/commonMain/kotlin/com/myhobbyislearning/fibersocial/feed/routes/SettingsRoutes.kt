@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed.routes
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,7 +39,7 @@ internal fun FeedbackRoute(
 ) {
     val feedbackState by viewModel.feedback.state.collectAsState()
     val feedbackAttachment by viewModel.feedbackImage.state.collectAsState()
-    val uriHandler = rememberLinkOpener()
+    val linkOpener = rememberLinkOpener()
     FeedbackScreen(
         state = feedbackState,
         deviceInfo = deviceInfo,
@@ -54,7 +55,7 @@ internal fun FeedbackRoute(
             viewModel.feedbackImage.reset()
         },
         onOpenSupportGroup = {
-            uriHandler.openSafely("https://www.ravelry.com/groups/${SupportGroup.PERMALINK}")
+            linkOpener.openSafely("https://www.ravelry.com/groups/${SupportGroup.PERMALINK}")
         },
         attachment = feedbackAttachment,
         onImagePicked = { uri -> viewModel.attachFeedbackImage(uri) },
@@ -71,7 +72,7 @@ internal fun FeedbackRoute(
 internal fun DeleteAccountRoute(
     viewModel: FeedScreenModel,
     url: String,
-    username: String?,
+    username: Username?,
     onClose: () -> Unit,
 ) {
     // The web view is created once, by the platform view's factory, and loads
@@ -110,17 +111,17 @@ internal fun DeleteAccountRoute(
 /** "About FiberSocial" (opened from Settings, issue #289). */
 @Composable
 internal fun AboutRoute(onBack: () -> Unit) {
-    val uriHandler = rememberLinkOpener()
+    val linkOpener = rememberLinkOpener()
     AboutScreen(
         onBack = onBack,
-        onOpenRepo = { uriHandler.openSafely("https://github.com/torrey1028/FiberSocial") },
-        onOpenPrivacyPolicy = { uriHandler.openSafely("https://torrey1028.github.io/FiberSocial/") },
-        onOpenTermsOfUse = { uriHandler.openSafely("https://torrey1028.github.io/FiberSocial/terms-of-use.html") },
+        onOpenRepo = { linkOpener.openSafely("https://github.com/torrey1028/FiberSocial") },
+        onOpenPrivacyPolicy = { linkOpener.openSafely("https://torrey1028.github.io/FiberSocial/") },
+        onOpenTermsOfUse = { linkOpener.openSafely("https://torrey1028.github.io/FiberSocial/terms-of-use.html") },
         // Private mailto, deliberately not the public "Send feedback" flow — see the
         // param KDoc on AboutScreen. Also reported to NCMEC/Ravelry per
         // legal/child-safety-standards.html; this is just the in-app entry point.
         onReportChildSafetyConcern = {
-            uriHandler.openSafely(CHILD_SAFETY_REPORT_EMAIL_URI)
+            linkOpener.openSafely(CHILD_SAFETY_REPORT_EMAIL_URI)
         },
     )
 }
@@ -137,7 +138,7 @@ internal fun BlockedUsersRoute(
         // Sorted so the list has a stable, predictable order — a Set's iteration
         // order isn't guaranteed, and re-sorting on every recomposition (as opposed
         // to once when the set changes) would be wasted work.
-        blockedUsernames = remember(blockedUsernames) { blockedUsernames.sorted() },
+        blockedUsernames = remember(blockedUsernames) { blockedUsernames.sortedBy { it.value } },
         onBack = onBack,
         onUnblock = { username ->
             moderation.unblock(username)
@@ -159,7 +160,7 @@ internal fun SettingsRoute(
     themeMode: ThemeMode?,
     onThemeModeSelected: (ThemeMode) -> Unit,
     onPollCadenceChanged: (PollCadence) -> Unit,
-    onRunEventSync: () -> Unit,
+    onRunNotificationSync: () -> Unit,
     onLogout: () -> Unit,
     onSignOutAndErase: () -> Unit,
     signOutAndEraseEnabled: Boolean,
@@ -195,7 +196,7 @@ internal fun SettingsRoute(
             // it now, the same way an RSVP change already does (issue #185), so turning
             // reminders off actually silences an imminent one instead of letting it
             // fire anyway.
-            onRunEventSync()
+            onRunNotificationSync()
         },
         exactAlarmAccess = rememberExactAlarmAccess(),
         newGroupEventsEnabled = notificationSettings?.newGroupEventsEnabled ?: true,
@@ -208,14 +209,14 @@ internal fun SettingsRoute(
         },
         newMessagesEnabled = notificationSettings?.newMessagesEnabled ?: true,
         onNewMessagesEnabledChange = { enabled ->
-            // No onRunEventSync() here, unlike the reminders toggle above: messages
+            // No onRunNotificationSync() here, unlike the reminders toggle above: messages
             // schedule no OS alarms, so there's nothing already queued that a forced
             // sync would have to cancel.
             onUpdateSettings { it.copy(newMessagesEnabled = enabled) }
         },
         groupPostsEnabled = notificationSettings?.groupPostsEnabled ?: true,
         onGroupPostsEnabledChange = { enabled ->
-            // No onRunEventSync() here, same as the messages toggle. The per-group
+            // No onRunNotificationSync() here, same as the messages toggle. The per-group
             // subscriptions themselves are deliberately left alone, so turning it back on
             // restores the user's choices instead of asking them to pick every group again.
             onUpdateSettings { it.copy(groupPostsEnabled = enabled) }

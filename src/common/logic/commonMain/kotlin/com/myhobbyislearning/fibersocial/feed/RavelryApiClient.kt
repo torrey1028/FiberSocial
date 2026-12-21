@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
 import com.myhobbyislearning.fibersocial.net.resolveFormAction
@@ -51,6 +52,7 @@ import com.myhobbyislearning.fibersocial.upload.UploadApi
 import io.ktor.client.HttpClient
 import io.ktor.client.statement.request
 import io.ktor.http.parameters
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * Topics requested per [RavelryApiClient.getGroupTopics] page. Tunable knob for feed
@@ -150,7 +152,7 @@ class RavelryApiClient(
      *
      * @param username Ravelry username; the profile endpoint accepts it as the `{id}`.
      */
-    suspend fun getUserProfile(username: String): UserProfile = profile.getUserProfile(username)
+    suspend fun getUserProfile(username: Username): UserProfile = profile.getUserProfile(username)
 
     /**
      * Returns the list of groups [username] is a member of.
@@ -168,7 +170,7 @@ class RavelryApiClient(
      *   onboarding, issue #431), and before this guard an expired cookie's login-page
      *   redirect scraped as zero permalinks and reported a long-time member as group-less.
      */
-    suspend fun getUserGroups(username: String): List<Group> =
+    suspend fun getUserGroups(username: Username): List<Group> =
         getUserGroupsResult(username).groups
 
     /**
@@ -178,7 +180,7 @@ class RavelryApiClient(
      * would act on a group's ABSENCE (the sync pruning subscriptions, issue #510) must
      * check [UserGroupsResult.complete] first.
      */
-    suspend fun getUserGroupsResult(username: String): UserGroupsResult =
+    suspend fun getUserGroupsResult(username: Username): UserGroupsResult =
         groups.getUserGroupsResult(username)
 
     /**
@@ -335,6 +337,7 @@ class RavelryApiClient(
      */
     suspend fun createEvent(form: NewEventForm, input: NewEventInput): String =
         events.createEvent(form, input)
+
     /**
      * Returns the state/region options for [countryId], for the "State/Region" dropdown
      * that appears after choosing a country on the new-event form.
@@ -464,10 +467,11 @@ class RavelryApiClient(
      * led with years-old topics), which page-1-only consumers then silently mistake for
      * a complete recent view since the repository re-sorts within each page.
      *
-     * The response reuses [TopicsResponse]: same `{topics, paginator}` envelope as a
-     * forum's topic list, just without the `forum` object (which that DTO doesn't map
-     * anyway). Unlike [getGroupTopics] the topics span many forums, so each list entry's
-     * [Topic.forumId] is meaningful here — callers map it back to a [Group].
+     * The response reuses the `TopicsResponse` DTO (private to the forum API): same
+     * `{topics, paginator}` envelope as a forum's topic list, just without the `forum`
+     * object (which that DTO doesn't map anyway). Unlike [getGroupTopics] the topics span
+     * many forums, so each list entry's [Topic.forumId] is meaningful here — callers map
+     * it back to a [Group].
      *
      * @param page 1-based page number.
      * @param pageSize Number of topics per page (Ravelry caps this endpoint at 100).
@@ -495,7 +499,7 @@ class RavelryApiClient(
      * @param pageSize Posts per page.
      */
     suspend fun getTopicPosts(
-        topicId: Long,
+        topicId: TopicId,
         page: Int = 1,
         pageSize: Int = DEFAULT_POSTS_PAGE_SIZE,
     ): PostsPage =
@@ -519,7 +523,7 @@ class RavelryApiClient(
      * @param body Reply content.
      * @return The newly created post as returned by Ravelry.
      */
-    suspend fun postReply(topicId: Long, body: String): Post =
+    suspend fun postReply(topicId: TopicId, body: String): Post =
         forum.postReply(topicId, body)
 
     /**
@@ -632,7 +636,7 @@ class RavelryApiClient(
      *
      * @param topicId Ravelry topic ID.
      */
-    suspend fun getTopicDetail(topicId: Long): Topic =
+    suspend fun getTopicDetail(topicId: TopicId): Topic =
         forum.getTopicDetail(topicId)
 
     /**
@@ -644,7 +648,7 @@ class RavelryApiClient(
      * @param topicId Ravelry topic ID.
      * @param lastRead Post number to mark read up to (typically the topic's latest post).
      */
-    suspend fun markTopicRead(topicId: Long, lastRead: Int) =
+    suspend fun markTopicRead(topicId: TopicId, lastRead: Int) =
         forum.markTopicRead(topicId, lastRead)
 
     /**
@@ -754,9 +758,9 @@ class RavelryApiClient(
      * @return The newly created message in its full shape, as Ravelry stored it. The body
      *   may differ from [content] because Markdown is rendered and unsafe HTML stripped.
      * @throws ForbiddenException for BOTH messaging-disabled and stale-scope — the two are
-     *   indistinguishable by status code. See [messagingForbiddenMessage].
+     *   indistinguishable by status code. See `messagingForbiddenMessage` in the messages API.
      */
-    suspend fun sendMessage(recipientUsername: String, subject: String, content: String): Message =
+    suspend fun sendMessage(recipientUsername: Username, subject: String, content: String): Message =
         messages.sendMessage(recipientUsername, subject, content)
 
     /**
@@ -781,7 +785,7 @@ class RavelryApiClient(
      *   Ravelry does not do this for you.
      * @param content Reply body, user-authored.
      * @return The newly created reply, whose `parentMessageId` should echo [messageId].
-     * @throws ForbiddenException see [messagingForbiddenMessage].
+     * @throws ForbiddenException see `messagingForbiddenMessage` in the messages API.
      */
     suspend fun replyToMessage(messageId: Long, subject: String, content: String): Message =
         messages.replyToMessage(messageId, subject, content)
@@ -801,8 +805,8 @@ class RavelryApiClient(
      *
      * @param messageId Ravelry message ID.
      * @throws ForbiddenException when the token lacks `message-write` (stale-token case
-     *   (b) in [messagingForbiddenMessage]; the messaging-disabled case does not apply to
-     *   filing your own mail).
+     *   (b) in `messagingForbiddenMessage` in the messages API; the messaging-disabled
+     *   case does not apply to filing your own mail).
      */
     suspend fun archiveMessage(messageId: Long) =
         messages.archiveMessage(messageId)
@@ -859,7 +863,7 @@ class RavelryApiClient(
      *
      * @param username Ravelry username whose projects to list.
      */
-    suspend fun getProjects(username: String): List<ProjectSummary> = projects.getProjects(username)
+    suspend fun getProjects(username: Username): List<ProjectSummary> = projects.getProjects(username)
 
     /**
      * Returns all photos on one of [username]'s projects, via the project-detail
@@ -868,7 +872,7 @@ class RavelryApiClient(
      * @param username Ravelry username who owns the project.
      * @param projectId Ravelry project ID.
      */
-    suspend fun getProjectPhotos(username: String, projectId: Long): List<ProjectPhoto> =
+    suspend fun getProjectPhotos(username: Username, projectId: Long): List<ProjectPhoto> =
         projects.getProjectPhotos(username, projectId)
 
     /**
@@ -879,7 +883,7 @@ class RavelryApiClient(
      *   accepts either, which lets a tapped `/projects/{user}/{permalink}` link be
      *   resolved without a search round-trip.
      */
-    suspend fun getProjectDetail(username: String, idOrPermalink: String): ProjectDetail =
+    suspend fun getProjectDetail(username: Username, idOrPermalink: String): ProjectDetail =
         projects.getProjectDetail(username, idOrPermalink)
 
     /**
@@ -889,7 +893,7 @@ class RavelryApiClient(
      * @param username Ravelry username who owns the project.
      * @param projectId Ravelry project ID.
      */
-    suspend fun getProjectComments(username: String, projectId: Long): List<ProjectComment> =
+    suspend fun getProjectComments(username: Username, projectId: Long): List<ProjectComment> =
         projects.getProjectComments(username, projectId)
 
     /**

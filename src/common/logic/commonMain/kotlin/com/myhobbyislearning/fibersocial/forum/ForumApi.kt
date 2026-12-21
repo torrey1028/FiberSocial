@@ -26,6 +26,7 @@ import io.ktor.http.Parameters
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * The forum domain: topic lists, posts, replies, votes, edits and deletes, flagging and
@@ -77,7 +78,7 @@ internal class ForumApi(
     }
 
     suspend fun getTopicPosts(
-        topicId: Long,
+        topicId: TopicId,
         page: Int = 1,
         pageSize: Int = DEFAULT_POSTS_PAGE_SIZE,
     ): PostsPage {
@@ -114,7 +115,7 @@ internal class ForumApi(
         return VoteResult(voteTotals = response.voteTotals, userVotes = response.userVotes)
     }
 
-    suspend fun postReply(topicId: Long, body: String): Post {
+    suspend fun postReply(topicId: TopicId, body: String): Post {
         // Form body, not a query parameter: free text can be multi-KB (URLs
         // have request-line limits, 414s) and would land in server logs.
         val raw = json.post(RavelryEndpoints.topicReply(topicId), form = Parameters.build { append("body", body) })
@@ -257,12 +258,12 @@ internal class ForumApi(
         }
     }
 
-    suspend fun getTopicDetail(topicId: Long): Topic {
+    suspend fun getTopicDetail(topicId: TopicId): Topic {
         val raw = json.get(RavelryEndpoints.topic(topicId))
         return lenientJson.decodeFromString<TopicDetailResponse>(raw).topic
     }
 
-    suspend fun markTopicRead(topicId: Long, lastRead: Int) {
+    suspend fun markTopicRead(topicId: TopicId, lastRead: Int) {
         json.post(RavelryEndpoints.topicRead(topicId), form = Parameters.build { append("last_read", lastRead.toString()) })
     }
 

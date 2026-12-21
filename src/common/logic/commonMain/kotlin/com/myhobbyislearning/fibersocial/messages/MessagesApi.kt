@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.feed.DEFAULT_MESSAGES_PAGE_SIZE
 import com.myhobbyislearning.fibersocial.feed.MessagesPage
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.net.Paginator
 import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
@@ -31,7 +32,8 @@ internal class MessagesApi(
         full: Boolean = false,
     ): MessagesPage {
         val raw = withMessageReadScopeMessage {
-            // Only `output_format` — NOT `format`, which is Rails-reserved. See KDoc.
+            // Only `output_format` — NOT `format`, which is Rails-reserved.
+            // See `RavelryApiClient.getMessages`.
             json.get(RavelryEndpoints.MESSAGES_LIST) {
                 append("folder", folder.wireName)
                 append("sort", "time_")
@@ -69,7 +71,7 @@ internal class MessagesApi(
         }
     }
 
-    suspend fun sendMessage(recipientUsername: String, subject: String, content: String): Message {
+    suspend fun sendMessage(recipientUsername: Username, subject: String, content: String): Message {
         val raw = withMessagingForbiddenMessage {
             json.post(RavelryEndpoints.MESSAGES_CREATE, form = messageBody(subject, content, recipientUsername))
         }
@@ -122,7 +124,7 @@ internal class MessagesApi(
      *     top-level-keys example tells us the controller reads top-level params, and form
      *     encoding delivers exactly those.
      *  3. Given the two are equivalent, form encoding is what every other write on this
-     *     client already sends ([postReply], [createTopic], [postProjectComment]), so it
+     *     client already sends (`postReply`, `createTopic`, `postProjectComment`), so it
      *     is the shape with production evidence behind it — `postProjectComment` posts
      *     flat form fields to `comments/create.json` and works today.
      *
@@ -138,7 +140,7 @@ internal class MessagesApi(
      *
      * TO SETTLE IT: one authenticated `POST /messages/create.json` with a form body. If it
      * returns the created message, this is right and this comment can shrink to a line. If
-     * it errors, switch [setBody] to a JSON body of the same three keys and
+     * it errors, switch `setBody` to a JSON body of the same three keys and
      * `contentType(ContentType.Application.Json)` — a two-line change, deliberately kept
      * that small by building the body here in one place instead of at both call sites.
      *
@@ -148,9 +150,9 @@ internal class MessagesApi(
      *   recipient_user_id or recipient_login". We send `recipient_username`, the name in
      *   the row itself and the one third-party clients use.
      */
-    private fun messageBody(subject: String, content: String, recipientUsername: String?) =
+    private fun messageBody(subject: String, content: String, recipientUsername: Username?) =
         Parameters.build {
-            recipientUsername?.let { append("recipient_username", it) }
+            recipientUsername?.let { append("recipient_username", it.value) }
             append("subject", subject)
             append("content", content)
         }
@@ -182,10 +184,11 @@ internal class MessagesApi(
      *
      * WHAT MUST NOT HAPPEN: neither cause is session expiry. [RavelryJsonTransport] already
      * gets this right — 403 becomes [ForbiddenException] and is never retried or refreshed
-     * into [SessionExpiredException] (issue #82) — and the message below deliberately
-     * contains no "403"/"401" digits, because `FeedErrorState` pattern-matches those in
-     * error text to route to the session-expired UI. Leaking the digits here would drop
-     * the user into a forced logout for a permission problem.
+     * into [com.myhobbyislearning.fibersocial.auth.SessionExpiredException] (issue #82) —
+     * and the message below deliberately contains no "403"/"401" digits, because
+     * `FeedErrorState` pattern-matches those in error text to route to the session-expired
+     * UI. Leaking the digits here would drop the user into a forced logout for a permission
+     * problem.
      */
     private suspend fun <T> withMessagingForbiddenMessage(block: suspend () -> T): T =
         try {
@@ -212,7 +215,8 @@ internal class MessagesApi(
      * The fix is a new sign-in, not a refresh. Ravelry fixes the scopes when it issues a
      * token. The copy has no "403"/"401" digits, because `FeedErrorState` matches those to
      * show the session-expired UI. A dead token is a different failure. It arrives as
-     * [SessionExpiredException], which this catch does not touch.
+     * [com.myhobbyislearning.fibersocial.auth.SessionExpiredException], which this catch
+     * does not touch.
      */
     private suspend fun <T> withMessageReadScopeMessage(block: suspend () -> T): T =
         try {

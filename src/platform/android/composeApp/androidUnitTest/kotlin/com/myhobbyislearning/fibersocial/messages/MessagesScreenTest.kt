@@ -1,13 +1,16 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.time.Instant
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
@@ -32,7 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-private fun user(name: String) = RavelryUser(username = name)
+private fun user(name: String) = RavelryUser(username = Username(name))
 
 private fun message(
     id: Long,
@@ -78,7 +81,7 @@ class MessagesScreenTest {
         onRetry: () -> Unit = {},
         onLoadMore: () -> Unit = {},
         onThreadClick: (MessageThread) -> Unit = {},
-        onOpenProfile: ((String) -> Unit)? = null,
+        onOpenProfile: ((Username) -> Unit)? = null,
     ) = compose.setContent {
         CompositionLocalProvider(LocalProfileOpener provides onOpenProfile) {
             MessagesScreen(
@@ -93,7 +96,7 @@ class MessagesScreenTest {
 
     @Test
     fun `tapping the counterpart name opens their profile and not the thread`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         val clicked = mutableListOf<MessageThread>()
         setScreen(
             MessagesState.Loaded(threads = listOf(thread())),
@@ -103,13 +106,13 @@ class MessagesScreenTest {
 
         compose.onNodeWithText("@friend").performClick()
 
-        assertEquals(listOf("friend"), opened)
+        assertEquals(listOf(Username("friend")), opened)
         assertTrue(clicked.isEmpty())
     }
 
     @Test
     fun `tapping elsewhere on the row still opens the thread`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         val clicked = mutableListOf<MessageThread>()
         setScreen(
             MessagesState.Loaded(threads = listOf(thread())),
@@ -126,7 +129,7 @@ class MessagesScreenTest {
 
     @Test
     fun `tapping the blank first line beside a short name opens the thread`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         val clicked = mutableListOf<MessageThread>()
         setScreen(
             MessagesState.Loaded(threads = listOf(thread(counterpart = user("bo")))),
@@ -177,7 +180,7 @@ class MessagesScreenTest {
 
     @Test
     fun `an unknown counterpart is plain text that opens the thread`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         val clicked = mutableListOf<MessageThread>()
         setScreen(
             MessagesState.Loaded(threads = listOf(thread(counterpart = null))),
@@ -225,8 +228,20 @@ class MessagesScreenTest {
     }
 
     @Test
-    fun `an unread thread shows the unread dot`() {
+    fun `an unread thread says unread once in the row description and not on the dot`() {
         setScreen(MessagesState.Loaded(threads = listOf(thread(hasUnread = true))))
+
+        val row = compose.onNodeWithTag("MessageThreadRow-1").fetchSemanticsNode().config
+        val description = row.getOrNull(SemanticsProperties.ContentDescription).toString()
+        assertTrue(description, description.contains("Unread messages"))
+        // The dot is decorative here: TalkBack would read it a second time otherwise.
+        compose.onAllNodesWithContentDescription("Unread messages", useUnmergedTree = true)
+            .assertCountEquals(0)
+    }
+
+    @Test
+    fun `an unread thread with no counterpart announces unread on the dot`() {
+        setScreen(MessagesState.Loaded(threads = listOf(thread(counterpart = null, hasUnread = true))))
 
         compose.onNodeWithContentDescription("Unread messages").assertIsDisplayed()
     }

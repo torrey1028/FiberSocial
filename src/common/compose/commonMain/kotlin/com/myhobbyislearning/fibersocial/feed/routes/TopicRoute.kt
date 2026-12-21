@@ -5,12 +5,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.ProjectPhotoPickerHost
 import com.myhobbyislearning.fibersocial.feed.TopicDetailRoute
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
 import com.myhobbyislearning.fibersocial.moderation.blockUserEmailUri
@@ -28,7 +28,7 @@ internal fun TopicRoute(
     viewModel: FeedScreenModel,
     topic: FeedItem,
     groups: List<Group>,
-    currentUsername: String?,
+    currentUsername: Username?,
     blockedUsersStore: BlockedUsersStore?,
     moderation: ModerationViewModel,
     onClose: () -> Unit,
@@ -40,7 +40,7 @@ internal fun TopicRoute(
     val reportState by viewModel.topicDetail.reportState.collectAsState()
     val replyAttachment by viewModel.replyImage.state.collectAsState()
     val blockedUsernames by collectBlockedUsernames(blockedUsersStore)
-    val uriHandler = rememberLinkOpener()
+    val linkOpener = rememberLinkOpener()
     // Best-effort group permalink for the "report to app developer" email's post
     // link (issue #409): neither FeedItem nor Post carries a Ravelry permalink of
     // its own (see reportPostEmailUri), so this resolves it from whichever groups
@@ -77,7 +77,7 @@ internal fun TopicRoute(
         // the next natural reload (issue #88). Skipped when the user merely browsed
         // and backed out, to avoid an unnecessary network call/spinner flash.
         onRefreshFeed = { viewModel.feed.refresh() },
-        onRefresh = { viewModel.topicDetail.load(topic.id) },
+        onRefresh = { viewModel.topicDetail.load(topic.id, refresh = true) },
         onLoadMore = { viewModel.topicDetail.loadMore() },
         onLoadUntil = { target -> viewModel.topicDetail.loadUntilPost(target) },
         // Leaving the thread: sync Ravelry's read marker to how far the user scrolled
@@ -109,7 +109,7 @@ internal fun TopicRoute(
         // mechanism as AboutScreen's onReportChildSafetyConcern — that the user still
         // has to send themself. Never auto-sent.
         onReportToDeveloper = { post ->
-            uriHandler.openSafely(reportPostEmailUri(topic, post, groupPermalink))
+            linkOpener.openSafely(reportPostEmailUri(topic, post, groupPermalink))
         },
         // Block a user (issue #410): the per-post overflow menu's second action.
         // blockedUsernames drives the reply list's instant filtering; onBlockUser
@@ -122,7 +122,7 @@ internal fun TopicRoute(
             if (username != null) {
                 moderation.block(username)
                 if (notifyDeveloper) {
-                    uriHandler.openSafely(blockUserEmailUri(username, topic, post, groupPermalink))
+                    linkOpener.openSafely(blockUserEmailUri(username, topic, post, groupPermalink))
                 }
             }
         },

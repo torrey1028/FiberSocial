@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 class TopicUnreadTest {
 
     private fun topic(postsCount: Int, lastRead: Int) =
-        Topic(id = 1, title = "t", postsCount = postsCount, lastRead = lastRead)
+        Topic(id = TopicId(1), title = "t", postsCount = postsCount, lastRead = lastRead)
 
     @Test
     fun `fully read topic has no unread posts`() {

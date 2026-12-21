@@ -3,8 +3,10 @@ package com.myhobbyislearning.fibersocial.notifications
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Topic
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
 import kotlinx.serialization.Serializable
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * How far down a subscribed group's topic list one sync looks for new posts. Small on
@@ -92,8 +94,8 @@ object GroupPostsNotificationPlanner {
         topic: Topic,
         repliedAtMs: Long,
         prior: KnownGroupPosts,
-        mutedTopics: Set<Long>,
-        alreadyNotifiedTopics: Set<Long>,
+        mutedTopics: Set<TopicId>,
+        alreadyNotifiedTopics: Set<TopicId>,
     ): Boolean = repliedAtMs > prior.latestActivityMs &&
         topic.hasUnread &&
         topic.id !in mutedTopics &&
@@ -109,8 +111,8 @@ object GroupPostsNotificationPlanner {
     fun candidateTopics(
         knownGroups: Map<GroupId, KnownGroupPosts>?,
         snapshots: List<GroupTopicsSnapshot>,
-        mutedTopics: Set<Long> = emptySet(),
-        alreadyNotifiedTopics: Set<Long> = emptySet(),
+        mutedTopics: Set<TopicId> = emptySet(),
+        alreadyNotifiedTopics: Set<TopicId> = emptySet(),
     ): List<Topic> = snapshots.flatMap { (group, topics) ->
         val prior = knownGroups?.get(group.id) ?: return@flatMap emptyList()
         topics.filter { topic ->
@@ -159,11 +161,11 @@ object GroupPostsNotificationPlanner {
         knownGroups: Map<GroupId, KnownGroupPosts>?,
         snapshots: List<GroupTopicsSnapshot>,
         nowMs: Long,
-        mutedTopics: Set<Long> = emptySet(),
+        mutedTopics: Set<TopicId> = emptySet(),
         subscribedGroupIds: Set<GroupId>? = null,
-        blockedUsernames: Set<String> = emptySet(),
-        alreadyNotifiedTopics: Set<Long> = emptySet(),
-        unresolvedStarterTopics: Set<Long> = emptySet(),
+        blockedUsernames: Set<Username> = emptySet(),
+        alreadyNotifiedTopics: Set<TopicId> = emptySet(),
+        unresolvedStarterTopics: Set<TopicId> = emptySet(),
     ): GroupPostsPlan {
         val known = knownGroups ?: emptyMap()
         val notifications = mutableListOf<NewGroupPostsNotification>()

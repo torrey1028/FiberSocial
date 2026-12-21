@@ -95,12 +95,12 @@ NSUserDefaults on iOS. Tokens and the session cookie are stored this way
 
 ## Notifications and background sync
 
-The shared logic decides *what* to notify about (`notifications/`: planners, state,
-deep links); each platform owns scheduling and delivery. On Android, a WorkManager
-periodic worker (`EventSyncWorker` in `:app`) polls for new events and posts
-notifications, and alarms drive reminders. On iOS, reminders are OS-scheduled local
-notifications and new-event polling runs on every foreground activation plus an
-opportunistic background refresh task (`NotificationSync.kt`).
+The shared logic decides *what* to notify about (`notifications/`: planners, state, deep
+links); each platform owns scheduling and delivery. On Android, a WorkManager periodic
+worker (`EventSyncWorker` in `:app`) polls for new events and new group posts and posts
+the notifications, and alarms drive reminders. On iOS, reminders are OS-scheduled local
+notifications, and polling for new events and new group posts runs on every foreground
+activation plus an opportunistic background refresh task (`NotificationSync.kt`).
 
 ## Tests
 

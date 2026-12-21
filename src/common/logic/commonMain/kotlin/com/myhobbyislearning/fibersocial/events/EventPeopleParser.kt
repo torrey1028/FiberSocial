@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.events
 
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
+import com.myhobbyislearning.fibersocial.feed.models.Username
 
 /**
  * A person attending an event, from the event's people page.
@@ -11,7 +12,7 @@ import com.fleeksoft.ksoup.nodes.Element
  *   (Ravelry shows a blank-skein placeholder; the app renders its own instead).
  */
 data class EventAttendee(
-    val username: String,
+    val username: Username,
     val avatarUrl: String?,
 )
 
@@ -48,7 +49,7 @@ object EventPeopleParser {
         val username = card.selectFirst("div.details a.login")?.text()?.trim().orEmpty()
         if (username.isEmpty()) return null
         return EventAttendee(
-            username = username,
+            username = Username(username),
             avatarUrl = avatarUrl(card),
         )
     }

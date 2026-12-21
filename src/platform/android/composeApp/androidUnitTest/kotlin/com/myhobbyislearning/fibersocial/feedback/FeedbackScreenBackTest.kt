@@ -18,6 +18,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import com.myhobbyislearning.fibersocial.feed.models.Topic
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * System Back while a send is in flight must do nothing (issue #536): with no enabled
@@ -152,9 +154,47 @@ class FeedbackScreenBackTest {
             )
         }
         typeDraft()
-        compose.runOnIdle { state = FeedbackState.Sent(com.myhobbyislearning.fibersocial.feed.models.Topic(id = 1, title = "t")) }
+        compose.runOnIdle { state = FeedbackState.Sent(Topic(id = TopicId(1), title = "t")) }
         pressBack()
         compose.onNodeWithTag("FeedbackDiscardConfirm").assertDoesNotExist()
         assertEquals(1, backs)
+    }
+
+    @Test
+    fun `a whitespace only title is not a draft`() {
+        setScreen(sending = false)
+        compose.onNodeWithText("Title").performTextInput("   ")
+        pressBack()
+        compose.onNodeWithTag("FeedbackDiscardConfirm").assertDoesNotExist()
+        assertEquals(1, backs)
+    }
+
+    @Test
+    fun `a description alone is a draft`() {
+        setScreen(sending = false)
+        compose.onNodeWithText("Describe the issue or idea").performTextInput("It crashes")
+        pressBack()
+        compose.onNodeWithTag("FeedbackDiscardConfirm").assertIsDisplayed()
+        assertEquals(0, backs)
+    }
+
+    @Test
+    fun `back while sending with a draft shows no dialog`() {
+        var state by mutableStateOf<FeedbackState>(FeedbackState.Idle)
+        compose.setContent {
+            FeedbackScreen(
+                state = state,
+                deviceInfo = "device info",
+                onBack = { backs++ },
+                onSend = { _, _, _ -> },
+                onSent = {},
+                onOpenSupportGroup = {},
+            )
+        }
+        typeDraft()
+        compose.runOnIdle { state = FeedbackState.Sending }
+        pressBack()
+        compose.onNodeWithTag("FeedbackDiscardConfirm").assertDoesNotExist()
+        assertEquals(0, backs)
     }
 }

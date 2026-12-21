@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -72,7 +73,7 @@ class ProjectPhotoPickerViewModel(
     /** @see SessionExpirySignal.flow */
     val sessionExpired: Flow<Unit> = sessionExpirySignal.flow
 
-    private var username: String? = null
+    private var username: Username? = null
     private var loadedProjects: List<ProjectSummary> = emptyList()
 
     /** A monotonically increasing token; results from a dismissed dialog may not surface. */
@@ -83,7 +84,7 @@ class ProjectPhotoPickerViewModel(
      * dropped — there'd be nothing to pick. Always refetches: the list is one cheap
      * call and the user may have just added photos on the website.
      */
-    fun open(username: String) {
+    fun open(username: Username) {
         this.username = username
         _state.value = ProjectPickerState.LoadingProjects
         val gen = ++generation
@@ -177,7 +178,7 @@ class ProjectPhotoPickerViewModel(
         val alt = project.name.replace(Regex("""[\[\]()]"""), "")
         val image = "![$alt]($imageUrl)"
         val owner = username
-        if (owner.isNullOrBlank() || project.permalink.isBlank()) return image
+        if (owner == null || owner.value.isBlank() || project.permalink.isBlank()) return image
         return "[$image](https://www.ravelry.com/projects/$owner/${project.permalink})"
     }
 }

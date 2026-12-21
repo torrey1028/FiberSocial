@@ -169,7 +169,7 @@ Patterns to copy:
 - **Form body assertion:** read the sent body with `(request.body as FormDataContent).formData.formUrlEncode()` and assert the url-encoded string (see `setEventAttendance` test — e.g. `authenticity_token=tok%2Ben%3D`).
 - **Cookie assertion:** `request.headers[HttpHeaders.Cookie]` should equal `"sess=test"`.
 
-Every gate-satisfying test must document a real invariant (a param you build, a default, an error path) — don't pad to hit coverage. Run tests per the build-and-run skill.
+Every gate-satisfying test must document a real invariant (a param you build, a default, an error path) — don't pad to hit coverage. Run tests per the test-and-coverage skill.
 
 ## Do / Don't
 

@@ -1,8 +1,10 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.time.Instant
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -16,6 +18,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -30,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
 
 private const val ME = "yarnie"
 
-private fun user(name: String) = RavelryUser(username = name)
+private fun user(name: String) = RavelryUser(username = Username(name))
 
 private fun message(
     id: Long,
@@ -68,6 +72,14 @@ private fun conversation(
     hasUnread = false,
 )
 
+/** An open conversation for the signed-in [ME], as the view model hands it to the screen. */
+private fun openState(
+    thread: MessageThread,
+    loadingBodies: Boolean = false,
+    bodyError: String? = null,
+    currentUsername: Username = Username(ME),
+) = OpenThreadState(thread, loadingBodies, bodyError, currentUsername)
+
 @RunWith(RobolectricTestRunner::class)
 class MessageThreadScreenTest {
 
@@ -75,38 +87,57 @@ class MessageThreadScreenTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun setScreen(
-        state: OpenThreadState = OpenThreadState(conversation()),
+        state: OpenThreadState = openState(conversation()),
         onBack: () -> Unit = {},
         onReply: (() -> Unit)? = null,
         onToggleMute: (() -> Unit)? = null,
-        onOpenProfile: ((String) -> Unit)? = null,
+        onOpenProfile: ((Username) -> Unit)? = null,
+        refreshing: Boolean = false,
+        onRefresh: (() -> Unit)? = null,
     ) = compose.setContent {
         CompositionLocalProvider(LocalProfileOpener provides onOpenProfile) {
             MessageThreadScreen(
                 state = state,
-                currentUsername = ME,
                 onBack = onBack,
                 onReply = onReply,
                 onToggleMute = onToggleMute,
+                refreshing = refreshing,
+                onRefresh = onRefresh,
             )
         }
     }
 
     @Test
+    fun `the state's current username tells sent messages from received ones`() {
+        setScreen()
+
+        compose.onNodeWithTag("MessageSent-2").assertIsDisplayed()
+        compose.onNodeWithTag("MessageReceived-1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a blank current username in the state shows every message as received`() {
+        setScreen(state = openState(conversation(), currentUsername = Username("")))
+
+        compose.onNodeWithTag("MessageReceived-2").assertIsDisplayed()
+        compose.onNodeWithTag("MessageSent-2").assertDoesNotExist()
+    }
+
+    @Test
     fun `tapping a sender name opens that profile`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         setScreen(onOpenProfile = { opened += it })
 
         compose.onAllNodesWithText("@friend")[0].performClick()
 
-        assertEquals(listOf("friend"), opened)
+        assertEquals(listOf(Username("friend")), opened)
     }
 
     @Test
     fun `tapping the blank attribution line beside a short name opens no profile`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         setScreen(
-            state = OpenThreadState(
+            state = openState(
                 conversation(
                     listOf(message(1, from = "bo", to = ME, body = "First message")),
                 ).copy(counterpart = user("bo")),
@@ -136,25 +167,25 @@ class MessageThreadScreenTest {
 
     @Test
     fun `a missing sender falls back to the counterpart as the link`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         val noSender = Message(
             id = 9, subject = "Notice", sender = null, recipient = user(ME),
             sentAt = Instant.parse("2026-07-03T10:00:00Z"), readMessage = true,
             contentHtml = "<p>Hello</p>",
         )
         setScreen(
-            state = OpenThreadState(conversation(listOf(noSender))),
+            state = openState(conversation(listOf(noSender))),
             onOpenProfile = { opened += it },
         )
 
         compose.onNodeWithText("@friend").performClick()
 
-        assertEquals(listOf("friend"), opened)
+        assertEquals(listOf(Username("friend")), opened)
     }
 
     @Test
     fun `your own You label is not a link`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         setScreen(onOpenProfile = { opened += it })
 
         compose.onNodeWithText("You").performClick()
@@ -164,14 +195,14 @@ class MessageThreadScreenTest {
 
     @Test
     fun `an unnamed sender shows unknown as plain text`() {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Username>()
         val noSender = Message(
             id = 9, subject = "Notice", sender = null, recipient = user(ME),
             sentAt = Instant.parse("2026-07-03T10:00:00Z"), readMessage = true,
             contentHtml = "<p>System notice</p>",
         )
         setScreen(
-            state = OpenThreadState(conversation(listOf(noSender)).copy(counterpart = null)),
+            state = openState(conversation(listOf(noSender)).copy(counterpart = null)),
             onOpenProfile = { opened += it },
         )
 
@@ -212,7 +243,7 @@ class MessageThreadScreenTest {
                 body = "Message number $n",
             )
         }
-        setScreen(OpenThreadState(conversation(messages)), onReply = {})
+        setScreen(openState(conversation(messages)), onReply = {})
 
         compose.onNodeWithTag("MessageThreadList").performScrollToIndex(count - 1)
         compose.waitForIdle()
@@ -247,7 +278,7 @@ class MessageThreadScreenTest {
     @Test
     fun `bodies render as text rather than as markup`() {
         setScreen(
-            OpenThreadState(
+            openState(
                 conversation(
                     listOf(message(1, from = "friend", to = ME, body = "<b>bold</b> words")),
                 ),
@@ -304,7 +335,7 @@ class MessageThreadScreenTest {
     @Test
     fun `a message with no body shows a placeholder`() {
         setScreen(
-            OpenThreadState(
+            openState(
                 conversation(listOf(message(1, from = "friend", to = ME, body = null))),
             ),
         )
@@ -314,7 +345,7 @@ class MessageThreadScreenTest {
 
     @Test
     fun `a failed body backfill is reported above the thread`() {
-        setScreen(OpenThreadState(conversation(), bodyError = "boom"))
+        setScreen(openState(conversation(), bodyError = "boom"))
 
         compose.onNodeWithTag("MessageBodiesError").assertIsDisplayed()
         // The conversation is still there — a failed backfill is not a dead screen.
@@ -339,5 +370,147 @@ class MessageThreadScreenTest {
         setScreen()
 
         compose.onNodeWithTag("ReplyFab").assertDoesNotExist()
+    }
+
+    private fun longConversation(count: Int, upTo: Int = count) = conversation(
+        (1..upTo).map { n ->
+            message(
+                n.toLong(),
+                from = if (n % 2 == 0) ME else "friend",
+                to = if (n % 2 == 0) "friend" else ME,
+                body = "Message number $n",
+            )
+        },
+    )
+
+    /** Owner decision 2026-12-15: a conversation opens at its newest message. */
+    @Test
+    fun `a long conversation opens at the newest message`() {
+        setScreen(openState(longConversation(30)))
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("MessageReceived-29").assertIsDisplayed()
+        compose.onNodeWithTag("MessageSent-30").assertIsDisplayed()
+        compose.onNodeWithTag("MessageReceived-1").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a newer message keeps the list at the end for a reader at the newest`() {
+        val state = mutableStateOf(openState(longConversation(30)))
+        compose.setContent { MessageThreadScreen(state = state.value, onBack = {}) }
+        compose.waitForIdle()
+
+        state.value = openState(longConversation(30, upTo = 31))
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("MessageReceived-31").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a newer message does not move a reader who scrolled up`() {
+        val state = mutableStateOf(openState(longConversation(30)))
+        compose.setContent { MessageThreadScreen(state = state.value, onBack = {}) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("MessageThreadList").performScrollToIndex(2)
+        compose.waitForIdle()
+        compose.onNodeWithTag("MessageReceived-3").assertIsDisplayed()
+
+        state.value = openState(longConversation(30, upTo = 31))
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("MessageReceived-3").assertIsDisplayed()
+        compose.onNodeWithTag("MessageReceived-31").assertDoesNotExist()
+    }
+
+    @Test
+    fun `pulling down in a conversation asks for a refresh`() {
+        var refreshes = 0
+        setScreen(onRefresh = { refreshes++ })
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("MessageThreadList").performScrollToIndex(0)
+        compose.onNodeWithTag("MessageThreadList").performTouchInput { swipeDown() }
+        compose.waitForIdle()
+
+        assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun `the messages stay on screen while refreshing`() {
+        setScreen(refreshing = true, onRefresh = {})
+
+        compose.onNodeWithText("Third message").assertIsDisplayed()
+    }
+
+    /** Round 1, B1: opening at the newest must not leave it under the Reply button. */
+    @Test
+    fun `a long conversation opens with the newest message above the reply button`() {
+        setScreen(openState(longConversation(30)), onReply = {})
+        compose.waitForIdle()
+
+        val last = compose.onNodeWithTag("MessageSent-30").getBoundsInRoot()
+        val fab = compose.onNodeWithTag("ReplyFab").getBoundsInRoot()
+        assertTrue(
+            "newest message (bottom ${last.bottom}) overlaps the reply button (top ${fab.top})",
+            last.bottom <= fab.top,
+        )
+    }
+
+    @Test
+    fun `the list gives the room back when the reply button goes away`() {
+        val replyAvailable = mutableStateOf(true)
+        compose.setContent {
+            MessageThreadScreen(
+                state = openState(longConversation(30)),
+                onBack = {},
+                onReply = if (replyAvailable.value) ({}) else null,
+            )
+        }
+        compose.waitForIdle()
+
+        replyAvailable.value = false
+        compose.waitForIdle()
+
+        val list = compose.onNodeWithTag("MessageThreadList").getBoundsInRoot()
+        val last = compose.onNodeWithTag("MessageSent-30").getBoundsInRoot()
+        assertTrue(
+            "a gap of ${list.bottom - last.bottom} stays under the newest message with no reply button",
+            list.bottom - last.bottom < 24.dp,
+        )
+    }
+
+    @Test
+    fun `a thread that opens without a reply handler leaves no gap under the newest message`() {
+        setScreen(openState(longConversation(30)))
+        compose.waitForIdle()
+
+        val list = compose.onNodeWithTag("MessageThreadList").getBoundsInRoot()
+        val last = compose.onNodeWithTag("MessageSent-30").getBoundsInRoot()
+        assertTrue(
+            "a gap of ${list.bottom - last.bottom} sits under the newest message with no reply button",
+            list.bottom - last.bottom < 24.dp,
+        )
+    }
+
+    /** Round 1, item 5: recreation (rotation) must not throw a reader who scrolled up to the end. */
+    @Test
+    fun `recreating the screen keeps a reader who scrolled up where they were`() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            MessageThreadScreen(
+                state = openState(longConversation(30)),
+                onBack = {},
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("MessageThreadList").performScrollToIndex(2)
+        compose.waitForIdle()
+        compose.onNodeWithTag("MessageReceived-3").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("MessageReceived-3").assertIsDisplayed()
+        compose.onNodeWithTag("MessageSent-30").assertDoesNotExist()
     }
 }

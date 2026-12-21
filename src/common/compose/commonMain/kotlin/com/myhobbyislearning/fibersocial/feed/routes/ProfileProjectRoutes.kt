@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
 import com.myhobbyislearning.fibersocial.moderation.blockUserEmailUri
@@ -24,7 +25,7 @@ import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 internal fun ProjectRoute(
     viewModel: FeedScreenModel,
     state: ProjectPageState,
-    currentUsername: String?,
+    currentUsername: Username?,
     blockedUsersStore: BlockedUsersStore?,
 ) {
     val commentsState by viewModel.projectPage.commentsState.collectAsState()
@@ -57,14 +58,14 @@ internal fun ProjectRoute(
 internal fun ProfileRoute(
     viewModel: FeedScreenModel,
     state: UserProfileState,
-    currentUsername: String?,
+    currentUsername: Username?,
     blockedUsersStore: BlockedUsersStore?,
     moderation: ModerationViewModel,
     onSendMessage: (UserSearchResult) -> Unit,
     onOpenGroup: (Group) -> Unit,
 ) {
     val blockedUsernames by collectBlockedUsernames(blockedUsersStore)
-    val profileUriHandler = rememberLinkOpener()
+    val profileLinkOpener = rememberLinkOpener()
     val profileUsername = (state as? UserProfileState.Loaded)?.profile?.username
     UserProfileScreen(
         state = state,
@@ -80,7 +81,7 @@ internal fun ProfileRoute(
             if (profileUsername != null) {
                 moderation.block(profileUsername)
                 if (notifyDeveloper) {
-                    profileUriHandler.openSafely(blockUserEmailUri(profileUsername))
+                    profileLinkOpener.openSafely(blockUserEmailUri(profileUsername))
                 }
             }
         },
@@ -99,7 +100,7 @@ internal fun ProfileRoute(
                 username = username,
                 // Falls back to the handle so the "To:" row is never blank for a user
                 // who has set no first name.
-                displayName = profile?.firstName?.takeIf { it.isNotBlank() } ?: username,
+                displayName = profile?.firstName?.takeIf { it.isNotBlank() } ?: username.value,
                 avatarUrl = profile?.avatarUrl,
             )
             // Clears any error or stale picker state left by a previous compose, so the

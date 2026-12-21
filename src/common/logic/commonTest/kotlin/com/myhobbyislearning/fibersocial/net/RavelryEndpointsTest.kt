@@ -2,6 +2,8 @@ package com.myhobbyislearning.fibersocial.net
 
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -16,15 +18,15 @@ class RavelryEndpointsTest {
     fun `json api paths are unchanged`() {
         assertEquals("/current_user.json", RavelryEndpoints.CURRENT_USER)
         assertEquals("/search.json", RavelryEndpoints.SEARCH)
-        assertEquals("/people/yarnie.json", RavelryEndpoints.person("yarnie"))
+        assertEquals("/people/yarnie.json", RavelryEndpoints.person(Username("yarnie")))
         assertEquals("/groups/search.json", RavelryEndpoints.GROUPS_SEARCH)
 
         assertEquals("/forums/7/topics.json", RavelryEndpoints.forumTopics(ForumId(7)))
         assertEquals("/forums/filtered_topics.json", RavelryEndpoints.FORUMS_FILTERED_TOPICS)
-        assertEquals("/topics/12.json", RavelryEndpoints.topic(12))
-        assertEquals("/topics/12/posts.json", RavelryEndpoints.topicPosts(12))
-        assertEquals("/topics/12/reply.json", RavelryEndpoints.topicReply(12))
-        assertEquals("/topics/12/read.json", RavelryEndpoints.topicRead(12))
+        assertEquals("/topics/12.json", RavelryEndpoints.topic(TopicId(12)))
+        assertEquals("/topics/12/posts.json", RavelryEndpoints.topicPosts(TopicId(12)))
+        assertEquals("/topics/12/reply.json", RavelryEndpoints.topicReply(TopicId(12)))
+        assertEquals("/topics/12/read.json", RavelryEndpoints.topicRead(TopicId(12)))
         assertEquals("/topics/create.json", RavelryEndpoints.TOPICS_CREATE)
         assertEquals("/forum_posts/34.json", RavelryEndpoints.forumPost(34))
         assertEquals("/forum_posts/34/vote.json", RavelryEndpoints.forumPostVote(34))
@@ -38,9 +40,9 @@ class RavelryEndpointsTest {
         assertEquals("/messages/56/archive.json", RavelryEndpoints.messageArchive(56))
         assertEquals("/messages/56/unarchive.json", RavelryEndpoints.messageUnarchive(56))
 
-        assertEquals("/projects/yarnie/list.json", RavelryEndpoints.projectList("yarnie"))
-        assertEquals("/projects/yarnie/socks.json", RavelryEndpoints.project("yarnie", "socks"))
-        assertEquals("/projects/yarnie/78/comments.json", RavelryEndpoints.projectComments("yarnie", 78))
+        assertEquals("/projects/yarnie/list.json", RavelryEndpoints.projectList(Username("yarnie")))
+        assertEquals("/projects/yarnie/socks.json", RavelryEndpoints.project(Username("yarnie"), "socks"))
+        assertEquals("/projects/yarnie/78/comments.json", RavelryEndpoints.projectComments(Username("yarnie"), 78))
         assertEquals("/comments/create.json", RavelryEndpoints.COMMENTS_CREATE)
         assertEquals("/comments/90.json", RavelryEndpoints.comment(90))
         assertEquals("/patterns/11.json", RavelryEndpoints.pattern(11))
@@ -54,7 +56,7 @@ class RavelryEndpointsTest {
     fun `website urls are unchanged`() {
         assertEquals(
             "https://www.ravelry.com/people/yarnie/groups/memberships",
-            RavelryEndpoints.userGroupMemberships("yarnie"),
+            RavelryEndpoints.userGroupMemberships(Username("yarnie")),
         )
         assertEquals("https://www.ravelry.com/groups/knit-club", RavelryEndpoints.groupPage("knit-club"))
         assertEquals(

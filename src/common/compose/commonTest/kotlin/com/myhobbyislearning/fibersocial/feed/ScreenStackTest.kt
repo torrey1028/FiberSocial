@@ -7,6 +7,8 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -16,8 +18,8 @@ import kotlin.time.Instant
 class ScreenStackTest {
     private val group = Group(id = GroupId(10), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42), badgeUrl = "b", shortDescription = null)
     private val item = FeedItem(
-        id = 100, groupId = GroupId(10), groupName = "KAL Hub", lastPostAt = Instant.parse("2026-07-09T00:30:00Z"),
-        author = RavelryUser(username = "yarnie", avatarUrl = null, id = 42), title = "Topic 100",
+        id = TopicId(100), groupId = GroupId(10), groupName = "KAL Hub", lastPostAt = Instant.parse("2026-07-09T00:30:00Z"),
+        author = RavelryUser(username = Username("yarnie"), avatarUrl = null, id = 42), title = "Topic 100",
         bodySummary = "s", bodySummaryHtml = "<p>s</p>", postCount = 3, unreadCount = 2,
         firstUnreadPostNumber = 2, sticky = true, createdAt = null,
     )
@@ -89,7 +91,7 @@ class ScreenStackTest {
 
     @Test
     fun `removeAll drops every match`() {
-        val stack = ScreenStack(listOf(Screen.Topic(item), Screen.Settings, Screen.Topic(item.copy(id = 7))))
+        val stack = ScreenStack(listOf(Screen.Topic(item), Screen.Settings, Screen.Topic(item.copy(id = TopicId(7)))))
         stack.removeAll { it is Screen.Topic }
         assertEquals(listOf<Screen>(Screen.Settings), stack.entries)
     }
@@ -120,17 +122,17 @@ class ScreenStackTest {
     fun `every screen survives a save and restore`() {
         val all = listOf(
             Screen.Feedback,
-            Screen.DeleteAccount("https://example.com/people/yarnie/edit", "yarnie"),
+            Screen.DeleteAccount("https://example.com/people/yarnie/edit", Username("yarnie")),
             Screen.DeleteAccount("https://example.com/people/edit", null),
             Screen.About,
             Screen.BlockedUsers,
             Screen.Settings,
             Screen.NewMessage(null),
-            Screen.NewMessage(UserSearchResult(id = 9, username = "sam", displayName = "Sam", avatarUrl = "a")),
-            Screen.NewMessage(UserSearchResult(id = null, username = "sam", displayName = "sam", avatarUrl = null)),
+            Screen.NewMessage(UserSearchResult(id = 9, username = Username("sam"), displayName = "Sam", avatarUrl = "a")),
+            Screen.NewMessage(UserSearchResult(id = null, username = Username("sam"), displayName = "sam", avatarUrl = null)),
             Screen.ReplyMessage(77),
             Screen.Topic(item),
-            Screen.Topic(item.copy(firstUnreadPostNumber = null, author = RavelryUser("p"), sticky = false)),
+            Screen.Topic(item.copy(firstUnreadPostNumber = null, author = RavelryUser(Username("p")), sticky = false)),
             Screen.GroupSearch,
             Screen.NewTopic,
             Screen.EventDetail("spring-meetup"),

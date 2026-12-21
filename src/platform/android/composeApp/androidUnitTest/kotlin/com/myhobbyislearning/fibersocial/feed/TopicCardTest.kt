@@ -8,6 +8,8 @@ import androidx.compose.ui.test.performClick
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,11 +42,11 @@ class TopicCardTest {
         lastPostAt: Instant? = null,
         createdAt: Instant? = null,
     ) = FeedItem(
-        id = 1L,
+        id = TopicId(1L),
         groupId = GroupId(10L),
         groupName = "KAL Hub",
         lastPostAt = lastPostAt,
-        author = RavelryUser(username = author),
+        author = RavelryUser(username = Username(author)),
         title = title,
         bodySummary = bodySummary,
         bodySummaryHtml = bodySummaryHtml,
@@ -64,7 +66,7 @@ class TopicCardTest {
     @Test
     fun `a topic with no creator shows the unknown user label and no at sign`() {
         // Ravelry sent no created_by_user, so the repository gave the card a stand-in author.
-        compose.setContent { TopicCard(item = item(author = UNKNOWN_AUTHOR_USERNAME), onClick = {}) }
+        compose.setContent { TopicCard(item = item(author = UNKNOWN_AUTHOR_USERNAME.value), onClick = {}) }
         compose.onNodeWithText("Started by (unknown user)").assertIsDisplayed()
         compose.onNodeWithText("@unknown", substring = true).assertDoesNotExist()
     }
@@ -73,7 +75,8 @@ class TopicCardTest {
     fun `a topic with no creator and a start time shows the label after the time`() {
         compose.setContent {
             TopicCard(
-                item = item(author = UNKNOWN_AUTHOR_USERNAME, createdAt = Clock.System.now() - 3.hours),
+                // TopicCard has no now parameter, so a relative time is built from the real clock.
+                item = item(author = UNKNOWN_AUTHOR_USERNAME.value, createdAt = Clock.System.now() - 3.hours),
                 onClick = {},
             )
         }
@@ -106,6 +109,7 @@ class TopicCardTest {
 
     @Test
     fun `shows the started time as relative text`() {
+        // TopicCard has no now parameter, so a relative time is built from the real clock.
         compose.setContent {
             TopicCard(item = item(author = "yarnie", createdAt = Clock.System.now() - 3.hours), onClick = {})
         }
@@ -114,6 +118,7 @@ class TopicCardTest {
 
     @Test
     fun `shows the last post time as relative text`() {
+        // TopicCard has no now parameter, so a relative time is built from the real clock.
         compose.setContent { TopicCard(item = item(lastPostAt = Clock.System.now() - 5.hours), onClick = {}) }
         compose.onNodeWithText("Last post 5h ago").assertIsDisplayed()
     }

@@ -376,8 +376,7 @@ class GroupSearchViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             val calls = RequestCounter()
             val vm = viewModel(this) {
-                calls.increment()
-                if (calls.count > 1) throw RuntimeException("page 2 boom")
+                if (calls.increment() > 1) throw RuntimeException("page 2 boom")
                 searchJson(groupJson(12, "First", "first"), page = 1, pageCount = 2)
             }
             vm.start()

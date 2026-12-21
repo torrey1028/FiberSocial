@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.ui
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.time.Instant
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
@@ -22,7 +23,7 @@ class AuthorRowTest {
     @Test
     fun `shows the avatar and the username`() {
         compose.setContent {
-            AuthorRow(null, "knitter", MaterialTheme.typography.labelMedium, 32.dp)
+            AuthorRow(null, Username("knitter"), MaterialTheme.typography.labelMedium, 32.dp)
         }
         compose.onNodeWithTag("AvatarImage").assertIsDisplayed()
         compose.onNodeWithText("knitter", substring = true).assertIsDisplayed()
@@ -39,7 +40,7 @@ class AuthorRowTest {
     @Test
     fun `no timestamp shows no time line`() {
         compose.setContent {
-            AuthorRow(null, "knitter", MaterialTheme.typography.labelMedium, 32.dp)
+            AuthorRow(null, Username("knitter"), MaterialTheme.typography.labelMedium, 32.dp)
         }
         compose.onNodeWithText("ago", substring = true).assertDoesNotExist()
     }
@@ -47,7 +48,7 @@ class AuthorRowTest {
     @Test
     fun `a timestamp shows its relative time`() {
         compose.setContent {
-            AuthorRow(null, "knitter", MaterialTheme.typography.labelMedium, 32.dp, timestamp = Instant.parse("2020-01-01T00:00:00Z"))
+            AuthorRow(null, Username("knitter"), MaterialTheme.typography.labelMedium, 32.dp, timestamp = Instant.parse("2020-01-01T00:00:00Z"))
         }
         compose.onNodeWithText("w ago", substring = true).assertIsDisplayed()
     }

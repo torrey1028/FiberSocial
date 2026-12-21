@@ -34,9 +34,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -45,8 +47,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
@@ -136,7 +136,7 @@ private fun BlockView(block: PostBlock) {
  */
 @Composable
 private fun ParagraphView(content: List<Inline>) {
-    val uriHandler = rememberLinkOpener()
+    val linkOpener = rememberLinkOpener()
     val projectOpener = LocalProjectLinkOpener.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         splitOnImages(content).forEach { segment ->
@@ -157,7 +157,7 @@ private fun ParagraphView(content: List<Inline>) {
                                     routeLinkTap(target, projectOpener) { url ->
                                         // User-generated target: no activity may handle it;
                                         // don't crash on tap (same contract as InlineText).
-                                        uriHandler.openSafely(url)
+                                        linkOpener.openSafely(url)
                                     }
                                 },
                             ),
@@ -176,18 +176,18 @@ private fun InlineText(
 ) {
     val linkColor = MaterialTheme.colorScheme.primary
     val codeBackground = MaterialTheme.colorScheme.surfaceVariant
-    val uriHandler = rememberLinkOpener()
+    val linkOpener = rememberLinkOpener()
     val projectOpener = LocalProjectLinkOpener.current
     // Non-interactive (feed card, issue #216): links are styled but carry no tap handler,
     // so the card gets the tap and opens the topic like a tap anywhere else.
     val interactive = LocalPostBodyInteractive.current
-    val text = remember(content, linkColor, codeBackground, interactive, uriHandler, projectOpener) {
+    val text = remember(content, linkColor, codeBackground, interactive, linkOpener, projectOpener) {
         buildInlineText(
             content, linkColor, codeBackground,
             onLinkTap = if (!interactive) null else { target ->
                 routeLinkTap(target, projectOpener) { url ->
                     // User-generated target: no activity may handle it; don't crash on tap.
-                    uriHandler.openSafely(url)
+                    linkOpener.openSafely(url)
                 }
             },
         )

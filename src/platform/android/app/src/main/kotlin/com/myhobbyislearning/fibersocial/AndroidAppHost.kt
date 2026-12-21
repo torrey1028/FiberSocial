@@ -62,7 +62,7 @@ class AndroidAppHost(
         schedulePeriodic(context, pollCadence)
     }
 
-    override fun runEventSync() {
+    override fun runNotificationSync() {
         EventSyncWorker.runOnce(context)
     }
 }

@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.auth.AccountPin
+import com.myhobbyislearning.fibersocial.auth.AccountSelection
 import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
@@ -12,6 +13,7 @@ import com.myhobbyislearning.fibersocial.feed.UserGroupsResult
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.Message
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
@@ -24,6 +26,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * One event-notification sync cycle: scrape → plan → persist.
@@ -46,8 +49,8 @@ class NotificationSyncRunner(
     private val accountSettings: AccountSettings? = null,
     // The account of this cycle, set by [resolveAccount]; the cycle's account stores read it.
     private val accountPin: AccountPin? = null,
-    // Platform feature flag: false (release builds) means the messages leg never runs, so no
-    // `/messages/list.json` call is made even though the setting defaults to on.
+    // Platform feature flag (on in every build). When false, the messages leg never runs, so
+    // no `/messages/list.json` call is made even though the setting defaults to on.
     private val messagesEnabled: Boolean,
 ) {
 
@@ -75,8 +78,9 @@ class NotificationSyncRunner(
      */
     suspend fun sync(now: Instant, timeZone: TimeZone): NotificationSyncPlan = coroutineScope {
         // The user of the token, fetched once for the whole cycle (null when no account is wired).
+        val cycleGeneration = AccountSelection.generation
         val resolvedUser = if (accountSettings != null) {
-            resolveAccount() ?: return@coroutineScope NO_ACCOUNT_PLAN
+            resolveAccount(cycleGeneration) ?: return@coroutineScope NO_ACCOUNT_PLAN
         } else {
             null
         }
@@ -334,7 +338,7 @@ class NotificationSyncRunner(
             MessageNotificationPlanner.plan(
                 knownMessages = state?.knownMessages,
                 inboxMessages = inboxResult.getOrThrow(),
-                currentUsername = currentUser?.username.orEmpty(),
+                currentUsername = currentUser?.username ?: Username(""),
                 nowMs = now.toEpochMilliseconds(),
                 // Per-thread mutes are issue #377, which owns the store. The planner
                 // already honours them, so wiring that store is a one-line change here.
@@ -365,12 +369,20 @@ class NotificationSyncRunner(
             // UI's, and the id of the signed-in user is already known. Without a fetched
             // user, load() shows the account that was selected last.
             if (currentUser != null) {
-                blockedUsersStore?.selectAccount(currentUser.accountKey)
+                // Under the process-wide lock, and refused after a sign-out that started
+                // since this cycle began: the cycle then ends instead of selecting the old account.
+                if (blockedUsersStore != null) {
+                    val selected = AccountSelection.selectIf(cycleGeneration) {
+                        blockedUsersStore.selectAccount(currentUser.accountKey)
+                    }
+                    // The session ended during the cycle: end it with no plan, like resolveAccount does.
+                    if (!selected) return@coroutineScope NO_ACCOUNT_PLAN
+                }
             } else {
                 blockedUsersStore?.load()
             }
             val blockedUsernames = blockedUsersStore?.blockedUsernames?.value.orEmpty()
-            val alreadyNotified = myPostsPlan.notifications.mapTo(mutableSetOf()) { it.topicId }
+            val alreadyNotified = myPostsPlan.notifications.mapTo(mutableSetOf<TopicId>()) { it.topicId }
             // The topic LIST omits `created_by_user`, so the blocked-user filter needs the
             // starter from each topic's detail. Only when the user blocked someone (zero
             // extra requests otherwise), and only for the few topics still standing after
@@ -423,6 +435,9 @@ class NotificationSyncRunner(
                 knownGroups = groupPostsPlan.newKnownGroups,
             ),
         )
+        // A sign-out since the cycle began ends it here, also when no select ran: nothing is
+        // saved for, and nothing is posted for, the account that signed out.
+        if (AccountSelection.generation != cycleGeneration) return@coroutineScope NO_ACCOUNT_PLAN
         stateStore.save(plan.newState)
         AppLog.d(
             "NotificationSyncRunner -> ${plan.newEventNotifications.size} new events, " +
@@ -446,7 +461,7 @@ class NotificationSyncRunner(
     private suspend fun resolveStarters(
         candidates: List<Topic>,
         snapshots: List<GroupTopicsSnapshot>,
-    ): Pair<List<GroupTopicsSnapshot>, Set<Long>> = coroutineScope {
+    ): Pair<List<GroupTopicsSnapshot>, Set<TopicId>> = coroutineScope {
         val details = candidates.distinctBy { it.id }.map { topic ->
             async {
                 scrapeConcurrency.withPermit {
@@ -484,11 +499,14 @@ class NotificationSyncRunner(
      * Returns null when the user cannot be fetched: the cycle then does nothing, and the next
      * one tries again.
      */
-    private suspend fun resolveAccount(): RavelryUser? {
+    private suspend fun resolveAccount(cycleGeneration: Long): RavelryUser? {
         val settings = accountSettings ?: return null
         val user = isolated("current user") { apiClient.getCurrentUser() }.getOrNull() ?: return null
         val account = user.accountKey.lowercase()
-        if (settings.active() != account) settings.select(account)
+        // Refused after a sign-out since the cycle began: the token then belongs to a session that ended.
+        if (settings.active() != account && !AccountSelection.selectIf(cycleGeneration) { settings.select(account) }) {
+            return null
+        }
         accountPin?.pin(account)
         return user
     }

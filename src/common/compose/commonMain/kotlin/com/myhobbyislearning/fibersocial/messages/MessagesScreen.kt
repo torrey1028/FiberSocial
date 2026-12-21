@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import com.myhobbyislearning.fibersocial.ui.UnreadDot
 import com.myhobbyislearning.fibersocial.ui.ListFooter
@@ -165,7 +166,7 @@ internal fun MessageThreadRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val counterpartUsername = thread.counterpart?.username?.takeIf { it.isNotBlank() }
+    val counterpartUsername = thread.counterpart?.username?.takeIf { it.value.isNotBlank() }
     // lastActivityAt is Long? — null means NO message in the thread had a parseable
     // timestamp. Rendering that through an epoch-millis formatter would print "56y ago"
     // (i.e. 1970), so it gets its own placeholder instead.
@@ -235,7 +236,10 @@ internal fun MessageThreadRow(
                     }
                     if (thread.hasUnread) {
                         Spacer(modifier = Modifier.width(6.dp))
-                        UnreadDot(description = UiStrings.UNREAD_MESSAGES)
+                        // With a counterpart the row description already says "Unread messages".
+                        val dotText = UiStrings.UNREAD_MESSAGES
+                            .takeIf { counterpartUsername == null }
+                        UnreadDot(description = dotText)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(

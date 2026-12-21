@@ -1,6 +1,5 @@
 package com.myhobbyislearning.fibersocial.feed
 
-import com.myhobbyislearning.fibersocial.ui.UiStrings
 import android.content.ActivityNotFoundException
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -13,7 +12,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.ui.LocalLinkFailureNotifier
+import com.myhobbyislearning.fibersocial.ui.UiStrings
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,8 +28,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /**
  * The mailto sites open a draft the person must send. When no mail app exists the tap must
@@ -117,7 +118,7 @@ class LinkFailureFeedbackTest {
     fun `block and notify the developer from a profile says so when no mail app exists`() {
         val model = FakeFeedScreenModel(navTestApiClient(), scope)
         start(model)
-        compose.runOnIdle { model.userProfile.open("sam") }
+        compose.runOnIdle { model.userProfile.open(Username("sam")) }
         compose.awaitText("@sam")
         compose.onNodeWithTag("BlockUserAction").performClick()
         compose.onNodeWithText("Also notify the developer").performClick()

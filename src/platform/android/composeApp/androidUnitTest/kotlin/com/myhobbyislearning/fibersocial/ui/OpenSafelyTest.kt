@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.profile.UserProfileScreen
 import com.myhobbyislearning.fibersocial.profile.UserProfileState
 import org.junit.Rule
@@ -74,7 +75,7 @@ class OpenSafelyTest {
         val told = mutableListOf<String>()
         compose.setContent {
             CompositionLocalProvider(LocalUriHandler provides handler, LocalLinkFailureNotifier provides { told += it }) {
-                UserProfileScreen(UserProfileState.Error("yarnie", "boom"), onBack = {}, onRetry = {})
+                UserProfileScreen(UserProfileState.Error(Username("yarnie"), "boom"), onBack = {}, onRetry = {})
             }
         }
         compose.onNodeWithText("Open on Ravelry").assertIsDisplayed().performClick()

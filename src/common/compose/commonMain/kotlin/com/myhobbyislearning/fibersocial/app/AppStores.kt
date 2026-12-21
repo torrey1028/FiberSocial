@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.app
 
 import com.myhobbyislearning.fibersocial.auth.AccountDataStore
 import com.myhobbyislearning.fibersocial.auth.AccountScopedStore
+import com.myhobbyislearning.fibersocial.auth.AccountSelection
 import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.feed.KeyValueGroupLastViewedStore
 import com.myhobbyislearning.fibersocial.feed.KeyValueGroupOrderStore
@@ -17,8 +18,6 @@ import com.myhobbyislearning.fibersocial.settings.KeyValueTermsAcceptanceStore
 import com.myhobbyislearning.fibersocial.settings.KeyValueThemeSettingsStore
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import com.myhobbyislearning.fibersocial.storage.StoreNames
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /**
  * Builds the stores of the app from one [factory] that opens a [KeyValueStore] by name.
@@ -33,30 +32,36 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
 
     /**
      * Which account is signed in. The stores below that belong to an account read and write
-     * that account's keys; with no account they read nothing and drop writes.
+     * that account's keys; with no account they read nothing and drop writes. Sign-out must
+     * go through [accountScopedStores], not this store's own detach/erase calls, so no
+     * account-scoped store is missed.
      */
     val accountSettings = AccountSettings(factory)
 
-    /** The one blocked-users store of the app. */
+    /**
+     * The one blocked-users store of the app. Sign-out detaches and erases it through
+     * [accountScopedStores]; do not call its detach/erase directly.
+     */
     val blockedUsers = KeyValueBlockedUsersStore(factory(StoreNames.BLOCKED_USERS))
 
     /**
      * Makes [accountKey] (`RavelryUser.accountKey`) the active account of every per-account
      * store. Call it before any setting of the account is read.
+     *
+     * [expectedGeneration] is [AccountSelection.generation] as read before the work that named
+     * the account. A sign-out since then makes the select a no-op, so a slow caller cannot
+     * select the old account after the reset (it returns false). The select runs under the one
+     * lock of [AccountSelection]: the detach and erase of both stores take it too, so a sign-out
+     * cannot run between the two selects. The background sync shares that lock, because it has
+     * its own stores.
      */
-    suspend fun selectAccount(accountKey: String) {
-        selection.withLock {
-            accountSettings.select(accountKey)
-            blockedUsers.selectAccount(accountKey)
-        }
+    suspend fun selectAccount(
+        accountKey: String,
+        expectedGeneration: Long,
+    ): Boolean = AccountSelection.selectIf(expectedGeneration) {
+        accountSettings.select(accountKey)
+        blockedUsers.selectAccount(accountKey)
     }
-
-    // One lock for the whole select and for the detach and erase of the session reset. Each store
-    // has its own lock, but a sign-out between the two selects would run the detach of the blocked
-    // users first, and the late select would then leave the old account selected there.
-    private val selection = Mutex()
-
-    private fun AccountScopedStore.serialized() = SerializedAccountStore(this, selection)
 
     // The settings of the signed-in account: stored once for each account.
     fun newNotificationState() = KeyValueNotificationStateStore(accountSettings.keyed(StoreNames.NOTIFICATION_STATE))
@@ -94,11 +99,5 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
      * The stores that know which account is active. Every sign-out detaches them, and keeps
      * their data. "Sign out and erase settings" erases the active account's blocked users.
      */
-    fun accountScopedStores(): List<AccountScopedStore> = listOf(blockedUsers.serialized(), accountSettings.serialized())
-}
-
-/** [store] with its detach and erase run under [lock], the lock of [AppStores.selectAccount]. */
-class SerializedAccountStore(val store: AccountScopedStore, private val lock: Mutex) : AccountScopedStore {
-    override suspend fun detachAccount() = lock.withLock { store.detachAccount() }
-    override suspend fun eraseActiveAccount() = lock.withLock { store.eraseActiveAccount() }
+    fun accountScopedStores(): List<AccountScopedStore> = listOf(blockedUsers, accountSettings)
 }

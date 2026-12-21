@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -27,8 +28,8 @@ class NotificationPayloadTest {
 
     @Test
     fun replyPayloadRoundTripsToATopicLink() {
-        val payload = NotificationPayload.reply(NewReplyNotification(7, "T", "G", 2))
-        assertEquals(DeepLink.Topic(7), NotificationPayload.toDeepLink(payload))
+        val payload = NotificationPayload.reply(NewReplyNotification(TopicId(7), "T", "G", 2))
+        assertEquals(DeepLink.Topic(TopicId(7)), NotificationPayload.toDeepLink(payload))
     }
 
     @Test
@@ -66,7 +67,7 @@ class NotificationPayloadTest {
     @Test
     fun anIdOfZeroStringStaysZero() {
         val payload = mapOf<Any?, String>(NotificationPayloadKeys.TOPIC_ID to "0")
-        assertEquals(DeepLink.Topic(0), NotificationPayload.toDeepLink(payload))
+        assertEquals(DeepLink.Topic(TopicId(0)), NotificationPayload.toDeepLink(payload))
     }
 
     @Test

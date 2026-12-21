@@ -9,6 +9,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
+import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,10 +31,10 @@ class NewTopicScreenBackTest {
 
     private var backs = 0
 
-    private fun setScreen(sending: Boolean) = compose.setContent {
+    private fun setScreen(sending: Boolean, initialGroup: Group? = null) = compose.setContent {
         NewTopicScreen(
             groups = emptyList(),
-            initialGroup = null,
+            initialGroup = initialGroup,
             state = if (sending) NewTopicState.Sending else NewTopicState.Idle,
             onBack = { backs++ },
             onPost = { _, _, _, _ -> },
@@ -133,5 +136,43 @@ class NewTopicScreenBackTest {
         compose.onNodeWithTag("TopicDiscardConfirm").assertIsDisplayed()
         compose.onNodeWithText("Keep editing").performClick()
         compose.onNodeWithText("Half a thought").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a whitespace only title is not a draft`() {
+        setScreen(sending = false)
+        compose.onNodeWithText("Title").performTextInput("   ")
+        pressBack()
+        compose.onNodeWithTag("TopicDiscardConfirm").assertDoesNotExist()
+        assertEquals(1, backs)
+    }
+
+    @Test
+    fun `a summary alone is a draft`() {
+        setScreen(sending = false)
+        compose.onNodeWithText("Summary (optional)").performTextInput("In short")
+        pressBack()
+        compose.onNodeWithTag("TopicDiscardConfirm").assertIsDisplayed()
+        assertEquals(0, backs)
+    }
+
+    @Test
+    fun `a body alone is a draft`() {
+        setScreen(sending = false)
+        compose.onNodeWithText("Your post").performTextInput("Hello")
+        pressBack()
+        compose.onNodeWithTag("TopicDiscardConfirm").assertIsDisplayed()
+        assertEquals(0, backs)
+    }
+
+    @Test
+    fun `a group alone is not a draft`() {
+        setScreen(
+            sending = false,
+            initialGroup = Group(id = GroupId(10), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42)),
+        )
+        pressBack()
+        compose.onNodeWithTag("TopicDiscardConfirm").assertDoesNotExist()
+        assertEquals(1, backs)
     }
 }

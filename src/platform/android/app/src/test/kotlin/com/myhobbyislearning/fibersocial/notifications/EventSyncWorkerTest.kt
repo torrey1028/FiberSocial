@@ -9,6 +9,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.myhobbyislearning.fibersocial.BuildConfig
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
@@ -66,9 +67,11 @@ class EventSyncWorkerTest {
     @Test
     fun `a worker run seeds the debug flag before it reads a feature flag`() = runBlocking {
         // WorkManager can start an overdue worker before Application.onCreate seeds DebugFlags.
-        DebugFlags.initDebugBuild(false)
+        // Seed the opposite of the build type, so only the worker's own seed can fix it.
+        DebugFlags.initDebugBuild(!BuildConfig.DEBUG)
         worker().doWork()
-        assertTrue(FeatureFlags.messagesEnabled)
+        assertEquals(BuildConfig.DEBUG, DebugFlags.debugToolsAvailable)
+        assertEquals(BuildConfig.DEBUG, FeatureFlags.activityFeedEnabled)
     }
 
     @Test

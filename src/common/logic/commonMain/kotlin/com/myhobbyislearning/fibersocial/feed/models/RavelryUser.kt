@@ -13,7 +13,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class RavelryUser(
-    val username: String,
+    val username: Username,
     @SerialName("small_photo_url") val avatarUrl: String? = null,
     val id: Long? = null,
 ) {
@@ -22,7 +22,7 @@ data class RavelryUser(
      * the same when the user renames the account. Falls back to the lowercased username
      * only when the response has no id.
      */
-    val accountKey: String get() = id?.toString() ?: username.lowercase()
+    val accountKey: String get() = id?.toString() ?: username.value.lowercase()
 }
 
 /**
@@ -30,5 +30,5 @@ data class RavelryUser(
  * are not case-distinct, so the comparison ignores case. A `null` on either side (an author
  * or sender Ravelry omitted) is nobody, so it never matches.
  */
-fun sameUsername(a: String?, b: String?): Boolean =
-    a != null && b != null && a.equals(b, ignoreCase = true)
+fun sameUsername(a: Username?, b: Username?): Boolean =
+    a != null && b != null && a.value.equals(b.value, ignoreCase = true)

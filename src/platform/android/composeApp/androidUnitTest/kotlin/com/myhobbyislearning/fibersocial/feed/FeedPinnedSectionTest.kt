@@ -16,6 +16,8 @@ import androidx.compose.ui.test.performScrollToNode
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,11 +37,11 @@ class FeedPinnedSectionTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun item(id: Long, title: String, sticky: Boolean, unreadCount: Int = 0) = FeedItem(
-        id = id,
+        id = TopicId(id),
         groupId = GroupId(10L),
         groupName = "KAL Hub",
         lastPostAt = null,
-        author = RavelryUser(username = "yarnie"),
+        author = RavelryUser(username = Username("yarnie")),
         title = title,
         bodySummary = "",
         postCount = 3,

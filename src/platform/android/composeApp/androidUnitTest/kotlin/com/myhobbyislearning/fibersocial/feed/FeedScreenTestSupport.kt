@@ -103,6 +103,10 @@ const val NAV_MESSAGES_WITH_NEW_JSON =
  * path, never by arrival order. Everything is invented data: the user "yarnie" belongs to
  * "KAL Hub" (first, so it is the default group) and to the support group, which makes the
  * drawer offer "Send feedback". Any route not listed answers an empty JSON object.
+ *
+ * [myPostsGate] holds a request only when its `page_size` equals [DEFAULT_FEED_PAGE_SIZE], the
+ * size the My Posts page asks for. The drawer's unread probe asks for a larger page (100) on
+ * the same path, so it is never held, whatever the gate does.
  */
 fun navTestApiClient(
     myPostsGate: CompletableDeferred<Unit>? = null,
@@ -120,6 +124,15 @@ fun navTestApiClient(
     joinFailing: () -> Boolean = { false },
     // The body of the topic posts request. Null answers the plain topic body, with no posts.
     topicPostsBody: String? = null,
+    // Holds every request for a group's topic list while it returns a gate, so a test can look
+    // at the screen while a feed refresh is in flight. Read per request: set it after the load.
+    groupFeedHold: () -> CompletableDeferred<Unit>? = { null },
+    // While it returns true, every group topic list request answers 500.
+    groupFeedFailing: () -> Boolean = { false },
+    // Holds every group page request (the events scrape) while it returns a gate. Read per request.
+    groupPageHold: () -> CompletableDeferred<Unit>? = { null },
+    // While it returns true, the signed-in user's memberships also list Moss Club.
+    mossClubMember: () -> Boolean = { false },
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
@@ -135,6 +148,13 @@ fun navTestApiClient(
             myPostsGate?.await()
         }
         if (path.contains("/messages/list")) messagesGate?.await()
+        if (path.contains("/forums/") && !path.contains("filtered_topics")) {
+            groupFeedHold()?.await()
+            if (groupFeedFailing()) return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
+        }
+        if (request.method == HttpMethod.Get && path.startsWith("/groups/") && !path.contains("/groups/search")) {
+            groupPageHold()?.await()
+        }
         if (messagesFailing() && path.contains("/messages/list")) {
             return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
         }
@@ -160,11 +180,19 @@ fun navTestApiClient(
                 """<html><body><a href="https://www.ravelry.com/groups/moss-club">Moss Club</a></body></html>"""
             path.contains("memberships") ->
                 """<html><body><a href="https://www.ravelry.com/groups/kal-hub">KAL Hub</a>""" +
-                    """<a href="https://www.ravelry.com/groups/${SupportGroup.PERMALINK}">Support</a></body></html>"""
+                    """<a href="https://www.ravelry.com/groups/${SupportGroup.PERMALINK}">Support</a>""" +
+                    (if (mossClubMember()) """<a href="https://www.ravelry.com/groups/moss-club">Moss Club</a>""" else "") +
+                    """</body></html>"""
             // The group page the events scrape reads: the "edit" link marks a moderator, which is
             // what shows the events list's "Add event" button.
             path == "/groups/kal-hub" ->
-                """<html><body><span class="breadcrumbs__tools"><a href="/groups/kal-hub/edit">Edit</a></span></body></html>"""
+                """<html><body><span class="breadcrumbs__tools"><a href="/groups/kal-hub/edit">Edit</a></span>""" +
+                    // One upcoming event, so the drawer shows the group's events badge.
+                    """<div id="upcoming_events"><div id="events"><div class="event">""" +
+                    """<div class="what"><a href="https://www.ravelry.com/events/spring-meetup">Spring meetup</a></div>""" +
+                    """<div class="when">July  8, 2099 @ 5:30 PM</div>""" +
+                    """<div class="who"><a href="https://www.ravelry.com/events/spring-meetup/people">2 people</a></div>""" +
+                    """</div></div></div></body></html>"""
             path.contains("/groups/search") ->
                 if (request.url.parameters["query"] == "moss club") {
                     """{"groups":[{"id":12,"name":"Moss Club","permalink":"moss-club","forum_id":44}]}"""
@@ -193,7 +221,13 @@ fun navTestApiClient(
     return RavelryApiClient(client, MemoryTokens())
 }
 
-/** Waits for the frame to show [text]. The wait ends on the condition, never on a sleep. */
+/**
+ * Waits for the frame to show [text]. The wait ends on the condition, never on a sleep.
+ *
+ * It waits for at least one match. A following `onNodeWithText(text)` needs exactly one, so
+ * where the text can show twice (a title and a drawer row) use `onAllNodesWithText(text).onFirst()`
+ * for the tap instead.
+ */
 fun ComposeTestRule.awaitText(text: String) = waitUntil(timeoutMillis = 10_000) {
     onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
 }

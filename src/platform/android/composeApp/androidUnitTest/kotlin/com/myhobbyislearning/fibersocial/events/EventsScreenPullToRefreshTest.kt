@@ -1,6 +1,10 @@
 package com.myhobbyislearning.fibersocial.events
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performTouchInput
@@ -93,5 +97,52 @@ class EventsScreenPullToRefreshTest {
         compose.waitForIdle()
 
         assertEquals(1, refreshCount)
+    }
+
+    private val spinner = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+
+    @Test
+    fun `a refreshing state keeps the events on screen under the pull spinner`() {
+        compose.setContent {
+            EventsScreen(
+                state = loaded.copy(refreshing = true),
+                group = group,
+                onBack = {},
+                onEventClick = {},
+            )
+        }
+
+        compose.onNodeWithText("Stitch n Bitch").assertIsDisplayed()
+        compose.onNode(spinner).assertExists()
+    }
+
+    @Test
+    fun `a loaded state that is not refreshing shows no spinner`() {
+        compose.setContent {
+            EventsScreen(
+                state = loaded,
+                group = group,
+                onBack = {},
+                onEventClick = {},
+            )
+        }
+
+        compose.onNodeWithText("Stitch n Bitch").assertIsDisplayed()
+        compose.onNode(spinner).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an error after a refresh shows the error and not the stale events`() {
+        compose.setContent {
+            EventsScreen(
+                state = EventsState.Error("boom", stale = loaded),
+                group = group,
+                onBack = {},
+                onEventClick = {},
+            )
+        }
+
+        compose.onNodeWithText("Couldn't load events. Check your connection and try again.").assertIsDisplayed()
+        compose.onNodeWithText("Stitch n Bitch").assertDoesNotExist()
     }
 }

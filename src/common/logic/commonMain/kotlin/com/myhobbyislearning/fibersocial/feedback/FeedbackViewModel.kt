@@ -132,6 +132,7 @@ class FeedbackViewModel(
 
 /** The topic title for a feedback report: the user's [subject], `[App Feedback]`-prefixed and clamped. */
 fun feedbackTitle(subject: String): String =
+    // Same Ravelry limit as any new topic, so the same constant.
     (TITLE_PREFIX + subject.trim()).take(NewTopicViewModel.MAX_TITLE_LENGTH)
 
 /** The topic body: the report, with any app/device [details] appended under a divider. */

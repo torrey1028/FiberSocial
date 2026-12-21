@@ -1,17 +1,19 @@
 package com.myhobbyislearning.fibersocial.moderation
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.notifications.MutedTopicsStore
 import com.myhobbyislearning.fibersocial.storage.launchDurable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * Owns the block, unblock and mute writes that the feed screen used to launch from composition.
  *
  * [scope] must be an app-lifetime scope (the one the other view models of the app use), not a
- * composition scope. Each write also runs under [NonCancellable], so a write that has started
+ * composition scope. Each write also runs under [launchDurable], so a write that has started
  * finishes even when [scope] is cancelled at that moment. Together they keep a write alive
  * when the user leaves the screen that started it.
  *
@@ -22,19 +24,19 @@ class ModerationViewModel(
     private val blockedUsersStore: BlockedUsersStore? = null,
     private val mutedTopicsStore: MutedTopicsStore? = null,
 ) {
-    private val _mutedTopicIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val _mutedTopicIds = MutableStateFlow<Set<TopicId>>(emptySet())
 
     /** The topic ids whose reply notifications are muted, as last loaded or changed here. */
-    val mutedTopicIds: StateFlow<Set<Long>> = _mutedTopicIds.asStateFlow()
+    val mutedTopicIds: StateFlow<Set<TopicId>> = _mutedTopicIds.asStateFlow()
 
     /** Blocks [username]. */
-    fun block(username: String) {
+    fun block(username: Username) {
         val store = blockedUsersStore ?: return
         scope.launchDurable { store.block(username) }
     }
 
     /** Unblocks [username]. */
-    fun unblock(username: String) {
+    fun unblock(username: Username) {
         val store = blockedUsersStore ?: return
         scope.launchDurable { store.unblock(username) }
     }
@@ -50,7 +52,7 @@ class ModerationViewModel(
      * at the same time, and two separate calls could lose this change or bring back a mute
      * that the sync just removed.
      */
-    fun setMuted(topicId: Long, muted: Boolean) {
+    fun setMuted(topicId: TopicId, muted: Boolean) {
         val store = mutedTopicsStore ?: return
         _mutedTopicIds.value = if (muted) _mutedTopicIds.value + topicId else _mutedTopicIds.value - topicId
         scope.launchDurable {

@@ -1,10 +1,10 @@
 package com.myhobbyislearning.fibersocial.feed.html
 
-import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
 import com.fleeksoft.ksoup.nodes.Node
 import com.fleeksoft.ksoup.nodes.TextNode
+import com.myhobbyislearning.fibersocial.debug.AppLog
 
 /**
  * Parses Ravelry `body_html` into a [PostDocument].

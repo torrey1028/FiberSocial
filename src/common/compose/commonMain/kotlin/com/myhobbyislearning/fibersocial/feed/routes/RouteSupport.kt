@@ -5,6 +5,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 
 /**
@@ -16,5 +17,5 @@ import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
  * store in previews and tests, hence the empty fallback.
  */
 @Composable
-internal fun collectBlockedUsernames(store: BlockedUsersStore?): State<Set<String>> =
-    store?.blockedUsernames?.collectAsState() ?: remember { mutableStateOf(emptySet<String>()) }
+internal fun collectBlockedUsernames(store: BlockedUsersStore?): State<Set<Username>> =
+    store?.blockedUsernames?.collectAsState() ?: remember { mutableStateOf(emptySet<Username>()) }

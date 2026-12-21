@@ -11,8 +11,8 @@ import com.myhobbyislearning.fibersocial.net.SessionCookieCache
 import com.myhobbyislearning.fibersocial.net.isRavelryHost
 import com.myhobbyislearning.fibersocial.net.mergeCookieHeader
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
-import com.myhobbyislearning.fibersocial.notifications.NotificationSync
 import com.myhobbyislearning.fibersocial.notifications.IosSyncNotifier
+import com.myhobbyislearning.fibersocial.notifications.NotificationSync
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.darwin.Darwin
@@ -113,7 +113,7 @@ private class IosAppHost(private val authModel: IosAuthModel) : AppHost {
         NotificationSync.scheduleBackgroundRefresh(pollCadence)
     }
 
-    override fun runEventSync() {
+    override fun runNotificationSync() {
         NotificationSync.runOnce()
     }
 }

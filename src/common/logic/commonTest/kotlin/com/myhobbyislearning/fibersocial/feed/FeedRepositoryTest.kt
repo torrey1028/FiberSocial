@@ -4,6 +4,10 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.testing.RequestRecorder
+import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -145,7 +149,7 @@ class FeedRepositoryTest {
         // Issue #185: the card is the topic starter's, taken from the detail's
         // created_by_user, not the latest replier.
         val item = singleTopicRepo(starter = "opener").singlePageItems().single()
-        assertEquals("opener", item.author.username)
+        assertEquals(Username("opener"), item.author.username)
     }
 
     @Test
@@ -158,7 +162,7 @@ class FeedRepositoryTest {
             }
         }
         val item = repo.singlePageItems().single()
-        assertEquals("unknown", item.author.username)
+        assertEquals(Username("unknown"), item.author.username)
     }
 
     @Test
@@ -279,7 +283,7 @@ class FeedRepositoryTest {
             }
         }
         val items = repo.singlePageItems()
-        assertEquals(listOf(101L, 100L), items.map { it.id })
+        assertEquals(listOf(TopicId(101L), TopicId(100L)), items.map { it.id })
     }
 
     @Test
@@ -297,7 +301,7 @@ class FeedRepositoryTest {
         }
         val ids = repo.singlePageItems().map { it.id }
         // The two unknown times tie, and the sort is stable, so they keep the API order.
-        assertEquals(listOf(103L, 101L, 100L, 102L), ids)
+        assertEquals(listOf(TopicId(103L), TopicId(101L), TopicId(100L), TopicId(102L)), ids)
     }
 
     @Test
@@ -312,7 +316,7 @@ class FeedRepositoryTest {
                 else -> error("Unexpected: $path")
             }
         }
-        assertEquals(listOf(101L, 100L), repo.singlePageItems().map { it.id })
+        assertEquals(listOf(TopicId(101L), TopicId(100L)), repo.singlePageItems().map { it.id })
     }
 
     @Test
@@ -328,7 +332,7 @@ class FeedRepositoryTest {
             }
         }
         val items = repo.singlePageItems()
-        assertEquals(listOf(100L, 101L), items.map { it.id })
+        assertEquals(listOf(TopicId(100L), TopicId(101L)), items.map { it.id })
         assertTrue(items.first().sticky)
     }
 
@@ -343,7 +347,7 @@ class FeedRepositoryTest {
             }
         }
         val items = repo.singlePageItems()
-        assertEquals(listOf(101L, 100L), items.map { it.id })
+        assertEquals(listOf(TopicId(101L), TopicId(100L)), items.map { it.id })
     }
 
     @Test
@@ -363,13 +367,13 @@ class FeedRepositoryTest {
             }
         }
         val items = repo.singlePageItems()
-        assertEquals(setOf(100L, 200L), items.map { it.id }.toSet())
+        assertEquals(setOf(TopicId(100L), TopicId(200L)), items.map { it.id }.toSet())
     }
 
     @Test
     fun `getCurrentUser delegates to api client`() = runTest {
         val repo = FeedRepository(routingApiClient { CURRENT_USER_JSON }, messagesEnabled = true)
-        assertEquals("yarnie", repo.getCurrentUser().username)
+        assertEquals(Username("yarnie"), repo.getCurrentUser().username)
     }
 
     @Test
@@ -381,7 +385,7 @@ class FeedRepositoryTest {
                 else -> """{"groups":[]}"""
             }
         }, messagesEnabled = true)
-        val groups = repo.getUserGroups("yarnie")
+        val groups = repo.getUserGroups(Username("yarnie"))
         assertEquals(1, groups.size)
         assertEquals("KAL Hub", groups[0].name)
     }
@@ -440,11 +444,11 @@ class FeedRepositoryTest {
         }
         val page = repo.getMyPostsPage(twoGroups, page = 1)
         assertEquals(
-            mapOf(100L to "KAL Hub", 200L to "Lace Society"),
+            mapOf(TopicId(100L) to "KAL Hub", TopicId(200L) to "Lace Society"),
             page.items.associate { it.id to it.groupName },
         )
         assertEquals(
-            mapOf(100L to GroupId(10L), 200L to GroupId(20L)),
+            mapOf(TopicId(100L) to GroupId(10L), TopicId(200L) to GroupId(20L)),
             page.items.associate { it.id to it.groupId },
         )
     }
@@ -484,7 +488,7 @@ class FeedRepositoryTest {
             }
         }
         val page = repo.getMyPostsPage(twoGroups, page = 1)
-        assertEquals(listOf(200L, 100L), page.items.map { it.id })
+        assertEquals(listOf(TopicId(200L), TopicId(100L)), page.items.map { it.id })
     }
 
     @Test
@@ -507,7 +511,7 @@ class FeedRepositoryTest {
         }
         val page = repo.getMyPostsPage(twoGroups, page = 1)
         // The two unknown times tie, and the sort is stable, so they keep the API order.
-        assertEquals(listOf(103L, 101L, 100L, 102L), page.items.map { it.id })
+        assertEquals(listOf(TopicId(103L), TopicId(101L), TopicId(100L), TopicId(102L)), page.items.map { it.id })
     }
 
     @Test
@@ -558,7 +562,7 @@ class FeedRepositoryTest {
 
         val page = repo.getMyPostsPage(twoGroups, page = 1)
 
-        assertEquals(listOf(100L), page.items.map { it.id })
+        assertEquals(listOf(TopicId(100L)), page.items.map { it.id })
     }
 
     // ---- getDrawerUnread (issue #350 part 3) ----
@@ -619,8 +623,11 @@ class FeedRepositoryTest {
         return FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
     }
 
-    /** A repo that records every `(METHOD path)` and answers each with an unread message. */
-    private fun recordingRepo(messagesEnabled: Boolean, requests: MutableList<String>): FeedRepository {
+    /**
+     * A repo that records every `(METHOD path)` and answers each with an unread message.
+     * MockEngine handlers run on IO threads, so [requests] must be a thread-safe recorder.
+     */
+    private fun recordingRepo(messagesEnabled: Boolean, requests: RequestRecorder<String>): FeedRepository {
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
             requests += "${request.method.value} $path"
@@ -639,7 +646,7 @@ class FeedRepositoryTest {
 
     @Test
     fun `getDrawerUnread with messages off makes no inbox request and shows no message dot`() = runTest {
-        val requests = mutableListOf<String>()
+        val requests = requestRecorder<String>()
         val result = recordingRepo(messagesEnabled = false, requests).getDrawerUnread(
             listOf(dotGroups.first()), emptyMap(), now = 0L,
         )
@@ -651,14 +658,14 @@ class FeedRepositoryTest {
 
     @Test
     fun `getMessagesUnread with messages off makes no request`() = runTest {
-        val requests = mutableListOf<String>()
+        val requests = requestRecorder<String>()
         assertFalse(recordingRepo(messagesEnabled = false, requests).getMessagesUnread())
         assertTrue(requests.isEmpty())
     }
 
     @Test
     fun `getDrawerUnread with messages on still probes the inbox`() = runTest {
-        val requests = mutableListOf<String>()
+        val requests = requestRecorder<String>()
         val result = recordingRepo(messagesEnabled = true, requests).getDrawerUnread(
             emptyList(), emptyMap(), now = 0L,
         )

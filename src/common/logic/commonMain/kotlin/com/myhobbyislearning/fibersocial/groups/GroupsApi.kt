@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.debug.DebugLog
 import com.myhobbyislearning.fibersocial.feed.GroupsPage
 import com.myhobbyislearning.fibersocial.feed.UserGroupsResult
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.net.Paginator
 import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
@@ -40,7 +41,7 @@ internal class GroupsApi(
     private val web: RavelryWebTransport,
 ) {
 
-    suspend fun getUserGroupsResult(username: String): UserGroupsResult = coroutineScope {
+    suspend fun getUserGroupsResult(username: Username): UserGroupsResult = coroutineScope {
         val html = web.scrapeHtml(
             RavelryEndpoints.userGroupMemberships(username),
             RavelryEndpoints.PEOPLE_GUARD,

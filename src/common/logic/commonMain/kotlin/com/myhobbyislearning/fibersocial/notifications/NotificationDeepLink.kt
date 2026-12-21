@@ -1,13 +1,14 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
  * Picks the destination of a tapped notification from values the platform already read.
  *
  * Checked most-specific first: Event, Topic, Message, Group, Messages, My Posts. A reply
  * child carries a topic id and must open that thread, while the group summary carries only
- * a bare flag, so an intent with both opens the more specific one. The bare My Posts flag
+ * a bare flag, so a notification with both opens the more specific one. The bare My Posts flag
  * last also keeps a reply notification from a pre-#351 build working.
  *
  * A null argument means "absent". Each platform maps its own absent values (for example,
@@ -21,7 +22,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 fun resolveNotificationDeepLink(
     eventPermalink: String?,
     eventGroupId: GroupId?,
-    topicId: Long?,
+    topicId: TopicId?,
     messageThreadId: Long?,
     messageId: Long?,
     groupId: GroupId?,
