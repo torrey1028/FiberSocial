@@ -70,7 +70,7 @@
 
 ## CI coverage gate and shared steps
 
-- **Coverage gate** (`tests.yml`, `scripts/compare_coverage.py`): the `:common` gate runs on the JVM report (label `JVM`). Every run checks an absolute floor (`COVERAGE_FLOORS_BY_LABEL`) and, on PRs, a ratchet against the artifact of the latest successful `main` run. A missing baseline emits `::warning::` and still checks the floor. 
+- **Coverage gate** (`tests.yml`, `scripts/compare_coverage.py`): the `:common` gate runs on the JVM report (label `JVM`). Every run checks an absolute floor (`COVERAGE_FLOORS_BY_LABEL`) and, on PRs, a ratchet against the artifact of the latest successful `main` run. A missing baseline emits `::warning::` and still checks the floor.
   - Raise a floor when coverage rises; never lower it to pass an ordinary change.
   - The one exception is a Kotlin, Jacoco or AGP bump that shifts the aggregate: that PR may lower a floor, with the reason stated in the PR.
   - A `main` run below the floor publishes no new baseline, so PRs keep the last good one.
