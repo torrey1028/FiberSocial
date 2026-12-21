@@ -19,6 +19,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -26,7 +27,9 @@ import kotlin.test.assertTrue
 private const val LONG_TITLE =
     "A very long title that keeps going well past the width of any phone screen so it must wrap or be cut off"
 
+// Native graphics measures real text; the default mode gives every text a tiny stub size.
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BackScaffoldTest {
 
     @get:Rule
