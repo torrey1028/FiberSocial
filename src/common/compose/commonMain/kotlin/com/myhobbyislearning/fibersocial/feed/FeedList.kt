@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import com.myhobbyislearning.fibersocial.ui.ListFooter
 import com.myhobbyislearning.fibersocial.ui.LoadMoreEffect
@@ -63,7 +64,7 @@ internal fun filterUnread(items: List<FeedItem>, showUnreadOnly: Boolean): List<
  * `filterBlockedPosts` in `TopicDetailScreen.kt`), since the card itself carries no
  * per-reply author to filter on. Compared case-insensitively via [containsUsername].
  */
-internal fun filterBlocked(items: List<FeedItem>, blockedUsernames: Set<String>): List<FeedItem> =
+internal fun filterBlocked(items: List<FeedItem>, blockedUsernames: Set<Username>): List<FeedItem> =
     items.filterNot { blockedUsernames.containsUsername(it.author.username) }
 
 /** Visible-item slack before the end of the list that triggers [onLoadMore]. */

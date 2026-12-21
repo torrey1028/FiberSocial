@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.profile
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.feed.models.sameUsername
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -101,8 +103,8 @@ fun UserProfileScreen(
     onRetry: () -> Unit,
     onOpenProject: (ProjectLink) -> Unit = {},
     onGroupClick: (Group) -> Unit = {},
-    onSendMessage: (String) -> Unit = {},
-    currentUsername: String? = null,
+    onSendMessage: (Username) -> Unit = {},
+    currentUsername: Username? = null,
     isBlocked: Boolean = false,
     onBlockUser: (notifyDeveloper: Boolean) -> Unit = {},
     onUnblockUser: () -> Unit = {},
@@ -143,7 +145,7 @@ fun UserProfileScreen(
                 onSendMessage = if (
                     FeatureFlags.messagesEnabled &&
                     currentUsername != null &&
-                    !currentUsername.equals(state.profile.username, ignoreCase = true)
+                    !sameUsername(currentUsername, state.profile.username)
                 ) {
                     { onSendMessage(state.profile.username) }
                 } else {
@@ -154,7 +156,7 @@ fun UserProfileScreen(
                 // throughout this app (see BlockedUsersStore.isBlocked).
                 onBlockUser = if (
                     currentUsername != null &&
-                    !currentUsername.equals(state.profile.username, ignoreCase = true)
+                    !sameUsername(currentUsername, state.profile.username)
                 ) {
                     onBlockUser
                 } else {
@@ -189,7 +191,7 @@ private fun ProfileContent(
     modifier: Modifier = Modifier,
 ) {
     val profile = state.profile
-    var showBlockConfirm by rememberSaveable(profile.username) { mutableStateOf(false) }
+    var showBlockConfirm by rememberSaveable(profile.username.value) { mutableStateOf(false) }
     if (showBlockConfirm) {
         BlockUserConfirmDialog(
             username = profile.username,

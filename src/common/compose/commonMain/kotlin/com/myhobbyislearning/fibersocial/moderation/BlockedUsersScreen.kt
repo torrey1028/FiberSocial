@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.moderation
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -35,9 +36,9 @@ import com.myhobbyislearning.fibersocial.ui.BackScaffold
  */
 @Composable
 fun BlockedUsersScreen(
-    blockedUsernames: List<String>,
+    blockedUsernames: List<Username>,
     onBack: () -> Unit,
-    onUnblock: (String) -> Unit,
+    onUnblock: (Username) -> Unit,
 ) {
     BackScaffold(title = UiStrings.BLOCKED_USERS, onBack = onBack) { padding ->
         if (blockedUsernames.isEmpty()) {
@@ -56,7 +57,7 @@ fun BlockedUsersScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding).testTag("BlockedUsersList"),
             ) {
-                items(blockedUsernames, key = { it }) { username ->
+                items(blockedUsernames, key = { it.value }) { username ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

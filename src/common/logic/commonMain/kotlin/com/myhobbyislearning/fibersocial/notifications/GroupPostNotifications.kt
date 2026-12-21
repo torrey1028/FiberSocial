@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.notifications
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Topic
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
 import kotlinx.serialization.Serializable
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
@@ -162,7 +163,7 @@ object GroupPostsNotificationPlanner {
         nowMs: Long,
         mutedTopics: Set<TopicId> = emptySet(),
         subscribedGroupIds: Set<GroupId>? = null,
-        blockedUsernames: Set<String> = emptySet(),
+        blockedUsernames: Set<Username> = emptySet(),
         alreadyNotifiedTopics: Set<TopicId> = emptySet(),
         unresolvedStarterTopics: Set<TopicId> = emptySet(),
     ): GroupPostsPlan {

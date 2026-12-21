@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.profile
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -10,7 +11,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class UserProfile(
     val id: Long = 0,
-    val username: String = "",
+    val username: Username = Username(""),
     @SerialName("first_name") val firstName: String? = null,
     val location: String? = null,
     /** "About me" as rendered HTML (there's no plain-markdown field). */

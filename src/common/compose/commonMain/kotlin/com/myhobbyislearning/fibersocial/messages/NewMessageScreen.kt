@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import com.myhobbyislearning.fibersocial.ui.DiscardDraftDialog
 import androidx.compose.runtime.setValue
@@ -232,7 +233,7 @@ fun NewMessageScreen(
                 // actually addressed, and a display name can be anything.
                 FixedRecipientRow(
                     name = lockedRecipient.displayName,
-                    handle = lockedRecipient.username
+                    handle = lockedRecipient.username.value
                         .takeIf { !lockedRecipient.displayName.equals(it, ignoreCase = true) },
                 )
             } else {
@@ -443,7 +444,7 @@ private fun RecipientPicker(
                     .testTag("RecipientResults"),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                items(searchState.users, key = { it.username }) { user ->
+                items(searchState.users, key = { it.username.value }) { user ->
                     RecipientRow(user = user, onClick = { onSelect(user) })
                 }
             }
@@ -478,9 +479,9 @@ private fun RecipientRow(user: UserSearchResult, onClick: () -> Unit) {
                     )
                     // Shown separately whenever it differs from the display name: the handle
                     // is what gets addressed, and a display name can be anything.
-                    if (!user.displayName.equals(user.username, ignoreCase = true)) {
+                    if (!user.displayName.equals(user.username.value, ignoreCase = true)) {
                         Text(
-                            text = user.username,
+                            text = user.username.value,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

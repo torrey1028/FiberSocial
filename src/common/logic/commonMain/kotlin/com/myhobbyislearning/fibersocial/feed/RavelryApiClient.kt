@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
 import com.myhobbyislearning.fibersocial.net.resolveFormAction
@@ -151,7 +152,7 @@ class RavelryApiClient(
      *
      * @param username Ravelry username; the profile endpoint accepts it as the `{id}`.
      */
-    suspend fun getUserProfile(username: String): UserProfile = profile.getUserProfile(username)
+    suspend fun getUserProfile(username: Username): UserProfile = profile.getUserProfile(username)
 
     /**
      * Returns the list of groups [username] is a member of.
@@ -169,7 +170,7 @@ class RavelryApiClient(
      *   onboarding, issue #431), and before this guard an expired cookie's login-page
      *   redirect scraped as zero permalinks and reported a long-time member as group-less.
      */
-    suspend fun getUserGroups(username: String): List<Group> =
+    suspend fun getUserGroups(username: Username): List<Group> =
         getUserGroupsResult(username).groups
 
     /**
@@ -179,7 +180,7 @@ class RavelryApiClient(
      * would act on a group's ABSENCE (the sync pruning subscriptions, issue #510) must
      * check [UserGroupsResult.complete] first.
      */
-    suspend fun getUserGroupsResult(username: String): UserGroupsResult =
+    suspend fun getUserGroupsResult(username: Username): UserGroupsResult =
         groups.getUserGroupsResult(username)
 
     /**
@@ -757,7 +758,7 @@ class RavelryApiClient(
      * @throws ForbiddenException for BOTH messaging-disabled and stale-scope — the two are
      *   indistinguishable by status code. See [messagingForbiddenMessage].
      */
-    suspend fun sendMessage(recipientUsername: String, subject: String, content: String): Message =
+    suspend fun sendMessage(recipientUsername: Username, subject: String, content: String): Message =
         messages.sendMessage(recipientUsername, subject, content)
 
     /**
@@ -860,7 +861,7 @@ class RavelryApiClient(
      *
      * @param username Ravelry username whose projects to list.
      */
-    suspend fun getProjects(username: String): List<ProjectSummary> = projects.getProjects(username)
+    suspend fun getProjects(username: Username): List<ProjectSummary> = projects.getProjects(username)
 
     /**
      * Returns all photos on one of [username]'s projects, via the project-detail
@@ -869,7 +870,7 @@ class RavelryApiClient(
      * @param username Ravelry username who owns the project.
      * @param projectId Ravelry project ID.
      */
-    suspend fun getProjectPhotos(username: String, projectId: Long): List<ProjectPhoto> =
+    suspend fun getProjectPhotos(username: Username, projectId: Long): List<ProjectPhoto> =
         projects.getProjectPhotos(username, projectId)
 
     /**
@@ -880,7 +881,7 @@ class RavelryApiClient(
      *   accepts either, which lets a tapped `/projects/{user}/{permalink}` link be
      *   resolved without a search round-trip.
      */
-    suspend fun getProjectDetail(username: String, idOrPermalink: String): ProjectDetail =
+    suspend fun getProjectDetail(username: Username, idOrPermalink: String): ProjectDetail =
         projects.getProjectDetail(username, idOrPermalink)
 
     /**
@@ -890,7 +891,7 @@ class RavelryApiClient(
      * @param username Ravelry username who owns the project.
      * @param projectId Ravelry project ID.
      */
-    suspend fun getProjectComments(username: String, projectId: Long): List<ProjectComment> =
+    suspend fun getProjectComments(username: Username, projectId: Long): List<ProjectComment> =
         projects.getProjectComments(username, projectId)
 
     /**

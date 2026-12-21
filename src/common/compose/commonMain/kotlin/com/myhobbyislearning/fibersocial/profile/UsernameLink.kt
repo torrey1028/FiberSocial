@@ -9,13 +9,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import com.myhobbyislearning.fibersocial.feed.models.Username
 
 /**
  * Handler for a tapped username (issue #194). When set, [UsernameLink] opens the user's
  * in-app profile through it; when null (previews, tests, or surfaces that don't provide
  * one) the username renders as plain, non-interactive text.
  */
-val LocalProfileOpener = staticCompositionLocalOf<((String) -> Unit)?> { null }
+val LocalProfileOpener = staticCompositionLocalOf<((Username) -> Unit)?> { null }
 
 /**
  * A `@username` rendered as a tappable link to the user's profile when an opener is
@@ -23,7 +24,7 @@ val LocalProfileOpener = staticCompositionLocalOf<((String) -> Unit)?> { null }
  */
 @Composable
 fun UsernameLink(
-    username: String,
+    username: Username,
     modifier: Modifier = Modifier,
     style: TextStyle = LocalTextStyle.current,
     maxLines: Int = Int.MAX_VALUE,

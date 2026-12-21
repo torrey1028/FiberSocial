@@ -11,6 +11,7 @@ import com.myhobbyislearning.fibersocial.feed.ProjectPhotoPickerHost
 import com.myhobbyislearning.fibersocial.feed.TopicDetailRoute
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
 import com.myhobbyislearning.fibersocial.moderation.blockUserEmailUri
@@ -28,7 +29,7 @@ internal fun TopicRoute(
     viewModel: FeedScreenModel,
     topic: FeedItem,
     groups: List<Group>,
-    currentUsername: String?,
+    currentUsername: Username?,
     blockedUsersStore: BlockedUsersStore?,
     moderation: ModerationViewModel,
     onClose: () -> Unit,

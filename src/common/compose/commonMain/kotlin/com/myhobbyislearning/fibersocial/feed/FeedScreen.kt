@@ -27,6 +27,7 @@ import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.events.EventDetailState
 import com.myhobbyislearning.fibersocial.events.NewEventState
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.routes.AboutRoute
 import com.myhobbyislearning.fibersocial.feed.routes.BlockedUsersRoute
 import com.myhobbyislearning.fibersocial.feed.routes.DeleteAccountRoute
@@ -892,7 +893,7 @@ fun FeedScreen(
  * from (or to) that person shows in the mailbox. A thread with no resolvable counterpart
  * (see `MessageThreads.kt`) is never filtered — there's no username to have blocked.
  */
-internal fun filterBlockedThreads(threads: List<MessageThread>, blockedUsernames: Set<String>): List<MessageThread> =
+internal fun filterBlockedThreads(threads: List<MessageThread>, blockedUsernames: Set<Username>): List<MessageThread> =
     threads.filterNot { blockedUsernames.containsUsername(it.counterpart?.username) }
 
 /**

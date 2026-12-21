@@ -13,6 +13,7 @@ import com.myhobbyislearning.fibersocial.feed.UserGroupsResult
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.Message
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
@@ -337,7 +338,7 @@ class NotificationSyncRunner(
             MessageNotificationPlanner.plan(
                 knownMessages = state?.knownMessages,
                 inboxMessages = inboxResult.getOrThrow(),
-                currentUsername = currentUser?.username.orEmpty(),
+                currentUsername = currentUser?.username ?: Username(""),
                 nowMs = now.toEpochMilliseconds(),
                 // Per-thread mutes are issue #377, which owns the store. The planner
                 // already honours them, so wiring that store is a one-line change here.

@@ -25,7 +25,7 @@ package com.myhobbyislearning.fibersocial.feed.models
  */
 data class UserSearchResult(
     val id: Long?,
-    val username: String,
+    val username: Username,
     val displayName: String,
     val avatarUrl: String?,
 )

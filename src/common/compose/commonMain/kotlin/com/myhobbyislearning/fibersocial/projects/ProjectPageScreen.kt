@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.projects
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.feed.models.sameUsername
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.border
@@ -99,10 +101,10 @@ fun ProjectPageScreen(
     onPostComment: (String) -> Unit,
     onPostErrorShown: () -> Unit,
     pattern: PatternInfo? = null,
-    currentUsername: String? = null,
+    currentUsername: Username? = null,
     onDeleteComment: (ProjectComment) -> Unit = {},
     onPostAcknowledged: () -> Unit = {},
-    blockedUsernames: Set<String> = emptySet(),
+    blockedUsernames: Set<Username> = emptySet(),
     onScrollChanged: (ProjectLink, Int) -> Unit = { _, _ -> },
 ) {
     if (state is ProjectPageState.Hidden) return
@@ -161,13 +163,13 @@ private fun ProjectContent(
     pattern: PatternInfo?,
     commentsState: ProjectCommentsState,
     postState: CommentPostState,
-    currentUsername: String?,
+    currentUsername: Username?,
     onOpenOnRavelry: () -> Unit,
     onPostComment: (String) -> Unit,
     onPostErrorShown: () -> Unit,
     onDeleteComment: (ProjectComment) -> Unit,
     onPostAcknowledged: () -> Unit,
-    blockedUsernames: Set<String> = emptySet(),
+    blockedUsernames: Set<Username> = emptySet(),
     onScrollChanged: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -344,12 +346,12 @@ private fun FactRow(label: String, value: String?) {
 private fun CommentsSection(
     commentsState: ProjectCommentsState,
     postState: CommentPostState,
-    currentUsername: String?,
+    currentUsername: Username?,
     onPostComment: (String) -> Unit,
     onPostErrorShown: () -> Unit,
     onDeleteComment: (ProjectComment) -> Unit,
     onPostAcknowledged: () -> Unit,
-    blockedUsernames: Set<String> = emptySet(),
+    blockedUsernames: Set<Username> = emptySet(),
 ) {
     Text("Comments", style = MaterialTheme.typography.titleSmall)
     Spacer(Modifier.height(8.dp))
@@ -376,7 +378,7 @@ private fun CommentsSection(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     visibleComments.forEach { comment ->
                         val deletable = currentUsername != null &&
-                            comment.user?.username?.equals(currentUsername, ignoreCase = true) == true
+                            sameUsername(comment.user?.username, currentUsername)
                         CommentRow(
                             comment = comment,
                             onDelete = if (deletable) ({ onDeleteComment(comment) }) else null,

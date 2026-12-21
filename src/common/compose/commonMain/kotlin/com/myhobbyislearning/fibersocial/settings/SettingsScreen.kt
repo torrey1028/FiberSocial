@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.settings
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -155,7 +156,7 @@ fun SettingsScreen(
                 Spacer(Modifier.width(16.dp))
                 Column {
                     Text(
-                        text = user?.username ?: "Signed in",
+                        text = user?.username?.value ?: "Signed in",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(

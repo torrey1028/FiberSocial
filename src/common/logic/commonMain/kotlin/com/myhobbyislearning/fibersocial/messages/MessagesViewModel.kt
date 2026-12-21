@@ -9,6 +9,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -112,7 +113,7 @@ data class OpenThreadState(
     val thread: MessageThread,
     val loadingBodies: Boolean = false,
     val bodyError: String? = null,
-    val currentUsername: String = "",
+    val currentUsername: Username = Username(""),
 )
 
 /**
@@ -209,7 +210,7 @@ class MessagesViewModel(
      * under-report it. A send that starts while it is blank is told the name by
      * [setUsername], which the feed calls as soon as it knows the signed-in user.
      */
-    private var currentUsername: String = ""
+    private var currentUsername: Username = Username("")
 
     /** Every message fetched so far, across folders and pages. Regrouped wholesale. */
     private var accumulated: List<Message> = emptyList()
@@ -255,8 +256,8 @@ class MessagesViewModel(
      *
      * @param username the signed-in user's username; see [currentUsername].
      */
-    fun setUsername(username: String) {
-        if (username.isNotBlank()) currentUsername = username
+    fun setUsername(username: Username) {
+        if (username.value.isNotBlank()) currentUsername = username
     }
 
     /**
@@ -264,7 +265,7 @@ class MessagesViewModel(
      *
      * @param username the signed-in user's username; see [currentUsername].
      */
-    fun load(username: String) {
+    fun load(username: Username) {
         currentUsername = username
         startFirstPage(showRefreshing = false)
     }
@@ -539,7 +540,7 @@ class MessagesViewModel(
         loadJob = null
         loadMoreJob = null
         searchJob = null
-        currentUsername = ""
+        currentUsername = Username("")
         accumulated = emptyList()
         openOnMarkedRead = {}
         cursors = freshCursors()
@@ -798,13 +799,13 @@ class MessagesViewModel(
      * @param subject Subject line, user-authored.
      * @param content Message body, user-authored.
      */
-    fun sendNewMessage(recipientUsername: String, subject: String, content: String) {
+    fun sendNewMessage(recipientUsername: Username, subject: String, content: String) {
         if (_sendState.value is SendMessageState.Sending) return
-        val to = recipientUsername.trim()
+        val to = Username(recipientUsername.value.trim())
         val trimmedSubject = subject.trim()
         val trimmedContent = content.trim()
         val problem = when {
-            to.isEmpty() -> "Choose who this message is going to."
+            to.value.isEmpty() -> "Choose who this message is going to."
             else -> validationProblem(trimmedSubject, trimmedContent)
         }
         if (problem != null) {
@@ -874,7 +875,7 @@ class MessagesViewModel(
         if (target == null) {
             // "the other person" rather than "they": the sentence below reads
             // "once <name> writes back", which needs a singular noun phrase.
-            val name = thread.counterpart?.username?.takeIf { it.isNotBlank() }
+            val name = thread.counterpart?.username?.takeIf { it.value.isNotBlank() }
                 ?: "the other person"
             _sendState.value = SendMessageState.Error(
                 "Ravelry only lets you reply to a message someone sent you, and this " +
@@ -999,7 +1000,7 @@ class MessagesViewModel(
         parentId: Long?,
         fallbackCounterpart: RavelryUser?,
     ): Message = sent.copy(
-        sender = sent.sender ?: currentUsername.takeIf { it.isNotBlank() }?.let { RavelryUser(it) },
+        sender = sent.sender ?: currentUsername.takeIf { it.value.isNotBlank() }?.let { RavelryUser(it) },
         recipient = sent.recipient ?: fallbackCounterpart,
         sentAt = sent.sentAt ?: Instant.fromEpochSeconds(now() / 1000),
         parentMessageId = sent.parentMessageId ?: parentId,

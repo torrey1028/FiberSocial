@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -667,7 +668,7 @@ private fun ProfileFooter(user: RavelryUser?, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = user?.username ?: "Account",
+                text = user?.username?.value ?: "Account",
                 style = MaterialTheme.typography.titleSmall,
             )
             Text(

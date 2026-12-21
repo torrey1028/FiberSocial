@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.models.sameUsername
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -153,7 +154,7 @@ class ProjectPageViewModel(
     }
 
     private fun ProjectLink.sameProjectAs(other: ProjectLink) =
-        username.equals(other.username, ignoreCase = true) && permalink == other.permalink
+        sameUsername(username, other.username) && permalink == other.permalink
 
     private fun snapshotOfScreen(): Snapshot? {
         val loaded = _state.value as? ProjectPageState.Loaded ?: return null

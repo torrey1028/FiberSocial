@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.moderation
 
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Post
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import io.ktor.http.encodeURLParameter
 
 /**
@@ -54,7 +55,7 @@ internal fun reportPostEmailUri(topic: FeedItem, post: Post, groupPermalink: Str
  *   real topic link when [topic] is supplied and the group is known.
  */
 internal fun blockUserEmailUri(
-    username: String,
+    username: Username,
     topic: FeedItem? = null,
     post: Post? = null,
     groupPermalink: String? = null,

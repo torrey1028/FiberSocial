@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.profile
 
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.lenientJson
@@ -29,7 +30,7 @@ internal class ProfileApi(private val json: RavelryJsonTransport) {
         return lenientJson.decodeFromString<CurrentUserResponse>(raw).user
     }
 
-    suspend fun getUserProfile(username: String): UserProfile {
+    suspend fun getUserProfile(username: Username): UserProfile {
         val raw = json.get(RavelryEndpoints.person(username))
         return lenientJson.decodeFromString<UserProfileResponse>(raw).user
     }
@@ -60,7 +61,7 @@ internal class ProfileApi(private val json: RavelryJsonTransport) {
                 }
                 UserSearchResult(
                     id = result.record?.id,
-                    username = username,
+                    username = Username(username),
                     displayName = result.title.takeIf { it.isNotBlank() } ?: username,
                     avatarUrl = result.tinyImageUrl ?: result.imageUrl,
                 )

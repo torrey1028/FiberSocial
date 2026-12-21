@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.messages
 
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.models.sameUsername
 
 /**
@@ -122,7 +123,7 @@ data class MessageThread(
  *   case-insensitively. A blank value simply makes every message look inbound, which is
  *   the safe direction to be wrong in (it can over-report unread, never under-report).
  */
-fun groupIntoThreads(messages: List<Message>, currentUsername: String): List<MessageThread> {
+fun groupIntoThreads(messages: List<Message>, currentUsername: Username): List<MessageThread> {
     if (messages.isEmpty()) return emptyList()
 
     val byId = LinkedHashMap<Long, Message>(messages.size)
@@ -201,7 +202,7 @@ private fun rootOf(message: Message, byId: Map<Long, Message>): Message {
 private fun buildThread(
     root: Message,
     bucket: List<Message>,
-    currentUsername: String,
+    currentUsername: Username,
 ): MessageThread {
     val ordered = bucket.sortedWith(
         compareBy<Message, Long?>(nullsLast()) { sentAtMillis(it) }.thenBy { it.id },
@@ -235,14 +236,14 @@ private fun sentAtMillis(message: Message): Long? =
     message.sentAt?.toEpochMilliseconds()
 
 /** True when [user] is the signed-in user. Null users are nobody, so never a match. */
-private fun isCurrentUser(user: RavelryUser?, currentUsername: String): Boolean =
+private fun isCurrentUser(user: RavelryUser?, currentUsername: Username): Boolean =
     user != null && sameUsername(user.username, currentUsername)
 
 /**
  * Whichever of sender/recipient is not the signed-in user, or `null` when neither names
  * someone else (both absent, or a message the user sent to themselves).
  */
-private fun counterpartOf(message: Message, currentUsername: String): RavelryUser? {
+private fun counterpartOf(message: Message, currentUsername: Username): RavelryUser? {
     val sender = message.sender
     val recipient = message.recipient
     return when {
@@ -261,7 +262,7 @@ private fun counterpartOf(message: Message, currentUsername: String): RavelryUse
  *   case-insensitively. A blank value makes every message look inbound — the same safe
  *   direction to be wrong in that [groupIntoThreads] documents.
  */
-fun messageDirection(message: Message, currentUsername: String): MessageDirection {
+fun messageDirection(message: Message, currentUsername: Username): MessageDirection {
     val sender = message.sender
     if (sender != null) {
         return if (isCurrentUser(sender, currentUsername)) {

@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.net
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
 
 /**
  * Every Ravelry path the domain `*Api` classes request, in one place, so a path appears
@@ -28,7 +29,7 @@ internal object RavelryEndpoints {
 
     const val CURRENT_USER = "/current_user.json"
     const val SEARCH = "/search.json"
-    fun person(username: String) = "/people/$username.json"
+    fun person(username: Username) = "/people/$username.json"
 
     const val GROUPS_SEARCH = "/groups/search.json"
 
@@ -51,9 +52,9 @@ internal object RavelryEndpoints {
     fun messageArchive(messageId: Long) = "/messages/$messageId/archive.json"
     fun messageUnarchive(messageId: Long) = "/messages/$messageId/unarchive.json"
 
-    fun projectList(username: String) = "/projects/$username/list.json"
-    fun project(username: String, idOrPermalink: String) = "/projects/$username/$idOrPermalink.json"
-    fun projectComments(username: String, projectId: Long) = "/projects/$username/$projectId/comments.json"
+    fun projectList(username: Username) = "/projects/$username/list.json"
+    fun project(username: Username, idOrPermalink: String) = "/projects/$username/$idOrPermalink.json"
+    fun projectComments(username: Username, projectId: Long) = "/projects/$username/$projectId/comments.json"
     const val COMMENTS_CREATE = "/comments/create.json"
     fun comment(commentId: Long) = "/comments/$commentId.json"
     fun pattern(patternId: Long) = "/patterns/$patternId.json"
@@ -64,7 +65,7 @@ internal object RavelryEndpoints {
 
     // --- Website (full URLs under RAVELRY_WWW_URL) ---------------------------------------
 
-    fun userGroupMemberships(username: String) = "$RAVELRY_WWW_URL/people/$username/groups/memberships"
+    fun userGroupMemberships(username: Username) = "$RAVELRY_WWW_URL/people/$username/groups/memberships"
     fun groupPage(permalink: String) = "$RAVELRY_WWW_URL/groups/$permalink"
     /** [types] is the pre-joined `type=1&type=1...` query fragment, see `ActivityType.allQueryKeys`. */
     fun groupActivity(permalink: String, page: Int, types: String) =
