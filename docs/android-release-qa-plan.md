@@ -71,15 +71,15 @@ Give each finding exactly one label:
 - The test account's credentials are kept outside the repo. Enter them on the
   device only by typing the password with `adb` without echoing it to the
   terminal or a log. Never print, echo, log or commit them, and never put the
-  password in a report, message or file. Do not take screenshots or UI dumps while the password field shows it.
-  The username is not secret.
+  password in a report, message or file. Do not take screenshots or UI dumps
+  while the password field shows it. The username is not secret.
 - The account may post, reply, delete, comment and create events **only in the
   "FiberSocial test app group"**, and may send direct messages **only to user
   torrey1028**.
 - Anything else that writes to Ravelry (posting in other groups, messaging
   anyone else, blocking a real user on Ravelry's side, voting or flagging
-  outside the test group, editing the profile, Feedback that posts outside the
-  test group): test up to the final send, cancel, and list the step as "not
+  outside the test group, editing the profile, Feedback (it always posts
+  publicly to the App Support group): never send it): test up to the final send, cancel, and list the step as "not
   run: needs owner OK".
 - Messages sent to torrey1028 say they are automated QA for the release (for
   example "FiberSocial vNEW QA test message – please ignore"). Keep them to a
@@ -127,7 +127,8 @@ Give each finding exactly one label:
 
 ## Device capabilities a run needs
 
-Generic `adb` commands. Change nothing you do not restore at the end.
+Generic `adb` commands, run under `adb shell`. Change nothing you do not
+restore at the end.
 
 - Process death (F10): press Home, then `adb shell am kill <package>`, then
   relaunch.
@@ -138,11 +139,12 @@ Generic `adb` commands. Change nothing you do not restore at the end.
 - Dark mode (X3): `cmd uimode night yes|no`.
 - Network cut for one app (A3, X7, E1): airplane mode and Wi-Fi or mobile data
   off drop `adb` over Wi-Fi. On Android 14 and later cut only the app's
-  network with the `cmd connectivity` firewall chain
-  (`cmd connectivity set-chain3-enabled true`, then
-  `cmd connectivity set-package-networking-enabled false <package>`; set it
-  back to `true` and disable the chain afterwards), or use USB `adb` with
-  airplane mode.
+  network with the `cmd connectivity` firewall chain. First record the chain
+  state (`cmd connectivity get-chain3-enabled`), then
+  `cmd connectivity set-chain3-enabled true` and
+  `cmd connectivity set-package-networking-enabled false <package>`. Afterwards
+  set the package back to `true` and put chain 3 back to the recorded value.
+  Or use USB `adb` with airplane mode.
 - Force a sync (N3, N4, N6, U4): find the job id with
   `dumpsys jobscheduler <package>`, then
   `cmd jobscheduler run -f <package> <jobId>`.
@@ -177,8 +179,8 @@ run is "not run" with the reason, never a pass.
 
 - U0 Baseline: record state, then uninstall the release package if present.
   Install the previous release. Log in with the test account. Build up real
-  state: reorder groups (the first one is the default group), change every notification
-  setting from its default, set an in-app theme override, turn on "New posts in
+  state: reorder groups (the first one is the default group), change every
+  notification setting from its default, set an in-app theme override, turn on "New posts in
   subscribed groups" for the test group, open a topic so read markers exist,
   schedule an event reminder if the previous release can, leave a draft in a
   composer if it keeps drafts. Note every setting value you changed.
@@ -189,8 +191,8 @@ run is "not run" with the reason, never a pass.
   (or a clear sign-in prompt); after signing in, the same account is selected
   and Messages works.
 - U2 State after upgrade: every setting from U0 survives (group order including
-  the default group, notification toggles, theme override, subscribed-group bell, read
-  markers, reminders). Any lost setting is a finding (label by impact).
+  the default group, notification toggles, theme override, subscribed-group
+  bell, read markers, reminders). Any lost setting is a finding (label by impact).
 - U3 Second start after upgrade: force-stop and relaunch twice: still signed
   in, no second sign-out, no migration errors in logcat (Tink,
   `AndroidKeysetManager`, Keystore).
@@ -209,18 +211,19 @@ run is "not run" with the reason, never a pass.
 - U8 Fresh install: uninstall, install the candidate only: Terms gate, login
   WebView, notification permission prompt after login, first feed load.
 
-- Sideloading: a GitHub APK replaces a Play-installed copy only if the signer
-  matches. Once replaced, Play cannot update that copy until it is
-  uninstalled. Record which copy (Play or GitHub) the phone had first, and
-  restore that if the owner wants it.
+Note on sideloading: a GitHub APK replaces a Play-installed copy only if the
+signer matches. Once replaced, Play cannot update that copy until it is
+uninstalled. Record which copy (Play or GitHub) the phone had first, and
+restore that if the owner wants it.
 
 ### A — Auth and account
 
 - A1 Login via the WebView; the redirect completes inside the app; no external
   browser opens.
-- A2 Kill and relaunch: session kept. Reboot the phone (needs a person; see "Device capabilities a run needs"):
-  session kept, sync rescheduled.
-- A3 Airplane mode at launch with a session: the app shows an offline/error
+- A2 Kill and relaunch: session kept. Reboot the phone (needs a person; see "Device
+  capabilities a run needs"): session kept, sync rescheduled.
+- A3 App network cut at launch (see "Device capabilities a run needs") with a
+  session: the app shows an offline/error
   state, keeps the session, recovers when the network returns (#543).
 - A4 Sign out: all account state cleared (#557) — feed, Messages, unread dots,
   notifications, drawer. Sign back in: per-account settings come back (#704).
@@ -246,7 +249,8 @@ run is "not run" with the reason, never a pass.
   counts.
 - F6 Reply in a test-group topic; reply appears in the right place (#606); back
   while sending is ignored (#564; rapid-Back timing must run in one
-  uninterrupted `adb` sequence and never return Home in between); discard-draft confirmation (#671).
+  uninterrupted `adb` sequence and never return Home in between);
+  discard-draft confirmation (#671).
 - F7 New topic in the test group; draft discard dialog; post appears in the
   feed; delete it at the end.
 - F8 Group search: search, load more (#611), open a group preview, join/leave
@@ -273,8 +277,9 @@ run is "not run" with the reason, never a pass.
   screen drops a parked thread (#732, #662).
 - M7 Mark-as-read updates the drawer and list dots; no dot that cannot be
   cleared.
-- M8 Mute a conversation: it stops notifying and its unread dot behaves as the
-  app describes; unmute restores it. The mute survives a relaunch.
+- M8 Messages thread overflow: Mute is shown disabled (#377). Topic reply
+  mute: mute a test-group topic; no reply notification arrives for it; the
+  mute survives a relaunch; Unmute restores notifications.
 
 ### N — Notifications and background sync
 
@@ -290,14 +295,13 @@ run is "not run" with the reason, never a pass.
   notification opens the thread.
 - N5 Event reminder: set one; exact-alarm permission handling (#713) on this
   Android version; it fires at the time; tap opens the event.
-- N6 Force a background sync (see "Device capabilities a run needs") or wait one
-  cadence;
-  no duplicate notifications across syncs; nothing notifies after sign-out.
+- N6 Force a background sync (see "Device capabilities a run needs") or wait
+  one cadence; no duplicate notifications across syncs; nothing notifies after sign-out.
 
 ### E — Events, profiles, projects, other screens
 
 - E1 Events tab: lists across groups; one failing group page still shows the
-  rest (#649) if you can provoke it (airplane mode mid-load), otherwise not
+  rest (#649) if you can provoke it (cut the app's network mid-load, see "Device capabilities a run needs"), otherwise not
   run.
 - E2 Event detail; add to calendar (if offered).
 - E3 Create an event in the test group, including the venue step; venue failure
@@ -309,16 +313,17 @@ run is "not run" with the reason, never a pass.
   scroll kept (#618).
 - E6 Settings: every row opens and works; About shows the release's version;
   Blocked users screen opens (block/unblock only if local-only, else not run;
-  the Block dialog's "Also notify the developer" option may post publicly, so
-  test up to the dialog and never confirm it with that option on);
+  the 'Also notify the developer' option opens an email draft (nothing is sent
+  automatically); check the draft opens, then discard it without sending);
   Feedback screen up to Send: never send it in QA, because it always posts
   publicly to the FiberSocial App Support group (list as "not run: needs
   owner OK"); the debug panel is NOT present in release.
 - E7 Photo upload in a test-group post (device photo; HEIC if available) — if
   the app offers uploads on Android. Device photo upload needs Ravelry Extras on
   the account; without it the API answers 403, so check that the 403 message is
-  clear instead of a generic failure. Needs a test image on the phone (see
-  "Device capabilities a run needs").
+  clear instead of a generic failure. A HEIC upload succeeds or fails with a
+  clear message. Needs a test image on the phone (see "Device capabilities a
+  run needs").
 
 ### X — Cross-cutting
 
@@ -337,7 +342,8 @@ run is "not run" with the reason, never a pass.
   and roles (#692); list anything unlabeled.
 - X6 Rotation and split-screen on feed, topic, composer, Messages thread: no
   lost input, no crash.
-- X7 Slow/flaky network (airplane mode toggled mid-load, mid-send): error
+- X7 Slow/flaky network (cut the app's network mid-load, mid-send, see
+  "Device capabilities a run needs"): error
   states and retry; no duplicate posts/messages after a retry.
 - X8 Cold-start time and scroll jank: note anything obviously slow
   (suggestion-level unless severe).
