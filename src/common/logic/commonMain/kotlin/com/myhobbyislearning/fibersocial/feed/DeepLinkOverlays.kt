@@ -8,8 +8,10 @@ import com.myhobbyislearning.fibersocial.projects.ProjectPageViewModel
  * group preview, an open message thread and the project page with every page stacked
  * under it (a plain `dismiss()` would only go back one page).
  *
- * Both render through early returns that sit above the topic and event ones in the feed
- * screen, so leaving either open swallows a notification tap (UI-F2). Lives here, not in
+ * The message thread and the project page render through early returns that sit above
+ * the topic and event ones in the feed screen, and the group preview does too (the
+ * group search sits below the topic return), so leaving any of them open swallows a
+ * notification tap (UI-F2). Lives here, not in
  * the screen, so the view-model half of the deep-link reset is testable without composing
  * the whole screen.
  */

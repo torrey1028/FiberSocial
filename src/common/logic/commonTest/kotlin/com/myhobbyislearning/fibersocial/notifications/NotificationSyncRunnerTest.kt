@@ -1068,6 +1068,7 @@ class NotificationSyncRunnerTest {
         topics: (Long) -> String = { """{"topics":[]}""" },
         detail: ((Long) -> String?)? = null,
         detailRequests: RequestRecorder<Long>? = null,
+        detailFailure: HttpStatusCode = HttpStatusCode.InternalServerError,
         onRequest: suspend (String) -> Unit = {},
     ): RavelryApiClient {
         val engine = MockEngine { request ->
@@ -1077,7 +1078,7 @@ class NotificationSyncRunnerTest {
                 val id = m.groupValues[1].toLong()
                 detailRequests?.add(id)
                 val body = detail?.invoke(id)
-                    ?: return@MockEngine respond("boom", HttpStatusCode.InternalServerError, headersOf("Content-Type", "text/plain"))
+                    ?: return@MockEngine respond("boom", detailFailure, headersOf("Content-Type", "text/plain"))
                 return@MockEngine respond(body, HttpStatusCode.OK, headersOf("Content-Type", "application/json"))
             }
             if (path.contains("groups/search") && searchFails(request.url.parameters["query"].orEmpty())) {
@@ -1310,6 +1311,7 @@ class NotificationSyncRunnerTest {
         blocked: Set<Username>,
         detail: (Long) -> String?,
         requests: RequestRecorder<Long>,
+        detailFailure: HttpStatusCode = HttpStatusCode.InternalServerError,
     ): List<NewGroupPostsNotification> {
         var repliedAt = "2026/07/02 06:00:00 +0000"
         val topics = { _: Long ->
@@ -1317,7 +1319,7 @@ class NotificationSyncRunnerTest {
                 "replied_at":"$repliedAt"}]}"""
         }
         val runner = NotificationSyncRunner(
-            twoGroupClient(topics = topics, detail = detail, detailRequests = requests),
+            twoGroupClient(topics = topics, detail = detail, detailRequests = requests, detailFailure = detailFailure),
             InMemoryStateStore(),
             InMemorySettingsStore(),
             subscribedGroupsStore = InMemorySubscribedGroupsStore(setOf(1L).map(::GroupId).toSet()),
@@ -1431,5 +1433,30 @@ class NotificationSyncRunnerTest {
         assertTrue(n.topicTitles.isEmpty())
         assertEquals(1, n.untitledTopicCount)
         assertEquals("New posts", GroupPostsNotificationContent.groupPostsText(n))
+    }
+
+    @Test
+    fun `a 403 on the starter lookup is swallowed and the title is withheld`() = runTest {
+        val result = blockedLegNotifications(
+            blocked = setOf(Username("troll")),
+            detail = { null },
+            requests = requestRecorder(),
+            detailFailure = HttpStatusCode.Forbidden,
+        )
+        val n = result.single()
+        assertTrue(n.topicTitles.isEmpty())
+        assertEquals(1, n.untitledTopicCount)
+    }
+
+    @Test
+    fun `a 401 on the starter lookup ends the sync as a session expiry`() = runTest {
+        assertFailsWith<SessionExpiredException> {
+            blockedLegNotifications(
+                blocked = setOf(Username("troll")),
+                detail = { null },
+                requests = requestRecorder(),
+                detailFailure = HttpStatusCode.Unauthorized,
+            )
+        }
     }
 }

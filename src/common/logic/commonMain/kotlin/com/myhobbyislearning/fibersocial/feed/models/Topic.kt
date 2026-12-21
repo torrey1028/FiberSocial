@@ -66,6 +66,6 @@ data class Topic(
      */
     val unreadCount: Int get() = (postsCount - lastRead).coerceAtLeast(0)
 
-    /** Whether any post lies beyond the user's read marker. True exactly when [unreadCount] > 0. */
+    /** Whether any post lies beyond the user's read marker. True exactly when [unreadCount] > 0, for any real count (an `Int` overflow aside). */
     val hasUnread: Boolean get() = postsCount > lastRead
 }

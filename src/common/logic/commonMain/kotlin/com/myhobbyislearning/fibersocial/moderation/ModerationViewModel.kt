@@ -13,7 +13,7 @@ import com.myhobbyislearning.fibersocial.feed.models.TopicId
  * Owns the block, unblock and mute writes that the feed screen used to launch from composition.
  *
  * [scope] must be an app-lifetime scope (the one the other view models of the app use), not a
- * composition scope. Each write also runs under [NonCancellable], so a write that has started
+ * composition scope. Each write also runs under [launchDurable], so a write that has started
  * finishes even when [scope] is cancelled at that moment. Together they keep a write alive
  * when the user leaves the screen that started it.
  *

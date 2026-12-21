@@ -337,6 +337,7 @@ class RavelryApiClient(
      */
     suspend fun createEvent(form: NewEventForm, input: NewEventInput): String =
         events.createEvent(form, input)
+
     /**
      * Returns the state/region options for [countryId], for the "State/Region" dropdown
      * that appears after choosing a country on the new-event form.
@@ -466,7 +467,7 @@ class RavelryApiClient(
      * led with years-old topics), which page-1-only consumers then silently mistake for
      * a complete recent view since the repository re-sorts within each page.
      *
-     * The response reuses [TopicsResponse]: same `{topics, paginator}` envelope as a
+     * The response reuses the `TopicsResponse` DTO (private to the forum API): same `{topics, paginator}` envelope as a
      * forum's topic list, just without the `forum` object (which that DTO doesn't map
      * anyway). Unlike [getGroupTopics] the topics span many forums, so each list entry's
      * [Topic.forumId] is meaningful here — callers map it back to a [Group].
@@ -756,7 +757,7 @@ class RavelryApiClient(
      * @return The newly created message in its full shape, as Ravelry stored it. The body
      *   may differ from [content] because Markdown is rendered and unsafe HTML stripped.
      * @throws ForbiddenException for BOTH messaging-disabled and stale-scope — the two are
-     *   indistinguishable by status code. See [messagingForbiddenMessage].
+     *   indistinguishable by status code. See `messagingForbiddenMessage` in the messages API.
      */
     suspend fun sendMessage(recipientUsername: Username, subject: String, content: String): Message =
         messages.sendMessage(recipientUsername, subject, content)
@@ -783,7 +784,7 @@ class RavelryApiClient(
      *   Ravelry does not do this for you.
      * @param content Reply body, user-authored.
      * @return The newly created reply, whose `parentMessageId` should echo [messageId].
-     * @throws ForbiddenException see [messagingForbiddenMessage].
+     * @throws ForbiddenException see `messagingForbiddenMessage` in the messages API.
      */
     suspend fun replyToMessage(messageId: Long, subject: String, content: String): Message =
         messages.replyToMessage(messageId, subject, content)
@@ -803,8 +804,8 @@ class RavelryApiClient(
      *
      * @param messageId Ravelry message ID.
      * @throws ForbiddenException when the token lacks `message-write` (stale-token case
-     *   (b) in [messagingForbiddenMessage]; the messaging-disabled case does not apply to
-     *   filing your own mail).
+     *   (b) in `messagingForbiddenMessage` in the messages API; the messaging-disabled
+     *   case does not apply to filing your own mail).
      */
     suspend fun archiveMessage(messageId: Long) =
         messages.archiveMessage(messageId)

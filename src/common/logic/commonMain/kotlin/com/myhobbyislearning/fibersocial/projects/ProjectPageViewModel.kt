@@ -192,7 +192,11 @@ class ProjectPageViewModel(
      * project. A saved copy is updated, not reloaded on Back, so Back stays instant and
      * the result is kept even if Back comes before the request ends.
      */
-    private fun applyLateCommentChange(projectId: Long, epoch: Int, change: (List<ProjectComment>) -> List<ProjectComment>) {
+    private fun applyLateCommentChange(
+        projectId: Long,
+        epoch: Int,
+        change: (List<ProjectComment>) -> List<ProjectComment>,
+    ) {
         if (epoch != sessionEpoch) return
         val live = _state.value as? ProjectPageState.Loaded
         val liveComments = _commentsState.value

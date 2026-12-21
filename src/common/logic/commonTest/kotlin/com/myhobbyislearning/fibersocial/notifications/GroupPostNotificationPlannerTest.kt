@@ -348,6 +348,21 @@ class GroupPostsNotificationContentTest {
     }
 
     @Test
+    fun `several withheld titles show only a count`() {
+        assertEquals(
+            "2 topics with new posts",
+            GroupPostsNotificationContent.groupPostsText(
+                NewGroupPostsNotification(
+                    groupId = GroupId(1L),
+                    groupName = "Loom Knitters",
+                    topicTitles = emptyList(),
+                    untitledTopicCount = 2,
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun `two groups get distinct notification ids`() {
         assertTrue(
             GroupPostsNotificationContent.groupPostsNotificationId(GroupId(1L)) !=

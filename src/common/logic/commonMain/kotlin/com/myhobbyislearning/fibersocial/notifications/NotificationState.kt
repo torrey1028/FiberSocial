@@ -203,7 +203,7 @@ interface MutedTopicsStore {
     companion object {
         /**
          * A store that mutes nothing and persists nothing — the null-object default for
-         * an [NotificationSyncRunner] whose caller doesn't wire mute persistence (and for tests
+         * a [NotificationSyncRunner] whose caller doesn't wire mute persistence (and for tests
          * that don't exercise muting). Real callers inject a [KeyValueMutedTopicsStore].
          */
         val EMPTY: MutedTopicsStore = object : MutedTopicsStore {
@@ -255,7 +255,7 @@ interface SubscribedGroupsStore {
     companion object {
         /**
          * A store that subscribes to nothing and persists nothing — the null-object
-         * default for an [NotificationSyncRunner] whose caller doesn't wire subscriptions (and
+         * default for a [NotificationSyncRunner] whose caller doesn't wire subscriptions (and
          * for tests that don't exercise them). Real callers inject a
          * [KeyValueSubscribedGroupsStore].
          */

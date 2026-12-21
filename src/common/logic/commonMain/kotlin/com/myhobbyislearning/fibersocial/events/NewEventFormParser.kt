@@ -1,9 +1,9 @@
 package com.myhobbyislearning.fibersocial.events
 
-import com.myhobbyislearning.fibersocial.debug.AppLog
-import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
+import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 
 /**
  * Parses the "New Event" form (`www.ravelry.com/events/new?group={groupId}`, moderators

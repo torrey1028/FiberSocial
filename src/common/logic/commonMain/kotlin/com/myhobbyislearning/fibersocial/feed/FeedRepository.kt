@@ -407,8 +407,7 @@ class FeedRepository(
         // latest post number (Ravelry's latest_reply field comes back 0 in practice, so
         // the total-count is the reliable upper bound). Guarded so a marker transiently
         // ahead of the count never yields a negative.
-        val unread = unreadCount
-        val firstUnread = if (unread > 0) lastRead + 1 else null
+        val firstUnread = if (unreadCount > 0) lastRead + 1 else null
         return FeedItem(
             id = id,
             groupId = groupId,
@@ -421,7 +420,7 @@ class FeedRepository(
             postCount = postsCount,
             bodySummary = summary.orEmpty(),
             bodySummaryHtml = summaryHtml.orEmpty(),
-            unreadCount = unread,
+            unreadCount = unreadCount,
             firstUnreadPostNumber = firstUnread,
             sticky = sticky,
             createdAt = createdAt,

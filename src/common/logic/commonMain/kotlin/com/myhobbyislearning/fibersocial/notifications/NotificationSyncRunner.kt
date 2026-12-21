@@ -382,7 +382,7 @@ class NotificationSyncRunner(
                 blockedUsersStore?.load()
             }
             val blockedUsernames = blockedUsersStore?.blockedUsernames?.value.orEmpty()
-            val alreadyNotified = myPostsPlan.notifications.mapTo(mutableSetOf()) { it.topicId }
+            val alreadyNotified = myPostsPlan.notifications.mapTo(mutableSetOf<TopicId>()) { it.topicId }
             // The topic LIST omits `created_by_user`, so the blocked-user filter needs the
             // starter from each topic's detail. Only when the user blocked someone (zero
             // extra requests otherwise), and only for the few topics still standing after
