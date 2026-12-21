@@ -10,6 +10,7 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.events.GroupEvent
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.UserGroupsResult
+import com.myhobbyislearning.fibersocial.feed.resolveInjectedPins
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
@@ -296,9 +297,21 @@ class NotificationSyncRunner(
             failedLegs += SyncLeg.MY_TOPICS
             MyPostsPlan(notifications = emptyList(), newKnownTopics = state?.knownTopics.orEmpty())
         } else if (settings.topicRepliesEnabled) {
+            val myTopics = myTopicsResult.getOrThrow()
+            // Same pin rule as the My Posts page and the drawer dot. A failed or partial
+            // memberships lookup leaves some groups out, so every sticky topic of those
+            // would read as a pin: skip the filter then (the behaviour before #458).
+            val injectedPinIds = if (SyncLeg.MEMBERSHIPS in failedLegs || !userGroups.complete) {
+                emptySet()
+            } else {
+                isolated("injected pins") {
+                    apiClient.resolveInjectedPins(myTopics, groups.map { it.forumId }.toSet(), scrapeConcurrency)
+                }.getOrDefault(emptySet())
+            }
             val plan = MyPostsNotificationPlanner.plan(
                 knownTopics = state?.knownTopics,
-                myTopics = myTopicsResult.getOrThrow(),
+                myTopics = myTopics,
+                injectedPinIds = injectedPinIds,
                 groupNamesByForumId = groups.associateBy({ it.forumId }, { it.name }),
                 nowMs = now.toEpochMilliseconds(),
                 mutedTopics = mutedTopics,

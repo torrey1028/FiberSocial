@@ -2054,6 +2054,35 @@ class FeedViewModelTest {
         }
 
     @Test
+    fun `refreshDrawerUnreadAfterReading passes the group forum ids so a pin cannot hold the dot`() =
+        runTest(UnconfinedTestDispatcher()) {
+            // An own-group unread topic lights the dot; then only an injected pin (sticky,
+            // in no group forum) is left unread. With the groups' forum ids the re-check
+            // ignores it; with an empty set the filter would be skipped and the dot stay lit.
+            val payload = MutableStateFlow(unreadTopicJson(forumId = 42L))
+            val vm = FeedViewModel(
+                drawerDotRepo(payload),
+                this,
+                FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(),
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            vm.selectMyPosts()
+            vm.refreshDrawerUnread()
+            awaitChildren(coroutineContext[Job]!!)
+            assertTrue(vm.drawerUnread.value.yourPostsHasUnread)
+            val item = assertIs<FeedState.Loaded>(vm.state.value).items.single()
+
+            payload.value =
+                """{"topics":[{"id":9,"title":"Pin","forum_id":999,"sticky":true,"forum_posts_count":50,"last_read":0}]}"""
+            vm.refreshDrawerUnreadAfterReading(item.id)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertFalse(vm.drawerUnread.value.yourPostsHasUnread)
+        }
+
+    @Test
     fun `messagesNeedSignIn clears on a later probe that succeeds`() =
         runTest(UnconfinedTestDispatcher()) {
             // Issue #392. The flag is a property of the latest probe, not a latch: once the

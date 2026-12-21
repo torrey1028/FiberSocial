@@ -471,6 +471,54 @@ class FeedRepositoryTest {
     }
 
     @Test
+    fun `getMyPostsPage drops a sticky topic whose forum matches no group`() = runTest {
+        // Issue #458: filtered_topics.json also returns topics pinned in the forums of
+        // the user's forum set whatever status=posting says. Ravelry's main site forums
+        // belong to no group, so the pin arrives sticky with an unmatched forum id.
+        val repo = repoWithRoute { path ->
+            when {
+                path.contains("filtered_topics") -> """{"topics":[
+                    {"id":100,"title":"CFOM July 2026","forum_id":999},
+                    {"id":200,"title":"Topic 200","forum_id":42}
+                ]}"""
+                path.contains("/topics/100") -> topicDetailJson(100L, sticky = true)
+                path.contains("/topics/200") -> topicDetailJson(200L)
+                else -> error("Unexpected: $path")
+            }
+        }
+        val page = repo.getMyPostsPage(twoGroups, page = 1)
+        assertEquals(listOf(TopicId(200L)), page.items.map { it.id })
+    }
+
+    @Test
+    fun `getMyPostsPage drops a pin flagged sticky only on the list entry`() = runTest {
+        val repo = repoWithRoute { path ->
+            when {
+                path.contains("filtered_topics") ->
+                    """{"topics":[{"id":100,"title":"Pin","forum_id":999,"sticky":true}]}"""
+                path.contains("/topics/100") -> topicDetailJson(100L)
+                else -> error("Unexpected: $path")
+            }
+        }
+        assertTrue(repo.getMyPostsPage(twoGroups, page = 1).items.isEmpty())
+    }
+
+    @Test
+    fun `getMyPostsPage keeps a sticky topic attributed to one of the user's groups`() = runTest {
+        val repo = repoWithRoute { path ->
+            when {
+                path.contains("filtered_topics") ->
+                    """{"topics":[{"id":100,"title":"Pinned in my group","forum_id":42}]}"""
+                path.contains("/topics/100") -> topicDetailJson(100L, sticky = true)
+                else -> error("Unexpected: $path")
+            }
+        }
+        val item = repo.getMyPostsPage(twoGroups, page = 1).items.single()
+        assertEquals("KAL Hub", item.groupName)
+        assertTrue(item.sticky)
+    }
+
+    @Test
     fun `getMyPostsPage sorts by recency only and ignores sticky`() = runTest {
         // Sticky means "pinned in its own forum" — meaningless across groups, so a
         // sticky topic with older activity must NOT jump ahead of a newer plain one.
@@ -594,6 +642,8 @@ class FeedRepositoryTest {
         topicsByForumId: Map<Long, String>,
         postingJson: String = """{"topics":[]}""",
         messagesJson: String = """{"messages":[]}""",
+        stickyDetailIds: Set<Long> = emptySet(),
+        detailRequests: RequestRecorder<String>? = null,
     ): FeedRepository {
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
@@ -608,6 +658,15 @@ class FeedRepositoryTest {
             if (path.contains("filtered_topics")) {
                 return@MockEngine respond(
                     postingJson,
+                    HttpStatusCode.OK,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            }
+            Regex("""/topics/(\d+)""").find(path)?.takeIf { !path.contains("/forums/") }?.let { m ->
+                detailRequests?.add(path)
+                val id = m.groupValues[1].toLong()
+                return@MockEngine respond(
+                    topicDetailJson(id, sticky = id in stickyDetailIds),
                     HttpStatusCode.OK,
                     headersOf("Content-Type", ContentType.Application.Json.toString()),
                 )
@@ -863,7 +922,124 @@ class FeedRepositoryTest {
             ]}""",
         )
 
-        assertFalse(repo.getYourPostsUnread())
+        assertFalse(repo.getYourPostsUnread(setOf(ForumId(42L))))
+    }
+
+    @Test
+    fun `getYourPostsUnread ignores an injected pin so a hidden topic cannot light the dot`() = runTest {
+        val repo = drawerRepo(
+            topicsByForumId = emptyMap(),
+            postingJson = """{"topics":[
+                {"id":9,"title":"CFOM July 2026","forum_id":999,"sticky":true,
+                 "forum_posts_count":50,"last_read":0},
+                {"id":1,"title":"A","forum_id":42,"forum_posts_count":3,"last_read":3}
+            ]}""",
+        )
+
+        assertFalse(repo.getYourPostsUnread(setOf(ForumId(42L))))
+    }
+
+    @Test
+    fun `getYourPostsUnread still counts an unread sticky topic in the user's own group`() = runTest {
+        val repo = drawerRepo(
+            topicsByForumId = emptyMap(),
+            postingJson = """{"topics":[
+                {"id":2,"title":"Pinned here","forum_id":42,"sticky":true,
+                 "forum_posts_count":5,"last_read":1}
+            ]}""",
+        )
+
+        assertTrue(repo.getYourPostsUnread(setOf(ForumId(42L))))
+    }
+
+    @Test
+    fun `getYourPostsUnread ignores a pin flagged sticky only on the detail`() = runTest {
+        val repo = drawerRepo(
+            topicsByForumId = emptyMap(),
+            postingJson = """{"topics":[
+                {"id":9,"title":"CFOM July 2026","forum_id":999,
+                 "forum_posts_count":50,"last_read":0}
+            ]}""",
+            stickyDetailIds = setOf(9L),
+        )
+
+        assertFalse(repo.getYourPostsUnread(setOf(ForumId(42L))))
+    }
+
+    @Test
+    fun `getYourPostsUnread counts an unattributed topic whose detail is not sticky`() = runTest {
+        val repo = drawerRepo(
+            topicsByForumId = emptyMap(),
+            postingJson = """{"topics":[
+                {"id":9,"title":"Left group","forum_id":999,"forum_posts_count":50,"last_read":0}
+            ]}""",
+        )
+
+        assertTrue(repo.getYourPostsUnread(setOf(ForumId(42L))))
+    }
+
+    @Test
+    fun `getYourPostsUnread fetches no detail for a list-flagged pin or an own-group topic`() = runTest {
+        val details = requestRecorder<String>()
+        val repo = drawerRepo(
+            topicsByForumId = emptyMap(),
+            postingJson = """{"topics":[
+                {"id":9,"title":"Pin","forum_id":999,"sticky":true,"forum_posts_count":50,"last_read":0},
+                {"id":1,"title":"Mine","forum_id":42,"forum_posts_count":5,"last_read":1}
+            ]}""",
+            detailRequests = details,
+        )
+
+        assertTrue(repo.getYourPostsUnread(setOf(ForumId(42L))))
+        assertTrue(details.toList().isEmpty())
+    }
+
+    @Test
+    fun `getYourPostsUnread skips the pin filter when the user's groups are unknown`() = runTest {
+        val repo = drawerRepo(
+            topicsByForumId = emptyMap(),
+            postingJson = """{"topics":[
+                {"id":9,"title":"Pin","forum_id":999,"sticky":true,"forum_posts_count":50,"last_read":0}
+            ]}""",
+        )
+
+        assertTrue(repo.getYourPostsUnread(emptySet()))
+    }
+
+    @Test
+    fun `getMyPostsPage drops a list-flagged pin without a detail request`() = runTest {
+        val details = requestRecorder<String>()
+        val repo = repoWithRoute { path ->
+            when {
+                path.contains("filtered_topics") ->
+                    """{"topics":[{"id":100,"title":"Pin","forum_id":999,"sticky":true}]}"""
+                path.contains("/topics/100") -> { details.add(path); topicDetailJson(100L) }
+                else -> error("Unexpected: $path")
+            }
+        }
+        assertTrue(repo.getMyPostsPage(twoGroups, page = 1).items.isEmpty())
+        assertTrue(details.toList().isEmpty())
+    }
+
+    @Test
+    fun `getMyPostsPage keeps a pin for a user in zero groups like the dot does`() = runTest {
+        val repo = repoWithRoute { path ->
+            when {
+                path.contains("filtered_topics") ->
+                    """{"topics":[{"id":100,"title":"Pin","forum_id":999,"sticky":true}]}"""
+                path.contains("/topics/100") -> topicDetailJson(100L, sticky = true)
+                else -> error("Unexpected: $path")
+            }
+        }
+        assertEquals(listOf(TopicId(100L)), repo.getMyPostsPage(emptyList(), page = 1).items.map { it.id })
+        // The dot skips the filter on an empty group set too, so page and dot agree.
+        val dotRepo = drawerRepo(
+            topicsByForumId = emptyMap(),
+            postingJson = """{"topics":[
+                {"id":100,"title":"Pin","forum_id":999,"sticky":true,"forum_posts_count":50,"last_read":0}
+            ]}""",
+        )
+        assertTrue(dotRepo.getYourPostsUnread(emptySet()))
     }
 
     // ---- the messages leg (issue #372) ----
