@@ -99,11 +99,14 @@ class FeedScreenDestinationNavTest {
         joinFailing: () -> Boolean = { false },
         groupPageHold: () -> CompletableDeferred<Unit>? = { null },
         mossClubMember: () -> Boolean = { false },
+        // Holds the first group feed page, so the feed stays Loading. Pair it with awaitFeed = false.
+        groupFeedHold: () -> CompletableDeferred<Unit>? = { null },
+        awaitFeed: Boolean = true,
     ) {
         model = FakeFeedScreenModel(
             navTestApiClient(myPostsGate, requestLog = requestLog, messagesBody = messagesBody,
                 messagesFailing = messagesFailing, messagesGate = messagesGate, joinFailing = joinFailing,
-                groupPageHold = groupPageHold, mossClubMember = mossClubMember),
+                groupPageHold = groupPageHold, mossClubMember = mossClubMember, groupFeedHold = groupFeedHold),
             scope,
             messagesEnabled,
         )
@@ -119,7 +122,7 @@ class FeedScreenDestinationNavTest {
                 messagesEnabled = messagesEnabled,
             )
         }
-        compose.awaitText("Topic 100")
+        if (awaitFeed) compose.awaitText("Topic 100")
     }
 
     // ---- What is on screen -------------------------------------------------------------
@@ -867,6 +870,56 @@ class FeedScreenDestinationNavTest {
         assertOnMessagesList()
         compose.awaitText("Hello there")
         compose.onAllNodesWithTag("ReplyFab").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a parked message link is dropped when Settings opens before the feed has loaded`() {
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
+        val feedGate = CompletableDeferred<Unit>()
+        val messagesGate = CompletableDeferred<Unit>()
+        val log = mutableListOf<String>()
+        // A cold start: the feed load is held, so the signed-in user is not known yet.
+        start(
+            messagesGate = messagesGate, requestLog = log,
+            groupFeedHold = { feedGate }, awaitFeed = false,
+        )
+        linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
+        compose.waitUntil(timeoutMillis = 10_000) { compose.runOnIdle { deepLink == null } }
+        assertOnMessagesList()
+        openSettings()
+        feedGate.complete(Unit)
+        compose.awaitState { model.feed.state.value is FeedState.Loaded }
+        releaseAndAssertNoThread(messagesGate, log)
+        assertOnSettings()
+    }
+
+    @Test
+    fun `an identical message link after navigating starts a new park and opens the thread`() {
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
+        val gate = CompletableDeferred<Unit>()
+        start(messagesGate = gate)
+        linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
+        compose.waitUntil(timeoutMillis = 10_000) { compose.runOnIdle { deepLink == null } }
+        openSettings()
+        // The same link again: the router clears Settings and parks a new link.
+        linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
+        compose.waitUntil(timeoutMillis = 10_000) { compose.runOnIdle { deepLink == null } }
+        gate.complete(Unit)
+        compose.awaitTag("ReplyFab")
+        assertPushed()
+    }
+
+    @Test
+    fun `a parked message link is dropped when another group is selected before the fetch lands`() {
+        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
+        val gate = CompletableDeferred<Unit>()
+        val log = mutableListOf<String>()
+        parkMessageLink(gate, log)
+        openDrawer()
+        compose.awaitText("Posts")
+        compose.onAllNodesWithText("Posts").onFirst().performClick()
+        compose.awaitState { (model.feed.state.value as? FeedState.Loaded)?.myPosts == true }
+        releaseAndAssertNoThread(gate, log)
     }
 
     @Test

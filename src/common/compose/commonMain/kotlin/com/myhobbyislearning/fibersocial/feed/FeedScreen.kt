@@ -164,6 +164,7 @@ fun FeedScreen(
         is FeedState.Refreshing -> s.stale.selectedGroup?.id
         else -> null
     }
+    // Read through rememberUpdatedState: the message-link park effect reads it long after composition.
     val currentSelectedGroupId = rememberUpdatedState(selectedGroupId)
     // Whether the cross-group "My Posts" feed is showing (drawer item above the groups).
     // Derived alongside selectedGroupId because the two are the feed's selection identity:
@@ -314,7 +315,7 @@ fun FeedScreen(
     // Deep-link ids parked until the feed data needed to act on them arrives; see the
     // two resolver effects below for why each resolution has to be deferred.
     var pendingDeepLinkTopicId by remember { mutableStateOf<TopicId?>(null) }
-    var pendingDeepLinkMessage by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    var pendingDeepLinkMessage by remember { mutableStateOf<ParkedMessageLink?>(null) }
     var pendingDeepLinkEventGroup by remember { mutableStateOf<Pair<String, GroupId>?>(null) }
 
     /**
@@ -402,13 +403,19 @@ fun FeedScreen(
     // A thread that is not found, or a failed load, leaves the list showing. A later Retry
     // does not open the thread, because the effect has already cleared the parked link.
     // The thread opens only if the user has not navigated since the tap (owner decision,
-    // 2026-12-21). Any change to the screen stack (a drawer screen, Settings, a topic), to
-    // the group preview, or to the selected group drops the parked link, and so does leaving
-    // Messages. So a late thread never opens over or under another screen. If the user stays
-    // on Messages, the thread opens when the fetch lands. A newer deep link replaces an
-    // older park.
+    // 2026-12-21). The screen stack and the group preview are recorded when the link is
+    // parked, so navigation before the signed-in user is known (a cold start) counts too.
+    // A change to the stack (a drawer screen, Settings, a topic), to the group preview, or
+    // to the selected group after the fetch starts drops the parked link. So does being off
+    // Messages when the fetch lands. Leaving Messages and coming back before the fetch lands
+    // keeps the park, and the thread opens. So a late thread never opens over or under
+    // another screen. If the user stays on Messages, the thread opens when the fetch lands.
+    // A newer deep link always starts a new park, even an identical one: each park is its
+    // own object, so it restarts this effect.
     LaunchedEffect(pendingDeepLinkMessage, user?.username) {
-        val (rootId, messageId) = pendingDeepLinkMessage ?: return@LaunchedEffect
+        val parked = pendingDeepLinkMessage ?: return@LaunchedEffect
+        val rootId = parked.rootId
+        val messageId = parked.messageId
         // The router already drops a Message link when Messages is off. This is the second
         // gate, so a parked link can never reach the network in a release build.
         if (!messagesEnabled) {
@@ -417,17 +424,19 @@ fun FeedScreen(
         }
         val username = user?.username ?: return@LaunchedEffect
         viewModel.messages.load(username)
-        // Watch for any navigation while the fetch runs. The first emission of each source is
-        // the state at the tap, so `drop(1)` leaves only later changes.
+        // Watch for navigation while the fetch runs. The stack and preview are compared with
+        // the park-time record. The selected group is null on a cold start until the restored
+        // group loads, so its baseline is the value when the fetch starts.
+        val startGroup = currentSelectedGroupId.value
         var navigated = false
         val watcher = launch {
             combine(
                 snapshotFlow { stack.entries },
                 viewModel.groupPreview.state.map { it !is GroupPreviewState.Hidden },
                 snapshotFlow { currentSelectedGroupId.value },
-            ) { entries, previewOpen, group -> Triple(entries, previewOpen, group) }
-                .drop(1)
-                .first()
+            ) { entries, previewOpen, group ->
+                entries != parked.stackEntries || previewOpen != parked.previewOpen || group != startGroup
+            }.first { it }
             navigated = true
         }
         val state = viewModel.messages.state.first { it !is MessagesState.Loading }
@@ -492,7 +501,15 @@ fun FeedScreen(
         }
         if (plan.showMessages) {
             showingMessages = true
-            pendingDeepLinkMessage = plan.openMessage
+            // The screen state is recorded here, at the tap, after the link's own clearing.
+            // The park effect may start much later (a cold start waits for the signed-in
+            // user), and navigation in between must still count.
+            pendingDeepLinkMessage = plan.openMessage?.let { (rootId, messageId) ->
+                ParkedMessageLink(
+                    rootId, messageId, stack.entries,
+                    viewModel.groupPreview.state.value !is GroupPreviewState.Hidden,
+                )
+            }
         }
         onDeepLinkConsumed()
     }
@@ -974,3 +991,15 @@ internal fun backGoesToDefault(
 
 // No profile open recorded for the group screen opened from a profile (issue #538).
 private const val NO_PROFILE_OPEN = -1
+
+/**
+ * A Message deep link parked until the inbox fetch lands. A plain class, so two parks never
+ * compare equal and a repeated identical link restarts the park effect. It carries the screen
+ * state at the tap: the stack entries and whether the group preview was open.
+ */
+private class ParkedMessageLink(
+    val rootId: Long,
+    val messageId: Long,
+    val stackEntries: List<Screen>,
+    val previewOpen: Boolean,
+)
