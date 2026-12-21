@@ -30,6 +30,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.util.TimeZone
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 private val FORM = NewEventForm(
@@ -693,6 +694,7 @@ class NewEventScreenTest {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
         assertEquals(0, backs)
+        assertFalse(compose.activity.isFinishing)
         compose.onNodeWithText("Discard this event?").assertDoesNotExist()
     }
 
