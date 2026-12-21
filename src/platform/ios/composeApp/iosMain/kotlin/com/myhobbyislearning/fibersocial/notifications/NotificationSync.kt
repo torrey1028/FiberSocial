@@ -130,7 +130,7 @@ object NotificationSync {
         val notifier = IosSyncNotifier()
         plan.newEventNotifications.forEach { notifier.showNewEvent(it) }
         plan.newReplyNotifications.forEach { notifier.showNewReplies(it) }
-        // Messages is compile-time gated out of release builds (see FeatureFlags) — a
+        // Messages is gated out of release builds at run time (see FeatureFlags) — a
         // notification that deep-links to a hidden destination would be a dead end.
         //
         // Whole batch, not forEach: the messages notifier collapses several messages in one

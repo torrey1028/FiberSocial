@@ -236,7 +236,10 @@ internal fun MessageThreadRow(
                     }
                     if (thread.hasUnread) {
                         Spacer(modifier = Modifier.width(6.dp))
-                        UnreadDot(description = UiStrings.UNREAD_MESSAGES)
+                        // With a counterpart the row description already says "Unread messages".
+                        val dotText = UiStrings.UNREAD_MESSAGES
+                            .takeIf { counterpartUsername == null }
+                        UnreadDot(description = dotText)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(

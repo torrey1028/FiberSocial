@@ -114,7 +114,7 @@ fun ProjectPageScreen(
         is ProjectPageState.Error -> state.link
         is ProjectPageState.Hidden -> return
     }
-    val uriHandler = rememberLinkOpener()
+    val linkOpener = rememberLinkOpener()
 
     BackScaffold(
         title = (state as? ProjectPageState.Loaded)?.project?.name ?: "Project",
@@ -128,7 +128,7 @@ fun ProjectPageScreen(
                 onRetry = onRetry,
                 modifier = Modifier.padding(padding),
                 secondaryAction = {
-                    TextButton(onClick = { uriHandler.openSafely(link.webUrl) }) { Text(UiStrings.OPEN_ON_RAVELRY) }
+                    TextButton(onClick = { linkOpener.openSafely(link.webUrl) }) { Text(UiStrings.OPEN_ON_RAVELRY) }
                 },
             )
 
@@ -141,7 +141,7 @@ fun ProjectPageScreen(
                 commentsState = commentsState,
                 postState = postState,
                 currentUsername = currentUsername,
-                onOpenOnRavelry = { uriHandler.openSafely(link.webUrl) },
+                onOpenOnRavelry = { linkOpener.openSafely(link.webUrl) },
                 onPostComment = onPostComment,
                 onPostErrorShown = onPostErrorShown,
                 onDeleteComment = onDeleteComment,
@@ -178,7 +178,7 @@ private fun ProjectContent(
     // loaded.scroll when Back returns here.
     val scrollState = rememberScrollState(loaded.scroll)
     LaunchedEffect(scrollState) { snapshotFlow { scrollState.value }.collect(onScrollChanged) }
-    val uriHandler = rememberLinkOpener()
+    val linkOpener = rememberLinkOpener()
     // rememberSaveable so an open full-screen photo survives rotation, matching the
     // composer text below (which is also saveable).
     var fullScreenPhoto by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -215,7 +215,7 @@ private fun ProjectContent(
         Text("by ${loaded.link.username}", style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.height(8.dp))
 
-        PatternRow(project = project, pattern = pattern, onOpenPattern = { uriHandler.openSafely(it) })
+        PatternRow(project = project, pattern = pattern, onOpenPattern = { linkOpener.openSafely(it) })
         FactRow("Status", listOfNotNull(project.statusName, project.progress?.let { "$it%" }).joinToString(" · ").ifBlank { null })
         FactRow("Craft", project.craftName)
         FactRow("Started", project.started)
@@ -310,7 +310,7 @@ private fun PatternRow(project: ProjectDetail, pattern: PatternInfo?, onOpenPatt
                     text = styled,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.clickable(
-                        onClickLabel = UiStrings.OPEN_ON_RAVELRY,
+                        onClickLabel = UiStrings.OPEN_PATTERN_ON_RAVELRY,
                         role = Role.Button,
                     ) { onOpenPattern(pattern.webUrl) },
                 )

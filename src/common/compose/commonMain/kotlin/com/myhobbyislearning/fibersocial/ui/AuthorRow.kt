@@ -14,14 +14,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.relativeTimeOf
-import kotlin.time.Instant
 import com.myhobbyislearning.fibersocial.profile.UsernameLink
+import kotlin.time.Instant
 
 /**
  * An avatar next to a tappable username, with an optional timestamp below the name.
  * A null [username] shows [UiStrings.UNKNOWN_USER_LABEL] as plain text.
  *
- * @param timestamp the decoded instant (wire format `yyyy/MM/dd HH:mm:ss Z`, read by `RavelryTimestampSerializer`); null when missing or unparseable; shown as a relative time and omitted when null.
+ * This shared widget reaches up into `feed` ([relativeTimeOf]) and `profile` ([UsernameLink]);
+ * moving `relativeTimeOf` into `ui` would remove the first of those upward edges.
+ *
+ * @param timestamp the decoded instant (wire format `yyyy/MM/dd HH:mm:ss Z`, read by
+ *   `RavelryTimestampSerializer`); null when missing or unparseable. Shown as a relative time
+ *   and omitted when null.
  */
 @Composable
 fun AuthorRow(

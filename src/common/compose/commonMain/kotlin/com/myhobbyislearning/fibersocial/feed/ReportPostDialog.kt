@@ -68,7 +68,7 @@ internal fun ReportPostDialog(
     onReportToDeveloper: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val uriHandler = rememberLinkOpener()
+    val linkOpener = rememberLinkOpener()
     if (state !is ReportState.LoadingForm && state !is ReportState.Ready && state !is ReportState.LoadError) {
         return
     }
@@ -84,7 +84,7 @@ internal fun ReportPostDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Report post") },
+        title = { Text(UiStrings.REPORT_POST) },
         text = {
             // The reason list, an optional comment box, the escalate toggle and the
             // fallback links can together outgrow a short screen — without this the
@@ -163,7 +163,7 @@ internal fun ReportPostDialog(
                         ErrorText(text = state.message.ifBlank { "Couldn't load the report form." })
                         TextButton(
                             onClick = {
-                                uriHandler.openSafely(RAVELRY_REPORT_VIOLATION_URL)
+                                linkOpener.openSafely(RAVELRY_REPORT_VIOLATION_URL)
                             },
                             contentPadding = PaddingValues(0.dp),
                         ) {

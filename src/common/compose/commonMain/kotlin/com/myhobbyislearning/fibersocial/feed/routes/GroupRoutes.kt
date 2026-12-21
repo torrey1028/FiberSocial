@@ -14,8 +14,8 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 /**
  * The preview of a group (issues #232 and #538): one the user has not joined, or one they
  * are in per [isMember]. [state] is the non-Hidden state FeedScreen already read to decide
- * to show this. A topic opened from here layers over it,
- * exactly as one opened from the feed does.
+ * to show this. A topic opened from here layers over it, exactly as one opened from the
+ * feed does.
  */
 @Composable
 internal fun GroupPreviewRoute(

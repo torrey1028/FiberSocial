@@ -4,6 +4,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,8 +28,8 @@ import kotlinx.coroutines.launch
  * scroll cancels the running one, and a skipped reset would freeze the furthest-seen tracker
  * for the rest of the session.
  */
-@androidx.compose.runtime.Stable
-class TopicJumpState internal constructor(
+@Stable
+internal class TopicJumpState internal constructor(
     private val listState: LazyListState,
     private val scope: CoroutineScope,
 ) {
@@ -59,7 +60,11 @@ class TopicJumpState internal constructor(
     var isJumping by mutableStateOf(false)
         private set
 
-    // Inputs refreshed on every composition by rememberTopicJumpState.
+    // Inputs refreshed on every composition by rememberTopicJumpState. Writing them during
+    // composition is safe here: they are plain mirrors of the caller's arguments. They are
+    // written before anything in this composition reads them, and rewritten with the same
+    // values on every pass, so the write never invalidates the composition again. They are
+    // state so that the derived jump buttons recompute.
     private var jumpTarget by mutableIntStateOf(0)
     private var postCount by mutableIntStateOf(0)
     private var hasMore by mutableStateOf<Boolean?>(null)
@@ -141,6 +146,7 @@ class TopicJumpState internal constructor(
     internal suspend fun finishPendingJumpToNewest() {
         if (pendingJumpToNewest && isLoadingMore == false) {
             try {
+                // Same count twice: every post is loaded, so the newest post is the last item.
                 jump(clampLandingTarget(postCount, postCount), animate = false)
             } finally {
                 pendingJumpToNewest = false
@@ -181,6 +187,8 @@ internal fun rememberTopicJumpState(
     LaunchedEffect(state) {
         snapshotFlow { state.lastVisibleIndex }.collect { state.onLastVisibleChanged(it) }
     }
+    // Keyed on the mirrored isLoadingMore (see the note on its declaration), which `update` set
+    // above in this same composition, so it always equals loaded?.isLoadingMore here.
     LaunchedEffect(state.pendingJump, state.isLoadingMore) { state.finishPendingJump() }
     LaunchedEffect(state.pendingJumpToNewest, state.isLoadingMore) { state.finishPendingJumpToNewest() }
     return state

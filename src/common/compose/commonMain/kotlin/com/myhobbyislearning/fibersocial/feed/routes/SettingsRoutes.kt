@@ -39,7 +39,7 @@ internal fun FeedbackRoute(
 ) {
     val feedbackState by viewModel.feedback.state.collectAsState()
     val feedbackAttachment by viewModel.feedbackImage.state.collectAsState()
-    val uriHandler = rememberLinkOpener()
+    val linkOpener = rememberLinkOpener()
     FeedbackScreen(
         state = feedbackState,
         deviceInfo = deviceInfo,
@@ -55,7 +55,7 @@ internal fun FeedbackRoute(
             viewModel.feedbackImage.reset()
         },
         onOpenSupportGroup = {
-            uriHandler.openSafely("https://www.ravelry.com/groups/${SupportGroup.PERMALINK}")
+            linkOpener.openSafely("https://www.ravelry.com/groups/${SupportGroup.PERMALINK}")
         },
         attachment = feedbackAttachment,
         onImagePicked = { uri -> viewModel.attachFeedbackImage(uri) },
@@ -111,17 +111,17 @@ internal fun DeleteAccountRoute(
 /** "About FiberSocial" (opened from Settings, issue #289). */
 @Composable
 internal fun AboutRoute(onBack: () -> Unit) {
-    val uriHandler = rememberLinkOpener()
+    val linkOpener = rememberLinkOpener()
     AboutScreen(
         onBack = onBack,
-        onOpenRepo = { uriHandler.openSafely("https://github.com/torrey1028/FiberSocial") },
-        onOpenPrivacyPolicy = { uriHandler.openSafely("https://torrey1028.github.io/FiberSocial/") },
-        onOpenTermsOfUse = { uriHandler.openSafely("https://torrey1028.github.io/FiberSocial/terms-of-use.html") },
+        onOpenRepo = { linkOpener.openSafely("https://github.com/torrey1028/FiberSocial") },
+        onOpenPrivacyPolicy = { linkOpener.openSafely("https://torrey1028.github.io/FiberSocial/") },
+        onOpenTermsOfUse = { linkOpener.openSafely("https://torrey1028.github.io/FiberSocial/terms-of-use.html") },
         // Private mailto, deliberately not the public "Send feedback" flow — see the
         // param KDoc on AboutScreen. Also reported to NCMEC/Ravelry per
         // legal/child-safety-standards.html; this is just the in-app entry point.
         onReportChildSafetyConcern = {
-            uriHandler.openSafely(CHILD_SAFETY_REPORT_EMAIL_URI)
+            linkOpener.openSafely(CHILD_SAFETY_REPORT_EMAIL_URI)
         },
     )
 }

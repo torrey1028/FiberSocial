@@ -32,11 +32,16 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
 
     /**
      * Which account is signed in. The stores below that belong to an account read and write
-     * that account's keys; with no account they read nothing and drop writes.
+     * that account's keys; with no account they read nothing and drop writes. Sign-out must
+     * go through [accountScopedStores], not this store's own detach/erase calls, so no
+     * account-scoped store is missed.
      */
     val accountSettings = AccountSettings(factory)
 
-    /** The one blocked-users store of the app. */
+    /**
+     * The one blocked-users store of the app. Sign-out detaches and erases it through
+     * [accountScopedStores]; do not call its detach/erase directly.
+     */
     val blockedUsers = KeyValueBlockedUsersStore(factory(StoreNames.BLOCKED_USERS))
 
     /**

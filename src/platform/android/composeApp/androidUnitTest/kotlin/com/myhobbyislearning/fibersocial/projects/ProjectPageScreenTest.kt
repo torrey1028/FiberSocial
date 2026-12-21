@@ -263,7 +263,7 @@ class ProjectPageScreenTest {
         assertTrue(patternLink.contains(SemanticsActions.OnClick))
         // The text is already the pattern name, so the action label must not repeat it.
         assertEquals(
-            "Open on Ravelry",
+            "Open pattern on Ravelry",
             patternLink.getOrNull(SemanticsActions.OnClick)?.label,
         )
     }

@@ -687,6 +687,23 @@ class FeedScreenDestinationNavTest {
         assertOnMessagesList()
     }
 
+    /**
+     * The feed hands the signed-in user to the messages view model without Messages being
+     * open. The load below passes no username, so a conversation opened from it knows who
+     * "me" is only because [FeedScreen] set it.
+     */
+    @Test
+    fun `the feed screen gives the signed-in user to the messages view model`() {
+        assumeTrue("Messages is compiled out of this build", FeatureFlags.messagesEnabled)
+        start()
+        compose.runOnIdle { model.messages.retry() }
+        compose.awaitState { model.messages.state.value is MessagesState.Loaded }
+
+        compose.runOnIdle { model.messages.openThread(7) }
+
+        compose.runOnIdle { assertEquals(Username("yarnie"), model.messages.openThread.value?.currentUsername) }
+    }
+
     @Test
     fun `a message deep link with messages off makes no messages request`() {
         val requests = mutableListOf<String>()

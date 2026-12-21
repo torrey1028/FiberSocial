@@ -52,9 +52,6 @@ fun EventsScreen(
     onRefresh: () -> Unit = {},
     onAddEvent: (() -> Unit)? = null,
 ) {
-    // System back must mirror the top-bar back arrow instead of exiting the app
-    // (same contract as TopicDetailScreen; see issue #38 / PR #56).
-
     // Pull-to-refresh calls onRefresh(); the view model keeps the loaded events in its
     // state with `refreshing` set, so the list stays on screen under the compact pull
     // spinner instead of giving way to the full-screen loading indicator.
