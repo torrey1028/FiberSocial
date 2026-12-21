@@ -24,6 +24,14 @@ on:
   # build itself, which is the fragile part.
   workflow_dispatch:
 
+env:
+  # Play's API id for the open testing track (closed testing is `alpha`,
+  # internal is `internal`). The owner asked on 2026-12-21 for release
+  # candidates to go straight to open testing instead of the closed alpha
+  # track. Defined once: the build-rc upload and the promote job's source
+  # track must always agree.
+  PLAY_TESTING_TRACK: beta
+
 jobs:
   build-rc:
     runs-on: ubuntu-latest
@@ -76,11 +84,6 @@ jobs:
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          # Same reasoning as the setup-android-build composite action's
-          # "Write local.properties" step: route through env rather than
-          # ${{ }} inside the script, so a value containing shell
-          # metacharacters can't inject commands here.
-          PLAY_TESTING_TRACK: ${{ vars.PLAY_TESTING_TRACK }}
         run: |
           missing=""
           [ -z "$RAVELRY_CLIENT_ID" ] && missing="$missing RAVELRY_CLIENT_ID"
@@ -92,10 +95,6 @@ jobs:
           [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && missing="$missing PLAY_SERVICE_ACCOUNT_JSON"
           if [ -n "$missing" ]; then
             echo "::error::Missing required repo secret(s):$missing. Add them at Settings > Secrets and variables > Actions before pushing a release tag."
-            exit 1
-          fi
-          if [ -z "$PLAY_TESTING_TRACK" ]; then
-            echo "::error::Missing required repo variable PLAY_TESTING_TRACK (the Play Console track alias to push release candidates to, e.g. 'internal'). Add it at Settings > Secrets and variables > Actions > Variables."
             exit 1
           fi
 
@@ -176,7 +175,7 @@ jobs:
       # `promote` job below moves this exact release to production via the
       # Play Developer API's track-update endpoint instead of uploading again
       # — see that job's comment.
-      - name: Upload AAB to Play Console testing track
+      - name: Upload AAB to Play Console open testing track
         if: github.event_name == 'push'
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
@@ -185,7 +184,7 @@ jobs:
           releaseFiles: ${{ steps.paths.outputs.aab }}
           # Lets Play Console de-obfuscate crashes and ANRs from the R8 build.
           mappingFile: ${{ steps.paths.outputs.mapping }}
-          track: ${{ vars.PLAY_TESTING_TRACK }}
+          track: ${{ env.PLAY_TESTING_TRACK }}
           status: completed
 
       # The `android-release` environment (configured with required reviewers
@@ -194,15 +193,11 @@ jobs:
       # before they click Approve.
       - name: Write QA summary
         if: github.event_name == 'push'
-        env:
-          # Same reasoning as "Verify release secrets are configured": route
-          # through env rather than ${{ }} inside the script.
-          PLAY_TESTING_TRACK: ${{ vars.PLAY_TESTING_TRACK }}
         run: |
           {
             echo "## Release candidate $GITHUB_REF_NAME is ready for QA"
             echo ""
-            echo "- Install from the Play Console **$PLAY_TESTING_TRACK** testing track, or download the prerelease APK from the [GitHub Release]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME)."
+            echo "- Install from the Play Console **$PLAY_TESTING_TRACK** open testing track (public opt-in testers; Play reviews each release before testers get it), or download the prerelease APK from the [GitHub Release]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME)."
             echo "- Run through [docs/android-release-qa-checklist.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/android-release-qa-checklist.md)."
             echo "- Once QA passes, approve the \`android-release\` environment on the \`promote\` job of this run to push to production and flip the GitHub Release live."
           } >> "$GITHUB_STEP_SUMMARY"
@@ -280,10 +275,9 @@ jobs:
       # runner image (unlike, say, a Node action's bundled deps) — install
       # them fresh rather than hand-rolling the JWT-bearer OAuth flow with
       # raw HTTP calls.
-      - name: Move the release from the testing track to production
+      - name: Move the release from the open testing track to production
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          PLAY_TESTING_TRACK: ${{ vars.PLAY_TESTING_TRACK }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
         run: |
           pip install --quiet google-api-python-client==2.204.1 google-auth==2.63.7
