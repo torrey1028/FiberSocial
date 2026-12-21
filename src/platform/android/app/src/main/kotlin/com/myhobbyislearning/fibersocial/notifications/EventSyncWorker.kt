@@ -28,6 +28,8 @@ import kotlinx.datetime.TimeZone
  * user's groups and saved events, then applies the [NotificationSyncRunner]'s plan — posts
  * "new event", "new reply" and "new posts in a group" notifications and (re)schedules
  * reminder alarms.
+ *
+ * Do not rename this class: WorkManager stores the class name in each queued WorkSpec.
  */
 class EventSyncWorker(
     context: Context,
@@ -82,8 +84,8 @@ class EventSyncWorker(
         val notifier = SyncNotifier(applicationContext).apply { ensureChannels() }
         plan.newEventNotifications.forEach { notifier.showNewEvent(it) }
         notifier.showNewReplies(plan.newReplyNotifications)
-        // Messages is compile-time gated out of release builds (see FeatureFlags) — a
-        // notification that deep-links to a hidden destination would be a dead end.
+        // Messages is gated out of release builds at run time (FeatureFlags.messagesEnabled
+        // reads DebugFlags) — a notification that deep-links to a hidden destination would be a dead end.
         if (FeatureFlags.messagesEnabled) notifier.showNewMessages(plan.newMessageNotifications)
         notifier.showGroupPosts(plan.newGroupPostsNotifications)
         val scheduler = ReminderScheduler(applicationContext)

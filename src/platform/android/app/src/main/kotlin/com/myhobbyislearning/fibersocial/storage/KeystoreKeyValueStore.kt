@@ -132,8 +132,20 @@ internal class KeystoreKeyValueStore(
 
     private fun readString(key: String): String? {
         val sealed = prefs.getString(key, null) ?: return null
+        // Bad Base64 or a value that is too short can never decrypt. Check it here, before the
+        // Keystore call, so an IllegalArgumentException from the Keystore is not taken as this.
+        val bytes = try {
+            Base64.decode(sealed, Base64.NO_WRAP)
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+        if (bytes == null || bytes.size <= KeystoreCipher.IV_BYTES) {
+            DebugLog.log("stored value is not valid sealed data; removing it")
+            removeIfUnchanged(key, sealed)
+            return null
+        }
         return try {
-            String(cipher.decrypt(key, Base64.decode(sealed, Base64.NO_WRAP)), Charsets.UTF_8)
+            String(cipher.decrypt(key, bytes), Charsets.UTF_8)
         } catch (e: Exception) {
             if (isPermanent(e)) {
                 DebugLog.log("stored value unreadable (${describeException(e)}); removing it")
@@ -154,9 +166,7 @@ internal class KeystoreKeyValueStore(
     }
 
     private fun isPermanent(e: Exception): Boolean =
-        e is AEADBadTagException ||
-            e is KeyPermanentlyInvalidatedException ||
-            e is IllegalArgumentException // bad Base64 or a value that is too short
+        e is AEADBadTagException || e is KeyPermanentlyInvalidatedException
 
     private companion object {
         const val MIGRATED_MARKER = "__migrated"

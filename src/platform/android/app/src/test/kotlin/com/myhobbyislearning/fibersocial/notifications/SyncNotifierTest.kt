@@ -406,6 +406,13 @@ class SyncNotifierTest {
     }
 
     @Test
+    fun `nothing is posted for replies without the notification permission`() {
+        shadowOf(app).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        notifier.showNewReplies(listOf(reply(1L, 2)))
+        assertTrue(shadowOf(manager).allNotifications.isEmpty())
+    }
+
+    @Test
     fun `nothing is posted for messages without the notification permission`() {
         shadowOf(app).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         notifier.showNewMessages(listOf(newMessage(1L)))

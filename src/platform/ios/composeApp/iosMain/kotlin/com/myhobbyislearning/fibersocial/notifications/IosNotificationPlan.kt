@@ -4,8 +4,8 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
- * The pure part of [IosSyncNotifier]: which identifier each notification gets. Kept free of UserNotifications
- * types so it is unit-testable and the notifier only does the platform calls.
+ * The pure part of [IosSyncNotifier]: which identifier each notification gets. Kept free of
+ * UserNotifications types so it is unit-testable and the notifier only does the platform calls.
  */
 internal object IosNotificationIds {
     fun newEvent(permalink: String): String = "new-event/$permalink"

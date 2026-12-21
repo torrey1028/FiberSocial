@@ -20,8 +20,9 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * An in-memory `AndroidKeyStore` for Robolectric, which has none. It lets the real
- * `KeystoreCipher` and the old `EncryptedSharedPreferences` (for the migration test) run in a unit test, so the code under test keeps
- * its production path (`encryptedKeyValueStore`) instead of a test seam.
+ * `KeystoreCipher` and the old `EncryptedSharedPreferences` (for the migration test) run in
+ * a unit test, so the code under test keeps its production path (`encryptedKeyValueStore`)
+ * instead of a test seam.
  *
  * Cipher key caches are process-wide too, so use [loseKey] (not `keys.remove`) to drop a key.
  *
