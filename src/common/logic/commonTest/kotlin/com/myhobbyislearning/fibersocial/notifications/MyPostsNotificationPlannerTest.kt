@@ -60,25 +60,27 @@ class MyPostsNotificationPlannerTest {
 
     @Test
     fun `an injected pin with growth never notifies`() {
-        // Sticky and in no group forum: the issue #458 injected pin. My Posts hides it.
-        val pin = topic(9L, postsCount = 50, forumId = 999L).copy(sticky = true)
+        // The issue #458 injected pin, as the runner resolves it. My Posts hides it.
+        val pin = topic(9L, postsCount = 50, forumId = 999L)
         val plan = MyPostsNotificationPlanner.plan(
             knownTopics = mapOf(TopicId(9L) to KnownTopicActivity(postCount = 40, lastSeenMs = NOW_MS - 1)),
             myTopics = listOf(pin),
             groupNamesByForumId = GROUPS.mapKeys { ForumId(it.key) },
             nowMs = NOW_MS,
+            injectedPinIds = setOf(TopicId(9L)),
         )
         assertTrue(plan.notifications.isEmpty())
     }
 
     @Test
     fun `an injected pin is never seeded into the known map`() {
-        val pin = topic(9L, postsCount = 50, forumId = 999L).copy(sticky = true)
+        val pin = topic(9L, postsCount = 50, forumId = 999L)
         val plan = MyPostsNotificationPlanner.plan(
             knownTopics = null,
             myTopics = listOf(pin, topic(1L, postsCount = 7)),
             groupNamesByForumId = GROUPS.mapKeys { ForumId(it.key) },
             nowMs = NOW_MS,
+            injectedPinIds = setOf(TopicId(9L)),
         )
         assertTrue(TopicId(9L) !in plan.newKnownTopics)
         assertTrue(TopicId(1L) in plan.newKnownTopics)

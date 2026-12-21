@@ -642,6 +642,8 @@ class FeedRepositoryTest {
         topicsByForumId: Map<Long, String>,
         postingJson: String = """{"topics":[]}""",
         messagesJson: String = """{"messages":[]}""",
+        stickyDetailIds: Set<Long> = emptySet(),
+        detailRequests: RequestRecorder<String>? = null,
     ): FeedRepository {
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
@@ -656,6 +658,15 @@ class FeedRepositoryTest {
             if (path.contains("filtered_topics")) {
                 return@MockEngine respond(
                     postingJson,
+                    HttpStatusCode.OK,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            }
+            Regex("""/topics/(\d+)""").find(path)?.takeIf { !path.contains("/forums/") }?.let { m ->
+                detailRequests?.add(path)
+                val id = m.groupValues[1].toLong()
+                return@MockEngine respond(
+                    topicDetailJson(id, sticky = id in stickyDetailIds),
                     HttpStatusCode.OK,
                     headersOf("Content-Type", ContentType.Application.Json.toString()),
                 )
@@ -939,6 +950,75 @@ class FeedRepositoryTest {
         )
 
         assertTrue(repo.getYourPostsUnread(setOf(ForumId(42L))))
+    }
+
+    @Test
+    fun `getYourPostsUnread ignores a pin flagged sticky only on the detail`() = runTest {
+        val repo = drawerRepo(
+            topicsByForumId = emptyMap(),
+            postingJson = """{"topics":[
+                {"id":9,"title":"CFOM July 2026","forum_id":999,
+                 "forum_posts_count":50,"last_read":0}
+            ]}""",
+            stickyDetailIds = setOf(9L),
+        )
+
+        assertFalse(repo.getYourPostsUnread(setOf(ForumId(42L))))
+    }
+
+    @Test
+    fun `getYourPostsUnread counts an unattributed topic whose detail is not sticky`() = runTest {
+        val repo = drawerRepo(
+            topicsByForumId = emptyMap(),
+            postingJson = """{"topics":[
+                {"id":9,"title":"Left group","forum_id":999,"forum_posts_count":50,"last_read":0}
+            ]}""",
+        )
+
+        assertTrue(repo.getYourPostsUnread(setOf(ForumId(42L))))
+    }
+
+    @Test
+    fun `getYourPostsUnread fetches no detail for a list-flagged pin or an own-group topic`() = runTest {
+        val details = requestRecorder<String>()
+        val repo = drawerRepo(
+            topicsByForumId = emptyMap(),
+            postingJson = """{"topics":[
+                {"id":9,"title":"Pin","forum_id":999,"sticky":true,"forum_posts_count":50,"last_read":0},
+                {"id":1,"title":"Mine","forum_id":42,"forum_posts_count":5,"last_read":1}
+            ]}""",
+            detailRequests = details,
+        )
+
+        assertTrue(repo.getYourPostsUnread(setOf(ForumId(42L))))
+        assertTrue(details.toList().isEmpty())
+    }
+
+    @Test
+    fun `getYourPostsUnread skips the pin filter when the user's groups are unknown`() = runTest {
+        val repo = drawerRepo(
+            topicsByForumId = emptyMap(),
+            postingJson = """{"topics":[
+                {"id":9,"title":"Pin","forum_id":999,"sticky":true,"forum_posts_count":50,"last_read":0}
+            ]}""",
+        )
+
+        assertTrue(repo.getYourPostsUnread(emptySet()))
+    }
+
+    @Test
+    fun `getMyPostsPage drops a list-flagged pin without a detail request`() = runTest {
+        val details = requestRecorder<String>()
+        val repo = repoWithRoute { path ->
+            when {
+                path.contains("filtered_topics") ->
+                    """{"topics":[{"id":100,"title":"Pin","forum_id":999,"sticky":true}]}"""
+                path.contains("/topics/100") -> { details.add(path); topicDetailJson(100L) }
+                else -> error("Unexpected: $path")
+            }
+        }
+        assertTrue(repo.getMyPostsPage(twoGroups, page = 1).items.isEmpty())
+        assertTrue(details.toList().isEmpty())
     }
 
     // ---- the messages leg (issue #372) ----
