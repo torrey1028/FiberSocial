@@ -769,8 +769,11 @@ class MessagesViewModelTest {
             // thread that completed it. Release the gate only once the second backfill (the
             // body of message 1) has finished, or its updates run at the same time as the
             // first backfill's and one overwrites the other.
-            // Both waits are bounded: if the second backfill never starts, the test fails in seconds
-            // and not at the 60 s limit of runTest.
+            // All three waits are bounded, so a hang fails in seconds and not at the 60 s limit of
+            // runTest. The refresh wait protects against a refresh that never finishes. The
+            // second wait protects against a second backfill that never finishes (one that never
+            // starts ends it at once, and the assertions below fail). The last wait protects
+            // against a first backfill that stays parked after the gate is released.
             withRealTimeout { awaitChildrenExcept(parentJob, firstBackfill) }
             gate.complete(Unit)
             withRealTimeout { awaitChildren(parentJob) }

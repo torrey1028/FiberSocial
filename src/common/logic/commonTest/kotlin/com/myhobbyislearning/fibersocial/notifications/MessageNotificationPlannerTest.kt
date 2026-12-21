@@ -351,7 +351,7 @@ class MessageNotificationPlannerTest {
         )
         val preview = plan.notifications.single().preview
         assertTrue(preview.endsWith("…"))
-        assertTrue(preview.length <= PREVIEW_LIMIT, "preview is ${preview.length} characters")
+        assertEquals(PREVIEW_LIMIT, preview.length)
     }
 
     @Test

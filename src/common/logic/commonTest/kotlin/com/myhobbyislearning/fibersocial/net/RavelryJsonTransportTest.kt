@@ -24,12 +24,14 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.yield
+import kotlinx.coroutines.withContext
 
 /** Direct tests for [RavelryJsonTransport]: status mapping, the Bearer header and refresh. */
 class RavelryJsonTransportTest {
@@ -209,11 +211,12 @@ class RavelryJsonTransportTest {
         assertEquals(listOf<String?>("Bearer new"), auths)
     }
 
-    // Contention is certain, not timing-dependent: the handler holds every "Bearer old"
-    // request until all [expected] have arrived, then answers 401 to all of them together.
-    // So every caller reaches tryRefresh with the stale token. Checked by mutation: with
-    // refreshMutex.withLock removed, both concurrency tests below fail. With the mutex made
-    // per-instance, the cross-instance test fails.
+    // The handler holds every "Bearer old" request until all [expected] have arrived, then
+    // answers 401 to all of them together, so every caller gets a 401 for the stale token.
+    // What the barrier does not guarantee is when each caller's 401 is back on the test thread
+    // and reaches tryRefresh: that is why slowRefreshWindow below uses real time. Checked by
+    // mutation: with refreshMutex.withLock removed, both concurrency tests below fail. With
+    // the mutex made per-instance, the cross-instance test fails.
     private class Barrier(private val expected: Int) {
         private val gate = CompletableDeferred<Unit>()
         private val lock = Mutex()
@@ -225,9 +228,12 @@ class RavelryJsonTransportTest {
         }
     }
 
-    // A suspension point inside the refresh: every caller already waited at the barrier, so an
-    // unlocked second caller runs while this refresh is still in flight. No real time is needed.
-    private suspend fun slowRefreshWindow() = yield()
+    // Keeps the first refresh in flight for 50 ms of real time. The other callers' 401s arrive
+    // from IO threads, so a virtual-time or yield() window could end before a second caller
+    // reaches tryRefresh. Real time costs 50 ms and never fails correct code: with the lock in
+    // place the window length does not matter. Without it, a second caller still sees the old
+    // token and refreshes again.
+    private suspend fun slowRefreshWindow() = withContext(Dispatchers.Default) { delay(50) }
 
     private fun contendedHandler(
         barrier: Barrier,

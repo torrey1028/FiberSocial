@@ -47,12 +47,19 @@ suspend fun awaitChildrenExcept(job: Job, excluded: Job) {
  */
 suspend fun <T> withRealTimeout(timeout: Duration = 5.seconds, block: suspend () -> T): T {
     val caller = currentCoroutineContext()[Job]!!
+    var timedOut = false
     val watchdog = CoroutineScope(Dispatchers.Default).launch {
         delay(timeout)
+        timedOut = true
         caller.cancel(CancellationException("Timed out after $timeout of real time"))
     }
     try {
         return block()
+    } catch (e: CancellationException) {
+        // The watchdog's cancellation would end the test body as "cancelled", which a runner may
+        // not report as a failure. Turn it into an AssertionError so it always does.
+        if (timedOut) throw AssertionError("Timed out after $timeout of real time", e)
+        throw e
     } finally {
         watchdog.cancel()
     }

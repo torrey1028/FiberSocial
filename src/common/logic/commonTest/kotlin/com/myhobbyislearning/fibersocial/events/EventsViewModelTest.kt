@@ -126,16 +126,16 @@ class EventsViewModelTest {
         assertIs<EventsState.Error>(vm.state.value)
     }
 
-    /**
-     * Group page per permalink segment; [failing] ones answer with [status]. [failing] is read on
-     * every request, so a test can change it between loads.
-     */
     private val unexpectedRequests = requestRecorder<String>()
 
     /** A request [partialClient] did not expect fails the test here, not inside the engine. */
     @AfterTest
     fun noUnexpectedRequests() = assertEquals(emptyList(), unexpectedRequests.toList())
 
+    /**
+     * Group page per permalink segment; [failing] ones answer with [status]. [failing] is read on
+     * every request, so a test can change it between loads.
+     */
     private fun partialClient(failing: Set<String>, status: HttpStatusCode = HttpStatusCode.Forbidden): RavelryApiClient {
         val engine = MockEngine { request ->
             val path = request.url.encodedPath

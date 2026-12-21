@@ -1890,7 +1890,6 @@ class FeedViewModelTest {
             // merges by taking the later timestamp per group, which this pins down.
             var clock = ms(july5)
             val gate = CompletableDeferred<Unit>()
-            val groupTopicsGateMutex = Mutex()
             val groupTopicsSeen = RequestCounter()
             val repo = FeedRepository(
                 suspendableRoutingApiClient { url ->
@@ -1911,10 +1910,7 @@ class FeedViewModelTest {
                         path.contains("/forums/43/") -> {
                             // Hold ONLY the refresh's fan-out request for forum 43 (the
                             // first one the feed load doesn't make), opening the window.
-                            val hold = groupTopicsGateMutex.withLock {
-                                groupTopicsSeen.increment() == 1
-                            }
-                            if (hold) gate.await()
+                            if (groupTopicsSeen.increment() == 1) gate.await()
                             """{"topics":[{"id":430,"title":"T","replied_at":"$july10"}]}"""
                         }
                         path.contains("/forums/") ->
@@ -2335,9 +2331,10 @@ class FeedViewModelTest {
                 path.contains("memberships") -> MEMBERSHIPS_HTML
                 path.contains("/groups/search") -> GROUPS_JSON
                 path.contains("filtered_topics") -> {
-                    val id = if (filteredCalls.increment() == 1) 300L else 301L
+                    val n = filteredCalls.increment()
+                    val id = if (n == 1) 300L else 301L
                     """{"topics":[{"id":$id,"title":"Topic $id","forum_id":42}],
-                        "paginator":{"page":${filteredCalls.count},"page_count":2,"results":2}}"""
+                        "paginator":{"page":$n,"page_count":2,"results":2}}"""
                 }
                 path.contains("/forums/") -> topicsJson(100L)
                 path.contains("/topics/") -> topicDetailJson(

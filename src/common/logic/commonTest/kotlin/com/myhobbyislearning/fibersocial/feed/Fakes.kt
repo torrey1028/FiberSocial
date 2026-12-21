@@ -16,9 +16,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
-/** In-memory [GroupOrderStore]; [stored] exposes what the code under test persisted. */
 /** The group ids [ids], in order. Shortens the many `listOf(GroupId(1L), GroupId(2L))` in tests. */
 fun groupIds(vararg ids: Long): List<GroupId> = ids.map(::GroupId)
+
+/** In-memory [GroupOrderStore]; [stored] exposes what the code under test persisted. */
 
 class FakeGroupOrderStore(initial: List<GroupId>? = null) : GroupOrderStore {
     var stored: List<GroupId>? = initial
