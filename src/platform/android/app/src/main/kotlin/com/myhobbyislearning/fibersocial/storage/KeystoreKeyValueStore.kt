@@ -132,14 +132,15 @@ internal class KeystoreKeyValueStore(
 
     private fun readString(key: String): String? {
         val sealed = prefs.getString(key, null) ?: return null
-        // Bad Base64 or a value that is too short can never decrypt. Check it here, before the
-        // Keystore call, so an IllegalArgumentException from the Keystore is not taken as this.
+        // Bad Base64 or a value shorter than the IV plus the tag can never decrypt. Check it
+        // here, before the Keystore call, so an IllegalArgumentException from the Keystore is
+        // not taken as this.
         val bytes = try {
             Base64.decode(sealed, Base64.NO_WRAP)
         } catch (e: IllegalArgumentException) {
             null
         }
-        if (bytes == null || bytes.size <= KeystoreCipher.IV_BYTES) {
+        if (bytes == null || bytes.size < KeystoreCipher.IV_BYTES + KeystoreCipher.TAG_BITS / 8) {
             DebugLog.log("stored value is not valid sealed data; removing it")
             removeIfUnchanged(key, sealed)
             return null

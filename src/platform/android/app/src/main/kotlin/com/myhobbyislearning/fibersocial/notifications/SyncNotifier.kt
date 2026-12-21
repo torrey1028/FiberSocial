@@ -6,9 +6,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.net.toUri
 import com.myhobbyislearning.fibersocial.MainActivity
 import com.myhobbyislearning.fibersocial.R
 import com.myhobbyislearning.fibersocial.debug.AppLog
@@ -340,7 +340,7 @@ class SyncNotifier(private val context: Context) {
     private fun tapIntent(requestCode: Int, uri: String, extras: Intent.() -> Unit): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            data = Uri.parse(uri)
+            data = uri.toUri()
             extras()
         }
         return PendingIntent.getActivity(

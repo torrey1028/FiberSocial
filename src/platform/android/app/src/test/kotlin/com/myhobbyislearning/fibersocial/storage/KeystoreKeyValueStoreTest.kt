@@ -242,6 +242,22 @@ class KeystoreKeyValueStoreTest {
     }
 
     @Test
+    fun `a value shorter than the IV plus the tag is removed before the keystore is asked`() = runTest {
+        var asked = false
+        val store = plainStore(object : KeystoreCipher(alias) {
+            override fun decrypt(entryKey: String, sealed: ByteArray): ByteArray {
+                asked = true
+                throw ProviderException("keystore busy")
+            }
+        })
+        // Valid Base64 of 20 bytes: longer than the 12 byte IV, shorter than IV plus 16 byte tag.
+        newPrefs().edit().putString("token", "AAAAAAAAAAAAAAAAAAAAAAAAAAA=").commit()
+        assertNull(store.getString("token"))
+        assertFalse(asked)
+        assertFalse(newPrefs().contains("token"))
+    }
+
+    @Test
     fun `an IllegalArgumentException from the keystore keeps the stored value`() = runTest {
         val good = plainStore()
         good.putString("token", "v")
