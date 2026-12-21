@@ -1,6 +1,5 @@
 package com.myhobbyislearning.fibersocial.settings
 
-import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -11,16 +10,17 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.notifications.PollCadence
+import kotlin.test.assertEquals
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import kotlin.test.assertEquals
 
 @RunWith(RobolectricTestRunner::class)
 class SettingsScreenTest {
@@ -30,7 +30,6 @@ class SettingsScreenTest {
 
     @After
     fun debugBuildOff() = DebugFlags.initDebugBuild(false)
-
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()

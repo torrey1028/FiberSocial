@@ -1,6 +1,5 @@
 package com.myhobbyislearning.fibersocial.profile
 
-import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -8,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
@@ -15,6 +15,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
 import com.myhobbyislearning.fibersocial.projects.ProjectPhoto
 import com.myhobbyislearning.fibersocial.projects.ProjectSummary
+import kotlin.test.assertEquals
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -22,7 +23,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import kotlin.test.assertEquals
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -33,7 +33,6 @@ class UserProfileScreenTest {
 
     @After
     fun debugBuildOff() = DebugFlags.initDebugBuild(false)
-
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()

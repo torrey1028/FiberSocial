@@ -103,6 +103,10 @@ const val NAV_MESSAGES_WITH_NEW_JSON =
  * path, never by arrival order. Everything is invented data: the user "yarnie" belongs to
  * "KAL Hub" (first, so it is the default group) and to the support group, which makes the
  * drawer offer "Send feedback". Any route not listed answers an empty JSON object.
+ *
+ * [myPostsGate] holds a request only when its `page_size` equals [DEFAULT_FEED_PAGE_SIZE], the
+ * size the My Posts page asks for. The drawer's unread probe asks for a larger page (100) on
+ * the same path, so it is never held, whatever the gate does.
  */
 fun navTestApiClient(
     myPostsGate: CompletableDeferred<Unit>? = null,
@@ -211,7 +215,13 @@ fun navTestApiClient(
     return RavelryApiClient(client, MemoryTokens())
 }
 
-/** Waits for the frame to show [text]. The wait ends on the condition, never on a sleep. */
+/**
+ * Waits for the frame to show [text]. The wait ends on the condition, never on a sleep.
+ *
+ * It waits for at least one match. A following `onNodeWithText(text)` needs exactly one, so
+ * where the text can show twice (a title and a drawer row) use `onAllNodesWithText(text).onFirst()`
+ * for the tap instead.
+ */
 fun ComposeTestRule.awaitText(text: String) = waitUntil(timeoutMillis = 10_000) {
     onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
 }

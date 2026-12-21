@@ -468,9 +468,10 @@ class RavelryApiClient(
      * a complete recent view since the repository re-sorts within each page.
      *
      * The response reuses the `TopicsResponse` DTO (private to the forum API): same
-     * `{topics, paginator}` envelope as a forum's topic list, just without the `forum` object (which that DTO doesn't map
-     * anyway). Unlike [getGroupTopics] the topics span many forums, so each list entry's
-     * [Topic.forumId] is meaningful here — callers map it back to a [Group].
+     * `{topics, paginator}` envelope as a forum's topic list, just without the `forum`
+     * object (which that DTO doesn't map anyway). Unlike [getGroupTopics] the topics span
+     * many forums, so each list entry's [Topic.forumId] is meaningful here — callers map
+     * it back to a [Group].
      *
      * @param page 1-based page number.
      * @param pageSize Number of topics per page (Ravelry caps this endpoint at 100).

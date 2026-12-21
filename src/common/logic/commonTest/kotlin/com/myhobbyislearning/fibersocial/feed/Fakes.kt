@@ -20,7 +20,6 @@ import kotlinx.serialization.json.Json
 fun groupIds(vararg ids: Long): List<GroupId> = ids.map(::GroupId)
 
 /** In-memory [GroupOrderStore]; [stored] exposes what the code under test persisted. */
-
 class FakeGroupOrderStore(initial: List<GroupId>? = null) : GroupOrderStore {
     var stored: List<GroupId>? = initial
         private set

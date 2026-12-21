@@ -7,6 +7,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -52,7 +54,12 @@ class TopicJumpStateTest {
     private lateinit var scope: CoroutineScope
     private val loadRequests = mutableListOf<Int>()
 
-    private fun setContent(hasMore: Boolean, isLoadingMore: Boolean, loadedPosts: Int = POSTS) {
+    private fun setContent(
+        hasMore: Boolean,
+        isLoadingMore: Boolean,
+        loadedPosts: Int = POSTS,
+        hasMoreSource: State<Boolean>? = null,
+    ) {
         compose.setContent {
             listState = rememberLazyListState()
             scope = rememberCoroutineScope()
@@ -61,7 +68,7 @@ class TopicJumpStateTest {
                 topic = topic,
                 loaded = TopicDetailState.Loaded(
                     posts = (1..loadedPosts.toLong()).map { Post(id = it, bodyHtml = "<p>$it</p>") },
-                    hasMore = hasMore,
+                    hasMore = hasMoreSource?.value ?: hasMore,
                     isLoadingMore = isLoadingMore,
                 ),
                 onLoadUntil = { loadRequests += it },
@@ -131,6 +138,30 @@ class TopicJumpStateTest {
         compose.runOnIdle {
             assertFalse(jump.isJumping)
             assertTrue(jump.furthestSeen > seenBefore)
+        }
+    }
+
+    @Test
+    fun `a jump to last read is ignored while a jump to newest scrolls even when it would load`() {
+        // The last-read target (80) is past the 50 loaded posts, so once more pages exist
+        // jumpToLastRead would plan a load. Only the isJumping guard stops it.
+        val hasMore = mutableStateOf(false)
+        setContent(hasMore = false, isLoadingMore = false, loadedPosts = 50, hasMoreSource = hasMore)
+        compose.mainClock.autoAdvance = false
+
+        // Nothing more to load: the jump to newest scrolls at once, and the scroll runs for frames.
+        compose.runOnUiThread { jump.jumpToNewest() }
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        compose.runOnIdle { assertTrue(jump.isJumping) }
+        // More pages appear while it runs.
+        hasMore.value = true
+        compose.mainClock.advanceTimeByFrame()
+        compose.runOnIdle {
+            assertTrue(jump.isJumping)
+            jump.jumpToLastRead()
+            assertFalse(jump.pendingJump)
+            assertEquals(emptyList(), loadRequests)
         }
     }
 

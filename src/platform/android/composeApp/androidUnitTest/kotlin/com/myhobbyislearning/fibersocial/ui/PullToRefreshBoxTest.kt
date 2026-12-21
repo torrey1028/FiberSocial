@@ -1,30 +1,30 @@
 package com.myhobbyislearning.fibersocial.ui
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.swipeUp
-import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.swipeUp
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,8 +32,8 @@ import org.robolectric.RobolectricTestRunner
 import kotlin.test.assertEquals
 
 /**
- * Covers the shared pull-to-refresh wrapper reused by FeedScreen, EventsScreen,
- * TopicDetailScreen, and EventDetailScreen (issue #69) — a swipe-down over its
+ * Covers the shared pull-to-refresh wrapper (issue #69), which every refreshable screen
+ * uses (the feed, the drawer, messages, events and the detail screens) — a swipe-down over its
  * scrollable content invokes [onRefresh], and the wrapped content stays displayed
  * whether or not a refresh is in flight (unlike a full-screen loading state).
  */
@@ -42,6 +42,8 @@ class PullToRefreshBoxTest {
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val indicator = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
 
     @Test
     fun `swiping down over the content invokes onRefresh`() {
@@ -100,8 +102,6 @@ class PullToRefreshBoxTest {
 
         compose.onNodeWithText("Still here").assertIsDisplayed()
     }
-
-    private val indicator = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
 
     @Test
     fun `indicator shows while refreshing and hides after`() {
