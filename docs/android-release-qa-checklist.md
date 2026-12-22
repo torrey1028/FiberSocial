@@ -97,7 +97,8 @@ build, so no automated job runs against minified code.
   - [ ] Revoke it again in system settings (the system stops the app), then open
         the app again: reminders are re-armed (the app re-arms on start), the line
         comes back, and a reminder set before the revoke still fires
-  - [ ] With event reminders switched off, the line does not show
+  - [ ] With event reminders switched off (Settings (drawer → Settings) → "Event
+        reminders"), the line does not show
 - [ ] A photo upload works (pick a photo, post it, it shows in the post)
 - [ ] Editing one of your existing posts works and saves the change
 - [ ] Logcat (`adb logcat`) shows no `ClassNotFoundException`,

@@ -19,7 +19,6 @@ import androidx.compose.ui.test.performTextInput
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.events.EventDetailState
 import com.myhobbyislearning.fibersocial.events.NewEventState
-import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +27,6 @@ import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -210,7 +208,6 @@ class FeedScreenNavTest {
 
     @Test
     fun `a restored reply composer over a lost thread is dropped`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         val fresh = restoreIntoFreshModel(mutableListOf()) {
             compose.onNodeWithContentDescription("Select group").performClick()
             compose.awaitText("Messages")

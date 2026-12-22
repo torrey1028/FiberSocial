@@ -42,7 +42,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -215,7 +214,6 @@ class FeedScreenDestinationNavTest {
     }
 
     private fun openMessages() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         openFromDrawer("Messages")
         assertOnMessagesList()
     }
@@ -696,7 +694,6 @@ class FeedScreenDestinationNavTest {
     }
 
     private fun openMessagesAfterTopic() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         openTopic()
         linkTo(DeepLink.Message(threadRootId = 99, messageId = 99))
         assertOnMessagesList()
@@ -709,7 +706,6 @@ class FeedScreenDestinationNavTest {
      */
     @Test
     fun `the feed screen gives the signed-in user to the messages view model`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         start()
         compose.runOnIdle { model.messages.retry() }
         compose.awaitState { model.messages.state.value is MessagesState.Loaded }
@@ -737,7 +733,6 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a message deep link opens that thread and Back returns to the messages list`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         start()
         openTopic()
         linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
@@ -749,7 +744,6 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a message deep link finds the thread by message id when the root differs`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         start()
         linkTo(DeepLink.Message(threadRootId = 99, messageId = 7))
         compose.awaitTag("ReplyFab")
@@ -757,7 +751,6 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a message deep link after an earlier messages visit opens the thread`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         start()
         openMessages()
         compose.awaitText("Hello there")
@@ -770,7 +763,6 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a message deep link while the messages list is showing finds a message that arrived since`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         var newMessageArrived = false
         start(messagesBody = { if (newMessageArrived) NAV_MESSAGES_WITH_NEW_JSON else NAV_MESSAGES_JSON })
         openMessages()
@@ -783,7 +775,6 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a message deep link whose load fails drops the link and a retry does not open the thread`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         var failing = true
         start(messagesFailing = { failing })
         linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
@@ -797,7 +788,6 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a message deep link does not open its thread after the user left messages`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         val gate = CompletableDeferred<Unit>()
         start(messagesGate = gate)
         linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
@@ -834,7 +824,6 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a parked message link is dropped when group search opens before the fetch lands`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         val gate = CompletableDeferred<Unit>()
         val log = mutableListOf<String>()
         parkMessageLink(gate, log)
@@ -846,7 +835,6 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a parked message link is dropped when the events list opens before the fetch lands`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         val gate = CompletableDeferred<Unit>()
         val log = mutableListOf<String>()
         parkMessageLink(gate, log)
@@ -860,7 +848,6 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a parked message link is dropped when Settings opens before the fetch lands`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         val gate = CompletableDeferred<Unit>()
         val log = mutableListOf<String>()
         parkMessageLink(gate, log)
@@ -874,7 +861,6 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a parked message link is dropped when Settings opens before the feed has loaded`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         val feedGate = CompletableDeferred<Unit>()
         val messagesGate = CompletableDeferred<Unit>()
         val log = mutableListOf<String>()
@@ -895,7 +881,6 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `an identical message link after navigating starts a new park and opens the thread`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         val gate = CompletableDeferred<Unit>()
         start(messagesGate = gate)
         linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
@@ -911,7 +896,6 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a parked message link is dropped when another group is selected before the fetch lands`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         val gate = CompletableDeferred<Unit>()
         val log = mutableListOf<String>()
         parkMessageLink(gate, log)
@@ -924,7 +908,6 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a message deep link opens its thread when the user returns to messages before the fetch lands`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         val gate = CompletableDeferred<Unit>()
         start(messagesGate = gate)
         linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
@@ -941,7 +924,6 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `a messages deep link over Settings shows the messages list`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         start()
         openSettings()
         linkTo(DeepLink.Messages)
@@ -1181,7 +1163,6 @@ class FeedScreenDestinationNavTest {
 
     @Test
     fun `recreation keeps the reply composer over an open thread`() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         start()
         replyComposer.open()
         recreate()
@@ -1480,7 +1461,6 @@ class FeedScreenDestinationNavTest {
     // ---- Message composer opened from a profile (issue #393) ---------------------------
 
     private fun openComposerFromProfile() {
-        assumeTrue("Messages is turned off in this run", FeatureFlags.messagesEnabled)
         openTopic()
         compose.runOnIdle { model.userProfile.open(Username("sam")) }
         compose.awaitText("Send message")

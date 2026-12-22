@@ -73,6 +73,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.models.VoteType
 import com.myhobbyislearning.fibersocial.feed.models.hasVoted
+import com.myhobbyislearning.fibersocial.feed.models.sameUsername
 import com.myhobbyislearning.fibersocial.feed.models.voteCount
 import com.myhobbyislearning.fibersocial.moderation.BlockUserConfirmDialog
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
@@ -410,7 +411,7 @@ fun TopicDetailScreen(
                     is TopicDetailState.Loaded -> {
                     val visiblePosts = filterBlockedPosts(postsState.posts, blockedUsernames)
                     items(visiblePosts, key = { it.id }) { post ->
-                        val mine = currentUsername != null && post.user?.username == currentUsername
+                        val mine = sameUsername(post.user?.username, currentUsername)
                         ReplyItem(
                             post = post,
                             onVote = { type -> onVote(post, type) },

@@ -78,6 +78,15 @@ class DeletePostUiTest {
     }
 
     @Test
+    fun `edit icon shows on own post when the username differs only in case`() {
+        // Ravelry usernames are not case-distinct (sameUsername), so "Me" is the signed-in "me".
+        renderThread(
+            ownPost.copy(editable = true, user = RavelryUser(username = Username("Me"))),
+        )
+        compose.onNodeWithContentDescription("Edit post").assertIsDisplayed()
+    }
+
+    @Test
     fun `edit icon hidden on someone else's post even if editable`() {
         renderThread(otherPost.copy(editable = true))
         compose.runOnIdle { assertEquals(0, editIconCount()) }
