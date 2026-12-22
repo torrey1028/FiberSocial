@@ -139,7 +139,9 @@
     <li>
       Your OAuth token and Ravelry session are stored in encrypted, on-device storage
       (on Android, encrypted with a key held in the Android Keystore; on iOS, the Keychain), so you don't
-      have to log in every time.
+      have to log in every time. The system web view that shows Ravelry's own pages in the
+      app (such as sign-in and account deletion) also keeps a Ravelry website cookie in its
+      own storage. Signing out removes it.
     </li>
     <li>
       App preferences — theme, notification settings, group order, muted topics, groups you
@@ -157,12 +159,15 @@
   <h2>Device backups</h2>
   <p>
     Android and iOS can copy app data into your own device backup (Google or iCloud) or to a
-    new phone. Your login is never copied to another phone: the token and session stay on
-    the device where you logged in, so on a new phone you log in again. On Android the app
-    also keeps out the record of which account is signed in and whether it has already
-    asked for notification permission. The other items listed above can be part of your
-    backup if backups are on for your device. That backup is stored by Google or Apple under
-    your own account; the developer cannot see it.
+    new phone. Your OAuth token and the app's stored Ravelry session are never copied: they
+    stay on the device where you logged in, so on a new phone you log in again. On Android
+    the app also keeps out the web view's cookies, the record of which account is signed
+    in, and whether it has already asked for notification permission. On iOS, the Ravelry
+    website cookie of the web view (see above) can be part of an iPhone backup or transfer
+    to a new iPhone, until you sign out. Your app preferences, your block list, and the
+    local records for notifications and reminders can be part of your backup if backups are
+    on for your device. That backup is stored by Google or Apple under your own account; the
+    developer cannot see it.
   </p>
 
   <h2>What FiberSocial does not do</h2>
@@ -181,8 +186,10 @@
     Support group on Ravelry, under your Ravelry username. Anyone who can read that group's
     forum can see it, including the developer. Under your text, the app adds the app version
     and build, your device model, and your operating system version. These are filled in
-    before you send, and you can change or remove them. Nothing is sent until you send the
-    report. To remove a report, delete the topic on Ravelry.
+    before you send, and you can change or remove them. Nothing is posted until you send the
+    report. If you attach a picture, the app uploads it to Ravelry under your account when
+    you pick it, and adds a link to it in the report text; the picture shows in the topic
+    when you send the report. To remove a report, delete the topic on Ravelry.
   </p>
 
   <h2>Your content and account</h2>

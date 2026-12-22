@@ -11,10 +11,19 @@
   device, and BootReceiver.rescheduleFromState would arm that account's reminders.
   Without it the restored device has nobody signed in. Each account's own settings (keys
   acct:<account>:...) stay in the backup and come back when that account logs in again.
+  blocked_users keeps its own blocked_active_account key (BlockedUsersStore), which is
+  restored. That is harmless: the key only names whose block list to load, and
+  selectAccount overwrites it when an account logs in.
+  app_webview is the WebView data folder (Context.getDir("webview"); the app sets no data
+  directory suffix). Its cookie store (app_webview/Default/Cookies, app_webview/Cookies on
+  old WebView versions) holds the Ravelry session cookie that the login WebView receives
+  and the in-app Ravelry pages reuse. Excluding the folder keeps that cookie on the device,
+  the same as the copy in fibersocial_auth_ks.
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="fibersocial_auth.xml"/>
     <exclude domain="sharedpref" path="fibersocial_auth_ks.xml"/>
     <exclude domain="sharedpref" path="notification_permission.xml"/>
     <exclude domain="sharedpref" path="account_settings.xml"/>
+    <exclude domain="root" path="app_webview/"/>
 </full-backup-content>

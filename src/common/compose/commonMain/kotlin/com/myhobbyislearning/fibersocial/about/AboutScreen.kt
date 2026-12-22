@@ -94,8 +94,8 @@ fun AboutScreen(
             Text(
                 text = "App preferences — theme, group order, muted topics, and notification " +
                     "settings — and your block list are kept in ordinary on-device settings " +
-                    "storage. They can be part of your own Google or iCloud backup; your login " +
-                    "is not copied to another phone.",
+                    "storage. They can be part of your own Google or iCloud backup. Your OAuth " +
+                    "token stays on this device and is not copied to another phone.",
                 style = MaterialTheme.typography.bodyMedium,
             )
 
@@ -108,10 +108,19 @@ fun AboutScreen(
             )
 
             Text(
+                text = "When you open Messages, the app gets your Ravelry private messages " +
+                    "from Ravelry and keeps them only in memory while it runs. Message " +
+                    "notifications show the sender's username and the subject (or a count). " +
+                    "Your block list is kept by the app, not by Ravelry.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+
+            Text(
                 text = "The app sends nothing to the developer or any third party on its own. " +
                     "Feedback you choose to send is posted publicly in the FiberSocial App " +
-                    "Support group on Ravelry, with your app version, device model and OS " +
-                    "version unless you remove them. The app has no analytics or tracking.",
+                    "Support group on Ravelry, with any picture you attach and your app " +
+                    "version, device model and OS version unless you remove them. The app has " +
+                    "no analytics or tracking.",
                 style = MaterialTheme.typography.bodyMedium,
             )
 
