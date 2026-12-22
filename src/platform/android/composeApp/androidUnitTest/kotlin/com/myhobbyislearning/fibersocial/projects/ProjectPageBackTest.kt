@@ -40,8 +40,8 @@ import javax.imageio.ImageIO
 
 /**
  * Back from project B to project A shows A as the user left it, with no spinner (#539).
- * When FIBERSOCIAL_RENDER_DIR is set, it also writes PNG files of the old screen (a spinner)
- * and the new screen, for the PR. Run it alone then (`--tests '*ProjectPageBackTest'`).
+ * When FIBERSOCIAL_RENDER_DIR is set, it also writes the PNG files `4-A-scrolled` and
+ * `5-A-after-back`, for the PR. Run it alone then (`--tests '*ProjectPageBackTest'`).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
