@@ -578,6 +578,20 @@ class GroupDrawerTest {
             val expected = listOf(GroupId(2L), GroupId(1L)) + manyGroups.drop(2).map { it.id }
             assertEquals(expected, reordered?.map { it.id })
         }
+        // Scroll down again and rearrange at the end of the list, as a user with many
+        // groups does: the rows at the top are now the detached ones.
+        compose.onNodeWithTag("GroupList").performScrollToIndex(manyGroups.lastIndex)
+        compose.onNodeWithContentDescription("Reorder Made-up group 25", useUnmergedTree = true)
+            .performTouchInput {
+                down(center)
+                repeat(10) { moveBy(Offset(0f, -rowHeight * 0.15f)) }
+                up()
+            }
+        compose.runOnIdle {
+            val expected = listOf(GroupId(2L), GroupId(1L)) + manyGroups.drop(2).dropLast(2).map { it.id } +
+                listOf(GroupId(25L), GroupId(24L))
+            assertEquals(expected, reordered?.map { it.id })
+        }
     }
 
     @Test
