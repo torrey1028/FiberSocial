@@ -127,8 +127,8 @@ Give each finding exactly one label:
 
 ## Device capabilities a run needs
 
-Generic commands. Run the ones below inside `adb shell`, except `adb push`
-and `adb install`, which run on the host. Change nothing you do not restore
+Generic commands. Run the ones below inside `adb shell`, except `adb push`,
+which runs on the host. Change nothing you do not restore
 at the end.
 
 - Process death (F10): press Home, then `am kill <package>`, then
@@ -152,9 +152,8 @@ at the end.
 - Inspect alarms and notifications (U4, N2–N6): `dumpsys alarm`,
   `dumpsys notification`.
 - Test image (E7): `adb push` a JPEG (and a HEIC if possible) to
-  `/sdcard/Pictures/`, then run a media scan
-  (`am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE
-  -d file:///sdcard/Pictures/<name>`).
+  `/sdcard/Pictures/`, then run a media scan:
+  `am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/<name>`
 - Needs a person: reboot (A2) and split-screen (X6).
 - UI dumps (`uiautomator dump`) show astral emoji and CR/LF as `&#…;`
   entities. That is a dump artifact; check the text visually before reporting

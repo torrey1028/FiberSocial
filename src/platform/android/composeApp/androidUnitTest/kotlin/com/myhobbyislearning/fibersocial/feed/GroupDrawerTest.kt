@@ -573,9 +573,10 @@ class GroupDrawerTest {
             .performTouchInput {
                 down(center)
                 // The first ~touch-slop px are consumed by drag detection, so the row moves
-                // 1.5 rows minus the slop. A swap needs only 0.5 row (the dragged row must
-                // cover the neighbour's midpoint), and the slop is far below 1 row, so
-                // the margin to that threshold is about 1 row and does not depend on the slop.
+                // 1.5 rows minus the slop. That lands between the first-swap threshold
+                // (0.5 row: the dragged row must cover the neighbour's midpoint, margin
+                // about 1 row) and the second-swap threshold (1.5 rows, margin = the
+                // touch slop), so exactly one swap happens.
                 repeat(10) { moveBy(Offset(0f, rowHeight * 0.15f)) }
                 up()
             }
@@ -644,7 +645,8 @@ class GroupDrawerTest {
         compose.runOnIdle {
             assertEquals(3, listState.firstVisibleItemIndex, "first visible ${listState.firstVisibleItemIndex}")
         }
-        // A tiny move after the hold must not start another swap (the burst).
+        // A tiny move after the hold must not start another swap (the burst). This guards the
+        // held-finger path, which the index-3 assertion above does not cover on its own.
         handle.performTouchInput { moveBy(Offset(0f, 0.5f)) }
         compose.mainClock.advanceTimeBy(500)
         compose.runOnIdle {
