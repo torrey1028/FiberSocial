@@ -1,6 +1,8 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -590,6 +592,64 @@ class GroupDrawerTest {
         compose.runOnIdle {
             val expected = listOf(GroupId(2L), GroupId(1L)) + manyGroups.drop(2).dropLast(2).map { it.id } +
                 listOf(GroupId(25L), GroupId(24L))
+            assertEquals(expected, reordered?.map { it.id })
+        }
+    }
+
+    // LazyListState keeps the key of its first visible item in place when the data changes.
+    // When the dragged row was the first visible row, each swap scrolled the list under it
+    // instead of moving the row: the row stayed at the top of the list, away from the
+    // finger, and the user dragged on past more rows than they meant to.
+    @Test
+    fun `dragging the first visible row moves it with the finger and does not scroll the list`() {
+        val manyGroups = (1L..25L).map {
+            Group(id = GroupId(it), name = "Made-up group $it", permalink = "made-up-$it", forumId = ForumId(100L + it))
+        }
+        var reordered: List<Group>? = null
+        lateinit var listState: LazyListState
+        compose.setContent {
+            var groups by remember { mutableStateOf(manyGroups) }
+            // Row 3 is the first visible row with its top 20px under the list's top edge.
+            listState = rememberLazyListState(initialFirstVisibleItemIndex = 3, initialFirstVisibleItemScrollOffset = 20)
+            GroupDrawer(
+                groups = groups,
+                selectedGroup = groups.first(),
+                eventCounts = emptyMap(),
+                user = user,
+                onGroupSelected = {},
+                onGroupEventsClick = {},
+                onSettingsClick = {},
+                onReorder = { groups = it; reordered = it },
+                listState = listState,
+            )
+        }
+        compose.onNodeWithText("Edit").performClick()
+        compose.runOnIdle { assertEquals(3, listState.firstVisibleItemIndex) }
+        val rowHeight = compose.onNodeWithText("Made-up group 4").fetchSemanticsNode().size.height
+        // The handle, not the row: the row's semantics sit outside the layer that moves
+        // the row with the finger, so only the handle's position shows where the row is drawn.
+        val handle = compose.onNodeWithContentDescription("Reorder Made-up group 4", useUnmergedTree = true)
+        val startTop = handle.topInRoot()
+        handle.performTouchInput {
+            down(center)
+            // The touch slop goes to drag detection. The rest moves the row 0.6 of a row down.
+            moveBy(Offset(0f, viewConfiguration.touchSlop))
+            repeat(6) { moveBy(Offset(0f, rowHeight * 0.1f)) }
+        }
+        // Hold the finger still for some frames.
+        compose.mainClock.advanceTimeBy(500)
+        compose.runOnIdle {
+            assertTrue(listState.firstVisibleItemIndex in 2..4, "first visible ${listState.firstVisibleItemIndex}")
+        }
+        val heldTop = handle.topInRoot()
+        assertTrue(
+            kotlin.math.abs(heldTop - (startTop + rowHeight * 0.6f)) < rowHeight * 0.25f,
+            "the row is at $heldTop, the finger moved it from $startTop by ${rowHeight * 0.6f}",
+        )
+        handle.performTouchInput { up() }
+        compose.runOnIdle {
+            val expected = manyGroups.take(3).map { it.id } + listOf(GroupId(5L), GroupId(4L)) +
+                manyGroups.drop(5).map { it.id }
             assertEquals(expected, reordered?.map { it.id })
         }
     }

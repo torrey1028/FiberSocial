@@ -201,6 +201,9 @@ internal fun GroupDrawer(
     onAcknowledgeLeaveError: () -> Unit = {},
     isRefreshing: Boolean = false,
     onRefresh: () -> Unit = {},
+    // The group list's scroll state. A parameter only so that a test can set and read the
+    // scroll position.
+    listState: LazyListState = rememberLazyListState(),
 ) {
     // The group awaiting a leave confirmation (issue #231), if any.
     var pendingLeave by remember { mutableStateOf<Group?>(null) }
@@ -266,7 +269,6 @@ internal fun GroupDrawer(
     val latestGroups by rememberUpdatedState(groups)
     val latestOnReorder by rememberUpdatedState(onReorder)
     LaunchedEffect(groups) { localGroups = groups }
-    val listState = rememberLazyListState()
     var draggingId by remember { mutableStateOf<GroupId?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val haptics = LocalHapticFeedback.current
@@ -298,6 +300,12 @@ internal fun GroupDrawer(
         } ?: return
         val to = target.index
         if (from != to) {
+            // Keep the scroll position by index across the swap. By default LazyListState
+            // keeps the KEY of its first visible item in place when the data changes. When
+            // the dragged row (or the target) was the first visible row, the list then
+            // scrolled under the row instead of moving it: the row stayed at the top, a
+            // row away from the finger, and the user dragged it past more rows than meant.
+            listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
             localGroups = moveItem(localGroups, from, to)
             // The swap moves the dragged row's base slot to the target's; compensate so
             // it stays under the finger.
