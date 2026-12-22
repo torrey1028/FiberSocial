@@ -337,10 +337,12 @@ class MessageThreadScreenTest {
 
     private fun actions(
         saved: Boolean = false,
+        canMarkUnread: Boolean = true,
         log: MutableList<String> = mutableListOf(),
     ) = MessageThreadActions(
         saved = saved,
         onToggleSaved = { log += "toggle" },
+        canMarkUnread = canMarkUnread,
         onMarkUnread = { log += "unread" },
         onDelete = { log += "delete" },
     )
@@ -364,6 +366,16 @@ class MessageThreadScreenTest {
 
         compose.onNodeWithText("Move to inbox").assertIsDisplayed()
         compose.onAllNodesWithText("Save").assertCountEquals(0)
+    }
+
+    @Test
+    fun `Mark unread is hidden when it does not apply`() {
+        setScreen(actions = actions(canMarkUnread = false))
+
+        compose.onNodeWithContentDescription("More options").performClick()
+
+        compose.onNodeWithText("Save").assertIsDisplayed()
+        compose.onAllNodesWithText("Mark unread").assertCountEquals(0)
     }
 
     @Test

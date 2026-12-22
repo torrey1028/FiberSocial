@@ -139,6 +139,7 @@ class MessagesScreenTest {
                 MessageThreadActions(
                     saved = false,
                     onToggleSaved = { log += "save ${t.rootId}" },
+                    canMarkUnread = true,
                     onMarkUnread = { log += "unread ${t.rootId}" },
                     onDelete = { log += "delete ${t.rootId}" },
                 )

@@ -276,6 +276,17 @@ class MessageThreadActionsTest {
         }
 
     @Test
+    fun `mark unread applies only to a conversation with a read received message`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val vm = loaded(mailbox())
+            val threads = (vm.state.value as MessagesState.Loaded).threads
+
+            // 1 is unread already, so only 3 (read, received) qualifies.
+            assertTrue(!vm.canMarkUnread(threads.single { it.rootId == 1L }))
+            assertTrue(vm.canMarkUnread(threads.single { it.rootId == 3L }))
+        }
+
+    @Test
     fun `a failed mark unread leaves the conversation read`() =
         runTest(UnconfinedTestDispatcher()) {
         val box = Mailbox(inbox = listOf(msg(1, "Yarn talk", read = true)))

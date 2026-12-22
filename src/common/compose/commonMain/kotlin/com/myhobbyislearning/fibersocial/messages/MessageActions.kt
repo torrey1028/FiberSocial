@@ -26,12 +26,14 @@ import kotlinx.coroutines.flow.Flow
  * @property saved Whether the conversation is in the Saved view. Decides between "Save" and
  *   "Move to inbox".
  * @property onToggleSaved Saves the conversation, or moves it back to the inbox.
+ * @property canMarkUnread Whether "Mark unread" applies. False hides the item.
  * @property onMarkUnread Marks its received messages unread.
  * @property onDelete Deletes it. Only called after the user confirmed.
  */
 class MessageThreadActions(
     val saved: Boolean,
     val onToggleSaved: () -> Unit,
+    val canMarkUnread: Boolean,
     val onMarkUnread: () -> Unit,
     val onDelete: () -> Unit,
 )
@@ -51,14 +53,16 @@ internal fun MessageThreadActionItems(actions: MessageThreadActions, onDismissMe
             actions.onToggleSaved()
         },
     )
-    DropdownMenuItem(
-        text = { Text(UiStrings.MARK_UNREAD) },
-        modifier = Modifier.testTag("ThreadActionMarkUnread"),
-        onClick = {
-            onDismissMenu()
-            actions.onMarkUnread()
-        },
-    )
+    if (actions.canMarkUnread) {
+        DropdownMenuItem(
+            text = { Text(UiStrings.MARK_UNREAD) },
+            modifier = Modifier.testTag("ThreadActionMarkUnread"),
+            onClick = {
+                onDismissMenu()
+                actions.onMarkUnread()
+            },
+        )
+    }
     DropdownMenuItem(
         text = { Text(UiStrings.DELETE_CONVERSATION) },
         modifier = Modifier.testTag("ThreadActionDelete"),

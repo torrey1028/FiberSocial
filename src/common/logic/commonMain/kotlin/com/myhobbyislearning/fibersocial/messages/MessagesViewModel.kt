@@ -811,9 +811,7 @@ class MessagesViewModel(
      */
     fun markThreadUnread(rootId: Long, onChanged: () -> Unit = {}) {
         val thread = threadOf(rootId) ?: return
-        val targets = thread.messages.filter {
-            it.readMessage && messageDirection(it, currentUsername) == MessageDirection.INBOUND
-        }.map { it.id }
+        val targets = markableAsUnread(thread).map { it.id }
         if (targets.isEmpty()) return
         closeThreadHolding(targets.toSet())
         setRead(targets.toSet(), read = false)
@@ -830,6 +828,18 @@ class MessagesViewModel(
             )
         }
     }
+
+    /** The received messages of [thread] that are read, so [markThreadUnread] has work to do. */
+    private fun markableAsUnread(thread: MessageThread): List<Message> = thread.messages.filter {
+        it.readMessage && messageDirection(it, currentUsername) == MessageDirection.INBOUND
+    }
+
+    /**
+     * Whether [markThreadUnread] would do anything for [thread]: false for a conversation
+     * that holds only messages the user sent, or whose received messages are already unread.
+     * The menus hide the action then, instead of offering one that does nothing.
+     */
+    fun canMarkUnread(thread: MessageThread): Boolean = markableAsUnread(thread).isNotEmpty()
 
     private fun setRead(ids: Set<Long>, read: Boolean) {
         accumulated = accumulated.map { if (it.id in ids) it.copy(readMessage = read) else it }

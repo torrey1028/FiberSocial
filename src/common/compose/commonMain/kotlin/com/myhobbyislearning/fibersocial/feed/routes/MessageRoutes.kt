@@ -132,6 +132,7 @@ internal fun messageThreadActions(
                 viewModel.messages.saveThread(thread.rootId, refreshDot)
             }
         },
+        canMarkUnread = viewModel.messages.canMarkUnread(thread),
         onMarkUnread = { viewModel.messages.markThreadUnread(thread.rootId, refreshDot) },
         onDelete = { viewModel.messages.deleteThread(thread.rootId, refreshDot) },
     )
