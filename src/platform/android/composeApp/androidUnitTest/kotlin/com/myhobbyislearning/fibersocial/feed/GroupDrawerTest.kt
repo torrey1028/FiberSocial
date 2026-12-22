@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.feed
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
@@ -533,6 +535,48 @@ class GroupDrawerTest {
         }
         compose.runOnIdle {
             assertEquals(listOf(GroupId(2L), GroupId(1L)), reordered?.map { it.id })
+        }
+    }
+
+    // Rows of a long list that scroll off screen are detached, but their semantics stayed
+    // subscribed to the working order. A swap then recalculated the semantics of those
+    // detached rows too, and Material 3 threw "visitAncestors called on an unattached
+    // node": the app crashed while the user reordered groups.
+    @Test
+    fun `a drag after scrolling a long group list does not crash and commits the order`() {
+        val manyGroups = (1L..25L).map {
+            Group(id = GroupId(it), name = "Made-up group $it", permalink = "made-up-$it", forumId = ForumId(100L + it))
+        }
+        var reordered: List<Group>? = null
+        compose.setContent {
+            // Feed the committed order back in, as FeedHome does through the view model.
+            var groups by remember { mutableStateOf(manyGroups) }
+            GroupDrawer(
+                groups = groups,
+                selectedGroup = groups.first(),
+                eventCounts = emptyMap(),
+                user = user,
+                onGroupSelected = {},
+                onGroupEventsClick = {},
+                onSettingsClick = {},
+                onReorder = { groups = it; reordered = it },
+            )
+        }
+        compose.onNodeWithText("Edit").performClick()
+        // Scroll to the end and back: the rows that leave the screen are detached.
+        compose.onNodeWithTag("GroupList").performScrollToIndex(manyGroups.lastIndex)
+        compose.onNodeWithTag("GroupList").performScrollToIndex(0)
+        val rowHeight = compose.onNodeWithText("Made-up group 1").fetchSemanticsNode().size.height
+        compose.onNodeWithContentDescription("Reorder Made-up group 1", useUnmergedTree = true)
+            .performTouchInput {
+                down(center)
+                // The first ~touch-slop px are consumed by drag detection.
+                repeat(10) { moveBy(Offset(0f, rowHeight * 0.15f)) }
+                up()
+            }
+        compose.runOnIdle {
+            val expected = listOf(GroupId(2L), GroupId(1L)) + manyGroups.drop(2).map { it.id }
+            assertEquals(expected, reordered?.map { it.id })
         }
     }
 
