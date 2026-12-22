@@ -31,10 +31,18 @@ object UiStrings {
     const val SIGN_OUT = "Sign out"
     const val SIGN_OUT_AND_ERASE_SETTINGS = "Sign out and erase settings"
     const val DELETE_ACCOUNT = "Delete account"
+    const val DELETE = "Delete"
+    const val SAVE = "Save"
+    const val MOVE_TO_INBOX = "Move to inbox"
+    const val MARK_UNREAD = "Mark unread"
+    const val DELETE_CONVERSATION = "Delete conversation…"
+    const val UNDO = "Undo"
 
     // --- Screen, section and field names ---
 
     const val SETTINGS = "Settings"
+    const val INBOX = "Inbox"
+    const val SAVED = "Saved"
     const val ABOUT_FIBERSOCIAL = "About FiberSocial"
     const val BLOCKED_USERS = "Blocked users"
     const val POSTS = "Posts"

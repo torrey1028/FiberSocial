@@ -149,6 +149,7 @@ fun MessageThreadScreen(
     onReply: (() -> Unit)? = null,
     onToggleMute: (() -> Unit)? = null,
     isMuted: Boolean = false,
+    actions: MessageThreadActions? = null,
     refreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
 ) {
@@ -167,7 +168,9 @@ fun MessageThreadScreen(
         title = thread.subject.takeIf { it.isNotBlank() } ?: NO_SUBJECT_LABEL,
         onBack = onBack,
         singleLineTitle = true,
-        actions = { ThreadOverflowMenu(isMuted = isMuted, onToggleMute = onToggleMute) },
+        actions = {
+            ThreadOverflowMenu(isMuted = isMuted, onToggleMute = onToggleMute, actions = actions)
+        },
         floatingActionButton = {
             onReply?.let {
                 ExtendedFloatingActionButton(
@@ -280,16 +283,24 @@ private const val SCROLL_TO_END_PX = 1_000_000f
 /**
  * The top-bar overflow, modelled on `TopicDetailScreen`'s.
  *
- * Always present even though its single item is currently inert, so the mute affordance
- * lands in a place users have already learned rather than appearing from nowhere with #377.
+ * Always present. Its first items are the conversation actions (save or move to inbox, mark
+ * unread, delete). Its last item, mute, is currently inert, so the mute affordance lands in a
+ * place users have already learned rather than appearing from nowhere with #377.
  */
 @Composable
-private fun ThreadOverflowMenu(isMuted: Boolean, onToggleMute: (() -> Unit)?) {
+private fun ThreadOverflowMenu(
+    isMuted: Boolean,
+    onToggleMute: (() -> Unit)?,
+    actions: MessageThreadActions?,
+) {
     var menuOpen by remember { mutableStateOf(false) }
     IconButton(onClick = { menuOpen = true }) {
         Icon(Icons.Default.MoreVert, contentDescription = UiStrings.MORE_OPTIONS)
     }
     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        if (actions != null) {
+            MessageThreadActionItems(actions = actions, onDismissMenu = { menuOpen = false })
+        }
         DropdownMenuItem(
             text = { Text(if (isMuted) UiStrings.UNMUTE_NOTIFICATIONS else UiStrings.MUTE_NOTIFICATIONS) },
             // Disabled rather than absent while #377 is unbuilt: an enabled item wired to

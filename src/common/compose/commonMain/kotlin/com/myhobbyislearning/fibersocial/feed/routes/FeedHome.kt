@@ -14,6 +14,8 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -21,6 +23,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import com.myhobbyislearning.fibersocial.messages.MessageActionSnackbars
+import com.myhobbyislearning.fibersocial.messages.MessageListView
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -211,7 +215,20 @@ internal fun FeedHome(
             )
         },
     ) {
+        val messageSnackbars = remember { SnackbarHostState() }
+        if (showingMessages) {
+            MessageActionSnackbars(
+                events = viewModel.messages.actionEvents,
+                hostState = messageSnackbars,
+                onUndoSave = { ids ->
+                    viewModel.messages.moveToInbox(ids) {
+                        viewModel.feed.refreshMessagesUnreadAfterReading()
+                    }
+                },
+            )
+        }
         Scaffold(
+            snackbarHost = { SnackbarHost(messageSnackbars) },
             topBar = {
                 FeedTopBar(
                     title = title,
@@ -298,6 +315,15 @@ internal fun FeedHome(
                 },
                 modifier = Modifier.padding(padding),
                 listState = messagesListState,
+                onViewChange = { viewModel.messages.showView(it) },
+                actionsFor = { thread ->
+                    messageThreadActions(
+                        viewModel,
+                        thread,
+                        saved = (messagesState as? MessagesState.Loaded)?.view ==
+                            MessageListView.SAVED,
+                    )
+                },
             )
             else when (val s = state) {
                 // Loading is handled by the full-page LaunchLoadingScreen early-return in

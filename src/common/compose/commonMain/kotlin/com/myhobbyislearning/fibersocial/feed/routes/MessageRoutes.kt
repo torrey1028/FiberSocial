@@ -6,6 +6,9 @@ import androidx.compose.runtime.getValue
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.messages.MessageListView
+import com.myhobbyislearning.fibersocial.messages.MessageThread
+import com.myhobbyislearning.fibersocial.messages.MessageThreadActions
 import com.myhobbyislearning.fibersocial.messages.NewMessageScreen
 import com.myhobbyislearning.fibersocial.messages.MessageThreadScreen
 import com.myhobbyislearning.fibersocial.messages.MessagesState
@@ -101,5 +104,35 @@ internal fun MessageThreadRoute(
         // Left null on purpose — the mute affordance renders disabled until issue #377
         // supplies the behaviour. See MessageThreadScreen.
         onToggleMute = null,
+        actions = messageThreadActions(
+            viewModel,
+            threadState.thread,
+            saved = (listState as? MessagesState.Loaded)?.view == MessageListView.SAVED,
+        ),
+    )
+}
+
+/**
+ * The actions of [thread], shared by the list row menu and the thread overflow menu. Each
+ * one re-probes the drawer's Messages dot once its requests returned, for the same race
+ * `openThread` documents: the probe must not run next to the POSTs.
+ */
+internal fun messageThreadActions(
+    viewModel: FeedScreenModel,
+    thread: MessageThread,
+    saved: Boolean,
+): MessageThreadActions {
+    val refreshDot = { viewModel.feed.refreshMessagesUnreadAfterReading() }
+    return MessageThreadActions(
+        saved = saved,
+        onToggleSaved = {
+            if (saved) {
+                viewModel.messages.moveThreadToInbox(thread.rootId, refreshDot)
+            } else {
+                viewModel.messages.saveThread(thread.rootId, refreshDot)
+            }
+        },
+        onMarkUnread = { viewModel.messages.markThreadUnread(thread.rootId, refreshDot) },
+        onDelete = { viewModel.messages.deleteThread(thread.rootId, refreshDot) },
     )
 }
