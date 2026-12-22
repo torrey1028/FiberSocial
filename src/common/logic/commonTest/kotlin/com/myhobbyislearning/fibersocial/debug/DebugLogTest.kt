@@ -125,6 +125,24 @@ class DebugLogTest {
     }
 
     @Test
+    fun `debug builds drop the query of an auth callback with a longer path`() {
+        DebugFlags.initDebugBuild(true)
+
+        val line = describeUrlForLog("fibersocial://auth/callback/x?code=abc123&state=x")
+
+        assertEquals("fibersocial://auth/callback/x?<query removed>", line)
+    }
+
+    @Test
+    fun `debug builds drop the query of an auth callback with a semicolon suffix`() {
+        DebugFlags.initDebugBuild(true)
+
+        val line = describeUrlForLog("fibersocial://auth/callback;x?code=abc123&state=x")
+
+        assertEquals("fibersocial://auth/callback;x?<query removed>", line)
+    }
+
+    @Test
     fun `an exception renders with its class and cause chain`() {
         val root = IllegalStateException("root cause")
         val wrapper = RuntimeException("wrapper", root)
