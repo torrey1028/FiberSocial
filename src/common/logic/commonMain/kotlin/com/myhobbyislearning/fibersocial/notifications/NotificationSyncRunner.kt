@@ -341,6 +341,28 @@ class NotificationSyncRunner(
             // Mutes are left untouched here so a replies-off/on cycle doesn't drop them.
             MyPostsPlan(notifications = emptyList(), newKnownTopics = emptyMap())
         }
+        // The signed-in account's blocked list, loaded at most once per cycle and only when a
+        // leg needs it. The account is selected here, not only loaded: this store instance is
+        // not the UI's, and the id of the signed-in user is already known. Without a fetched
+        // user, load() shows the account that was selected last. Null means the session ended
+        // during the cycle: the caller ends it with no plan, like resolveAccount does.
+        var blockedLoaded: Set<Username>? = null
+        suspend fun blockedUsernamesOnce(): Set<Username>? {
+            blockedLoaded?.let { return it }
+            if (currentUser != null) {
+                // Under the process-wide lock, and refused after a sign-out that started
+                // since this cycle began: the cycle then ends instead of selecting the old account.
+                if (blockedUsersStore != null) {
+                    val selected = AccountSelection.selectIf(cycleGeneration) {
+                        blockedUsersStore.selectAccount(currentUser.accountKey)
+                    }
+                    if (!selected) return null
+                }
+            } else {
+                blockedUsersStore?.load()
+            }
+            return blockedUsersStore?.blockedUsernames?.value.orEmpty().also { blockedLoaded = it }
+        }
         val inboxResult = inboxDeferred.await()
         val messagesPlan = if (messagesWanted && (inboxResult.isFailure || currentUser == null)) {
             // Failed leg (or no user to tell inbound from outbound): keep the saved mark.
@@ -348,6 +370,7 @@ class NotificationSyncRunner(
             if (inboxResult.isFailure) failedLegs += SyncLeg.MESSAGES
             MessagesPlan(notifications = emptyList(), newKnownMessages = state?.knownMessages)
         } else if (messagesWanted) {
+            val blockedSenders = blockedUsernamesOnce() ?: return@coroutineScope NO_ACCOUNT_PLAN
             MessageNotificationPlanner.plan(
                 knownMessages = state?.knownMessages,
                 inboxMessages = inboxResult.getOrThrow(),
@@ -356,6 +379,7 @@ class NotificationSyncRunner(
                 // Per-thread mutes are issue #377, which owns the store. The planner
                 // already honours them, so wiring that store is a one-line change here.
                 mutedThreads = emptySet(),
+                blockedUsernames = blockedSenders,
             )
         } else {
             // Null, not a frozen mark: re-enabling re-seeds silently rather than
@@ -378,23 +402,7 @@ class NotificationSyncRunner(
                 subscribedGroupsStore.retainAll(groups.map { it.id }.toSet())
             }
             // Read here (not at the top) so the store is touched only when this leg runs.
-            // The account is selected here, not only loaded: this store instance is not the
-            // UI's, and the id of the signed-in user is already known. Without a fetched
-            // user, load() shows the account that was selected last.
-            if (currentUser != null) {
-                // Under the process-wide lock, and refused after a sign-out that started
-                // since this cycle began: the cycle then ends instead of selecting the old account.
-                if (blockedUsersStore != null) {
-                    val selected = AccountSelection.selectIf(cycleGeneration) {
-                        blockedUsersStore.selectAccount(currentUser.accountKey)
-                    }
-                    // The session ended during the cycle: end it with no plan, like resolveAccount does.
-                    if (!selected) return@coroutineScope NO_ACCOUNT_PLAN
-                }
-            } else {
-                blockedUsersStore?.load()
-            }
-            val blockedUsernames = blockedUsersStore?.blockedUsernames?.value.orEmpty()
+            val blockedUsernames = blockedUsernamesOnce() ?: return@coroutineScope NO_ACCOUNT_PLAN
             val alreadyNotified = myPostsPlan.notifications.mapTo(mutableSetOf<TopicId>()) { it.topicId }
             // The topic LIST omits `created_by_user`, so the blocked-user filter needs the
             // starter from each topic's detail. Only when the user blocked someone (zero

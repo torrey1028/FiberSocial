@@ -656,6 +656,53 @@ class NotificationSyncRunnerTest {
     }
 
     @Test
+    fun `a message from a blocked sender does not notify but advances the mark`() = runTest {
+        var unread = listOf(101L)
+        val store = InMemoryStateStore()
+        // Blocked in a different case than the sender's username: matching ignores case.
+        val blocked = InMemoryBlockedUsersStore(setOf(Username("KNITTER_BETA")))
+        val runner = NotificationSyncRunner(
+            syncApiClientWithInbox { unread },
+            store,
+            InMemorySettingsStore(),
+            blockedUsersStore = blocked,
+            messagesEnabled = true,
+        )
+        runner.sync(NOW, ZONE) // seeds
+
+        unread = listOf(101L, 102L)
+        val plan = runner.sync(NOW, ZONE)
+
+        assertTrue(plan.newMessageNotifications.isEmpty())
+        // The mark moves past the blocked message, so unblocking later replays nothing.
+        assertEquals(102L, plan.newState.knownMessages?.newestMessageId)
+    }
+
+    @Test
+    fun `the messages leg selects the signed in account's blocked list`() = runTest {
+        var unread = listOf(101L)
+        val blocked = InMemoryBlockedUsersStore(
+            perAccount = mapOf("yarnie" to setOf(Username("knitter_beta"))),
+        )
+        val runner = NotificationSyncRunner(
+            syncApiClientWithInbox { unread },
+            InMemoryStateStore(),
+            InMemorySettingsStore(NotificationSettings(groupPostsEnabled = false)),
+            blockedUsersStore = blocked,
+            messagesEnabled = true,
+        )
+        runner.sync(NOW, ZONE) // seeds
+
+        unread = listOf(101L, 102L)
+        val plan = runner.sync(NOW, ZONE)
+
+        // Only the messages leg runs here (group posts are off), so the selection below
+        // can come from nowhere else.
+        assertEquals(listOf("yarnie"), blocked.selected.distinct())
+        assertTrue(plan.newMessageNotifications.isEmpty())
+    }
+
+    @Test
     fun `messages disabled skips the messages leg and clears the mark`() = runTest {
         var unread = listOf(101L)
         val store = InMemoryStateStore()
