@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
@@ -90,6 +91,15 @@ class NewEventScreenBackTest {
     fun `back with a draft shows the discard dialog and keeps the screen`() {
         setScreen(sending = false)
         compose.onNodeWithText("Event name").performTextInput("Spin night")
+        pressBack()
+        compose.onNodeWithText("Discard this event?").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, backs) }
+    }
+
+    @Test
+    fun `back with only the event URL typed shows the discard dialog`() {
+        setScreen(sending = false)
+        compose.onNodeWithText("Event URL (optional)").performScrollTo().performTextInput("https://example.com")
         pressBack()
         compose.onNodeWithText("Discard this event?").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, backs) }
