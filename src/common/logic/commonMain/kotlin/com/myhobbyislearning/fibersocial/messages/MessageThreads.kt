@@ -164,14 +164,17 @@ fun groupIntoThreads(messages: List<Message>, currentUsername: Username): List<M
         buildThread(roots.getValue(rootId), bucket, currentUsername)
     }
 
-    return mergeSameConversation(chainThreads, roots, currentUsername).sortedWith(
-        // Newest activity first; threads whose activity is entirely unknown sink to the
-        // bottom rather than pretending to be from 1970. rootId breaks ties so the order
-        // is stable across regroupings of the same data.
-        compareByDescending<MessageThread, Long?>(nullsFirst()) { it.lastActivityAt }
-            .thenByDescending { it.rootId },
-    )
+    return mergeSameConversation(chainThreads, roots, currentUsername).sortedWith(THREAD_ORDER)
 }
+
+/**
+ * The order of [groupIntoThreads]: newest activity first. Threads whose activity is entirely
+ * unknown sink to the bottom rather than pretending to be from 1970. rootId breaks ties so
+ * the order is stable across regroupings of the same data.
+ */
+internal val THREAD_ORDER: Comparator<MessageThread> =
+    compareByDescending<MessageThread, Long?>(nullsFirst()) { it.lastActivityAt }
+        .thenByDescending { it.rootId }
 
 /**
  * Leading reply prefixes: `Re:`, `RE:`, `re[2]:`, `Re(3):`, repeated any number of times,

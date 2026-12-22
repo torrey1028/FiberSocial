@@ -428,9 +428,10 @@ class MessagesViewModel(
                     fresh = withoutDeleted(messages),
                     open = _openThread.value?.thread,
                 )
+                // Settled first: an override this fetch already reports must not change it.
+                settleOverrides(started)
                 accumulated = applyReadOverrides(merged + savedNotRefetched(merged, savedPage))
                 savedIds = nextSavedIds(byFolder, started)
-                settleOverrides(started)
                 cursors = updated
                 savedPage?.let { savedCursor = it.second }
                 pagingBlocked = false
@@ -505,6 +506,10 @@ class MessagesViewModel(
      * sent copies, which stay in the `sent` listing, would lose the received messages they
      * follow (see [savedSide]) and show in the inbox again. A kept message that changed on
      * the server shows its old state until a reload made after the Saved view was opened.
+     *
+     * A message with a save or move that this reload does not report yet is kept too: a
+     * move to the inbox can leave it in neither listing the reload fetched. Call this after
+     * [settleOverrides], so the overrides left are the ones the reload does not report.
      */
     private fun savedNotRefetched(
         merged: List<Message>,
@@ -512,7 +517,10 @@ class MessagesViewModel(
     ): List<Message> {
         if (savedPage != null) return emptyList()
         val listed = merged.mapTo(HashSet()) { it.id }
-        return accumulated.filter { isSavedId(it.id) && it.id !in listed && it.id !in deletedIds }
+        return accumulated.filter {
+            (isSavedId(it.id) || it.id in savedOverrides) &&
+                it.id !in listed && it.id !in deletedIds
+        }
     }
 
     /**
@@ -605,9 +613,9 @@ class MessagesViewModel(
                 val messages = byFolder.values.flatten()
                 // Append, never replace. Duplicate ids across overlapping pages collapse
                 // in groupIntoThreads, so a message arriving twice is harmless.
+                settleOverrides(started)
                 accumulated = accumulated + applyReadOverrides(withoutDeleted(messages))
                 savedIds = nextSavedIds(byFolder, started)
-                settleOverrides(started)
                 AppLog.d("MessagesViewModel loadMore added ${messages.size} messages")
                 loadedState()
             } catch (e: SessionExpiredException) {
@@ -819,10 +827,10 @@ class MessagesViewModel(
             try {
                 val (page, next) = fetchSavedPage(FolderCursor())
                 val held = accumulated.mapTo(HashSet()) { it.id }
+                settleOverrides(started)
                 accumulated = accumulated +
                     applyReadOverrides(withoutDeleted(page.filter { it.id !in held }))
                 savedIds = nextSavedIds(mapOf(MessageFolder.ARCHIVED to page), started)
-                settleOverrides(started)
                 savedCursor = next
                 savedLoaded = true
             } catch (e: CancellationException) {
@@ -1149,6 +1157,10 @@ class MessagesViewModel(
      * A failure NEVER wedges the screen: each POST is caught individually, whatever
      * succeeded is still applied locally, and the thread stays open and readable. The
      * unmarked messages simply stay unread and get another chance next time.
+     *
+     * Opening the conversation is newer than a Mark unread of it, so the Mark unread
+     * overrides of the messages it marks are dropped first: else [applyLocalRead] and the
+     * next fetch would keep them unread while the server says read.
      */
     private suspend fun markThreadRead(
         thread: MessageThread,
@@ -1161,6 +1173,7 @@ class MessagesViewModel(
                 messageDirection(it, currentUsername) == MessageDirection.INBOUND
         }
         if (unreadInbound.isEmpty()) return
+        readOverrides -= unreadInbound.mapTo(HashSet()) { it.id }
         markingIds.value += unreadInbound.map { it.id }
 
         val marked = mutableSetOf<Long>()
@@ -1198,7 +1211,7 @@ class MessagesViewModel(
      * and the open thread from one regrouping, so the row's dot and the thread agree.
      */
     private fun applyLocalRead(ids: Set<Long>) {
-        // A message the user marked unread meanwhile stays unread.
+        // A message the user marked unread while the POSTs ran stays unread.
         val read = ids.filter { readOverrides[it]?.value != false }.toSet()
         accumulated = accumulated.map {
             if (it.id in read) it.copy(readMessage = true) else it
@@ -1288,7 +1301,7 @@ class MessagesViewModel(
 
     /**
      * Re-emits the list and the open thread from the current [accumulated], via a single
-     * [groupIntoThreads] pass so the two can never disagree.
+     * [visibleThreads] pass so the two can never disagree.
      *
      * The list is only rewritten while it is [MessagesState.Loaded] — a regroup must not
      * turn an error or a first-load spinner into content behind the user's back — but the
@@ -1609,24 +1622,35 @@ class MessagesViewModel(
     /** The messages in the Saved view, as [visibleThreads] last split them. See [savedSide]. */
     private var shownSaved: Set<Long> = emptySet()
 
-    /** The conversations of the current [view]: each side of [savedSide] is grouped alone. */
+    /**
+     * The conversations of the current [view]. The whole accumulation is grouped once, and
+     * [savedSide] splits it. A conversation with messages on both sides shows on each side
+     * with the messages of that side, grouped again alone.
+     */
     private fun visibleThreads(): List<MessageThread> {
-        shownSaved = savedSide()
-        return groupIntoThreads(
-            accumulated.filter { (it.id in shownSaved) == (view == MessageListView.SAVED) },
-            currentUsername,
-        )
+        val whole = groupIntoThreads(accumulated, currentUsername)
+        shownSaved = savedSide(whole)
+        val wantSaved = view == MessageListView.SAVED
+        return whole.flatMap { thread ->
+            val part = thread.messages.filter { (it.id in shownSaved) == wantSaved }
+            when (part.size) {
+                0 -> emptyList()
+                thread.messages.size -> listOf(thread)
+                else -> groupIntoThreads(part, currentUsername)
+            }
+        }.sortedWith(THREAD_ORDER)
     }
 
     /**
-     * The ids of the messages the Saved view shows. A received message is there when it is
-     * saved ([isSavedId]). A sent copy cannot be saved on Ravelry (see [fileThread]), so it
-     * follows its conversation, grouped over both views: it is there when the conversation
-     * has received messages and all of them are saved.
+     * The ids of the messages the Saved view shows, from the conversations [whole] (the
+     * accumulation grouped over both views). A received message is there when it is saved
+     * ([isSavedId]). A sent copy cannot be saved on Ravelry (see [fileThread]), so it
+     * follows its conversation: it is there when the conversation has received messages
+     * and all of them are saved.
      */
-    private fun savedSide(): Set<Long> {
+    private fun savedSide(whole: List<MessageThread>): Set<Long> {
         val ids = HashSet<Long>()
-        groupIntoThreads(accumulated, currentUsername).forEach { thread ->
+        whole.forEach { thread ->
             val received = thread.messages.filterNot { isOutbound(it) }
             val allSaved = received.isNotEmpty() && received.all { isSavedId(it.id) }
             thread.messages.forEach { m ->

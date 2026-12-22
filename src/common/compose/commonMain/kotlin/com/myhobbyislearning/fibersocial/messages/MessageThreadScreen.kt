@@ -294,12 +294,17 @@ private fun ThreadOverflowMenu(
     actions: MessageThreadActions?,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     IconButton(onClick = { menuOpen = true }) {
         Icon(Icons.Default.MoreVert, contentDescription = UiStrings.MORE_OPTIONS)
     }
     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
         if (actions != null) {
-            MessageThreadActionItems(actions = actions, onDismissMenu = { menuOpen = false })
+            MessageThreadActionItems(
+                actions = actions,
+                onDismissMenu = { menuOpen = false },
+                onRequestDelete = { confirmDelete = true },
+            )
         }
         DropdownMenuItem(
             text = { Text(if (isMuted) UiStrings.UNMUTE_NOTIFICATIONS else UiStrings.MUTE_NOTIFICATIONS) },
@@ -310,6 +315,16 @@ private fun ThreadOverflowMenu(
                 menuOpen = false
                 onToggleMute?.invoke()
             },
+        )
+    }
+    if (confirmDelete && actions != null) {
+        ConfirmDeleteConversation(
+            onShown = { menuOpen = false },
+            onConfirm = {
+                confirmDelete = false
+                actions.onDelete()
+            },
+            onDismiss = { confirmDelete = false },
         )
     }
 }

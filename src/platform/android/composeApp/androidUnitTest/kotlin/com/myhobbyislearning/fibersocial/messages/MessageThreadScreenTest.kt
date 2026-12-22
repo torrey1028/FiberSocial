@@ -410,6 +410,8 @@ class MessageThreadScreenTest {
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Delete conversation…").performClick()
         compose.onNodeWithTag("DeleteConversationDialog").assertIsDisplayed()
+        // The menu closed: it is not open behind the dialog.
+        compose.onAllNodesWithTag("ThreadActionDelete").assertCountEquals(0)
         assertEquals(emptyList<String>(), log)
 
         compose.onNodeWithTag("ConfirmDeleteConversation").performClick()

@@ -161,6 +161,7 @@ private fun MessageThreadList(
     ) {
         items(threads, key = { it.rootId }) { thread ->
             var menuOpen by remember { mutableStateOf(false) }
+            var confirmDelete by remember { mutableStateOf(false) }
             Box(modifier = Modifier.padding(horizontal = 8.dp)) {
                 MessageThreadRow(
                     thread = thread,
@@ -172,6 +173,17 @@ private fun MessageThreadList(
                         MessageThreadActionItems(
                             actions = actionsFor(thread),
                             onDismissMenu = { menuOpen = false },
+                            onRequestDelete = { confirmDelete = true },
+                        )
+                    }
+                    if (confirmDelete) {
+                        ConfirmDeleteConversation(
+                            onShown = { menuOpen = false },
+                            onConfirm = {
+                                confirmDelete = false
+                                actionsFor(thread).onDelete()
+                            },
+                            onDismiss = { confirmDelete = false },
                         )
                     }
                 }

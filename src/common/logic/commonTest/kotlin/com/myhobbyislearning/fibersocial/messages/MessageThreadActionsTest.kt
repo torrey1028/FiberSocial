@@ -42,9 +42,9 @@ private fun msg(
     "read_message":$read,"parent_message_id":${parent ?: "null"},"content_html":"<p>Hi</p>",
     "folder_name":${folder?.let { "\"$it\"" } ?: "null"}}"""
 
-private fun page(vararg messages: String) =
+private fun page(vararg messages: String, number: Int = 1, count: Int = 1) =
     """{"messages":[${messages.joinToString(",")}],""" +
-        """"paginator":{"page":1,"page_count":1,"results":${messages.size}}}"""
+        """"paginator":{"page":$number,"page_count":$count,"results":${messages.size}}}"""
 
 /**
  * Records every request as "METHOD path" and fails the ones whose path is in [failing].
@@ -52,7 +52,8 @@ private fun page(vararg messages: String) =
  * The folders are `var`, so a test can change what the server holds. A list request takes
  * its body when it arrives, and then waits on its gate in [holds], if any, so a held fetch
  * returns the state from before what the test did meanwhile. [failing] is read after the
- * gate, so a held request can be made to fail.
+ * gate, so a held request can be made to fail. [pageCounts] gives a folder more pages
+ * than one; every page of it lists what its `var` holds when the request arrives.
  */
 private class Mailbox(
     var inbox: List<String>,
@@ -61,6 +62,9 @@ private class Mailbox(
     val failing: MutableSet<String> = mutableSetOf(),
 ) {
     val calls = mutableListOf<String>()
+
+    /** The `page_count` each folder reports, by folder name. One when not set. */
+    val pageCounts = mutableMapOf<String, Int>()
 
     /** Gates by "METHOD path", or "GET folder" for a list request (e.g. "GET archived"). */
     val holds = mutableMapOf<String, CompletableDeferred<Unit>>()
@@ -86,11 +90,17 @@ private class Mailbox(
             val path = request.url.encodedPath
             callsLock.withLock { calls += "${request.method.value} $path" }
             val folder = request.url.parameters["folder"]
-            val body = when (folder) {
-                "inbox" -> page(*inbox.toTypedArray())
-                "sent" -> page(*sent.toTypedArray())
-                else -> page(*archived.toTypedArray())
+            val listed = when (folder) {
+                "inbox" -> inbox
+                "sent" -> sent
+                else -> archived
             }
+            val number = request.url.parameters["page"]?.toIntOrNull() ?: 1
+            val body = page(
+                *listed.toTypedArray(),
+                number = number,
+                count = pageCounts[folder] ?: 1,
+            )
             val key = if (folder != null) "GET $folder" else "${request.method.value} $path"
             arrival(key).complete(Unit)
             holds[key]?.await()
@@ -737,5 +747,96 @@ class MessageThreadActionsTest {
             vm.deleteThread(999)
 
             assertEquals(MessageActionKind.FAILED, vm.actionEvents.first().kind)
+        }
+
+    // ---- Review round 2 (#747) ------------------------------------------------------
+
+    @Test
+    fun `opening a conversation after mark unread makes it read again`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box)
+            vm.markThreadUnread(3)
+            settle()
+            assertTrue(vm.loaded().threads.single { it.rootId == 3L }.hasUnread)
+
+            vm.openThread(3)
+            settle()
+
+            assertEquals(
+                listOf("POST /messages/3/mark_unread.json", "POST /messages/3/mark_read.json"),
+                box.actions(),
+            )
+            val opened = vm.loaded().threads.single { it.rootId == 3L }
+            assertFalse(opened.hasUnread)
+            assertTrue(vm.canMarkUnread(opened))
+            // The next refresh, with the server's read copy, keeps it read.
+            vm.closeThread()
+            vm.refresh()
+            settle()
+            assertFalse(vm.loaded().threads.single { it.rootId == 3L }.hasUnread)
+        }
+
+    @Test
+    fun `a refresh after mark unread settled shows the read state the server reports`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box)
+            vm.markThreadUnread(3)
+            settle()
+            assertTrue(vm.loaded().threads.single { it.rootId == 3L }.hasUnread)
+
+            // Read on the website after the mark unread landed: the refresh reports it read.
+            vm.refresh()
+            settle()
+
+            assertFalse(vm.loaded().threads.single { it.rootId == 3L }.hasUnread)
+        }
+
+    @Test
+    fun `a next page that started before a save does not move the conversation back`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            box.pageCounts["inbox"] = 2
+            val vm = loaded(box)
+            assertTrue(vm.loaded().hasMore)
+            val gate = CompletableDeferred<Unit>()
+            box.holds["GET inbox"] = gate
+            // Page 2 lists message 1 again, still in the inbox: it is from before the save.
+            box.inbox = listOf(msg(1, "Yarn talk", read = false))
+            vm.loadMore()
+            box.arrival("GET inbox").await()
+
+            vm.saveThread(1)
+            assertEquals(MessageActionKind.SAVED, vm.actionEvents.first().kind)
+            gate.complete(Unit)
+            settle()
+
+            assertEquals(listOf(3L), vm.rootIds())
+            vm.showView(MessageListView.SAVED)
+            settle()
+            assertEquals(listOf(1L), vm.rootIds())
+        }
+
+    @Test
+    fun `a refresh that started before a move to inbox keeps the conversation`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box)
+            vm.saveThread(1)
+            settle()
+            val undo = vm.actionEvents.first().undoIds
+            // The server state after the save. The Saved view was never opened, so a
+            // refresh does not fetch the archived folder.
+            box.inbox = listOf(msg(3, "Other", sender = "pal"))
+            val lists = box.holdLists()
+            vm.refresh()
+
+            vm.moveToInbox(undo)
+            assertEquals(MessageActionKind.MOVED_TO_INBOX, vm.actionEvents.first().kind)
+            lists.complete(Unit)
+            settle()
+
+            assertEquals(setOf(1L, 3L), vm.rootIds().toSet())
         }
 }

@@ -9,10 +9,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.myhobbyislearning.fibersocial.ui.UiStrings
@@ -42,12 +38,17 @@ class MessageThreadActions(
 )
 
 /**
- * The action items of a conversation menu plus the delete confirmation. Call from inside a
- * `DropdownMenu`; [onDismissMenu] closes it.
+ * The action items of a conversation menu. Call from inside a `DropdownMenu`;
+ * [onDismissMenu] closes it. Save and Mark unread close the menu and run. Delete calls
+ * [onRequestDelete] only: the caller shows [ConfirmDeleteConversation] outside the menu,
+ * which closes the menu once the dialog shows.
  */
 @Composable
-internal fun MessageThreadActionItems(actions: MessageThreadActions, onDismissMenu: () -> Unit) {
-    var confirmDelete by remember { mutableStateOf(false) }
+internal fun MessageThreadActionItems(
+    actions: MessageThreadActions,
+    onDismissMenu: () -> Unit,
+    onRequestDelete: () -> Unit,
+) {
     if (actions.canToggleSaved) {
         DropdownMenuItem(
             text = { Text(if (actions.saved) UiStrings.MOVE_TO_INBOX else UiStrings.SAVE) },
@@ -71,21 +72,24 @@ internal fun MessageThreadActionItems(actions: MessageThreadActions, onDismissMe
     DropdownMenuItem(
         text = { Text(UiStrings.DELETE_CONVERSATION) },
         modifier = Modifier.testTag("ThreadActionDelete"),
-        onClick = { confirmDelete = true },
+        onClick = onRequestDelete,
     )
-    if (confirmDelete) {
-        DeleteConversationDialog(
-            onConfirm = {
-                confirmDelete = false
-                onDismissMenu()
-                actions.onDelete()
-            },
-            onDismiss = {
-                confirmDelete = false
-                onDismissMenu()
-            },
-        )
-    }
+}
+
+/**
+ * The delete confirmation of a conversation menu. Shown outside the menu, it calls
+ * [onShown] (which closes the menu) after the dialog is up. When the menu closed in the
+ * same frame as the dialog opened, the tap on Delete also opened the profile link under
+ * the menu (seen on a OnePlus 9 Pro).
+ */
+@Composable
+internal fun ConfirmDeleteConversation(
+    onShown: () -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    DeleteConversationDialog(onConfirm = onConfirm, onDismiss = onDismiss)
+    LaunchedEffect(Unit) { onShown() }
 }
 
 /** Ravelry has no undelete, so the delete is confirmed first. */

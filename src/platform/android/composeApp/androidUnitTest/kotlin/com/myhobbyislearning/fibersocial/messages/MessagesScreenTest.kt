@@ -154,6 +154,33 @@ class MessagesScreenTest {
     }
 
     @Test
+    fun `delete from a row closes the menu and deletes after the dialog is confirmed`() {
+        val log = mutableListOf<String>()
+        setScreen(
+            MessagesState.Loaded(threads = listOf(thread())),
+            actionsFor = { t ->
+                MessageThreadActions(
+                    saved = false,
+                    onToggleSaved = {},
+                    canMarkUnread = true,
+                    onMarkUnread = {},
+                    onDelete = { log += "delete ${t.rootId}" },
+                )
+            },
+        )
+
+        compose.onNodeWithTag("MessageThreadRow-1").performTouchInput { longClick() }
+        compose.onNodeWithTag("ThreadActionDelete").performClick()
+
+        compose.onNodeWithTag("DeleteConversationDialog").assertIsDisplayed()
+        compose.onAllNodesWithTag("ThreadActionDelete").assertCountEquals(0)
+        assertTrue(log.isEmpty())
+        compose.onNodeWithTag("ConfirmDeleteConversation").performClick()
+        assertEquals(listOf("delete 1"), log)
+        compose.onAllNodesWithTag("DeleteConversationDialog").assertCountEquals(0)
+    }
+
+    @Test
     fun `a long press without actions opens no menu`() {
         setScreen(MessagesState.Loaded(threads = listOf(thread())))
 
