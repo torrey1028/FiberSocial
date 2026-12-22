@@ -6,7 +6,6 @@ import androidx.compose.runtime.getValue
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
 import com.myhobbyislearning.fibersocial.feed.models.Username
-import com.myhobbyislearning.fibersocial.messages.MessageListView
 import com.myhobbyislearning.fibersocial.messages.MessageThread
 import com.myhobbyislearning.fibersocial.messages.MessageThreadActions
 import com.myhobbyislearning.fibersocial.messages.NewMessageScreen
@@ -104,11 +103,7 @@ internal fun MessageThreadRoute(
         // Left null on purpose — the mute affordance renders disabled until issue #377
         // supplies the behaviour. See MessageThreadScreen.
         onToggleMute = null,
-        actions = messageThreadActions(
-            viewModel,
-            threadState.thread,
-            saved = (listState as? MessagesState.Loaded)?.view == MessageListView.SAVED,
-        ),
+        actions = messageThreadActions(viewModel, threadState.thread),
     )
 }
 
@@ -120,9 +115,11 @@ internal fun MessageThreadRoute(
 internal fun messageThreadActions(
     viewModel: FeedScreenModel,
     thread: MessageThread,
-    saved: Boolean,
 ): MessageThreadActions {
     val refreshDot = { viewModel.feed.refreshMessagesUnreadAfterReading() }
+    // From the conversation, not from the list's view: an open conversation can belong to
+    // the view the list does not show.
+    val saved = viewModel.messages.isSaved(thread)
     return MessageThreadActions(
         saved = saved,
         onToggleSaved = {
@@ -132,6 +129,7 @@ internal fun messageThreadActions(
                 viewModel.messages.saveThread(thread.rootId, refreshDot)
             }
         },
+        canToggleSaved = viewModel.messages.canToggleSaved(thread),
         canMarkUnread = viewModel.messages.canMarkUnread(thread),
         onMarkUnread = { viewModel.messages.markThreadUnread(thread.rootId, refreshDot) },
         onDelete = { viewModel.messages.deleteThread(thread.rootId, refreshDot) },

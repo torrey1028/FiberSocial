@@ -24,7 +24,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import com.myhobbyislearning.fibersocial.messages.MessageActionSnackbars
-import com.myhobbyislearning.fibersocial.messages.MessageListView
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -316,14 +315,7 @@ internal fun FeedHome(
                 modifier = Modifier.padding(padding),
                 listState = messagesListState,
                 onViewChange = { viewModel.messages.showView(it) },
-                actionsFor = { thread ->
-                    messageThreadActions(
-                        viewModel,
-                        thread,
-                        saved = (messagesState as? MessagesState.Loaded)?.view ==
-                            MessageListView.SAVED,
-                    )
-                },
+                actionsFor = { thread -> messageThreadActions(viewModel, thread) },
             )
             else when (val s = state) {
                 // Loading is handled by the full-page LaunchLoadingScreen early-return in

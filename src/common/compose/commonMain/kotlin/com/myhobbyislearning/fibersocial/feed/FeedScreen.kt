@@ -52,6 +52,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.projects.ProjectPageState
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
+import com.myhobbyislearning.fibersocial.messages.MessageListView
 import com.myhobbyislearning.fibersocial.messages.MessageThread
 import com.myhobbyislearning.fibersocial.messages.MessagesScreen
 import com.myhobbyislearning.fibersocial.messages.MessagesState
@@ -423,6 +424,9 @@ fun FeedScreen(
             return@LaunchedEffect
         }
         val username = user?.username ?: return@LaunchedEffect
+        // A new message is in the inbox, and the lookup below searches the listed view. The
+        // list may still show Saved from an earlier visit (the view outlives leaving Messages).
+        viewModel.messages.showView(MessageListView.INBOX)
         viewModel.messages.load(username)
         // Watch for navigation while the fetch runs. The stack and preview are compared with
         // the park-time record. The selected group is null on a cold start until the restored

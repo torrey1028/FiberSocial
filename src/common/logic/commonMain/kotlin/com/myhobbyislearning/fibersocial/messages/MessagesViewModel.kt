@@ -24,6 +24,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
@@ -35,13 +36,20 @@ import kotlinx.coroutines.launch
  * hide every conversation the user started and render every remaining thread one-sided
  * (see `MessageThreads.kt`). ARCHIVED ("Saved") is NOT part of this list: it is fetched only
  * when the user opens the Saved view, and is never grouped together with the live folders.
- * [MessagesViewModel] splits the accumulation by [MessagesViewModel.savedIds] and groups
+ * [MessagesViewModel] splits the accumulation into saved and not saved messages and groups
  * each side alone. Ravelry's archive is the user's explicit "move this out of my inbox"
  * action, so folding it back into the inbox list would undo it. A conversation with saved
  * messages shows the parts that are still live in the inbox view and the saved parts in the
- * Saved view.
+ * Saved view. Ravelry does not save a sent copy, so sent copies go with the received
+ * messages of their conversation (see `MessagesViewModel.savedSide`).
  */
 private val LISTED_FOLDERS = listOf(MessageFolder.INBOX, MessageFolder.SENT)
+
+/**
+ * The `folder_name` values of a message in the archive. Ravelry answers "saved" (seen live
+ * on 2026-12-22 in the `archived` listing); "archived", the folder's API name, is accepted too.
+ */
+private val SAVED_FOLDER_NAMES = setOf("saved", MessageFolder.ARCHIVED.wireName)
 
 /** Which side of the mailbox the conversation list shows. */
 enum class MessageListView {
@@ -259,11 +267,49 @@ class MessagesViewModel(
     private var accumulated: List<Message> = emptyList()
 
     /**
-     * Ids of the messages that live in Ravelry's `archived` folder ("Saved"), a subset of
-     * [accumulated]. Fed by the `archived` listing and by the save and move actions, which
-     * update it before their request returns and undo it if the request fails.
+     * Ids of the messages that live in Ravelry's `archived` folder ("Saved"), as the server
+     * last reported them: by the fetches (see [nextSavedIds]) and by the save and move
+     * requests that succeeded. What the screen shows is [isSavedId], which puts
+     * [savedOverrides] on top of this.
      */
     private var savedIds: Set<Long> = emptySet()
+
+    /**
+     * A thread action's local value for one message, which a fetch must not undo.
+     *
+     * A fetch that was already running when the request landed can return the old server
+     * state. So the value stays in force while the request runs, and after it succeeded
+     * until a fetch that started after that ([settledAt]) returns.
+     *
+     * @property value The saved or read value the action set.
+     * @property settledAt [fetchCount] when the request succeeded; `null` while it runs.
+     */
+    private class PendingValue(val value: Boolean, var settledAt: Int? = null)
+
+    /** Save and move requests in flight or just done, per message id. See [PendingValue]. */
+    private val savedOverrides = mutableMapOf<Long, PendingValue>()
+
+    /** Mark-unread requests in flight or just done, per message id. See [PendingValue]. */
+    private val readOverrides = mutableMapOf<Long, PendingValue>()
+
+    /**
+     * Messages whose DELETE is in flight, with the copy to put back if it fails. A fetch
+     * leaves them out and replaces the copy with the one it got.
+     */
+    private val deleting = mutableMapOf<Long, Message>()
+
+    /** Messages deleted in this session. A fetch that started before the DELETE leaves them out. */
+    private val deletedIds = mutableSetOf<Long>()
+
+    /** Counts the fetches started, so a [PendingValue] can tell which ones are older. */
+    private var fetchCount = 0
+
+    /**
+     * The coroutines that write into this session's state: actions, the Saved fetch, the
+     * mark-read and body work of an open conversation, and sends. [resetSession] cancels
+     * them, so a request of the previous account never writes into the next session.
+     */
+    private val sessionJobs = mutableSetOf<Job>()
 
     private var view: MessageListView = MessageListView.INBOX
 
@@ -289,12 +335,16 @@ class MessagesViewModel(
     private var loadJob: Job? = null
     private var loadMoreJob: Job? = null
     private var searchJob: Job? = null
+    private var loadSavedJob: Job? = null
 
     /** The [openThread] hook, reused when a refresh marks newly arrived messages read. */
     private var openOnMarkedRead: () -> Unit = {}
 
-    /** Ids whose mark-read POST is in flight, so two overlapping passes send one POST. */
-    private val markingIds = mutableSetOf<Long>()
+    /**
+     * Ids whose mark-read POST is in flight, so two overlapping passes send one POST. A flow,
+     * so [markThreadUnread] can wait for those POSTs before it sends its own.
+     */
+    private val markingIds = MutableStateFlow<Set<Long>>(emptySet())
 
     /**
      * Ids whose body GET is in flight, so a refresh or a second conversation fetches only
@@ -358,6 +408,7 @@ class MessagesViewModel(
             MessagesState.Loading
         }
         val expiry = sessionExpirySignal.token()
+        val started = ++fetchCount
         loadJob = scope.launch {
             AppLog.d("MessagesViewModel.load user=$currentUsername")
             val next = try {
@@ -372,12 +423,14 @@ class MessagesViewModel(
                 val messages = byFolder.values.flatten()
                 // Committed only on success, so a failed refresh leaves the previous
                 // conversations intact rather than blanking the screen.
-                accumulated = mergeIntoFreshPage(
+                val merged = mergeIntoFreshPage(
                     old = accumulated,
-                    fresh = messages,
+                    fresh = withoutDeleted(messages),
                     open = _openThread.value?.thread,
                 )
-                savedIds = nextSavedIds(accumulated, byFolder)
+                accumulated = applyReadOverrides(merged + savedNotRefetched(merged, savedPage))
+                savedIds = nextSavedIds(byFolder, started)
+                settleOverrides(started)
                 cursors = updated
                 savedPage?.let { savedCursor = it.second }
                 pagingBlocked = false
@@ -401,7 +454,11 @@ class MessagesViewModel(
             // Published BEFORE the open conversation follows it: the follow can start work
             // that republishes, and that must not be overwritten by this assignment.
             _state.value = next
-            if (next is MessagesState.Loaded) followOpenThread(next, expiry)
+            if (next is MessagesState.Loaded) {
+                followOpenThread(next, expiry)
+                // Saved was chosen while the list was not loaded, so its fetch could not run.
+                if (view == MessageListView.SAVED && !savedLoaded) loadSaved()
+            }
         }
     }
 
@@ -439,7 +496,54 @@ class MessagesViewModel(
         }
         if (open == null) return carried
         val listed = fresh.mapTo(HashSet()) { it.id }
-        return carried + open.messages.filter { it.id !in listed }
+        return carried + withoutDeleted(open.messages.filter { it.id !in listed })
+    }
+
+    /**
+     * The saved messages a reload keeps although it did not list them: all of them when it
+     * did not fetch the Saved side ([savedPage] null). Without them a saved conversation's
+     * sent copies, which stay in the `sent` listing, would lose the received messages they
+     * follow (see [savedSide]) and show in the inbox again. A kept message that changed on
+     * the server shows its old state until a reload made after the Saved view was opened.
+     */
+    private fun savedNotRefetched(
+        merged: List<Message>,
+        savedPage: Pair<List<Message>, FolderCursor>?,
+    ): List<Message> {
+        if (savedPage != null) return emptyList()
+        val listed = merged.mapTo(HashSet()) { it.id }
+        return accumulated.filter { isSavedId(it.id) && it.id !in listed && it.id !in deletedIds }
+    }
+
+    /**
+     * [fetched] without the messages that are deleted or being deleted. For one whose DELETE
+     * is in flight, the fetched copy replaces the one to put back if the DELETE fails.
+     */
+    private fun withoutDeleted(fetched: List<Message>): List<Message> = fetched.filter {
+        if (it.id in deleting) deleting[it.id] = it
+        it.id !in deleting && it.id !in deletedIds
+    }
+
+    /** [messages] with the read value of every mark-unread that a fetch must not undo. */
+    private fun applyReadOverrides(messages: List<Message>): List<Message> =
+        if (readOverrides.isEmpty()) {
+            messages
+        } else {
+            messages.map { m ->
+                readOverrides[m.id]?.let { m.copy(readMessage = it.value) } ?: m
+            }
+        }
+
+    /**
+     * Drops the pending values whose request succeeded before the fetch numbered [started]
+     * began: that fetch already reports the new server state.
+     */
+    private fun settleOverrides(started: Int) {
+        listOf(savedOverrides, readOverrides).forEach { overrides ->
+            overrides.entries.removeAll { (_, pending) ->
+                pending.settledAt?.let { started > it } == true
+            }
+        }
     }
 
     /**
@@ -467,7 +571,7 @@ class MessagesViewModel(
             // A refresh that brings every body ends the notice that bodies failed.
             bodyError = if (missing) open.bodyError else null,
         )
-        scope.launch {
+        launchInSession {
             markThreadRead(refreshed, openOnMarkedRead, expiry)
             backfillBodies(refreshed.rootId, expiry)
         }
@@ -483,6 +587,7 @@ class MessagesViewModel(
         _state.value = loaded.copy(loadingMore = true)
         val expiry = sessionExpirySignal.token()
         val forSaved = view == MessageListView.SAVED
+        val started = ++fetchCount
         loadMoreJob = scope.launch {
             _state.value = try {
                 // The Saved view pages the archived folder alone; the inbox view pages the
@@ -500,8 +605,9 @@ class MessagesViewModel(
                 val messages = byFolder.values.flatten()
                 // Append, never replace. Duplicate ids across overlapping pages collapse
                 // in groupIntoThreads, so a message arriving twice is harmless.
-                accumulated = accumulated + messages
-                savedIds = nextSavedIds(accumulated, byFolder)
+                accumulated = accumulated + applyReadOverrides(withoutDeleted(messages))
+                savedIds = nextSavedIds(byFolder, started)
+                settleOverrides(started)
                 AppLog.d("MessagesViewModel loadMore added ${messages.size} messages")
                 loadedState()
             } catch (e: SessionExpiredException) {
@@ -558,20 +664,35 @@ class MessagesViewModel(
     }
 
     /**
-     * The saved ids after a fetch: the previous ones that are still held, minus every id a
-     * live folder just listed (the server says it is not saved), plus the ids the archived
-     * folder just listed.
+     * The saved ids after the fetch numbered [started]. The previous ones that are still
+     * held (or being deleted) stay. Every fetched message is then decided by
+     * [isArchivedCopy]: the live folders first and the archived folder last, so the archived
+     * listing wins when the folder name is missing and both list the same id.
+     *
+     * A message whose save or move succeeded after this fetch started keeps its value: the
+     * fetch reports the state from before the request.
      */
-    private fun nextSavedIds(
-        held: List<Message>,
-        fetched: Map<MessageFolder, List<Message>>,
-    ): Set<Long> {
-        val heldIds = held.mapTo(HashSet()) { it.id }
-        val live = fetched.filterKeys { it != MessageFolder.ARCHIVED }.values.flatten()
-            .mapTo(HashSet()) { it.id }
-        val archived = fetched[MessageFolder.ARCHIVED].orEmpty().mapTo(HashSet()) { it.id }
-        return (savedIds.filter { it in heldIds && it !in live } + archived).toSet()
+    private fun nextSavedIds(fetched: Map<MessageFolder, List<Message>>, started: Int): Set<Long> {
+        val keep = accumulated.mapTo(HashSet()) { it.id } + deleting.keys
+        val next = savedIds.filterTo(HashSet()) { it in keep }
+        val sorted = fetched.entries.sortedBy { it.key == MessageFolder.ARCHIVED }
+        sorted.forEach { (folder, page) ->
+            page.filterNot { savedOverrides[it.id]?.settledAt?.let { at -> started <= at } == true }
+                .forEach { if (isArchivedCopy(it, folder)) next += it.id else next -= it.id }
+        }
+        return next
     }
+
+    /**
+     * Whether [message] is in the archive. Its own `folder_name` decides when it has one, and
+     * the listing it came from decides when it has none.
+     */
+    private fun isArchivedCopy(message: Message, listedIn: MessageFolder): Boolean =
+        message.folderName?.lowercase()?.let { it in SAVED_FOLDER_NAMES }
+            ?: (listedIn == MessageFolder.ARCHIVED)
+
+    /** Whether the message [id] shows in the Saved view: a pending action wins. */
+    private fun isSavedId(id: Long): Boolean = savedOverrides[id]?.value ?: (id in savedIds)
 
     /**
      * Opens the conversation rooted at [rootId] and reads it (issue #371).
@@ -626,7 +747,7 @@ class MessagesViewModel(
         // leak into the wrong thread because every write below re-checks the open rootId.
         val expiry = sessionExpirySignal.token()
         openOnMarkedRead = onMarkedRead
-        scope.launch {
+        launchInSession {
             markThreadRead(thread, onMarkedRead, expiry)
             backfillBodies(rootId, expiry)
         }
@@ -634,18 +755,30 @@ class MessagesViewModel(
 
     /**
      * Drops every message of the previous account: the list, the open thread, the compose
-     * state and the cached paging cursors. Cancels the loads that are still running.
+     * state and the cached paging cursors. Cancels the loads, actions and other requests
+     * that are still running, and drops the action events no screen has shown yet.
      */
     override fun resetSession() {
         loadJob?.cancel()
         loadMoreJob?.cancel()
         searchJob?.cancel()
+        loadSavedJob?.cancel()
+        sessionJobs.toList().forEach { it.cancel() }
+        sessionJobs.clear()
         loadJob = null
         loadMoreJob = null
         searchJob = null
+        loadSavedJob = null
+        while (_actionEvents.tryReceive().isSuccess) Unit
         currentUsername = Username("")
         accumulated = emptyList()
         savedIds = emptySet()
+        savedOverrides.clear()
+        readOverrides.clear()
+        deleting.clear()
+        deletedIds.clear()
+        shownSaved = emptySet()
+        markingIds.value = emptySet()
         view = MessageListView.INBOX
         savedCursor = FolderCursor()
         savedLoaded = false
@@ -673,17 +806,23 @@ class MessagesViewModel(
     /**
      * Fetches the first page of the `archived` folder when the Saved view is first opened.
      * The list shows as refreshing meanwhile. A failure returns to the inbox view with an
-     * error event, and the next try fetches again.
+     * error event, and the next try fetches again. Only one fetch runs at a time: switching
+     * back to Saved while it runs does not start a second one.
      */
     private fun loadSaved() {
+        if (loadSavedJob?.isActive == true) return
         val loaded = _state.value as? MessagesState.Loaded ?: return
         _state.value = loaded.copy(refreshing = true)
         val expiry = sessionExpirySignal.token()
-        scope.launch {
+        val started = ++fetchCount
+        loadSavedJob = scope.launch {
             try {
                 val (page, next) = fetchSavedPage(FolderCursor())
-                accumulated = accumulated + page.filter { m -> accumulated.none { it.id == m.id } }
-                savedIds = nextSavedIds(accumulated, mapOf(MessageFolder.ARCHIVED to page))
+                val held = accumulated.mapTo(HashSet()) { it.id }
+                accumulated = accumulated +
+                    applyReadOverrides(withoutDeleted(page.filter { it.id !in held }))
+                savedIds = nextSavedIds(mapOf(MessageFolder.ARCHIVED to page), started)
+                settleOverrides(started)
                 savedCursor = next
                 savedLoaded = true
             } catch (e: CancellationException) {
@@ -716,8 +855,9 @@ class MessagesViewModel(
     }
 
     /**
-     * Saves the conversation: files every message of it in Ravelry's archive (`archive`
-     * per message) so it leaves the inbox view and shows in the Saved view.
+     * Saves the conversation: files every received message of it in Ravelry's archive
+     * (`archive` per message) so it leaves the inbox view and shows in the Saved view. Its
+     * sent copies move with it (see [fileThread]).
      *
      * Optimistic: the conversation moves at once, and a message whose request failed moves
      * back. Emits [MessageActionKind.SAVED] with the ids to undo with [moveToInbox].
@@ -727,70 +867,99 @@ class MessagesViewModel(
     fun saveThread(rootId: Long, onChanged: () -> Unit = {}) =
         fileThread(rootId, toSaved = true, onChanged)
 
-    /** Moves a saved conversation back to the inbox (`unarchive` per message). */
+    /** Moves a saved conversation back to the inbox (`unarchive` per received message). */
     fun moveThreadToInbox(rootId: Long, onChanged: () -> Unit = {}) =
         fileThread(rootId, toSaved = false, onChanged)
 
-    /** The undo of [saveThread]: moves the messages [ids] back to the inbox. */
-    fun moveToInbox(ids: List<Long>, onChanged: () -> Unit = {}) =
-        moveMessages(ids.toSet(), toSaved = false, onChanged)
-
-    private fun fileThread(rootId: Long, toSaved: Boolean, onChanged: () -> Unit) {
-        val thread = threadOf(rootId) ?: return
-        moveMessages(thread.messages.mapTo(HashSet()) { it.id }, toSaved, onChanged)
+    /**
+     * The undo of [saveThread]: moves the messages [ids] back to the inbox.
+     *
+     * Sends `unarchive` for every id this view model does not know to be in the inbox
+     * already, also for an id it no longer holds: a refresh before Saved was opened drops
+     * the saved messages from the list, and the undo must still reach the server. When one
+     * of those succeeded, the list is refreshed to show it again.
+     */
+    fun moveToInbox(ids: List<Long>, onChanged: () -> Unit = {}) {
+        val held = accumulated.mapTo(HashSet()) { it.id }
+        val targets = ids.distinct().filter { it !in held || isSavedId(it) }
+        moveMessages(targets, toSaved = false, onChanged)
     }
 
-    private fun moveMessages(ids: Set<Long>, toSaved: Boolean, onChanged: () -> Unit) {
+    /**
+     * Files the RECEIVED messages of the conversation. A sent copy is not sent: Ravelry
+     * answers `archive` for one with success but leaves it in `sent` (seen live on
+     * 2026-12-22). The sent copies follow their conversation instead; see [savedSide].
+     */
+    private fun fileThread(rootId: Long, toSaved: Boolean, onChanged: () -> Unit) {
+        val thread = threadOf(rootId) ?: return
         val held = accumulated.mapTo(HashSet()) { it.id }
-        val targets = ids.filter { (it in savedIds) != toSaved && it in held }
+        val targets = thread.messages.filterNot { isOutbound(it) }.map { it.id }.distinct()
+            .filter { isSavedId(it) != toSaved && it in held }
+        moveMessages(targets, toSaved, onChanged)
+    }
+
+    private fun moveMessages(targets: List<Long>, toSaved: Boolean, onChanged: () -> Unit) {
         if (targets.isEmpty()) return
+        val held = accumulated.mapTo(HashSet()) { it.id }
         closeThreadHolding(targets.toSet())
-        savedIds = if (toSaved) savedIds + targets else savedIds - targets.toSet()
+        val pending = targets.associateWith { PendingValue(toSaved) }
+        savedOverrides += pending
         republishList()
         val expiry = sessionExpirySignal.token()
-        scope.launch {
+        launchInSession {
             val done = runPerMessage(targets, expiry) {
                 if (toSaved) apiClient.archiveMessage(it) else apiClient.unarchiveMessage(it)
             }
-            val failed = targets.filter { it !in done }
-            if (failed.isNotEmpty()) {
-                // Back where they were: a request that failed must not leave the row moved.
-                savedIds = if (toSaved) savedIds - failed.toSet() else savedIds + failed
-                republishList()
+            // A success is now the server state. A failure falls back to the server state
+            // as the last fetch reported it, so a refresh that ran meanwhile is kept.
+            savedIds = if (toSaved) savedIds + done else savedIds - done
+            pending.forEach { (id, value) ->
+                if (savedOverrides[id] !== value) return@forEach // a newer action owns it
+                if (id in done) value.settledAt = fetchCount else savedOverrides -= id
             }
+            republishList()
             if (done.isNotEmpty()) onChanged()
             emitOutcome(
                 succeeded = done.isNotEmpty(),
-                failed = failed.isNotEmpty(),
+                failed = done.size < targets.size,
                 success = if (toSaved) {
                     MessageActionEvent(MessageActionKind.SAVED, done.toList())
                 } else {
                     MessageActionEvent(MessageActionKind.MOVED_TO_INBOX)
                 },
             )
+            // An undo for messages the list no longer held: fetch them back into view.
+            if (!toSaved && done.any { it !in held }) refresh()
         }
     }
 
     /**
      * Deletes the conversation from the signed-in user's mailbox: `DELETE` for every
-     * message of it, received and sent copies. Ravelry has no undelete, so the screen
-     * confirms first.
+     * message of it, received and sent copies, in the inbox AND in Saved. A conversation
+     * with saved and live messages shows in both views, and the delete takes both parts.
+     * Ravelry has no undelete, so the screen confirms first.
      *
      * Optimistic like [saveThread]: a message whose request failed comes back.
      */
     fun deleteThread(rootId: Long, onChanged: () -> Unit = {}) {
         val thread = threadOf(rootId) ?: return
-        val removed = thread.messages
+        val removed = wholeConversation(thread).filter { it.id !in deleting }
+        if (removed.isEmpty()) return
         val ids = removed.mapTo(HashSet()) { it.id }
         closeThreadHolding(ids)
+        removed.forEach { deleting[it.id] = it }
         accumulated = accumulated.filter { it.id !in ids }
         republishList()
         val expiry = sessionExpirySignal.token()
-        scope.launch {
+        launchInSession {
             val done = runPerMessage(removed.map { it.id }, expiry) { apiClient.deleteMessage(it) }
-            val failed = removed.filter { it.id !in done }
+            deletedIds += done
+            // The latest copy of each failed message: a refresh meanwhile may have updated it.
+            val failed = removed.filter { it.id !in done }.map { deleting[it.id] ?: it }
+            ids.forEach { deleting -= it }
             if (failed.isNotEmpty()) {
-                accumulated = accumulated + failed
+                val held = accumulated.mapTo(HashSet()) { it.id }
+                accumulated = accumulated + failed.filter { it.id !in held }
                 republishList()
             }
             if (done.isNotEmpty()) onChanged()
@@ -803,22 +972,43 @@ class MessagesViewModel(
     }
 
     /**
+     * Every held message of the conversation [thread] belongs to, in both views: the whole
+     * accumulation regrouped, and the threads that share a message with [thread].
+     */
+    private fun wholeConversation(thread: MessageThread): List<Message> {
+        val ids = thread.messages.mapTo(HashSet()) { it.id }
+        return groupIntoThreads(accumulated, currentUsername)
+            .filter { whole -> whole.messages.any { it.id in ids } }
+            .flatMap { it.messages }
+    }
+
+    /**
      * Marks the received messages of the conversation unread (`mark_unread` per message
      * that is read), so its dot lights again. Sent copies are left alone: their read flag
      * describes the recipient, not the signed-in user.
      *
-     * An open conversation is closed first, because opening one marks it read.
+     * An open conversation is closed first, because opening one marks it read. A mark-read
+     * POST of that open that is still in flight is waited for first, so it cannot land after
+     * the `mark_unread` and make the message read again.
      */
     fun markThreadUnread(rootId: Long, onChanged: () -> Unit = {}) {
         val thread = threadOf(rootId) ?: return
-        val targets = markableAsUnread(thread).map { it.id }
+        val targets = markableAsUnread(thread).map { it.id }.distinct()
         if (targets.isEmpty()) return
         closeThreadHolding(targets.toSet())
+        val pending = targets.associateWith { PendingValue(false) }
+        readOverrides += pending
         setRead(targets.toSet(), read = false)
         val expiry = sessionExpirySignal.token()
-        scope.launch {
+        launchInSession {
+            markingIds.first { marking -> targets.none { it in marking } }
             val done = runPerMessage(targets, expiry) { apiClient.markMessageUnread(it) }
             val failed = targets.filter { it !in done }
+            pending.forEach { (id, value) ->
+                if (readOverrides[id] !== value) return@forEach
+                if (id in done) value.settledAt = fetchCount else readOverrides -= id
+            }
+            // The messages were read before, and a failed request left them read.
             if (failed.isNotEmpty()) setRead(failed.toSet(), read = true)
             if (done.isNotEmpty()) onChanged()
             emitOutcome(
@@ -829,9 +1019,13 @@ class MessagesViewModel(
         }
     }
 
-    /** The received messages of [thread] that are read, so [markThreadUnread] has work to do. */
+    /**
+     * The received messages of [thread] that are read, or whose mark-read POST is in flight,
+     * so [markThreadUnread] has work to do.
+     */
     private fun markableAsUnread(thread: MessageThread): List<Message> = thread.messages.filter {
-        it.readMessage && messageDirection(it, currentUsername) == MessageDirection.INBOUND
+        (it.readMessage || it.id in markingIds.value) &&
+            messageDirection(it, currentUsername) == MessageDirection.INBOUND
     }
 
     /**
@@ -841,17 +1035,57 @@ class MessagesViewModel(
      */
     fun canMarkUnread(thread: MessageThread): Boolean = markableAsUnread(thread).isNotEmpty()
 
+    /**
+     * Whether [thread] is a saved conversation: every message of it is in the Saved view.
+     * Decides between "Save" and "Move to inbox" in its menus, also for a conversation that
+     * is open while the list shows the other view.
+     */
+    fun isSaved(thread: MessageThread): Boolean =
+        thread.messages.isNotEmpty() && thread.messages.all { it.id in shownSaved }
+
+    /**
+     * Whether Save (or Move to inbox) would do anything for [thread]: false for a
+     * conversation that holds only messages the user sent, since only received messages are
+     * filed (see [fileThread]). The menus hide the action then.
+     */
+    fun canToggleSaved(thread: MessageThread): Boolean = thread.messages.any { !isOutbound(it) }
+
+    private fun isOutbound(message: Message): Boolean =
+        messageDirection(message, currentUsername) == MessageDirection.OUTBOUND
+
     private fun setRead(ids: Set<Long>, read: Boolean) {
         accumulated = accumulated.map { if (it.id in ids) it.copy(readMessage = read) else it }
         republishList()
     }
 
-    private fun threadOf(rootId: Long): MessageThread? =
-        (_state.value as? MessagesState.Loaded)?.threads?.firstOrNull { it.rootId == rootId }
+    /**
+     * The conversation an action names: the open one first, since its view may not be the
+     * one the list shows, then the listed ones. When neither holds it, nothing is sent and a
+     * [MessageActionKind.FAILED] event tells the user, instead of a tap that does nothing.
+     */
+    private fun threadOf(rootId: Long): MessageThread? {
+        val listed = (_state.value as? MessagesState.Loaded)?.threads.orEmpty()
+        val thread = _openThread.value?.thread?.takeIf { it.matchesRoot(rootId) }
+            ?: listed.firstOrNull { it.rootId == rootId }
+            ?: listed.firstOrNull { it.matchesRoot(rootId) }
+        if (thread == null) {
+            AppLog.d("MessagesViewModel action on $rootId — no such thread")
+            _actionEvents.trySend(MessageActionEvent(MessageActionKind.FAILED))
+        }
+        return thread
+    }
 
     /** Closes the open conversation when it holds one of [ids], since its rows are moving. */
     private fun closeThreadHolding(ids: Set<Long>) {
         if (_openThread.value?.thread?.messages?.any { it.id in ids } == true) closeThread()
+    }
+
+    /** Launches [block] as work of this session, which [resetSession] cancels. */
+    private fun launchInSession(block: suspend CoroutineScope.() -> Unit): Job {
+        val job = scope.launch(block = block)
+        sessionJobs += job
+        job.invokeOnCompletion { sessionJobs -= job }
+        return job
     }
 
     private fun emitOutcome(succeeded: Boolean, failed: Boolean, success: MessageActionEvent) {
@@ -923,11 +1157,11 @@ class MessagesViewModel(
     ) {
         val unreadInbound = thread.messages.filter {
             !it.readMessage &&
-                it.id !in markingIds &&
+                it.id !in markingIds.value &&
                 messageDirection(it, currentUsername) == MessageDirection.INBOUND
         }
         if (unreadInbound.isEmpty()) return
-        markingIds += unreadInbound.map { it.id }
+        markingIds.value += unreadInbound.map { it.id }
 
         val marked = mutableSetOf<Long>()
         try {
@@ -949,7 +1183,7 @@ class MessagesViewModel(
                 }
             }
         } finally {
-            markingIds -= unreadInbound.mapTo(HashSet()) { it.id }
+            markingIds.value -= unreadInbound.mapTo(HashSet()) { it.id }
         }
         if (marked.isEmpty()) return
 
@@ -964,8 +1198,10 @@ class MessagesViewModel(
      * and the open thread from one regrouping, so the row's dot and the thread agree.
      */
     private fun applyLocalRead(ids: Set<Long>) {
+        // A message the user marked unread meanwhile stays unread.
+        val read = ids.filter { readOverrides[it]?.value != false }.toSet()
         accumulated = accumulated.map {
-            if (it.id in ids) it.copy(readMessage = true) else it
+            if (it.id in read) it.copy(readMessage = true) else it
         }
         republish()
     }
@@ -1163,7 +1399,7 @@ class MessagesViewModel(
         }
         _sendState.value = SendMessageState.Sending
         val expiry = sessionExpirySignal.token()
-        scope.launch {
+        launchInSession {
             runSend(parentId = null, fallbackCounterpart = RavelryUser(username = to), expiry = expiry) {
                 apiClient.sendMessage(to, trimmedSubject, trimmedContent)
             }
@@ -1239,7 +1475,7 @@ class MessagesViewModel(
         }
         _sendState.value = SendMessageState.Sending
         val expiry = sessionExpirySignal.token()
-        scope.launch {
+        launchInSession {
             runSend(parentId = target.id, fallbackCounterpart = thread.counterpart, expiry = expiry) {
                 apiClient.replyToMessage(target.id, replySubject(thread.subject), trimmedContent)
             }
@@ -1309,7 +1545,7 @@ class MessagesViewModel(
                 // Raised here and lowered by the backfill, so the empty bubble shows the
                 // loading notice and not just a blank.
                 updateOpen(rootId) { it.copy(loadingBodies = true) }
-                scope.launch { backfillBodies(rootId, expiry) }
+                launchInSession { backfillBodies(rootId, expiry) }
             }
             AppLog.d("MessagesViewModel sent message ${sent.id} parent=${sent.parentMessageId}")
             SendMessageState.Sent(sent)
@@ -1362,18 +1598,44 @@ class MessagesViewModel(
 
     private fun hasMoreForView(): Boolean {
         val more = if (view == MessageListView.SAVED) {
-            savedCursor.hasMore
+            // Nothing to page until the first Saved page is in.
+            savedLoaded && savedCursor.hasMore
         } else {
             cursors.values.any { it.hasMore }
         }
         return !pagingBlocked && more
     }
 
-    /** The conversations of the current [view]: each side of [savedIds] is grouped alone. */
-    private fun visibleThreads(): List<MessageThread> = groupIntoThreads(
-        accumulated.filter { (it.id in savedIds) == (view == MessageListView.SAVED) },
-        currentUsername,
-    )
+    /** The messages in the Saved view, as [visibleThreads] last split them. See [savedSide]. */
+    private var shownSaved: Set<Long> = emptySet()
+
+    /** The conversations of the current [view]: each side of [savedSide] is grouped alone. */
+    private fun visibleThreads(): List<MessageThread> {
+        shownSaved = savedSide()
+        return groupIntoThreads(
+            accumulated.filter { (it.id in shownSaved) == (view == MessageListView.SAVED) },
+            currentUsername,
+        )
+    }
+
+    /**
+     * The ids of the messages the Saved view shows. A received message is there when it is
+     * saved ([isSavedId]). A sent copy cannot be saved on Ravelry (see [fileThread]), so it
+     * follows its conversation, grouped over both views: it is there when the conversation
+     * has received messages and all of them are saved.
+     */
+    private fun savedSide(): Set<Long> {
+        val ids = HashSet<Long>()
+        groupIntoThreads(accumulated, currentUsername).forEach { thread ->
+            val received = thread.messages.filterNot { isOutbound(it) }
+            val allSaved = received.isNotEmpty() && received.all { isSavedId(it.id) }
+            thread.messages.forEach { m ->
+                val saved = if (isOutbound(m)) allSaved || isSavedId(m.id) else isSavedId(m.id)
+                if (saved) ids += m.id
+            }
+        }
+        return ids
+    }
 
     private fun loadedState(): MessagesState.Loaded = MessagesState.Loaded(
         threads = visibleThreads(),

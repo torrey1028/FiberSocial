@@ -742,6 +742,23 @@ class FeedScreenDestinationNavTest {
         assertOnMessagesList()
     }
 
+    /**
+     * The list keeps its view when the user leaves Messages. A notification's conversation is
+     * in the inbox, so the link must not search the Saved conversations (review of #747).
+     */
+    @Test
+    fun `a message deep link after leaving messages on Saved opens the thread`() {
+        start()
+        openMessages()
+        compose.awaitText("Hello there")
+        compose.onNodeWithText("Saved").performClick()
+        compose.awaitText("No saved messages")
+        systemBack()
+        assertOnFeed()
+        linkTo(DeepLink.Message(threadRootId = 7, messageId = 7))
+        compose.awaitTag("ReplyFab")
+    }
+
     @Test
     fun `a message deep link finds the thread by message id when the root differs`() {
         start()

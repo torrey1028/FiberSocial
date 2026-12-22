@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.Flow
  * @property saved Whether the conversation is in the Saved view. Decides between "Save" and
  *   "Move to inbox".
  * @property onToggleSaved Saves the conversation, or moves it back to the inbox.
+ * @property canToggleSaved Whether "Save" / "Move to inbox" applies. False hides the item: a
+ *   conversation with only sent messages has nothing Ravelry can file.
  * @property canMarkUnread Whether "Mark unread" applies. False hides the item.
  * @property onMarkUnread Marks its received messages unread.
  * @property onDelete Deletes it. Only called after the user confirmed.
@@ -36,6 +38,7 @@ class MessageThreadActions(
     val canMarkUnread: Boolean,
     val onMarkUnread: () -> Unit,
     val onDelete: () -> Unit,
+    val canToggleSaved: Boolean = true,
 )
 
 /**
@@ -45,14 +48,16 @@ class MessageThreadActions(
 @Composable
 internal fun MessageThreadActionItems(actions: MessageThreadActions, onDismissMenu: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
-    DropdownMenuItem(
-        text = { Text(if (actions.saved) UiStrings.MOVE_TO_INBOX else UiStrings.SAVE) },
-        modifier = Modifier.testTag("ThreadActionSave"),
-        onClick = {
-            onDismissMenu()
-            actions.onToggleSaved()
-        },
-    )
+    if (actions.canToggleSaved) {
+        DropdownMenuItem(
+            text = { Text(if (actions.saved) UiStrings.MOVE_TO_INBOX else UiStrings.SAVE) },
+            modifier = Modifier.testTag("ThreadActionSave"),
+            onClick = {
+                onDismissMenu()
+                actions.onToggleSaved()
+            },
+        )
+    }
     if (actions.canMarkUnread) {
         DropdownMenuItem(
             text = { Text(UiStrings.MARK_UNREAD) },

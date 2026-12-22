@@ -14,14 +14,19 @@ import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 
 private fun msg(
@@ -31,22 +36,47 @@ private fun msg(
     recipient: String = "yarnie",
     read: Boolean = true,
     parent: Long? = null,
+    folder: String? = null,
 ) = """{"id":$id,"subject":"$subject","sender":{"username":"$sender"},
     "recipient":{"username":"$recipient"},"sent_at":"2026/07/03 1${id % 10}:00:00 +0000",
-    "read_message":$read,"parent_message_id":${parent ?: "null"},"content_html":"<p>Hi</p>"}"""
+    "read_message":$read,"parent_message_id":${parent ?: "null"},"content_html":"<p>Hi</p>",
+    "folder_name":${folder?.let { "\"$it\"" } ?: "null"}}"""
 
 private fun page(vararg messages: String) =
     """{"messages":[${messages.joinToString(",")}],""" +
         """"paginator":{"page":1,"page_count":1,"results":${messages.size}}}"""
 
-/** Records every request as "METHOD path" and fails the ones whose path is in [failing]. */
+/**
+ * Records every request as "METHOD path" and fails the ones whose path is in [failing].
+ *
+ * The folders are `var`, so a test can change what the server holds. A list request takes
+ * its body when it arrives, and then waits on its gate in [holds], if any, so a held fetch
+ * returns the state from before what the test did meanwhile. [failing] is read after the
+ * gate, so a held request can be made to fail.
+ */
 private class Mailbox(
-    val inbox: List<String>,
-    val sent: List<String> = emptyList(),
-    val archived: List<String> = emptyList(),
+    var inbox: List<String>,
+    var sent: List<String> = emptyList(),
+    var archived: List<String> = emptyList(),
     val failing: MutableSet<String> = mutableSetOf(),
 ) {
     val calls = mutableListOf<String>()
+
+    /** Gates by "METHOD path", or "GET folder" for a list request (e.g. "GET archived"). */
+    val holds = mutableMapOf<String, CompletableDeferred<Unit>>()
+
+    private val arrivals = mutableMapOf<String, CompletableDeferred<Unit>>()
+
+    /** Completes when a request with this [holds] key has arrived (and waits on its gate). */
+    suspend fun arrival(key: String): CompletableDeferred<Unit> =
+        callsLock.withLock { arrivals.getOrPut(key) { CompletableDeferred() } }
+
+    /** Holds every list request of every folder until the returned gate completes. */
+    fun holdLists(): CompletableDeferred<Unit> {
+        val gate = CompletableDeferred<Unit>()
+        listOf("inbox", "sent", "archived").forEach { holds["GET $it"] = gate }
+        return gate
+    }
 
     /** Requests arrive in parallel (one per message), so the log needs a lock. */
     private val callsLock = Mutex()
@@ -55,14 +85,18 @@ private class Mailbox(
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
             callsLock.withLock { calls += "${request.method.value} $path" }
+            val folder = request.url.parameters["folder"]
+            val body = when (folder) {
+                "inbox" -> page(*inbox.toTypedArray())
+                "sent" -> page(*sent.toTypedArray())
+                else -> page(*archived.toTypedArray())
+            }
+            val key = if (folder != null) "GET $folder" else "${request.method.value} $path"
+            arrival(key).complete(Unit)
+            holds[key]?.await()
             if (path in failing) {
                 respond("{}", HttpStatusCode.InternalServerError, jsonHeaders)
             } else if (path == "/messages/list.json") {
-                val body = when (request.url.parameters["folder"]) {
-                    "inbox" -> page(*inbox.toTypedArray())
-                    "sent" -> page(*sent.toTypedArray())
-                    else -> page(*archived.toTypedArray())
-                }
                 respond(body, HttpStatusCode.OK, jsonHeaders)
             } else {
                 respond("""{"message":${msg(1, "x")}}""", HttpStatusCode.OK, jsonHeaders)
@@ -106,7 +140,7 @@ class MessageThreadActionsTest {
         (state.value as MessagesState.Loaded).threads.map { it.rootId }
 
     @Test
-    fun `save archives every message of the conversation and moves it to Saved`() =
+    fun `save archives the received messages and moves the whole conversation to Saved`() =
         runTest(UnconfinedTestDispatcher()) {
             val box = mailbox()
             val vm = loaded(box)
@@ -115,15 +149,13 @@ class MessageThreadActionsTest {
             vm.saveThread(1) { changed++ }
             awaitChildren(coroutineContext[Job]!!)
 
-            assertEquals(
-                listOf("POST /messages/1/archive.json", "POST /messages/2/archive.json"),
-                box.actions().sorted(),
-            )
+            // Not the sent reply 2: Ravelry leaves a sent copy in `sent`.
+            assertEquals(listOf("POST /messages/1/archive.json"), box.actions())
             assertEquals(listOf(3L), vm.rootIds())
             assertEquals(1, changed)
             val event = vm.actionEvents.first()
             assertEquals(MessageActionKind.SAVED, event.kind)
-            assertEquals(setOf(1L, 2L), event.undoIds.toSet())
+            assertEquals(listOf(1L), event.undoIds)
         }
 
     @Test
@@ -147,7 +179,7 @@ class MessageThreadActionsTest {
         runTest(UnconfinedTestDispatcher()) {
             val box = mailbox()
             val vm = loaded(box)
-            box.failing += setOf("/messages/1/archive.json", "/messages/2/archive.json")
+            box.failing += "/messages/1/archive.json"
             var changed = 0
 
             vm.saveThread(1) { changed++ }
@@ -162,15 +194,17 @@ class MessageThreadActionsTest {
     fun `a partly failed save moves back only the message that failed`() =
         runTest(UnconfinedTestDispatcher()) {
             val box = mailbox()
+            box.inbox += msg(4, "Re: Re: Yarn talk", parent = 2)
             val vm = loaded(box)
-            box.failing += "/messages/2/archive.json"
+            box.failing += "/messages/4/archive.json"
 
             vm.saveThread(1)
             awaitChildren(coroutineContext[Job]!!)
 
             assertEquals(MessageActionKind.PARTIALLY_FAILED, vm.actionEvents.first().kind)
-            val inbox = (vm.state.value as MessagesState.Loaded).threads.single { it.rootId == 2L }
-            assertEquals(listOf(2L), inbox.messages.map { it.id })
+            // A received message stays in the inbox, so the sent reply 2 stays with it.
+            val inbox = vm.loaded().threads.single { 4L in it.messages.map { m -> m.id } }
+            assertEquals(listOf(2L, 4L), inbox.messages.map { it.id })
             vm.showView(MessageListView.SAVED)
             awaitChildren(coroutineContext[Job]!!)
             val saved = (vm.state.value as MessagesState.Loaded).threads.single()
@@ -189,8 +223,8 @@ class MessageThreadActionsTest {
         awaitChildren(coroutineContext[Job]!!)
 
         assertEquals(
-            setOf("POST /messages/1/unarchive.json", "POST /messages/2/unarchive.json"),
-            box.actions().filter { it.endsWith("unarchive.json") }.toSet(),
+            listOf("POST /messages/1/unarchive.json"),
+            box.actions().filter { it.endsWith("unarchive.json") },
         )
         assertEquals(setOf(1L, 3L), vm.rootIds().toSet())
         assertEquals(MessageActionKind.MOVED_TO_INBOX, vm.actionEvents.first().kind)
@@ -332,4 +366,376 @@ class MessageThreadActionsTest {
 
         assertEquals(emptyList(), box.actions())
     }
+
+    // ---- Review round 1 (#747): races, logout, lookups ---------------------------------
+
+    private suspend fun kotlinx.coroutines.test.TestScope.settle() =
+        awaitChildren(coroutineContext[Job]!!)
+
+    private fun MessagesViewModel.loaded() = assertIs<MessagesState.Loaded>(state.value)
+
+    /** Waits until the list is loaded and no refresh runs. */
+    private suspend fun MessagesViewModel.refreshed() =
+        state.first { it is MessagesState.Loaded && !it.refreshing }
+
+    /** No action event is waiting: the channel is empty. */
+    private suspend fun MessagesViewModel.noEvent() =
+        assertNull(withTimeoutOrNull(100) { actionEvents.first() })
+
+    @Test
+    fun `a failed action that outlives logout writes nothing into the next session`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box)
+            val gate = CompletableDeferred<Unit>()
+            box.holds["DELETE /messages/1.json"] = gate
+            box.failing += "/messages/1.json"
+            vm.deleteThread(1)
+            box.arrival("DELETE /messages/1.json").await()
+
+            vm.resetSession()
+            box.inbox = listOf(msg(7, "New account", sender = "other", recipient = "newbie"))
+            box.sent = emptyList()
+            vm.load(Username("newbie"))
+            settle()
+            gate.complete(Unit)
+            settle()
+
+            assertEquals(listOf(7L), vm.rootIds())
+            vm.noEvent()
+        }
+
+    @Test
+    fun `a Saved fetch that outlives logout adds nothing to the next session`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = Mailbox(inbox = emptyList(), archived = listOf(msg(5, "Old account")))
+            val vm = loaded(box)
+            val gate = CompletableDeferred<Unit>()
+            box.holds["GET archived"] = gate
+            vm.showView(MessageListView.SAVED)
+            box.arrival("GET archived").await()
+
+            vm.resetSession()
+            box.archived = emptyList()
+            vm.load(Username("newbie"))
+            settle()
+            gate.complete(Unit)
+            settle()
+
+            assertEquals(MessageListView.INBOX, vm.loaded().view)
+            vm.showView(MessageListView.SAVED)
+            settle()
+            assertEquals(emptyList(), vm.rootIds())
+        }
+
+    @Test
+    fun `an action event no screen showed before logout is dropped`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val vm = loaded(mailbox())
+            vm.saveThread(1)
+            settle()
+
+            vm.resetSession()
+
+            vm.noEvent()
+        }
+
+    @Test
+    fun `a refresh that started before a delete does not bring the conversation back`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box)
+            val lists = box.holdLists()
+            vm.refresh()
+
+            vm.deleteThread(1)
+            assertEquals(MessageActionKind.DELETED, vm.actionEvents.first().kind)
+            lists.complete(Unit)
+            settle()
+
+            assertEquals(listOf(3L), vm.rootIds())
+        }
+
+    @Test
+    fun `a delete that fails after a refresh brings the conversation back once`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box)
+            val gate = CompletableDeferred<Unit>()
+            box.holds["DELETE /messages/1.json"] = gate
+            box.failing += "/messages/1.json"
+            vm.deleteThread(1)
+
+            vm.refresh()
+            vm.refreshed()
+            assertEquals(listOf(3L), vm.rootIds())
+            gate.complete(Unit)
+            settle()
+
+            val back = vm.loaded().threads.single { it.rootId == 1L }
+            assertEquals(listOf(1L), back.messages.map { it.id })
+            assertEquals(MessageActionKind.PARTIALLY_FAILED, vm.actionEvents.first().kind)
+        }
+
+    @Test
+    fun `a refresh that started before a save does not move the conversation back`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box)
+            val lists = box.holdLists()
+            vm.refresh()
+
+            vm.saveThread(1)
+            assertEquals(MessageActionKind.SAVED, vm.actionEvents.first().kind)
+            lists.complete(Unit)
+            settle()
+
+            assertEquals(listOf(3L), vm.rootIds())
+            // The next refresh started after the save, so the server state decides again.
+            box.inbox = listOf(msg(3, "Other", sender = "pal"))
+            box.archived = listOf(msg(1, "Yarn talk", folder = "saved"))
+            vm.refresh()
+            settle()
+            assertEquals(listOf(3L), vm.rootIds())
+        }
+
+    @Test
+    fun `a failed save keeps what a refresh reported meanwhile`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = Mailbox(inbox = listOf(msg(1, "Yarn talk")))
+            val vm = loaded(box)
+            vm.showView(MessageListView.SAVED)
+            vm.showView(MessageListView.INBOX)
+            settle()
+            val gate = CompletableDeferred<Unit>()
+            box.holds["POST /messages/1/archive.json"] = gate
+            box.failing += "/messages/1/archive.json"
+            vm.saveThread(1)
+            // Saved on the website meanwhile, and a refresh reports it.
+            box.inbox = emptyList()
+            box.archived = listOf(msg(1, "Yarn talk", folder = "saved"))
+            vm.refresh()
+            vm.refreshed()
+
+            gate.complete(Unit)
+            settle()
+
+            assertEquals(emptyList(), vm.rootIds())
+            vm.showView(MessageListView.SAVED)
+            assertEquals(listOf(1L), vm.rootIds())
+        }
+
+    @Test
+    fun `a refresh that started before mark unread does not make the conversation read`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box)
+            val lists = box.holdLists()
+            vm.refresh()
+
+            vm.markThreadUnread(3)
+            assertEquals(MessageActionKind.MARKED_UNREAD, vm.actionEvents.first().kind)
+            lists.complete(Unit)
+            settle()
+
+            assertTrue(vm.loaded().threads.single { it.rootId == 3L }.hasUnread)
+        }
+
+    @Test
+    fun `mark unread waits for a mark read still in flight`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box)
+            val gate = CompletableDeferred<Unit>()
+            box.holds["POST /messages/1/mark_read.json"] = gate
+            vm.openThread(1)
+            box.arrival("POST /messages/1/mark_read.json").await()
+            val thread = vm.loaded().threads.single { it.rootId == 1L }
+            assertTrue(vm.canMarkUnread(thread))
+
+            vm.markThreadUnread(1)
+            vm.noEvent()
+            assertEquals(listOf("POST /messages/1/mark_read.json"), box.actions())
+            gate.complete(Unit)
+            settle()
+
+            assertEquals(
+                listOf("POST /messages/1/mark_read.json", "POST /messages/1/mark_unread.json"),
+                box.actions(),
+            )
+            assertTrue(vm.loaded().threads.single { it.rootId == 1L }.hasUnread)
+        }
+
+    @Test
+    fun `undo after a refresh still unarchives the saved messages`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box)
+            vm.saveThread(1)
+            settle()
+            val undo = vm.actionEvents.first().undoIds
+            box.inbox = listOf(msg(3, "Other", sender = "pal"))
+            box.archived = listOf(msg(1, "Yarn talk", read = false, folder = "saved"))
+            vm.refresh()
+            settle()
+
+            vm.moveToInbox(undo)
+            settle()
+
+            assertEquals(
+                listOf("POST /messages/1/unarchive.json"),
+                box.actions().filter { it.endsWith("unarchive.json") },
+            )
+            assertEquals(setOf(1L, 3L), vm.rootIds().toSet())
+        }
+
+    @Test
+    fun `undo unarchives a message the list no longer holds and shows it again`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box)
+            vm.showView(MessageListView.SAVED)
+            vm.showView(MessageListView.INBOX)
+            settle()
+            vm.saveThread(1)
+            settle()
+            val undo = vm.actionEvents.first().undoIds
+            // The Saved listing no longer has it, so the refresh drops it from the list.
+            box.inbox = listOf(msg(3, "Other", sender = "pal"))
+            vm.refresh()
+            settle()
+            box.inbox = mailbox().inbox
+
+            vm.moveToInbox(undo)
+            settle()
+
+            assertTrue("POST /messages/1/unarchive.json" in box.actions())
+            assertEquals(setOf(1L, 3L), vm.rootIds().toSet())
+        }
+
+    @Test
+    fun `a saved conversation keeps its sent copy in Saved after a refresh`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box)
+            vm.showView(MessageListView.SAVED)
+            vm.showView(MessageListView.INBOX)
+            settle()
+            vm.saveThread(1)
+            settle()
+            // What Ravelry lists after the save: the sent copy is still in `sent`.
+            box.inbox = listOf(msg(3, "Other", sender = "pal"))
+            box.sent = listOf(
+                msg(2, "Re: Yarn talk", "yarnie", "friend", parent = 1, folder = "sent"),
+            )
+            box.archived = listOf(msg(1, "Yarn talk", folder = "saved"))
+            vm.refresh()
+            settle()
+
+            assertEquals(listOf(3L), vm.rootIds())
+            vm.showView(MessageListView.SAVED)
+            assertEquals(listOf(1L, 2L), vm.loaded().threads.single().messages.map { it.id })
+        }
+
+    @Test
+    fun `a conversation of sent messages only has nothing to save`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = Mailbox(inbox = emptyList(), sent = listOf(reply))
+            val vm = loaded(box)
+            val thread = vm.loaded().threads.single()
+
+            assertFalse(vm.canToggleSaved(thread))
+            vm.saveThread(thread.rootId)
+            settle()
+            assertEquals(emptyList(), box.actions())
+        }
+
+    @Test
+    fun `switching back to Saved while it loads fetches the archive once`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = Mailbox(inbox = emptyList(), archived = listOf(msg(5, "Kept")))
+            val vm = loaded(box)
+            val gate = CompletableDeferred<Unit>()
+            box.holds["GET archived"] = gate
+
+            vm.showView(MessageListView.SAVED)
+            assertEquals(false, vm.loaded().hasMore)
+            vm.showView(MessageListView.INBOX)
+            vm.showView(MessageListView.SAVED)
+            gate.complete(Unit)
+            settle()
+
+            assertEquals(1, box.calls.count { it == "GET /messages/list.json" } - 2)
+            assertEquals(listOf(5L), vm.rootIds())
+        }
+
+    @Test
+    fun `Saved chosen before the list loaded is fetched once the list is in`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = Mailbox(inbox = emptyList(), archived = listOf(msg(5, "Kept")))
+            val vm = MessagesViewModel(box.client(), this)
+            val lists = box.holdLists()
+            vm.load(Username("yarnie"))
+
+            vm.showView(MessageListView.SAVED)
+            lists.complete(Unit)
+            settle()
+
+            assertEquals(MessageListView.SAVED, vm.loaded().view)
+            assertEquals(listOf(5L), vm.rootIds())
+        }
+
+    @Test
+    fun `delete takes the saved part of a conversation too`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = Mailbox(
+                inbox = listOf(msg(4, "Re: Re: Yarn talk", parent = 2)),
+                sent = listOf(reply),
+                archived = listOf(msg(1, "Yarn talk")),
+            )
+            val vm = loaded(box)
+            vm.showView(MessageListView.SAVED)
+            settle()
+            vm.showView(MessageListView.INBOX)
+            val live = vm.loaded().threads.single()
+            assertEquals(listOf(2L, 4L), live.messages.map { it.id })
+
+            vm.deleteThread(live.rootId)
+            settle()
+
+            assertEquals(
+                setOf(1, 2, 4).map { "DELETE /messages/$it.json" }.toSet(),
+                box.actions().toSet(),
+            )
+            vm.showView(MessageListView.SAVED)
+            assertEquals(emptyList(), vm.rootIds())
+        }
+
+    @Test
+    fun `an action finds the open conversation while the list shows the other view`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box)
+            vm.openThread(3)
+            vm.showView(MessageListView.SAVED)
+            settle()
+            val open = assertNotNull(vm.openThread.value).thread
+            assertFalse(vm.isSaved(open))
+
+            vm.saveThread(3)
+            settle()
+
+            assertEquals(listOf("POST /messages/3/archive.json"), box.actions())
+            assertEquals(listOf(3L), vm.rootIds())
+        }
+
+    @Test
+    fun `an action on an unknown conversation reports a failure`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val vm = loaded(mailbox())
+
+            vm.deleteThread(999)
+
+            assertEquals(MessageActionKind.FAILED, vm.actionEvents.first().kind)
+        }
 }

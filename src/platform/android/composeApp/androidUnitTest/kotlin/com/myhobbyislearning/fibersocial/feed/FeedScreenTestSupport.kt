@@ -116,6 +116,8 @@ fun navTestApiClient(
     requestLog: MutableList<String>? = null,
     // The body of every message list request. A test swaps it to model a mailbox that gains a message.
     messagesBody: () -> String = { NAV_MESSAGES_JSON },
+    // The body of a list request for the archived (Saved) folder. Empty by default.
+    savedMessagesBody: String = """{"messages":[]}""",
     // While it returns true, every message list request answers 500.
     messagesFailing: () -> Boolean = { false },
     // Holds every message list request until the test completes it.
@@ -201,6 +203,8 @@ fun navTestApiClient(
                 } else {
                     """{"groups":[{"id":10,"name":"KAL Hub","permalink":"kal-hub","forum_id":42}]}"""
                 }
+            path.contains("/messages/list") && request.url.parameters["folder"] == "archived" ->
+                savedMessagesBody
             path.contains("/messages/list") -> messagesBody()
             topicPostsBody != null && path.endsWith("/posts.json") -> topicPostsBody
             path.contains("/forums/") ->

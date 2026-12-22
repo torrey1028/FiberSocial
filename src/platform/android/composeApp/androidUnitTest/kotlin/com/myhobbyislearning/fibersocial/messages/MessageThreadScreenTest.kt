@@ -338,6 +338,7 @@ class MessageThreadScreenTest {
     private fun actions(
         saved: Boolean = false,
         canMarkUnread: Boolean = true,
+        canToggleSaved: Boolean = true,
         log: MutableList<String> = mutableListOf(),
     ) = MessageThreadActions(
         saved = saved,
@@ -345,7 +346,18 @@ class MessageThreadScreenTest {
         canMarkUnread = canMarkUnread,
         onMarkUnread = { log += "unread" },
         onDelete = { log += "delete" },
+        canToggleSaved = canToggleSaved,
     )
+
+    @Test
+    fun `Save is hidden for a conversation with nothing to file`() {
+        setScreen(actions = actions(canToggleSaved = false))
+
+        compose.onNodeWithContentDescription("More options").performClick()
+
+        compose.onAllNodesWithText("Save").assertCountEquals(0)
+        compose.onNodeWithText("Delete conversation…").assertExists()
+    }
 
     @Test
     fun `the overflow menu offers Save and runs it`() {
