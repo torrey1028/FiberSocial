@@ -6,9 +6,15 @@
   both stay excluded, the old one until it has been migrated away.
   notification_permission holds the "asked" flag of the notification prompt: the runtime grant is not
   restored with it, so a restored flag would stop the app from ever asking on the new device.
+  account_settings records which account is signed in (AccountSettings). The token is not
+  restored, so a restored pointer would name an account that is not signed in on the new
+  device, and BootReceiver.rescheduleFromState would arm that account's reminders.
+  Without it the restored device has nobody signed in. Each account's own settings (keys
+  acct:<account>:...) stay in the backup and come back when that account logs in again.
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="fibersocial_auth.xml"/>
     <exclude domain="sharedpref" path="fibersocial_auth_ks.xml"/>
     <exclude domain="sharedpref" path="notification_permission.xml"/>
+    <exclude domain="sharedpref" path="account_settings.xml"/>
 </full-backup-content>
