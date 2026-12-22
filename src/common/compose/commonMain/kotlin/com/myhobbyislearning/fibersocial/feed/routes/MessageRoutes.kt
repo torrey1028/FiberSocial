@@ -11,6 +11,7 @@ import com.myhobbyislearning.fibersocial.messages.MessageThreadScreen
 import com.myhobbyislearning.fibersocial.messages.MessagesState
 import com.myhobbyislearning.fibersocial.messages.OpenThreadState
 import com.myhobbyislearning.fibersocial.messages.ReplyContext
+import com.myhobbyislearning.fibersocial.messages.matchesRoot
 import com.myhobbyislearning.fibersocial.messages.replySubject
 
 /**
@@ -29,7 +30,11 @@ internal fun MessageComposerRoute(
 ) {
     val sendState by viewModel.messages.sendState.collectAsState()
     val recipientSearch by viewModel.messages.recipientSearch.collectAsState()
-    val replyThread = openMessageThread?.thread?.takeIf { it.rootId == replyingToRootId }
+    // matchesRoot: a regroup while the composer is open can give the conversation an
+    // older root, and the composer still holds the rootId it opened with.
+    val replyThread = replyingToRootId?.let { rootId ->
+        openMessageThread?.thread?.takeIf { it.matchesRoot(rootId) }
+    }
     // Leaves the composer without sending; the reply case lands back on its thread,
     // which is still open behind this.
     val leaveComposer = {

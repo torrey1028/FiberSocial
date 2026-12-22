@@ -63,7 +63,8 @@ enum class MessageDirection { INBOUND, OUTBOUND, UNKNOWN }
  * One reconstructed conversation.
  *
  * @property rootId Stable thread identity: the [Message.id] of the chain's root. For an
- *   orphaned reply (parent not in the supplied list) this is the reply's own id — see
+ *   orphaned reply (parent not in the supplied list) this is the reply's own id, unless it
+ *   joins an older thread by subject, which then keeps its own root — see
  *   [groupIntoThreads].
  * @property messages The thread's messages, oldest → newest. Never empty.
  * @property subject The ROOT's subject, not the newest message's — replies accrete `Re:`
@@ -97,11 +98,18 @@ data class MessageThread(
  * that root's id, and each bucket ordered oldest → newest. Threads come back
  * newest-activity-first.
  *
+ * Then a thread whose root is a reply (a parent pointer the chain could not follow, or a
+ * `Re:` subject) joins the conversation before it with the same counterpart and the same
+ * subject without `Re:` prefixes. Two starts (no parent pointer, no `Re:`) with one person
+ * under one subject stay separate. See [mergeSameConversation] for why the chain alone
+ * splits conversations, the full rule and which rootId the merged thread keeps.
+ *
  * Three defensive rules, each of which is routine rather than exotic:
  *
  * - **Orphaned parent → the message becomes its own root.** A page will regularly contain
- *   a reply whose parent is older than the page, archived, or deleted. Such a message
- *   surfaces as its own single-message thread; it is never dropped. The alternative —
+ *   a reply whose parent is older than the page, archived, deleted, or a copy in the other
+ *   person's mailbox. Such a message roots its own thread; it is never dropped. It then
+ *   joins its conversation by the subject rule above when one is in the list. The alternative —
  *   fetching missing parents — is an unbounded fetch chain for a cosmetic gain, so it is
  *   deliberately not done.
  * - **Cycles and self-parenting terminate.** A malformed chain (`a → b → a`, or `a → a`)
@@ -152,9 +160,11 @@ fun groupIntoThreads(messages: List<Message>, currentUsername: Username): List<M
         buckets.getOrPut(root.id) { mutableListOf() } += message
     }
 
-    return buckets.map { (rootId, bucket) ->
+    val chainThreads = buckets.map { (rootId, bucket) ->
         buildThread(roots.getValue(rootId), bucket, currentUsername)
-    }.sortedWith(
+    }
+
+    return mergeSameConversation(chainThreads, roots, currentUsername).sortedWith(
         // Newest activity first; threads whose activity is entirely unknown sink to the
         // bottom rather than pretending to be from 1970. rootId breaks ties so the order
         // is stable across regroupings of the same data.
@@ -162,6 +172,129 @@ fun groupIntoThreads(messages: List<Message>, currentUsername: Username): List<M
             .thenByDescending { it.rootId },
     )
 }
+
+/**
+ * Leading reply prefixes: `Re:`, `RE:`, `re[2]:`, `Re(3):`, repeated any number of times,
+ * with any whitespace around them.
+ */
+private val REPLY_PREFIX = Regex("""^\s*(?:re\s*(?:\[\d+\]|\(\d+\))?\s*:\s*)+""", RegexOption.IGNORE_CASE)
+
+/**
+ * The subject without its reply prefixes, trimmed and lower-cased, so "Re: Re: Hello!"
+ * and "hello!" give the same key. Internal for tests.
+ */
+internal fun normalizedSubject(subject: String): String =
+    subject.replace(REPLY_PREFIX, "").trim().lowercase()
+
+/**
+ * Merges the parent-chain threads that are one conversation split by a broken chain (the
+ * second pass of [groupIntoThreads]).
+ *
+ * ## Why the parent chain alone is not sufficient
+ *
+ * Ravelry gives each mailbox its own copy of a message, with its own id. Its `reply.json`
+ * only accepts a message whose recipient is the caller, so a reply points to the copy in
+ * the REPLIER's mailbox. The signed-in user's folders can list a different id for that
+ * message, or none (the v1.0.0 report, 2026-12-21, matches this: the other person's reply
+ * to the user's own sent reply rooted itself). Then the reply arrives as an orphan, and
+ * one conversation shows as two rows with the same subject. A parent that is archived,
+ * deleted or on a page that is not loaded yet has the same result.
+ *
+ * ## The rule
+ *
+ * Threads have the same key when BOTH are true:
+ *  - the counterpart is the same person (username, case-insensitive), and
+ *  - the subject is the same after [normalizedSubject].
+ *
+ * In one key, the threads go in order of their first message. A thread whose root is a
+ * START (no parent pointer, and a raw subject without a reply prefix, see [isReplyRoot])
+ * begins a new conversation. A thread whose root is a REPLY (a parent pointer that the
+ * chain could not follow, or a subject such as "Re: Hi") joins the conversation just
+ * before it. A reply with no conversation before it begins one, and the replies after it
+ * join that one.
+ *
+ * What therefore stays separate:
+ *  - two starts with one person under one subject ("Hi" in May, "Hi" in June): each is
+ *    a new conversation that the user or the other person began, so the merge does not
+ *    join them;
+ *  - different people, or different subjects;
+ *  - a thread with no counterpart or with a blank normalized subject: there is nothing
+ *    to match it on.
+ *
+ * The trade-off: a reply that is really to an EARLIER start with the same person and
+ * subject joins the LATER start. Both are the same person under the same subject, so the
+ * user loses no message, and that is better than one conversation in two rows.
+ *
+ * ## Which rootId the merged thread keeps
+ *
+ * The root of the conversation's first thread (oldest message; then lowest rootId). A
+ * newer orphan that joins therefore does not change the rootId of the conversation it
+ * joins, so an open thread, its unread state and its mark-read pass are not disturbed.
+ * The subject also comes from that root, so a reply subject cannot accrete `Re:`
+ * prefixes. An OLDER thread that arrives later (for example on the next page) can become
+ * the root; [MessageThread.matchesRoot] lets a caller that holds the old rootId still
+ * find the conversation.
+ */
+private fun mergeSameConversation(
+    threads: List<MessageThread>,
+    roots: Map<Long, Message>,
+    currentUsername: Username,
+): List<MessageThread> {
+    val byKey = LinkedHashMap<Any, MutableList<MessageThread>>()
+    for (thread in threads) {
+        val counterpart = thread.counterpart?.username?.value?.trim()?.lowercase()
+        val subject = normalizedSubject(thread.subject)
+        // A thread with nothing to match on keys on its own rootId, so it stays alone.
+        val key: Any = if (counterpart.isNullOrEmpty() || subject.isEmpty()) {
+            thread.rootId
+        } else {
+            counterpart to subject
+        }
+        byKey.getOrPut(key) { mutableListOf() } += thread
+    }
+    val firstMessageOrder = compareBy<MessageThread, Long?>(nullsLast()) { thread ->
+        thread.messages.mapNotNull { sentAtMillis(it) }.minOrNull()
+    }.thenBy { it.rootId }
+    return byKey.values.flatMap { sameKey ->
+        if (sameKey.size == 1) return@flatMap sameKey
+        val conversations = mutableListOf<MutableList<MessageThread>>()
+        for (thread in sameKey.sortedWith(firstMessageOrder)) {
+            if (conversations.isEmpty() || !isReplyRoot(roots.getValue(thread.rootId))) {
+                conversations += mutableListOf(thread)
+            } else {
+                conversations.last() += thread
+            }
+        }
+        conversations.map { conversation ->
+            if (conversation.size == 1) {
+                conversation.single()
+            } else {
+                buildThread(
+                    roots.getValue(conversation.first().rootId),
+                    conversation.flatMap { it.messages },
+                    currentUsername,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * True when [root] is a reply and not the start of a conversation: it has a parent pointer
+ * (the chain stopped at a parent that is not in the list, or at a cycle), or its raw
+ * subject starts with a reply prefix such as `Re:`.
+ */
+private fun isReplyRoot(root: Message): Boolean =
+    root.parentMessageId != null || REPLY_PREFIX.containsMatchIn(root.subject)
+
+/**
+ * True when [rootId] names this conversation: it is the [MessageThread.rootId], or the id
+ * of one of its messages. A regroup can give a conversation an older root (see
+ * [groupIntoThreads]); a screen or a call that still holds the earlier rootId then finds
+ * the conversation by the message that was its root.
+ */
+fun MessageThread.matchesRoot(rootId: Long): Boolean =
+    this.rootId == rootId || messages.any { it.id == rootId }
 
 /**
  * Walks [message] up to its root, returning the root message itself.

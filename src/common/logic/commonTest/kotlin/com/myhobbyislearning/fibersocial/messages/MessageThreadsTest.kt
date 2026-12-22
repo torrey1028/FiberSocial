@@ -113,8 +113,9 @@ class MessageThreadsTest {
 
     @Test
     fun `a two node cycle terminates with each message rooted at itself`() {
-        val a = inbound(id = 1, parent = 2, sentAt = at(1))
-        val b = outbound(id = 2, parent = 1, sentAt = at(2))
+        // Different subjects, so the subject merge does not join what the cycle split.
+        val a = inbound(id = 1, parent = 2, subject = "Cycle A", sentAt = at(1))
+        val b = outbound(id = 2, parent = 1, subject = "Cycle B", sentAt = at(2))
 
         val threads = groupIntoThreads(listOf(a, b), Username(me))
 
@@ -127,13 +128,14 @@ class MessageThreadsTest {
     fun `a chain longer than the walk cap still terminates`() {
         // 200 links, well past MAX_PARENT_WALK_DEPTH (64).
         val chain = (1L..200L).map { id ->
-            inbound(id = id, parent = if (id == 1L) null else id - 1, sentAt = at(1))
+            inbound(id = id, parent = if (id == 1L) null else id - 1, subject = "Chat $id", sentAt = at(1))
         }
 
         val threads = groupIntoThreads(chain, Username(me))
 
         // Everything within the cap collapses onto message 1; the deeper tail roots
-        // itself rather than walking forever. No message is lost.
+        // itself rather than walking forever. No message is lost. (Each message has its
+        // own subject, so only the parent chain groups them here.)
         assertEquals(200, threads.sumOf { it.messages.size })
         assertTrue(threads.size > 1)
         assertEquals(1L, threads.minOf { it.rootId })
@@ -147,7 +149,7 @@ class MessageThreadsTest {
         // onto message 1 — the boundary the loose "> 1 threads" assertion in the 200-link
         // test above can't distinguish from an off-by-one that stops one hop short.
         val chain = (1L..65L).map { id ->
-            inbound(id = id, parent = if (id == 1L) null else id - 1, sentAt = at(1))
+            inbound(id = id, parent = if (id == 1L) null else id - 1, subject = "Chat $id", sentAt = at(1))
         }
 
         val threads = groupIntoThreads(chain, Username(me))
@@ -163,7 +165,7 @@ class MessageThreadsTest {
         // 65 hops) must genuinely still bail, not have the boundary fix accidentally
         // widen the cap instead of correcting the off-by-one.
         val chain = (1L..66L).map { id ->
-            inbound(id = id, parent = if (id == 1L) null else id - 1, sentAt = at(1))
+            inbound(id = id, parent = if (id == 1L) null else id - 1, subject = "Chat $id", sentAt = at(1))
         }
 
         val threads = groupIntoThreads(chain, Username(me))
@@ -410,6 +412,219 @@ class MessageThreadsTest {
         assertEquals("Pattern question", threads[0].subject)
         assertEquals(Username("casteron"), threads[0].counterpart?.username)
         assertEquals(Username("purlpete"), threads[1].counterpart?.username)
+    }
+
+    // ---- one conversation split by a broken parent chain ----------------------------
+
+    private val other = RavelryUser(username = Username("knitter42"))
+
+    @Test
+    fun `an orphan reply with the same person and subject joins the existing thread`() {
+        // The v1.0.0 report: their first message and my reply group by parent, but their
+        // next reply points to a parent id we do not have, so it rooted itself.
+        val first = inbound(id = 1, subject = "sock yarn!", sentAt = at(1)).copy(sender = other)
+        val mine = outbound(id = 2, parent = 1, subject = "re: sock yarn!", sentAt = at(5))
+            .copy(recipient = other)
+        val theirs = inbound(id = 3, parent = 999, subject = "re: sock yarn!", sentAt = at(9), read = false)
+            .copy(sender = other)
+
+        val threads = groupIntoThreads(listOf(theirs, mine, first), Username(me))
+
+        assertEquals(1, threads.size)
+        assertEquals(1L, threads[0].rootId)
+        assertEquals(listOf(1L, 2L, 3L), threads[0].messages.map { it.id })
+        assertEquals("sock yarn!", threads[0].subject)
+        assertEquals(Username("knitter42"), threads[0].counterpart?.username)
+        assertEquals(at(9).toEpochMilliseconds(), threads[0].lastActivityAt)
+        assertTrue(threads[0].hasUnread)
+    }
+
+    @Test
+    fun `the merged thread keeps the oldest root whatever the input order`() {
+        val first = inbound(id = 50, subject = "Yarn swap", sentAt = at(1))
+        val orphan = inbound(id = 7, parent = 999, subject = "Re: Yarn swap", sentAt = at(3))
+        val newer = inbound(id = 8, parent = 998, subject = "Re: Yarn swap", sentAt = at(4))
+
+        val forward = groupIntoThreads(listOf(first, orphan, newer), Username(me))
+        val backward = groupIntoThreads(listOf(newer, orphan, first), Username(me))
+
+        assertEquals(forward, backward)
+        assertEquals(50L, forward.single().rootId)
+        assertEquals(listOf(50L, 7L, 8L), forward.single().messages.map { it.id })
+    }
+
+    @Test
+    fun `an orphan reply with a different subject from the same person stays separate`() {
+        val first = inbound(id = 1, subject = "Yarn swap", sentAt = at(1))
+        val orphan = inbound(id = 2, parent = 999, subject = "Re: Pattern question", sentAt = at(2))
+
+        val threads = groupIntoThreads(listOf(first, orphan), Username(me))
+
+        assertEquals(setOf(1L, 2L), threads.map { it.rootId }.toSet())
+    }
+
+    @Test
+    fun `an orphan reply with the same subject from a different person stays separate`() {
+        val first = inbound(id = 1, subject = "sock yarn!", sentAt = at(1))
+        val orphan = inbound(id = 2, parent = 999, subject = "Re: sock yarn!", sentAt = at(2))
+            .copy(sender = other)
+
+        val threads = groupIntoThreads(listOf(first, orphan), Username(me))
+
+        assertEquals(2, threads.size)
+        assertEquals(Username("knitter42"), threads.first { it.rootId == 2L }.counterpart?.username)
+        assertEquals(Username("purlpete"), threads.first { it.rootId == 1L }.counterpart?.username)
+    }
+
+    @Test
+    fun `the counterpart matches case insensitively when threads merge`() {
+        val first = inbound(id = 1, subject = "sock yarn!", sentAt = at(1))
+        val orphan = inbound(id = 2, parent = 999, subject = "Re: sock yarn!", sentAt = at(2))
+            .copy(sender = RavelryUser(username = Username("PurlPete")))
+
+        val threads = groupIntoThreads(listOf(first, orphan), Username(me))
+
+        assertEquals(listOf(1L, 2L), threads.single().messages.map { it.id })
+    }
+
+    @Test
+    fun `repeated and numbered reply prefixes are stripped before subjects compare`() {
+        val first = inbound(id = 1, subject = "  Sock yarn! ", sentAt = at(1))
+        val a = inbound(id = 2, parent = 900, subject = "Re: Re: sock yarn!", sentAt = at(2))
+        val b = outbound(id = 3, parent = 901, subject = "RE:re[2]: SOCK YARN!", sentAt = at(3))
+        val c = inbound(id = 4, parent = 902, subject = " re(3) : Re:sock yarn! ", sentAt = at(4))
+
+        val threads = groupIntoThreads(listOf(c, b, a, first), Username(me))
+
+        assertEquals(1L, threads.single().rootId)
+        assertEquals(listOf(1L, 2L, 3L, 4L), threads.single().messages.map { it.id })
+    }
+
+    @Test
+    fun `normalizedSubject strips only leading reply prefixes`() {
+        assertEquals("sock yarn!", normalizedSubject("Re: Re: Sock yarn!"))
+        assertEquals("sock yarn!", normalizedSubject("re[2]:sock yarn!"))
+        assertEquals("reunion: plans", normalizedSubject("Reunion: plans"))
+        assertEquals("fw: re: sock yarn!", normalizedSubject("Re: Fw: Re: sock yarn!"))
+        assertEquals("", normalizedSubject("Re:  "))
+    }
+
+    @Test
+    fun `merged threads report unread only for unread inbound messages`() {
+        val first = inbound(id = 1, subject = "Yarn swap", sentAt = at(1))
+        val myOrphan = outbound(id = 2, parent = 999, subject = "Re: Yarn swap", sentAt = at(2), read = false)
+
+        val readThreads = groupIntoThreads(listOf(first, myOrphan), Username(me))
+        assertFalse(readThreads.single().hasUnread)
+
+        val theirOrphan = inbound(id = 3, parent = 998, subject = "Re: Yarn swap", sentAt = at(3), read = false)
+        val unreadThreads = groupIntoThreads(listOf(first, myOrphan, theirOrphan), Username(me))
+        assertTrue(unreadThreads.single().hasUnread)
+    }
+
+    @Test
+    fun `threads with a blank subject or no counterpart never merge by subject`() {
+        val blankA = inbound(id = 1, subject = "Re:", sentAt = at(1))
+        val blankB = inbound(id = 2, parent = 999, subject = "", sentAt = at(2))
+        val nobodyA = Message(id = 3, subject = "Notice", sentAt = at(3))
+        val nobodyB = Message(id = 4, subject = "Re: Notice", sentAt = at(4), parentMessageId = 998)
+
+        val threads = groupIntoThreads(listOf(blankA, blankB, nobodyA, nobodyB), Username(me))
+
+        assertEquals(setOf(1L, 2L, 3L, 4L), threads.map { it.rootId }.toSet())
+    }
+
+    // ---- which roots join: a reply joins, a start begins its own conversation ------
+
+    @Test
+    fun `two starts with the same person and subject stay separate`() {
+        // No parent pointer and no reply prefix on either root: two conversations that
+        // happen to share a subject, not one conversation split by a broken chain.
+        val may = inbound(id = 1, subject = "Hi", sentAt = at(1))
+        val mayReply = outbound(id = 2, parent = 1, subject = "Re: Hi", sentAt = at(2))
+        val june = outbound(id = 3, subject = "Hi", sentAt = at(30))
+
+        val threads = groupIntoThreads(listOf(may, mayReply, june), Username(me))
+
+        assertEquals(listOf(3L, 1L), threads.map { it.rootId })
+        assertEquals(listOf(1L, 2L), threads[1].messages.map { it.id })
+        assertEquals(listOf(3L), threads[0].messages.map { it.id })
+    }
+
+    @Test
+    fun `an orphan with a missing parent and no reply prefix joins the conversation`() {
+        // The parent pointer alone makes it a reply, also without "Re:" in the subject.
+        val first = inbound(id = 1, subject = "Question", sentAt = at(1))
+        val orphan = inbound(id = 2, parent = 999, subject = "Question", sentAt = at(2))
+
+        val threads = groupIntoThreads(listOf(orphan, first), Username(me))
+
+        assertEquals(1L, threads.single().rootId)
+        assertEquals(listOf(1L, 2L), threads.single().messages.map { it.id })
+    }
+
+    @Test
+    fun `a root with no parent and a reply prefix joins the conversation of the bare subject`() {
+        val first = inbound(id = 1, subject = "Question", sentAt = at(1))
+        val reply = outbound(id = 2, subject = "Re: Question", sentAt = at(2))
+
+        val threads = groupIntoThreads(listOf(reply, first), Username(me))
+
+        assertEquals(1L, threads.single().rootId)
+        assertEquals(listOf(1L, 2L), threads.single().messages.map { it.id })
+    }
+
+    @Test
+    fun `a root with no parent and a reply prefix joins an earlier reply root`() {
+        // The start is not in the list: the first reply begins the conversation and the
+        // later reply joins it.
+        val earlier = inbound(id = 5, subject = "Re: Question", sentAt = at(1))
+        val later = outbound(id = 6, subject = "RE: Question", sentAt = at(2))
+
+        val threads = groupIntoThreads(listOf(later, earlier), Username(me))
+
+        assertEquals(5L, threads.single().rootId)
+        assertEquals(listOf(5L, 6L), threads.single().messages.map { it.id })
+    }
+
+    @Test
+    fun `a reply joins the latest start before it and not an earlier one`() {
+        val may = inbound(id = 1, subject = "Hi", sentAt = at(1))
+        val june = inbound(id = 2, subject = "Hi", sentAt = at(30))
+        val orphan = outbound(id = 3, parent = 999, subject = "Re: Hi", sentAt = at(31))
+
+        val threads = groupIntoThreads(listOf(orphan, june, may), Username(me))
+
+        assertEquals(listOf(2L, 1L), threads.map { it.rootId })
+        assertEquals(listOf(2L, 3L), threads[0].messages.map { it.id })
+        assertEquals(listOf(1L), threads[1].messages.map { it.id })
+    }
+
+    @Test
+    fun `a same subject cycle merges into one thread rooted at its older message`() {
+        // a -> b -> a: the walk roots each message at itself. Both roots have a parent
+        // pointer and so are replies with the same person and subject. They are one
+        // conversation, rooted at the older message.
+        val a = inbound(id = 1, parent = 2, subject = "Yarn swap", sentAt = at(1))
+        val b = outbound(id = 2, parent = 1, subject = "Re: Yarn swap", sentAt = at(2))
+
+        val threads = groupIntoThreads(listOf(b, a), Username(me))
+
+        assertEquals(1L, threads.single().rootId)
+        assertEquals(listOf(1L, 2L), threads.single().messages.map { it.id })
+        assertEquals("Yarn swap", threads.single().subject)
+    }
+
+    @Test
+    fun `matchesRoot finds a thread by its rootId or by one of its message ids`() {
+        val first = inbound(id = 1, subject = "Yarn swap", sentAt = at(1))
+        val orphan = inbound(id = 10, parent = 999, subject = "Re: Yarn swap", sentAt = at(2))
+
+        val thread = groupIntoThreads(listOf(first, orphan), Username(me)).single()
+
+        assertTrue(thread.matchesRoot(1))
+        assertTrue(thread.matchesRoot(10))
+        assertFalse(thread.matchesRoot(2))
     }
 
 }
