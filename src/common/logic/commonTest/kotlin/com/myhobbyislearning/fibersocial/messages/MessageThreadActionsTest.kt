@@ -18,6 +18,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -46,10 +48,13 @@ private class Mailbox(
 ) {
     val calls = mutableListOf<String>()
 
+    /** Requests arrive in parallel (one per message), so the log needs a lock. */
+    private val callsLock = Mutex()
+
     fun client(): RavelryApiClient {
         val engine = MockEngine { request ->
             val path = request.url.encodedPath
-            calls += "${request.method.value} $path"
+            callsLock.withLock { calls += "${request.method.value} $path" }
             if (path in failing) {
                 respond("{}", HttpStatusCode.InternalServerError, jsonHeaders)
             } else if (path == "/messages/list.json") {
