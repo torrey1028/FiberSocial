@@ -107,6 +107,24 @@ class DebugLogTest {
     }
 
     @Test
+    fun `debug builds drop the query of an uppercase scheme auth callback`() {
+        DebugFlags.initDebugBuild(true)
+
+        val line = describeUrlForLog("FIBERSOCIAL://AUTH/CALLBACK?code=abc123&state=x")
+
+        assertEquals("FIBERSOCIAL://AUTH/CALLBACK?<query removed>", line)
+    }
+
+    @Test
+    fun `debug builds drop the query of an auth callback with a trailing slash`() {
+        DebugFlags.initDebugBuild(true)
+
+        val line = describeUrlForLog("fibersocial://auth/callback/?code=abc123&state=x")
+
+        assertEquals("fibersocial://auth/callback/?<query removed>", line)
+    }
+
+    @Test
     fun `an exception renders with its class and cause chain`() {
         val root = IllegalStateException("root cause")
         val wrapper = RuntimeException("wrapper", root)

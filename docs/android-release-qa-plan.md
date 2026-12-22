@@ -78,9 +78,9 @@ Give each finding exactly one label:
   torrey1028**.
 - Anything else that writes to Ravelry (posting in other groups, messaging
   anyone else, blocking a real user on Ravelry's side, voting or flagging
-  outside the test group, editing the profile, Feedback (it always posts
-  publicly to the App Support group): never send it): test up to the final send, cancel, and list the step as "not
-  run: needs owner OK".
+  outside the test group, editing the profile, and Feedback, which always
+  posts publicly to the App Support group): never send it. Test up to the
+  final send, cancel, and list the step as "not run: needs owner OK".
 - Messages sent to torrey1028 say they are automated QA for the release (for
   example "FiberSocial vNEW QA test message – please ignore"). Keep them to a
   few.
@@ -127,10 +127,11 @@ Give each finding exactly one label:
 
 ## Device capabilities a run needs
 
-Generic `adb` commands, run under `adb shell`. Change nothing you do not
-restore at the end.
+Generic commands. Run the ones below inside `adb shell`, except `adb push`
+and `adb install`, which run on the host. Change nothing you do not restore
+at the end.
 
-- Process death (F10): press Home, then `adb shell am kill <package>`, then
+- Process death (F10): press Home, then `am kill <package>`, then
   relaunch.
 - Rotation (F10, M3, X6): turn auto-rotate off
   (`settings put system accelerometer_rotation 0`), then
@@ -152,7 +153,8 @@ restore at the end.
   `dumpsys notification`.
 - Test image (E7): `adb push` a JPEG (and a HEIC if possible) to
   `/sdcard/Pictures/`, then run a media scan
-  (`am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/<name>`).
+  (`am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE
+  -d file:///sdcard/Pictures/<name>`).
 - Needs a person: reboot (A2) and split-screen (X6).
 - UI dumps (`uiautomator dump`) show astral emoji and CR/LF as `&#…;`
   entities. That is a dump artifact; check the text visually before reporting
@@ -301,8 +303,8 @@ restore that if the owner wants it.
 ### E — Events, profiles, projects, other screens
 
 - E1 Events tab: lists across groups; one failing group page still shows the
-  rest (#649) if you can provoke it (cut the app's network mid-load, see "Device capabilities a run needs"), otherwise not
-  run.
+  rest (#649) if you can provoke it (cut the app's network mid-load, see
+  "Device capabilities a run needs"), otherwise not run.
 - E2 Event detail; add to calendar (if offered).
 - E3 Create an event in the test group, including the venue step; venue failure
   keeps the created event (#634, #621) if you can provoke it; delete it at the

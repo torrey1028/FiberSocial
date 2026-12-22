@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.debug
 
+import com.myhobbyislearning.fibersocial.auth.RavelryAuthManager
 import com.myhobbyislearning.fibersocial.auth.isAuthRedirect
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -79,7 +80,20 @@ object DebugLog {
  * by shape and is what navigation lines use.
  */
 fun describeUrlForLog(url: String): String =
-    if (DebugFlags.debugToolsAvailable && !isAuthRedirect(url)) url else urlWithoutQueryForLog(url)
+    if (DebugFlags.debugToolsAvailable && !looksLikeAuthRedirect(url)) url else urlWithoutQueryForLog(url)
+
+/**
+ * Log-scrubbing match for the auth redirect. It is wider than [isAuthRedirect], which decides
+ * what the login flow accepts and must stay exact: it also matches a different scheme or host
+ * case and a trailing slash on the path. Only a debug build reads this, because a release
+ * build removes every query.
+ */
+private fun looksLikeAuthRedirect(url: String): Boolean {
+    if (isAuthRedirect(url)) return true
+    val cut = url.indexOfFirst { it == '?' || it == '#' }
+    val base = (if (cut < 0) url else url.substring(0, cut)).trimEnd('/')
+    return base.equals(RavelryAuthManager.REDIRECT_URI, ignoreCase = true)
+}
 
 private const val QUERY_REMOVED_MARKER = "<query removed>"
 

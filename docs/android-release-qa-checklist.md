@@ -3,6 +3,8 @@
 Run this against the release-candidate build (the Play Console open testing track,
 or the prerelease APK attached to the tag's GitHub Release) before approving
 the `android-release` environment on that tag's `release-android.yml` run.
+Approve the promote only once the Play open testing (`beta`) release has passed
+Play review and is live. A promote during review can fail at the edit commit.
 Automated tests already ran as part of building the candidate — this is what
 they can't cover: does it actually behave right on a device.
 

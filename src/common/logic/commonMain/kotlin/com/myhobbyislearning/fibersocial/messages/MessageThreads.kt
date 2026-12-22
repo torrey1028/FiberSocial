@@ -224,6 +224,9 @@ internal fun normalizedSubject(subject: String): String =
  * The trade-off: a reply that is really to an EARLIER start with the same person and
  * subject joins the LATER start. Both are the same person under the same subject, so the
  * user loses no message, and that is better than one conversation in two rows.
+ * The same holds when an older start arrives later (for example on the next page, with
+ * loadMore): a reply that sat in the newer conversation can move into the older one. The
+ * open thread follows its messages, see [MessageThread.matchesRoot].
  *
  * ## Which rootId the merged thread keeps
  *

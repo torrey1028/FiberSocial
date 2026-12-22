@@ -331,7 +331,9 @@ jobs:
                   body={"track": "production", "releases": [release]},
               ).execute()
               # If Play requires changesNotSentForReview (Managed Publishing, or after a
-              # rejected update), this commit fails with Google's error.
+              # rejected update), this commit fails with Google's error. It can also fail while
+              # the beta release is still in Play review: approve this promote only once that
+              # release has passed review and is live.
               edits.commit(editId=edit_id, packageName=package_name).execute()
           except BaseException:
               # Drop the open edit, then still exit non-zero.

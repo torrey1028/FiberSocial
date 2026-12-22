@@ -572,7 +572,10 @@ class GroupDrawerTest {
         compose.onNodeWithContentDescription("Reorder Made-up group 1", useUnmergedTree = true)
             .performTouchInput {
                 down(center)
-                // The first ~touch-slop px are consumed by drag detection.
+                // The first ~touch-slop px are consumed by drag detection, so the row moves
+                // 1.5 rows minus the slop. A swap needs only 0.5 row (the dragged row must
+                // cover the neighbour's midpoint), and the slop is far below 1 row, so
+                // the margin to that threshold is about 1 row and does not depend on the slop.
                 repeat(10) { moveBy(Offset(0f, rowHeight * 0.15f)) }
                 up()
             }
@@ -639,7 +642,13 @@ class GroupDrawerTest {
         // Hold the finger still for some frames.
         compose.mainClock.advanceTimeBy(500)
         compose.runOnIdle {
-            assertTrue(listState.firstVisibleItemIndex in 2..4, "first visible ${listState.firstVisibleItemIndex}")
+            assertEquals(3, listState.firstVisibleItemIndex, "first visible ${listState.firstVisibleItemIndex}")
+        }
+        // A tiny move after the hold must not start another swap (the burst).
+        handle.performTouchInput { moveBy(Offset(0f, 0.5f)) }
+        compose.mainClock.advanceTimeBy(500)
+        compose.runOnIdle {
+            assertEquals(3, listState.firstVisibleItemIndex, "first visible ${listState.firstVisibleItemIndex}")
         }
         val heldTop = handle.topInRoot()
         assertTrue(

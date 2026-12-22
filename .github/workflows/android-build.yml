@@ -264,3 +264,4 @@ jobs:
           name: app-release-mapping
           path: src/platform/android/app/build/outputs/mapping/release/mapping.txt
           retention-days: 7
+          if-no-files-found: error

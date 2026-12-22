@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -305,6 +305,9 @@ internal fun GroupDrawer(
             // the dragged row (or the target) was the first visible row, the list then
             // scrolled under the row instead of moving it: the row stayed at the top, a
             // row away from the finger, and the user dragged it past more rows than meant.
+            // Without this the swap also repeated: the drag detectors sit under the row's
+            // moving graphicsLayer, so an on-screen jump of the row read as finger movement
+            // and fed the next swap.
             listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
             localGroups = moveItem(localGroups, from, to)
             // The swap moves the dragged row's base slot to the target's; compensate so
@@ -449,7 +452,7 @@ internal fun GroupDrawer(
                     state = listState,
                     modifier = Modifier.fillMaxSize().testTag("GroupList"),
                 ) {
-                    items(localGroups, key = { it.id.value }) { group ->
+                    itemsIndexed(localGroups, key = { _, group -> group.id.value }) { index, group ->
                         val eventCount = eventCounts[group.id] ?: 0
                         val dragging = draggingId == group.id
                         // Read here, in composition, and never inside the semantics block
@@ -459,7 +462,8 @@ internal fun GroupDrawer(
                         // detached, and Material 3's Surface semantics node throws
                         // "visitAncestors called on an unattached node" on those. This crashed
                         // the app during a drag in a group list longer than the screen.
-                        val index = localGroups.indexOfFirst { it.id == group.id }
+                        // `index` comes from itemsIndexed, so it is also read in composition
+                        // and costs no search per row.
                         val lastIndex = localGroups.lastIndex
                         NavigationDrawerItem(
                             label = { Text(group.name) },
