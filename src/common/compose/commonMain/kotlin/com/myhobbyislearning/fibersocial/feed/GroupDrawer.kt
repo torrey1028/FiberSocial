@@ -444,6 +444,15 @@ internal fun GroupDrawer(
                     items(localGroups, key = { it.id.value }) { group ->
                         val eventCount = eventCounts[group.id] ?: 0
                         val dragging = draggingId == group.id
+                        // Read here, in composition, and never inside the semantics block
+                        // below. A snapshot read in a semantics block subscribes that row's
+                        // semantics to localGroups: every swap of a drag then recalculates the
+                        // semantics of every row, also of rows the LazyColumn has already
+                        // detached, and Material 3's Surface semantics node throws
+                        // "visitAncestors called on an unattached node" on those. This crashed
+                        // the app during a drag in a group list longer than the screen.
+                        val index = localGroups.indexOfFirst { it.id == group.id }
+                        val lastIndex = localGroups.lastIndex
                         NavigationDrawerItem(
                             label = { Text(group.name) },
                             selected = selectedGroup?.id == group.id,
@@ -523,12 +532,11 @@ internal fun GroupDrawer(
                                         // Drag is not operable with a screen reader, so offer
                                         // the same move as actions. An action at the list edge
                                         // would do nothing, so it is left out.
-                                        val index = localGroups.indexOfFirst { it.id == group.id }
                                         customActions = buildList {
                                             if (index > 0) {
                                                 add(CustomAccessibilityAction("Move up") { moveRowBy(group.id, -1) })
                                             }
-                                            if (index in 0 until localGroups.lastIndex) {
+                                            if (index in 0 until lastIndex) {
                                                 add(CustomAccessibilityAction("Move down") { moveRowBy(group.id, 1) })
                                             }
                                         }
