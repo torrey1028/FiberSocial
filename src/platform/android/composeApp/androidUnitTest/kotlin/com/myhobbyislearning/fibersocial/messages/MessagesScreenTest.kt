@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.time.Instant
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -178,6 +180,86 @@ class MessagesScreenTest {
         compose.onNodeWithTag("ConfirmDeleteConversation").performClick()
         assertEquals(listOf("delete 1"), log)
         compose.onAllNodesWithTag("DeleteConversationDialog").assertCountEquals(0)
+    }
+
+    private fun reportActions(report: MessageReportTarget?) = MessageThreadActions(
+        saved = false,
+        onToggleSaved = {},
+        canMarkUnread = true,
+        onMarkUnread = {},
+        onDelete = {},
+        report = report,
+    )
+
+    @Test
+    fun `a long press offers Report and opens the report dialog`() {
+        val target = MessageReportTarget(message(1), Username("friend"), onBlockSender = {})
+        setScreen(
+            MessagesState.Loaded(threads = listOf(thread())),
+            actionsFor = { reportActions(target) },
+        )
+
+        compose.onNodeWithTag("MessageThreadRow-1").performTouchInput { longClick() }
+        compose.onNodeWithText("Report message…").performClick()
+
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+        compose.onAllNodesWithTag("ThreadActionReport").assertCountEquals(0)
+    }
+
+    @Test
+    fun `the report dialog from a long press stays open across a recreation`() {
+        val target = MessageReportTarget(message(1), Username("friend"), onBlockSender = {})
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            MessagesScreen(
+                actionsFor = { reportActions(target) },
+                state = MessagesState.Loaded(threads = listOf(thread())),
+                onRefresh = {},
+                onRetry = {},
+                onLoadMore = {},
+                onThreadClick = {},
+            )
+        }
+        compose.onNodeWithTag("MessageThreadRow-1").performTouchInput { longClick() }
+        compose.onNodeWithText("Report message…").performClick()
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the report dialog from a long press closes for good when the target goes away`() {
+        val target = MessageReportTarget(message(1), Username("friend"), onBlockSender = {})
+        val current = mutableStateOf<MessageReportTarget?>(target)
+        setScreen(
+            MessagesState.Loaded(threads = listOf(thread())),
+            actionsFor = { reportActions(current.value) },
+        )
+        compose.onNodeWithTag("MessageThreadRow-1").performTouchInput { longClick() }
+        compose.onNodeWithText("Report message…").performClick()
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+
+        compose.runOnIdle { current.value = null }
+        compose.onAllNodesWithTag("ReportMessageDialog").assertCountEquals(0)
+        compose.runOnIdle { current.value = target }
+
+        // Not opened again by itself: only the menu item opens it.
+        compose.onAllNodesWithTag("ReportMessageDialog").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a long press offers no Report for a conversation with only sent messages`() {
+        setScreen(
+            MessagesState.Loaded(threads = listOf(thread())),
+            actionsFor = { reportActions(null) },
+        )
+
+        compose.onNodeWithTag("MessageThreadRow-1").performTouchInput { longClick() }
+
+        compose.onNodeWithTag("ThreadActionDelete").assertIsDisplayed()
+        compose.onAllNodesWithTag("ThreadActionReport").assertCountEquals(0)
     }
 
     @Test

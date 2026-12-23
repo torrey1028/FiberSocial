@@ -340,6 +340,7 @@ class MessageThreadScreenTest {
         canMarkUnread: Boolean = true,
         canToggleSaved: Boolean = true,
         log: MutableList<String> = mutableListOf(),
+        report: MessageReportTarget? = null,
     ) = MessageThreadActions(
         saved = saved,
         onToggleSaved = { log += "toggle" },
@@ -347,7 +348,88 @@ class MessageThreadScreenTest {
         onMarkUnread = { log += "unread" },
         onDelete = { log += "delete" },
         canToggleSaved = canToggleSaved,
+        report = report,
     )
+
+    private fun reportTarget() = MessageReportTarget(
+        message = message(3, from = "friend", to = ME, body = "Third message"),
+        sender = Username("friend"),
+        onBlockSender = {},
+    )
+
+    @Test
+    fun `the overflow menu offers Report for a conversation with a received message`() {
+        setScreen(actions = actions(report = reportTarget()))
+
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithTag("ThreadActionReport").performClick()
+
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+        // The menu closed: it is not open behind the dialog.
+        compose.onAllNodesWithTag("ThreadActionReport").assertCountEquals(0)
+    }
+
+    @Test
+    fun `Report is hidden for a conversation with only sent messages`() {
+        setScreen(actions = actions(report = null))
+
+        compose.onNodeWithContentDescription("More options").performClick()
+
+        compose.onAllNodesWithTag("ThreadActionReport").assertCountEquals(0)
+        compose.onNodeWithText("Delete conversation…").assertExists()
+    }
+
+    @Test
+    fun `cancelling the report dialog closes it`() {
+        setScreen(actions = actions(report = reportTarget()))
+
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithTag("ThreadActionReport").performClick()
+        compose.onNodeWithText("Cancel").performClick()
+
+        compose.onAllNodesWithTag("ReportMessageDialog").assertCountEquals(0)
+    }
+
+    @Test
+    fun `the report dialog stays open across a recreation`() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            MessageThreadScreen(
+                state = openState(conversation()),
+                onBack = {},
+                actions = actions(report = reportTarget()),
+            )
+        }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithTag("ThreadActionReport").performClick()
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the report dialog closes for good when the report target goes away`() {
+        val current = mutableStateOf<MessageThreadActions?>(actions(report = reportTarget()))
+        compose.setContent {
+            MessageThreadScreen(
+                state = openState(conversation()),
+                onBack = {},
+                actions = current.value,
+            )
+        }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithTag("ThreadActionReport").performClick()
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+
+        compose.runOnIdle { current.value = actions(report = null) }
+        compose.onAllNodesWithTag("ReportMessageDialog").assertCountEquals(0)
+        compose.runOnIdle { current.value = actions(report = reportTarget()) }
+
+        // Not opened again by itself: only the menu item opens it.
+        compose.onAllNodesWithTag("ReportMessageDialog").assertCountEquals(0)
+    }
 
     @Test
     fun `Save is hidden for a conversation with nothing to file`() {

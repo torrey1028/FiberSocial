@@ -413,3 +413,16 @@ fun messageDirection(message: Message, currentUsername: Username): MessageDirect
     if (isCurrentUser(message.recipient, currentUsername)) return MessageDirection.INBOUND
     return MessageDirection.UNKNOWN
 }
+
+/**
+ * The newest message of [thread] that the signed-in user received, or `null` when the
+ * conversation holds only messages the user sent (or messages whose direction is
+ * [MessageDirection.UNKNOWN]). This is the message that Report refers to: the user can
+ * only object to what someone else wrote to them.
+ *
+ * @param currentUsername The signed-in user's username, as [messageDirection] takes it.
+ */
+fun latestReceivedMessage(thread: MessageThread, currentUsername: Username): Message? =
+    thread.messages.lastOrNull {
+        messageDirection(it, currentUsername) == MessageDirection.INBOUND
+    }

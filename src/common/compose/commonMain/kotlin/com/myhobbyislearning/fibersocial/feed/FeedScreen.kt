@@ -800,7 +800,12 @@ fun FeedScreen(
     // way the messages LIST does — the list is a drawer destination and has to keep the
     // drawer; a thread is one level down from it and back is the way out.
     if (threadState != null && threadLayer > previewLayer && threadLayer > stackLayer) {
-        MessageThreadRoute(viewModel, threadState, onReply = { rootId -> stack.push(Screen.ReplyMessage(rootId)) })
+        MessageThreadRoute(
+            viewModel,
+            threadState,
+            moderationViewModel,
+            onReply = { rootId -> stack.push(Screen.ReplyMessage(rootId)) },
+        )
         return
     }
 
@@ -906,6 +911,7 @@ fun FeedScreen(
         onTogglePinnedCollapsed = { pinnedCollapsed = !pinnedCollapsed },
         notificationSettings = notificationSettings,
         blockedUsersStore = blockedUsersStore,
+        moderation = moderationViewModel,
         subscribedGroupsStore = subscribedGroupsStore,
         settings = settingsViewModel,
         onOpenTopic = { openTopic(it) },

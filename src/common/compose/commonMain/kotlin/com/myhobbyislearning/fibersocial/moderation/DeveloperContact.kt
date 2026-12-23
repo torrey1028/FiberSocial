@@ -3,13 +3,24 @@ package com.myhobbyislearning.fibersocial.moderation
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.messages.Message
+import com.myhobbyislearning.fibersocial.messages.NO_SUBJECT_LABEL
 import io.ktor.http.encodeURLParameter
 
 /**
- * Where every "contact the developer" mailto in the app is addressed — the report-post
- * and block-user drafts below, and the About screen's child-safety report.
+ * Where every "contact the developer" mailto in the app is addressed — the report-post,
+ * report-message and block-user drafts below, and the About screen's child-safety report.
  */
 private const val DEVELOPER_EMAIL = "myhobbyislearning@gmail.com"
+
+/**
+ * A mailto URI to [DEVELOPER_EMAIL] with [subject] and the [bodyLines] joined by newlines,
+ * both URL-encoded. Every draft below is built here, so they share one encoding.
+ */
+private fun developerMailto(subject: String, bodyLines: List<String>): String {
+    val body = bodyLines.joinToString("\n").encodeURLParameter()
+    return "mailto:$DEVELOPER_EMAIL?subject=${subject.encodeURLParameter()}&body=$body"
+}
 
 /**
  * Builds the pre-addressed "report to app developer" mailto URI for [post] in [topic]
@@ -26,18 +37,46 @@ private const val DEVELOPER_EMAIL = "myhobbyislearning@gmail.com"
  * ID/author so the report is still actionable without one.
  */
 internal fun reportPostEmailUri(topic: FeedItem, post: Post, groupPermalink: String?): String {
-    val subject = "FiberSocial post report: ${topic.title}".encodeURLParameter()
     val link = groupPermalink?.let { "https://www.ravelry.com/discuss/$it/${topic.id}" }
-    val body = listOfNotNull(
-        "Please describe what's objectionable about this post.",
-        "",
-        "Group: ${topic.groupName}",
-        "Topic: ${topic.title}",
-        link?.let { "Topic link: $it" },
-        "Post author: ${post.user?.username ?: "unknown"}",
-        "Post ID: ${post.id}",
-    ).joinToString("\n").encodeURLParameter()
-    return "mailto:$DEVELOPER_EMAIL?subject=$subject&body=$body"
+    return developerMailto(
+        subject = "FiberSocial post report: ${topic.title}",
+        bodyLines = listOfNotNull(
+            "Please describe what's objectionable about this post.",
+            "",
+            "Group: ${topic.groupName}",
+            "Topic: ${topic.title}",
+            link?.let { "Topic link: $it" },
+            "Post author: ${post.user?.username ?: "unknown"}",
+            "Post ID: ${post.id}",
+        ),
+    )
+}
+
+/**
+ * Builds the pre-addressed "report to app developer" mailto URI for the private [message]
+ * from [sender] — the message counterpart of [reportPostEmailUri], with the same
+ * drafts-only mechanism: the caller opens it and the user still has to send it themself.
+ *
+ * The draft identifies the message (sender, subject, Ravelry message ID, sent time). The
+ * subject is text the sender wrote and goes into the draft; the message body is not
+ * included: the user adds what they want the developer to see. A blank subject shows as
+ * [NO_SUBJECT_LABEL], as in the message list.
+ *
+ * @param sender Who sent [message]; null when Ravelry named nobody.
+ */
+internal fun reportMessageEmailUri(message: Message, sender: Username?): String {
+    val subject = message.subject.takeIf { it.isNotBlank() } ?: NO_SUBJECT_LABEL
+    return developerMailto(
+        subject = "FiberSocial message report: $subject",
+        bodyLines = listOfNotNull(
+            "Please describe what's objectionable about this private message.",
+            "",
+            "Sender: ${sender?.let { "@$it" } ?: "unknown"}",
+            "Subject: $subject",
+            "Message ID: ${message.id}",
+            message.sentAt?.let { "Sent: $it" },
+        ),
+    )
 }
 
 /**
@@ -61,21 +100,22 @@ internal fun blockUserEmailUri(
     post: Post? = null,
     groupPermalink: String? = null,
 ): String {
-    val subject = "FiberSocial user block: $username".encodeURLParameter()
     val link = if (topic != null && groupPermalink != null) {
         "https://www.ravelry.com/discuss/$groupPermalink/${topic.id}"
     } else {
         null
     }
-    val body = listOfNotNull(
-        "Please describe why you blocked this user, if you'd like to.",
-        "",
-        "Blocked user: @$username",
-        topic?.let { "Topic: ${it.title}" },
-        link?.let { "Topic link: $it" },
-        post?.let { "Post ID: ${it.id}" },
-    ).joinToString("\n").encodeURLParameter()
-    return "mailto:$DEVELOPER_EMAIL?subject=$subject&body=$body"
+    return developerMailto(
+        subject = "FiberSocial user block: $username",
+        bodyLines = listOfNotNull(
+            "Please describe why you blocked this user, if you'd like to.",
+            "",
+            "Blocked user: @$username",
+            topic?.let { "Topic: ${it.title}" },
+            link?.let { "Topic link: $it" },
+            post?.let { "Post ID: ${it.id}" },
+        ),
+    )
 }
 
 /**

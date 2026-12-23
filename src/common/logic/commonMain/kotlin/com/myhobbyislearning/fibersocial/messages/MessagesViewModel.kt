@@ -1058,6 +1058,13 @@ class MessagesViewModel(
      */
     fun canToggleSaved(thread: MessageThread): Boolean = thread.messages.any { !isOutbound(it) }
 
+    /**
+     * The message that Report refers to for [thread]: its newest received message, or
+     * `null` for a conversation with only sent messages. The menus hide Report then.
+     */
+    fun reportableMessage(thread: MessageThread): Message? =
+        latestReceivedMessage(thread, currentUsername)
+
     private fun isOutbound(message: Message): Boolean =
         messageDirection(message, currentUsername) == MessageDirection.OUTBOUND
 

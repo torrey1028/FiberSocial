@@ -26,6 +26,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -35,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.myhobbyislearning.fibersocial.ui.EmptyStateColumn
@@ -162,6 +164,8 @@ private fun MessageThreadList(
         items(threads, key = { it.rootId }) { thread ->
             var menuOpen by remember { mutableStateOf(false) }
             var confirmDelete by remember { mutableStateOf(false) }
+            // Saveable, so the open report dialog survives a rotation.
+            var reportOpen by rememberSaveable { mutableStateOf(false) }
             Box(modifier = Modifier.padding(horizontal = 8.dp)) {
                 MessageThreadRow(
                     thread = thread,
@@ -174,6 +178,7 @@ private fun MessageThreadList(
                             actions = actionsFor(thread),
                             onDismissMenu = { menuOpen = false },
                             onRequestDelete = { confirmDelete = true },
+                            onRequestReport = { reportOpen = true },
                         )
                     }
                     if (confirmDelete) {
@@ -185,6 +190,17 @@ private fun MessageThreadList(
                             },
                             onDismiss = { confirmDelete = false },
                         )
+                    }
+                    val report = if (reportOpen) actionsFor(thread).report else null
+                    if (report != null) {
+                        ReportMessageFromMenu(
+                            target = report,
+                            onShown = { menuOpen = false },
+                            onDismiss = { reportOpen = false },
+                        )
+                    } else if (reportOpen) {
+                        // As in the thread's overflow menu: nothing to report closes it.
+                        LaunchedEffect(Unit) { reportOpen = false }
                     }
                 }
             }
