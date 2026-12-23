@@ -28,6 +28,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -1063,12 +1064,19 @@ class MessagesViewModelTest {
      *   describes whether *friend* has read it; POSTing mark_read for it would be marking
      *   someone else's mailbox.
      * - **3** inbound but ALREADY read — re-marking it is a wasted request.
+     *
+     * With `bodies = null`, opening it runs the mark-read POST and the body GETs in two
+     * jobs at the same time. Such a test gives [dispatcher] the test's dispatcher, so
+     * that the two jobs do not run on two engine threads at once (see
+     * [suspendableRoutingApiClient]). Else one job's update of the list can overwrite the
+     * other's, or reopen a conversation the test closed.
      */
     private fun conversationClient(
         bodies: String? = "<p>Hello there</p>",
         onRequest: (Url) -> Unit = {},
         route: suspend (Url) -> String? = { null },
-    ) = suspendableRoutingApiClient { url ->
+        dispatcher: CoroutineDispatcher? = null,
+    ) = suspendableRoutingApiClient(dispatcher = dispatcher) { url ->
         onRequest(url)
         route(url) ?: when {
             url.encodedPath != "/messages/list.json" -> "{}"
@@ -1254,6 +1262,7 @@ class MessagesViewModelTest {
             val urls = requestRecorder<Url>()
             val client = conversationClient(
                 bodies = null,
+                dispatcher = UnconfinedTestDispatcher(testScheduler),
                 onRequest = { urls += it },
                 route = { url ->
                     messageIdIn(url)?.let {
@@ -1297,6 +1306,7 @@ class MessagesViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             val client = conversationClient(
                 bodies = null,
+                dispatcher = UnconfinedTestDispatcher(testScheduler),
                 route = { url ->
                     if (messageIdIn(url) != null) {
                         error("show exploded")
@@ -1380,6 +1390,7 @@ class MessagesViewModelTest {
             val getStarted = CompletableDeferred<Unit>()
             val client = conversationClient(
                 bodies = null,
+                dispatcher = UnconfinedTestDispatcher(testScheduler),
                 route = { url ->
                     if (messageIdIn(url) == null) {
                         null
@@ -1486,6 +1497,7 @@ class MessagesViewModelTest {
             val showStarted = CompletableDeferred<Unit>()
             val client = conversationClient(
                 bodies = null,
+                dispatcher = UnconfinedTestDispatcher(testScheduler),
                 route = { url ->
                     val id = messageIdIn(url) ?: return@conversationClient null
                     showStarted.complete(Unit)
