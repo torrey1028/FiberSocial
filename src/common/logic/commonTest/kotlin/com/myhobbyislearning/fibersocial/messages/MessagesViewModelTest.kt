@@ -904,6 +904,11 @@ class MessagesViewModelTest {
             withRealTimeout { vm.state.first { it is MessagesState.Loaded && !it.refreshing } }
             assertEquals(1L, vm.openThread.value?.thread?.rootId)
             // The first backfill is parked on the gate with the bodies of 2 and 3 requested.
+            assertEquals(
+                "<p>Body 1</p>",
+                vm.openThread.value?.thread?.messages?.first()?.contentHtml,
+            )
+            assertEquals(true, vm.openThread.value?.loadingBodies)
             // The second one (the body of message 1) has finished, so release the gate. The
             // waits are bounded, so a hang fails in seconds and not at the 60 s limit of
             // runTest: the refresh wait protects against a refresh that never finishes, the
@@ -1060,8 +1065,8 @@ class MessagesViewModelTest {
      * - **3** inbound but ALREADY read — re-marking it is a wasted request.
      *
      * With `bodies = null`, opening it runs the mark-read POST and the body GETs in two
-     * jobs at the same time. Such a test gives [dispatcher] a dispatcher on the test's scheduler, so
-     * that the two jobs do not run on two engine threads at once (see
+     * jobs at the same time. Such a test gives [dispatcher] a dispatcher on the test's
+     * scheduler, so that the two jobs do not run on two engine threads at once (see
      * [suspendableRoutingApiClient]). Else one job's update of the list can overwrite the
      * other's, or reopen a conversation the test closed.
      */

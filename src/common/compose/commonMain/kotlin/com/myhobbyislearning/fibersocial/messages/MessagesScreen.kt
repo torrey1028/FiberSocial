@@ -191,11 +191,8 @@ private fun MessageThreadList(
                             onDismiss = { confirmDelete = false },
                         )
                     }
-                    val report = actionsFor(thread).report
-                    // Whether a report target has shown up in this composition. Not saved:
-                    // after process death the restored dialog flag may meet a target that
-                    // has not loaded yet, and that must wait, not close the dialog.
-                    var reportSeen by remember { mutableStateOf(false) }
+                    // Read only while the dialog is open: not for every visible row.
+                    val report = if (reportOpen) actionsFor(thread).report else null
                     if (reportOpen && report != null) {
                         ReportMessageFromMenu(
                             target = report,
@@ -203,14 +200,11 @@ private fun MessageThreadList(
                             onDismiss = { reportOpen = false },
                         )
                     }
-                    LaunchedEffect(report != null) {
-                        if (report != null) {
-                            reportSeen = true
-                        } else if (reportSeen) {
-                            // As in the thread's overflow menu: a target that went away
-                            // closes the dialog for good.
-                            reportOpen = false
-                        }
+                    // The row exists, so the list has loaded and the target is final. With
+                    // none (a restored dialog, or one that went away), close the dialog for
+                    // good: a target that appears later must not open it by itself.
+                    LaunchedEffect(reportOpen, report == null) {
+                        if (reportOpen && report == null) reportOpen = false
                     }
                 }
             }

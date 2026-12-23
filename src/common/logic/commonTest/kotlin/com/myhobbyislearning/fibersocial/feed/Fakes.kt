@@ -92,8 +92,8 @@ fun routingApiClient(
  * (e.g. by `url.parameters["page"]`) on a [kotlinx.coroutines.CompletableDeferred] to
  * deterministically construct an in-flight-request race window.
  *
- * Give [dispatcher] a dispatcher on the test's scheduler when two coroutines of the code under test
- * wait on requests at the same time. Without it, the engine answers on its own threads,
+ * Give [dispatcher] a dispatcher on the test's scheduler when two coroutines of the code
+ * under test wait on requests at the same time. Without it, the engine answers on its own threads,
  * and coroutines on an unconfined test dispatcher then continue on those threads at the
  * same time as each other and as the test. The app runs them on one main thread.
  */
