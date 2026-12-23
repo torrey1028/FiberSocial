@@ -13,6 +13,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -82,9 +84,13 @@ class MessagesScreenTest {
         onLoadMore: () -> Unit = {},
         onThreadClick: (MessageThread) -> Unit = {},
         onOpenProfile: ((Username) -> Unit)? = null,
+        onViewChange: ((MessageListView) -> Unit)? = null,
+        actionsFor: ((MessageThread) -> MessageThreadActions)? = null,
     ) = compose.setContent {
         CompositionLocalProvider(LocalProfileOpener provides onOpenProfile) {
             MessagesScreen(
+                onViewChange = onViewChange,
+                actionsFor = actionsFor,
                 state = state,
                 onRefresh = {},
                 onRetry = onRetry,
@@ -92,6 +98,95 @@ class MessagesScreenTest {
                 onThreadClick = onThreadClick,
             )
         }
+    }
+
+    @Test
+    fun `the Inbox and Saved chips switch the view`() {
+        val views = mutableListOf<MessageListView>()
+        setScreen(MessagesState.Loaded(threads = listOf(thread())), onViewChange = { views += it })
+
+        compose.onNodeWithTag("MessagesChipSaved").performClick()
+        compose.onNodeWithTag("MessagesChipInbox").performClick()
+
+        assertEquals(listOf(MessageListView.SAVED, MessageListView.INBOX), views)
+    }
+
+    @Test
+    fun `no chips show without a view handler`() {
+        setScreen(MessagesState.Loaded(threads = listOf(thread())))
+
+        compose.onAllNodesWithTag("MessagesChipSaved").assertCountEquals(0)
+    }
+
+    @Test
+    fun `an empty Saved view says there are no saved messages`() {
+        setScreen(
+            MessagesState.Loaded(threads = emptyList(), view = MessageListView.SAVED),
+            onViewChange = {},
+        )
+
+        compose.onNodeWithText("No saved messages").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a long press on a row offers the actions for that conversation`() {
+        val log = mutableListOf<String>()
+        val opened = mutableListOf<MessageThread>()
+        setScreen(
+            MessagesState.Loaded(threads = listOf(thread())),
+            onThreadClick = { opened += it },
+            actionsFor = { t ->
+                MessageThreadActions(
+                    saved = false,
+                    onToggleSaved = { log += "save ${t.rootId}" },
+                    canMarkUnread = true,
+                    onMarkUnread = { log += "unread ${t.rootId}" },
+                    onDelete = { log += "delete ${t.rootId}" },
+                )
+            },
+        )
+
+        compose.onNodeWithTag("MessageThreadRow-1").performTouchInput { longClick() }
+        compose.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf("save 1"), log)
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun `delete from a row closes the menu and deletes after the dialog is confirmed`() {
+        val log = mutableListOf<String>()
+        setScreen(
+            MessagesState.Loaded(threads = listOf(thread())),
+            actionsFor = { t ->
+                MessageThreadActions(
+                    saved = false,
+                    onToggleSaved = {},
+                    canMarkUnread = true,
+                    onMarkUnread = {},
+                    onDelete = { log += "delete ${t.rootId}" },
+                )
+            },
+        )
+
+        compose.onNodeWithTag("MessageThreadRow-1").performTouchInput { longClick() }
+        compose.onNodeWithTag("ThreadActionDelete").performClick()
+
+        compose.onNodeWithTag("DeleteConversationDialog").assertIsDisplayed()
+        compose.onAllNodesWithTag("ThreadActionDelete").assertCountEquals(0)
+        assertTrue(log.isEmpty())
+        compose.onNodeWithTag("ConfirmDeleteConversation").performClick()
+        assertEquals(listOf("delete 1"), log)
+        compose.onAllNodesWithTag("DeleteConversationDialog").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a long press without actions opens no menu`() {
+        setScreen(MessagesState.Loaded(threads = listOf(thread())))
+
+        compose.onNodeWithTag("MessageThreadRow-1").performTouchInput { longClick() }
+
+        compose.onAllNodesWithText("Save").assertCountEquals(0)
     }
 
     @Test

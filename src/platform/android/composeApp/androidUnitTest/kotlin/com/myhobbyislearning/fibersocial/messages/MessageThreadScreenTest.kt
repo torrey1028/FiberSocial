@@ -11,6 +11,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -94,9 +96,11 @@ class MessageThreadScreenTest {
         onOpenProfile: ((Username) -> Unit)? = null,
         refreshing: Boolean = false,
         onRefresh: (() -> Unit)? = null,
+        actions: MessageThreadActions? = null,
     ) = compose.setContent {
         CompositionLocalProvider(LocalProfileOpener provides onOpenProfile) {
             MessageThreadScreen(
+                actions = actions,
                 state = state,
                 onBack = onBack,
                 onReply = onReply,
@@ -329,6 +333,113 @@ class MessageThreadScreenTest {
         compose.onNodeWithText("Mute notifications").performClick()
 
         assertEquals(1, mutes)
+    }
+
+    private fun actions(
+        saved: Boolean = false,
+        canMarkUnread: Boolean = true,
+        canToggleSaved: Boolean = true,
+        log: MutableList<String> = mutableListOf(),
+    ) = MessageThreadActions(
+        saved = saved,
+        onToggleSaved = { log += "toggle" },
+        canMarkUnread = canMarkUnread,
+        onMarkUnread = { log += "unread" },
+        onDelete = { log += "delete" },
+        canToggleSaved = canToggleSaved,
+    )
+
+    @Test
+    fun `Save is hidden for a conversation with nothing to file`() {
+        setScreen(actions = actions(canToggleSaved = false))
+
+        compose.onNodeWithContentDescription("More options").performClick()
+
+        compose.onAllNodesWithText("Save").assertCountEquals(0)
+        compose.onNodeWithText("Delete conversation…").assertExists()
+    }
+
+    @Test
+    fun `the overflow menu offers Save and runs it`() {
+        val log = mutableListOf<String>()
+        setScreen(actions = actions(log = log))
+
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf("toggle"), log)
+    }
+
+    @Test
+    fun `a saved conversation offers Move to inbox in place of Save`() {
+        setScreen(actions = actions(saved = true))
+
+        compose.onNodeWithContentDescription("More options").performClick()
+
+        compose.onNodeWithText("Move to inbox").assertIsDisplayed()
+        compose.onAllNodesWithText("Save").assertCountEquals(0)
+    }
+
+    @Test
+    fun `Mark unread is hidden when it does not apply`() {
+        setScreen(actions = actions(canMarkUnread = false))
+
+        compose.onNodeWithContentDescription("More options").performClick()
+
+        compose.onNodeWithText("Save").assertIsDisplayed()
+        compose.onAllNodesWithText("Mark unread").assertCountEquals(0)
+    }
+
+    @Test
+    fun `the overflow menu offers Mark unread and runs it`() {
+        val log = mutableListOf<String>()
+        setScreen(actions = actions(log = log))
+
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Mark unread").performClick()
+
+        assertEquals(listOf("unread"), log)
+    }
+
+    /** Ravelry has no undelete: nothing is deleted until the dialog is confirmed. */
+    @Test
+    fun `delete asks first and deletes only after Delete is confirmed`() {
+        val log = mutableListOf<String>()
+        setScreen(actions = actions(log = log))
+
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Delete conversation…").performClick()
+        compose.onNodeWithTag("DeleteConversationDialog").assertIsDisplayed()
+        // The menu closed: it is not open behind the dialog.
+        compose.onAllNodesWithTag("ThreadActionDelete").assertCountEquals(0)
+        assertEquals(emptyList<String>(), log)
+
+        compose.onNodeWithTag("ConfirmDeleteConversation").performClick()
+
+        assertEquals(listOf("delete"), log)
+    }
+
+    @Test
+    fun `cancelling the delete dialog deletes nothing`() {
+        val log = mutableListOf<String>()
+        setScreen(actions = actions(log = log))
+
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Delete conversation…").performClick()
+        compose.onNodeWithText("Cancel").performClick()
+
+        assertEquals(emptyList<String>(), log)
+        compose.onAllNodesWithTag("DeleteConversationDialog").assertCountEquals(0)
+    }
+
+    @Test
+    fun `without actions the menu shows only the mute placeholder`() {
+        setScreen(actions = null)
+
+        compose.onNodeWithContentDescription("More options").performClick()
+
+        compose.onAllNodesWithText("Save").assertCountEquals(0)
+        compose.onAllNodesWithText("Delete conversation…").assertCountEquals(0)
     }
 
     /** A missing body is routine — it says so rather than rendering an empty bubble. */

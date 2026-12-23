@@ -22,7 +22,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -70,6 +77,9 @@ private const val LOAD_MORE_THRESHOLD = 3
  * @param onLoadMore Requests the next page; fired by scroll proximity to the end.
  * @param onThreadClick Opens a conversation (the detail screen arrives with #371).
  * @param listState Hoisted so scroll position survives the caller recomposing.
+ * @param onViewChange Switches between the inbox and Saved. `null` hides the chips.
+ * @param actionsFor The actions of one conversation, for its long-press menu. `null` turns
+ *   the menu off.
  */
 @Composable
 fun MessagesScreen(
@@ -80,6 +90,8 @@ fun MessagesScreen(
     onThreadClick: (MessageThread) -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    onViewChange: ((MessageListView) -> Unit)? = null,
+    actionsFor: ((MessageThread) -> MessageThreadActions)? = null,
 ) {
     when (state) {
         MessagesState.Loading -> LoadingBox(modifier.testTag("MessagesLoading"))
@@ -101,17 +113,23 @@ fun MessagesScreen(
             onRefresh = onRefresh,
             modifier = modifier,
         ) {
-            if (state.threads.isEmpty()) {
-                MessagesEmptyState()
-            } else {
-                MessageThreadList(
-                    threads = state.threads,
-                    hasMore = state.hasMore,
-                    loadingMore = state.loadingMore,
-                    onLoadMore = onLoadMore,
-                    onThreadClick = onThreadClick,
-                    listState = listState,
-                )
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (onViewChange != null) {
+                    MessageViewChips(selected = state.view, onSelect = onViewChange)
+                }
+                if (state.threads.isEmpty()) {
+                    MessagesEmptyState(saved = state.view == MessageListView.SAVED)
+                } else {
+                    MessageThreadList(
+                        threads = state.threads,
+                        hasMore = state.hasMore,
+                        loadingMore = state.loadingMore,
+                        onLoadMore = onLoadMore,
+                        onThreadClick = onThreadClick,
+                        listState = listState,
+                        actionsFor = actionsFor,
+                    )
+                }
             }
         }
     }
@@ -131,6 +149,7 @@ private fun MessageThreadList(
     onThreadClick: (MessageThread) -> Unit,
     listState: LazyListState,
     modifier: Modifier = Modifier,
+    actionsFor: ((MessageThread) -> MessageThreadActions)? = null,
 ) {
     LoadMoreEffect(listState, hasMore, loadingMore, LOAD_MORE_THRESHOLD, onLoadMore)
 
@@ -141,11 +160,34 @@ private fun MessageThreadList(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(threads, key = { it.rootId }) { thread ->
-            MessageThreadRow(
-                thread = thread,
-                onClick = { onThreadClick(thread) },
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
+            var menuOpen by remember { mutableStateOf(false) }
+            var confirmDelete by remember { mutableStateOf(false) }
+            Box(modifier = Modifier.padding(horizontal = 8.dp)) {
+                MessageThreadRow(
+                    thread = thread,
+                    onClick = { onThreadClick(thread) },
+                    onLongClick = actionsFor?.let { { menuOpen = true } },
+                )
+                if (actionsFor != null) {
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        MessageThreadActionItems(
+                            actions = actionsFor(thread),
+                            onDismissMenu = { menuOpen = false },
+                            onRequestDelete = { confirmDelete = true },
+                        )
+                    }
+                    if (confirmDelete) {
+                        ConfirmDeleteConversation(
+                            onShown = { menuOpen = false },
+                            onConfirm = {
+                                confirmDelete = false
+                                actionsFor(thread).onDelete()
+                            },
+                            onDismiss = { confirmDelete = false },
+                        )
+                    }
+                }
+            }
         }
         if (loadingMore) {
             item(key = "messages-loading-more") { ListFooter(loadingMore = true, strokeWidth = 2.dp) }
@@ -165,6 +207,7 @@ internal fun MessageThreadRow(
     thread: MessageThread,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val counterpartUsername = thread.counterpart?.username?.takeIf { it.value.isNotBlank() }
     // lastActivityAt is Long? — null means NO message in the thread had a parseable
@@ -179,10 +222,11 @@ internal fun MessageThreadRow(
     }
 
     ElevatedCard(
-        onClick = onClick,
+        // The overload without `onClick`: a card's own `onClick` cannot take a long press.
         modifier = modifier
             .fillMaxWidth()
             .testTag("MessageThreadRow-${thread.rootId}")
+            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
             // The name link is its own accessibility node, so say who the row is with.
             // A content description replaces the row's text for TalkBack, so it must also
             // carry the subject, the preview, the time and the unread state.
@@ -278,10 +322,10 @@ internal fun MessageThreadRow(
  * new ones.
  */
 @Composable
-internal fun MessagesEmptyState(modifier: Modifier = Modifier) {
+internal fun MessagesEmptyState(modifier: Modifier = Modifier, saved: Boolean = false) {
     EmptyStateColumn(modifier = modifier.testTag("MessagesEmpty")) {
         Text(
-            text = "No messages yet",
+            text = if (saved) "No saved messages" else "No messages yet",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -322,5 +366,27 @@ internal fun MessagesErrorState(
         )
         Spacer(Modifier.height(16.dp))
         Button(onClick = onRetry) { Text(UiStrings.RETRY) }
+    }
+}
+
+/** The Inbox | Saved switch above the conversation list. */
+@Composable
+private fun MessageViewChips(selected: MessageListView, onSelect: (MessageListView) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilterChip(
+            selected = selected == MessageListView.INBOX,
+            onClick = { onSelect(MessageListView.INBOX) },
+            label = { Text(UiStrings.INBOX) },
+            modifier = Modifier.testTag("MessagesChipInbox"),
+        )
+        FilterChip(
+            selected = selected == MessageListView.SAVED,
+            onClick = { onSelect(MessageListView.SAVED) },
+            label = { Text(UiStrings.SAVED) },
+            modifier = Modifier.testTag("MessagesChipSaved"),
+        )
     }
 }
