@@ -119,7 +119,10 @@ class LinkFailureFeedbackTest {
         val model = FakeFeedScreenModel(navTestApiClient(), scope)
         start(model)
         compose.runOnIdle { model.userProfile.open(Username("sam")) }
-        compose.awaitText("@sam")
+        // Not awaitText("@sam"): the title shows while the profile still loads, and the mock
+        // engine answers off the main thread, so idling does not wait for it. The action
+        // shows only on the loaded profile.
+        compose.awaitTag("BlockUserAction")
         compose.onNodeWithTag("BlockUserAction").performClick()
         compose.onNodeWithText("Also notify the developer").performClick()
         compose.onNodeWithTag("ConfirmBlockUser").performClick()
