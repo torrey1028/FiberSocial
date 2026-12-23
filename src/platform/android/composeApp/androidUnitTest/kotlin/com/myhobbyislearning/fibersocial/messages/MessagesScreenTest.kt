@@ -250,6 +250,37 @@ class MessagesScreenTest {
     }
 
     @Test
+    fun `a restored report dialog from a long press waits for a target that has not loaded yet`() {
+        val target = MessageReportTarget(message(1), Username("friend"), onBlockSender = {})
+        // Plain var: read when a composition runs, so only the recreation sees it change.
+        var targetLoaded = true
+        val recompose = mutableStateOf(0)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            recompose.value
+            MessagesScreen(
+                actionsFor = { reportActions(if (targetLoaded) target else null) },
+                state = MessagesState.Loaded(threads = listOf(thread())),
+                onRefresh = {},
+                onRetry = {},
+                onLoadMore = {},
+                onThreadClick = {},
+            )
+        }
+        compose.onNodeWithTag("MessageThreadRow-1").performTouchInput { longClick() }
+        compose.onNodeWithText("Report message…").performClick()
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+
+        targetLoaded = false
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onAllNodesWithTag("ReportMessageDialog").assertCountEquals(0)
+
+        targetLoaded = true
+        compose.runOnIdle { recompose.value += 1 }
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+    }
+
+    @Test
     fun `a long press offers no Report for a conversation with only sent messages`() {
         setScreen(
             MessagesState.Loaded(threads = listOf(thread())),

@@ -432,6 +432,33 @@ class MessageThreadScreenTest {
     }
 
     @Test
+    fun `a restored report dialog waits for a report target that has not loaded yet`() {
+        // Plain vars: read when a composition runs, so only the recreation sees them change.
+        var targetLoaded = true
+        val recompose = mutableStateOf(0)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            recompose.value
+            MessageThreadScreen(
+                state = openState(conversation()),
+                onBack = {},
+                actions = actions(report = if (targetLoaded) reportTarget() else null),
+            )
+        }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithTag("ThreadActionReport").performClick()
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+
+        targetLoaded = false
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onAllNodesWithTag("ReportMessageDialog").assertCountEquals(0)
+
+        targetLoaded = true
+        compose.runOnIdle { recompose.value += 1 }
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+    }
+
+    @Test
     fun `Save is hidden for a conversation with nothing to file`() {
         setScreen(actions = actions(canToggleSaved = false))
 

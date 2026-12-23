@@ -191,16 +191,26 @@ private fun MessageThreadList(
                             onDismiss = { confirmDelete = false },
                         )
                     }
-                    val report = if (reportOpen) actionsFor(thread).report else null
-                    if (report != null) {
+                    val report = actionsFor(thread).report
+                    // Whether a report target has shown up in this composition. Not saved:
+                    // after process death the restored dialog flag may meet a target that
+                    // has not loaded yet, and that must wait, not close the dialog.
+                    var reportSeen by remember { mutableStateOf(false) }
+                    if (reportOpen && report != null) {
                         ReportMessageFromMenu(
                             target = report,
                             onShown = { menuOpen = false },
                             onDismiss = { reportOpen = false },
                         )
-                    } else if (reportOpen) {
-                        // As in the thread's overflow menu: nothing to report closes it.
-                        LaunchedEffect(Unit) { reportOpen = false }
+                    }
+                    LaunchedEffect(report != null) {
+                        if (report != null) {
+                            reportSeen = true
+                        } else if (reportSeen) {
+                            // As in the thread's overflow menu: a target that went away
+                            // closes the dialog for good.
+                            reportOpen = false
+                        }
                     }
                 }
             }

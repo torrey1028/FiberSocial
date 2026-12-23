@@ -556,8 +556,8 @@ class MessagesViewModel(
      * began: that fetch already reports the new server state.
      *
      * A fetch of one more page or of the Saved side passes the ids it got as [fetched], and
-     * only those settle. A message the fetch did not list keeps its value: a refresh that is still running can
-     * need it (see [savedNotRefetched]).
+     * only those settle. A message the fetch did not list keeps its value: a refresh that
+     * is still running can need it (see [savedNotRefetched]).
      */
     private fun settleOverrides(started: Int, fetched: Set<Long>? = null) {
         listOf(savedOverrides, readOverrides).forEach { overrides ->
@@ -725,9 +725,11 @@ class MessagesViewModel(
      *    [markThreadRead]), and the local state is updated so the list row's dot clears.
      * 3. Missing bodies are backfilled (see [backfillBodies]).
      *
-     * Mark-read runs BEFORE the body backfill rather than after or alongside it: it is the
-     * user-visible obligation of opening a thread, and it must not be queued behind — or
-     * lost to a failure in — a cosmetic fetch.
+     * Mark-read and the body backfill run as two separate jobs, started in that order:
+     * mark-read is the user-visible obligation of opening a thread, and it must not be
+     * queued behind — or lost to a failure in — a cosmetic fetch. The backfill does not
+     * wait for mark-read either, so it merges only the body fields (see [backfillBodies]):
+     * that keeps a stale `read_message` from the fetched copy out of the thread.
      *
      * No-ops when the list is not loaded or [rootId] names no thread, which is only
      * reachable if a refresh dropped the conversation between render and tap.
@@ -1285,10 +1287,11 @@ class MessagesViewModel(
      * Fetched in parallel, unlike the mark-read loop: nothing sequences after this, and a
      * user staring at a blank body is waiting on the slowest one.
      *
-     * MERGES ONLY THE BODY FIELDS, rather than replacing the message wholesale. Mark-read
-     * has already run by this point and the server's copy of `read_message` may or may not
-     * reflect it yet; taking the fetched message whole could resurrect the unread dot this
-     * open just cleared.
+     * MERGES ONLY THE BODY FIELDS, rather than replacing the message wholesale. This runs
+     * as a separate job from mark-read, so the two overlap and the server's copy of
+     * `read_message` may or may not reflect the mark-read yet; taking the fetched message
+     * whole could resurrect the unread dot this open just cleared. Merging only the body
+     * fields keeps that stale `read_message` out.
      */
     private suspend fun backfillBodies(rootId: Long, expiry: SessionExpirySignal.Token) {
         val open = _openThread.value?.takeIf { it.thread.rootId == rootId } ?: return

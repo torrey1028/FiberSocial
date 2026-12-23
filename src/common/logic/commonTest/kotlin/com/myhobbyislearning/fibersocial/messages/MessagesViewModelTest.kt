@@ -10,7 +10,6 @@ import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
-import com.myhobbyislearning.fibersocial.testing.awaitChildrenExcept
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.testing.withRealTimeout
@@ -872,7 +871,11 @@ class MessagesViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             val gate = CompletableDeferred<Unit>()
             var rootListed = false
-            val client = suspendableRoutingApiClient { url ->
+            // The engine answers on the test's scheduler, so every coroutine resumes on the
+            // test thread, as the app's main thread would run them.
+            val client = suspendableRoutingApiClient(
+                dispatcher = UnconfinedTestDispatcher(testScheduler),
+            ) { url ->
                 val id = messageIdIn(url)
                 when {
                     id == 1L -> """{"message": ${messageJson(id = 1, contentHtml = "<p>Body 1</p>")}}"""
@@ -895,25 +898,16 @@ class MessagesViewModelTest {
             val parentJob = coroutineContext[Job]!!
             vm.openThread(rootId = 2)
             assertEquals(true, vm.openThread.value?.loadingBodies)
-            // The first backfill, parked on the gate with the bodies of 2 and 3 requested.
-            // It is the last child: the open launches its mark-read job before it, and that
-            // job may still be running its request on the engine's thread.
-            val firstBackfill = parentJob.children.last()
 
             rootListed = true
             vm.refresh()
             withRealTimeout { vm.state.first { it is MessagesState.Loaded && !it.refreshing } }
             assertEquals(1L, vm.openThread.value?.thread?.rootId)
-            // MockEngine answers on its own threads and an unconfined coroutine resumes on the
-            // thread that completed it. Release the gate only once the second backfill (the
-            // body of message 1) has finished, or its updates run at the same time as the
-            // first backfill's and one overwrites the other.
-            // All three waits are bounded, so a hang fails in seconds and not at the 60 s limit of
-            // runTest. The refresh wait protects against a refresh that never finishes. The
-            // second wait protects against a second backfill that never finishes (one that never
-            // starts ends it at once, and the assertions below fail). The last wait protects
-            // against a first backfill that stays parked after the gate is released.
-            withRealTimeout { awaitChildrenExcept(parentJob, firstBackfill) }
+            // The first backfill is parked on the gate with the bodies of 2 and 3 requested.
+            // The second one (the body of message 1) has finished, so release the gate. The
+            // waits are bounded, so a hang fails in seconds and not at the 60 s limit of
+            // runTest: the refresh wait protects against a refresh that never finishes, the
+            // last one against a first backfill that stays parked after the release.
             gate.complete(Unit)
             withRealTimeout { awaitChildren(parentJob) }
 
@@ -1066,7 +1060,7 @@ class MessagesViewModelTest {
      * - **3** inbound but ALREADY read — re-marking it is a wasted request.
      *
      * With `bodies = null`, opening it runs the mark-read POST and the body GETs in two
-     * jobs at the same time. Such a test gives [dispatcher] the test's dispatcher, so
+     * jobs at the same time. Such a test gives [dispatcher] a dispatcher on the test's scheduler, so
      * that the two jobs do not run on two engine threads at once (see
      * [suspendableRoutingApiClient]). Else one job's update of the list can overwrite the
      * other's, or reopen a conversation the test closed.

@@ -331,16 +331,25 @@ private fun ThreadOverflowMenu(
         )
     }
     val report = actions?.report
+    // Whether a report target has shown up in this composition. Not saved: after process
+    // death the restored dialog flag may meet a target that has not loaded yet (the
+    // username arrives later), and that must wait, not close the dialog.
+    var reportSeen by remember { mutableStateOf(false) }
     if (reportOpen && report != null) {
         ReportMessageFromMenu(
             target = report,
             onShown = { menuOpen = false },
             onDismiss = { reportOpen = false },
         )
-    } else if (reportOpen) {
-        // Nothing to report any more: close the dialog for good, so that it does not come
-        // back when the conversation has a report target again.
-        LaunchedEffect(Unit) { reportOpen = false }
+    }
+    LaunchedEffect(report != null) {
+        if (report != null) {
+            reportSeen = true
+        } else if (reportSeen) {
+            // The target went away after it had been there: close the dialog for good, so
+            // that it does not come back when the conversation has a target again.
+            reportOpen = false
+        }
     }
 }
 
