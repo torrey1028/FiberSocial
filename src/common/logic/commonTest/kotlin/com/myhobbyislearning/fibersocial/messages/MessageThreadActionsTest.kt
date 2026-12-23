@@ -40,9 +40,10 @@ private fun msg(
     read: Boolean = true,
     parent: Long? = null,
     folder: String? = null,
+    content: String? = "<p>Hi</p>",
 ) = """{"id":$id,"subject":"$subject","sender":{"username":"$sender"},
     "recipient":{"username":"$recipient"},"sent_at":"2026/07/03 1${id % 10}:00:00 +0000",
-    "read_message":$read,"parent_message_id":${parent ?: "null"},"content_html":"<p>Hi</p>",
+    "read_message":$read,"parent_message_id":${parent ?: "null"},"content_html":${content?.let { "\"$it\"" } ?: "null"},
     "folder_name":${folder?.let { "\"$it\"" } ?: "null"}}"""
 
 private fun page(vararg messages: String, number: Int = 1, count: Int = 1) =
@@ -1013,5 +1014,66 @@ class MessageThreadActionsTest {
             settle()
 
             assertEquals(setOf(1L, 3L), vm.rootIds().toSet())
+        }
+
+    // ---- Review round 1 (#749) ------------------------------------------------------
+
+    @Test
+    fun `opening a conversation after a failed mark unread does not wait for it`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box, UnconfinedTestDispatcher(testScheduler))
+            val gate = CompletableDeferred<Unit>()
+            box.holds["POST /messages/3/mark_unread.json"] = gate
+            box.failing += "/messages/3/mark_unread.json"
+            vm.markThreadUnread(3)
+            box.arrival("POST /messages/3/mark_unread.json").await()
+            vm.openThread(3)
+            gate.complete(Unit)
+            settle()
+
+            // The failed mark_unread released the wait, and the open sent its mark_read.
+            assertEquals(
+                listOf("POST /messages/3/mark_unread.json", "POST /messages/3/mark_read.json"),
+                box.actions(),
+            )
+            assertFalse(vm.loaded().threads.single { it.rootId == 3L }.hasUnread)
+        }
+
+    @Test
+    fun `resetting the session during the wait for mark unread sends no mark read`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box, UnconfinedTestDispatcher(testScheduler))
+            val gate = CompletableDeferred<Unit>()
+            box.holds["POST /messages/3/mark_unread.json"] = gate
+            vm.markThreadUnread(3)
+            box.arrival("POST /messages/3/mark_unread.json").await()
+            vm.openThread(3)
+
+            vm.resetSession()
+            gate.complete(Unit)
+            settle()
+
+            assertEquals(listOf("POST /messages/3/mark_unread.json"), box.actions())
+        }
+
+    @Test
+    fun `bodies of a reopened conversation load while its mark unread is held`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = Mailbox(inbox = listOf(msg(3, "Other", sender = "pal", content = null)))
+            val vm = loaded(box, UnconfinedTestDispatcher(testScheduler))
+            val gate = CompletableDeferred<Unit>()
+            box.holds["POST /messages/3/mark_unread.json"] = gate
+            vm.markThreadUnread(3)
+            box.arrival("POST /messages/3/mark_unread.json").await()
+
+            vm.openThread(3)
+
+            // The body request goes out at once, ahead of the held mark_unread.
+            box.arrival("GET /messages/3.json").await()
+            assertTrue("GET /messages/3.json" in box.actions())
+            gate.complete(Unit)
+            settle()
         }
 }

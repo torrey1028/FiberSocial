@@ -895,7 +895,9 @@ class MessagesViewModelTest {
             vm.openThread(rootId = 2)
             assertEquals(true, vm.openThread.value?.loadingBodies)
             // The first backfill, parked on the gate with the bodies of 2 and 3 requested.
-            val firstBackfill = parentJob.children.single()
+            // It is the last child: the open launches its mark-read job before it, and that
+            // job may still be running its request on the engine's thread.
+            val firstBackfill = parentJob.children.last()
 
             rootListed = true
             vm.refresh()

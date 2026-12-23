@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -554,8 +555,8 @@ class MessagesViewModel(
      * Drops the pending values whose request succeeded before the fetch numbered [started]
      * began: that fetch already reports the new server state.
      *
-     * A fetch of one more page passes the ids it got as [fetched], and only those settle.
-     * A message the page did not list keeps its value: a refresh that is still running can
+     * A fetch of one more page or of the Saved side passes the ids it got as [fetched], and
+     * only those settle. A message the fetch did not list keeps its value: a refresh that is still running can
      * need it (see [savedNotRefetched]).
      */
     private fun settleOverrides(started: Int, fetched: Set<Long>? = null) {
@@ -592,10 +593,8 @@ class MessagesViewModel(
             // A refresh that brings every body ends the notice that bodies failed.
             bodyError = if (missing) open.bodyError else null,
         )
-        launchInSession {
-            markThreadRead(refreshed, openOnMarkedRead, expiry)
-            backfillBodies(refreshed.rootId, expiry)
-        }
+        launchInSession { markThreadRead(refreshed, openOnMarkedRead, expiry) }
+        launchInSession { backfillBodies(refreshed.rootId, expiry) }
     }
 
     /**
@@ -768,10 +767,10 @@ class MessagesViewModel(
         // leak into the wrong thread because every write below re-checks the open rootId.
         val expiry = sessionExpirySignal.token()
         openOnMarkedRead = onMarkedRead
-        launchInSession {
-            markThreadRead(thread, onMarkedRead, expiry)
-            backfillBodies(rootId, expiry)
-        }
+        // Two jobs: the bodies must not wait for a `mark_unread` that [markThreadRead] waits
+        // for. Both launches ran in order before, and still start in this order.
+        launchInSession { markThreadRead(thread, onMarkedRead, expiry) }
+        launchInSession { backfillBodies(rootId, expiry) }
     }
 
     /**
@@ -1031,11 +1030,16 @@ class MessagesViewModel(
                 markingIds.first { marking -> targets.none { it in marking } }
                 runPerMessage(targets, expiry) { apiClient.markMessageUnread(it) }
             } finally {
-                unmarkingIds.value -= targets.toSet()
+                // A cancelled job leaves the ids: [resetSession] clears them after it has
+                // cancelled every job. Freeing them here would wake an open that waits for
+                // them before its own cancel arrives, and it would send a `mark_read`.
+                if (isActive) unmarkingIds.value -= targets.toSet()
             }
             val failed = targets.filter { it !in done }
             // An open of the conversation meanwhile took over every message: it marks
-            // them read, so there is nothing to report.
+            // them read, so there is nothing to report. The skipped "Marked unread" event
+            // cannot hide a failure: if that `mark_read` fails too, the messages stay
+            // unread locally and on the server, so the two agree.
             val openWon = pending.all { (id, value) -> readOverrides[id] !== value }
             pending.forEach { (id, value) ->
                 if (readOverrides[id] !== value) return@forEach
@@ -1203,6 +1207,8 @@ class MessagesViewModel(
         val unreadIds = unread.mapTo(HashSet()) { it.id }
         readOverrides -= unreadIds
         unmarkingIds.first { unmarking -> unreadIds.none { it in unmarking } }
+        // [unread] is from before the wait. When the `mark_unread` failed, these messages
+        // are read again and the `mark_read` below is redundant, but it does no harm.
         val unreadInbound = unread.filter { it.id !in markingIds.value }
         if (unreadInbound.isEmpty()) return
         markingIds.value += unreadInbound.map { it.id }
