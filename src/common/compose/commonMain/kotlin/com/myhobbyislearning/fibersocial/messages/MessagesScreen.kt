@@ -191,16 +191,20 @@ private fun MessageThreadList(
                             onDismiss = { confirmDelete = false },
                         )
                     }
+                    // Read only while the dialog is open: not for every visible row.
                     val report = if (reportOpen) actionsFor(thread).report else null
-                    if (report != null) {
+                    if (reportOpen && report != null) {
                         ReportMessageFromMenu(
                             target = report,
                             onShown = { menuOpen = false },
                             onDismiss = { reportOpen = false },
                         )
-                    } else if (reportOpen) {
-                        // As in the thread's overflow menu: nothing to report closes it.
-                        LaunchedEffect(Unit) { reportOpen = false }
+                    }
+                    // The row exists, so the list has loaded and the target is final. With
+                    // none (a restored dialog, or one that went away), close the dialog for
+                    // good: a target that appears later must not open it by itself.
+                    LaunchedEffect(reportOpen, report == null) {
+                        if (reportOpen && report == null) reportOpen = false
                     }
                 }
             }

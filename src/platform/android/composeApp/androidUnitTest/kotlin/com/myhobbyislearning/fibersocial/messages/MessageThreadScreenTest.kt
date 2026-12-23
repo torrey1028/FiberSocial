@@ -432,6 +432,75 @@ class MessageThreadScreenTest {
     }
 
     @Test
+    fun `a restored report dialog waits for a report target while the username is unknown`() {
+        // Plain vars: read when a composition runs, so only the recreation sees them change.
+        var targetLoaded = true
+        var username = Username(ME)
+        val recompose = mutableStateOf(0)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            recompose.value
+            MessageThreadScreen(
+                state = openState(conversation(), currentUsername = username),
+                onBack = {},
+                actions = actions(report = if (targetLoaded) reportTarget() else null),
+            )
+        }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithTag("ThreadActionReport").performClick()
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+
+        targetLoaded = false
+        username = Username("")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onAllNodesWithTag("ReportMessageDialog").assertCountEquals(0)
+
+        targetLoaded = true
+        compose.runOnIdle { recompose.value += 1 }
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+
+        // Once the dialog has been seen, a target that goes away closes it for good.
+        targetLoaded = false
+        compose.runOnIdle { recompose.value += 1 }
+        compose.onAllNodesWithTag("ReportMessageDialog").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a restored report dialog closes for good when the load settles without a target`() {
+        var targetLoaded = true
+        var username = Username(ME)
+        val recompose = mutableStateOf(0)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            recompose.value
+            MessageThreadScreen(
+                state = openState(conversation(), currentUsername = username),
+                onBack = {},
+                actions = actions(report = if (targetLoaded) reportTarget() else null),
+            )
+        }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithTag("ThreadActionReport").performClick()
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+
+        // The recreation meets a thread with no username yet and no target: it waits.
+        targetLoaded = false
+        username = Username("")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onAllNodesWithTag("ReportMessageDialog").assertCountEquals(0)
+
+        // The username arrives and there is still no target: the load has settled.
+        username = Username(ME)
+        compose.runOnIdle { recompose.value += 1 }
+        compose.onAllNodesWithTag("ReportMessageDialog").assertCountEquals(0)
+
+        // A target that appears later must not open the dialog by itself.
+        targetLoaded = true
+        compose.runOnIdle { recompose.value += 1 }
+        compose.onAllNodesWithTag("ReportMessageDialog").assertCountEquals(0)
+    }
+
+    @Test
     fun `Save is hidden for a conversation with nothing to file`() {
         setScreen(actions = actions(canToggleSaved = false))
 

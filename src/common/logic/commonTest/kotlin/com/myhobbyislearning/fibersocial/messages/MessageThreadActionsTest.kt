@@ -43,7 +43,8 @@ private fun msg(
     content: String? = "<p>Hi</p>",
 ) = """{"id":$id,"subject":"$subject","sender":{"username":"$sender"},
     "recipient":{"username":"$recipient"},"sent_at":"2026/07/03 1${id % 10}:00:00 +0000",
-    "read_message":$read,"parent_message_id":${parent ?: "null"},"content_html":${content?.let { "\"$it\"" } ?: "null"},
+    "read_message":$read,"parent_message_id":${parent ?: "null"},
+    "content_html":${content?.let { "\"$it\"" } ?: "null"},
     "folder_name":${folder?.let { "\"$it\"" } ?: "null"}}"""
 
 private fun page(vararg messages: String, number: Int = 1, count: Int = 1) =

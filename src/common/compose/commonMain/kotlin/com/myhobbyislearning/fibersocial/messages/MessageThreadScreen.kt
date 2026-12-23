@@ -169,7 +169,13 @@ fun MessageThreadScreen(
         onBack = onBack,
         singleLineTitle = true,
         actions = {
-            ThreadOverflowMenu(isMuted = isMuted, onToggleMute = onToggleMute, actions = actions)
+            ThreadOverflowMenu(
+                isMuted = isMuted,
+                onToggleMute = onToggleMute,
+                actions = actions,
+                // Username known: the report target is then final for this conversation.
+                reportSettled = state.currentUsername.value.isNotBlank(),
+            )
         },
         floatingActionButton = {
             onReply?.let {
@@ -292,6 +298,7 @@ private fun ThreadOverflowMenu(
     isMuted: Boolean,
     onToggleMute: (() -> Unit)?,
     actions: MessageThreadActions?,
+    reportSettled: Boolean,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -330,17 +337,28 @@ private fun ThreadOverflowMenu(
             onDismiss = { confirmDelete = false },
         )
     }
-    val report = actions?.report
+    // Read only while the dialog is open, so a closed menu does not build the target.
+    val report = if (reportOpen) actions?.report else null
+    // Whether a report target has shown up since the dialog opened. Not saved: after
+    // process death the restored dialog flag may meet a target that has not loaded yet
+    // (the username arrives later), and that must wait, not close the dialog.
+    var reportSeen by remember { mutableStateOf(false) }
     if (reportOpen && report != null) {
         ReportMessageFromMenu(
             target = report,
             onShown = { menuOpen = false },
             onDismiss = { reportOpen = false },
         )
-    } else if (reportOpen) {
-        // Nothing to report any more: close the dialog for good, so that it does not come
-        // back when the conversation has a report target again.
-        LaunchedEffect(Unit) { reportOpen = false }
+    }
+    LaunchedEffect(reportOpen, report != null, reportSettled) {
+        when {
+            !reportOpen -> reportSeen = false
+            report != null -> reportSeen = true
+            // No target: it went away after it had been there, or the load has settled
+            // without one. Close the dialog for good, so that it does not come back when
+            // a target appears later (a Retry, a refresh), possibly for another message.
+            reportSeen || reportSettled -> reportOpen = false
+        }
     }
 }
 

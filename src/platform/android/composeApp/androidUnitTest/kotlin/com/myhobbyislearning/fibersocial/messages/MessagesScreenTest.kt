@@ -250,6 +250,56 @@ class MessagesScreenTest {
     }
 
     @Test
+    fun `a restored report dialog from a long press closes for good when the list has no target`() {
+        val target = MessageReportTarget(message(1), Username("friend"), onBlockSender = {})
+        // Plain var: read when a composition runs, so only the recreation sees it change.
+        var targetLoaded = true
+        val recompose = mutableStateOf(0)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            recompose.value
+            MessagesScreen(
+                actionsFor = { reportActions(if (targetLoaded) target else null) },
+                state = MessagesState.Loaded(threads = listOf(thread())),
+                onRefresh = {},
+                onRetry = {},
+                onLoadMore = {},
+                onThreadClick = {},
+            )
+        }
+        compose.onNodeWithTag("MessageThreadRow-1").performTouchInput { longClick() }
+        compose.onNodeWithText("Report message…").performClick()
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+
+        targetLoaded = false
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onAllNodesWithTag("ReportMessageDialog").assertCountEquals(0)
+
+        // A target that appears later must not open the dialog by itself.
+        targetLoaded = true
+        compose.runOnIdle { recompose.value += 1 }
+        compose.onAllNodesWithTag("ReportMessageDialog").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a closed row does not read its report target`() {
+        val target = MessageReportTarget(message(1), Username("friend"), onBlockSender = {})
+        var reads = 0
+        setScreen(
+            MessagesState.Loaded(threads = listOf(thread())),
+            actionsFor = { reads++; reportActions(target) },
+        )
+        // A closed row neither lists its menu items nor reads the target.
+        assertEquals(0, compose.runOnIdle { reads })
+
+        compose.onNodeWithTag("MessageThreadRow-1").performTouchInput { longClick() }
+        compose.onNodeWithText("Report message…").performClick()
+
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+        assertTrue(compose.runOnIdle { reads } > 0)
+    }
+
+    @Test
     fun `a long press offers no Report for a conversation with only sent messages`() {
         setScreen(
             MessagesState.Loaded(threads = listOf(thread())),
