@@ -51,6 +51,7 @@ import com.myhobbyislearning.fibersocial.feedback.SupportGroup
 import com.myhobbyislearning.fibersocial.messages.MessagesScreen
 import com.myhobbyislearning.fibersocial.messages.MessagesState
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
+import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettings
 import com.myhobbyislearning.fibersocial.notifications.SettingsViewModel
 import com.myhobbyislearning.fibersocial.notifications.SubscribedGroupsStore
@@ -85,6 +86,8 @@ internal fun FeedHome(
     onTogglePinnedCollapsed: () -> Unit,
     notificationSettings: NotificationSettings?,
     blockedUsersStore: BlockedUsersStore?,
+    // Runs the block of a conversation's Report outside this route's composition.
+    moderation: ModerationViewModel,
     subscribedGroupsStore: SubscribedGroupsStore?,
     // Runs the subscribe and last-destination writes outside this route's composition.
     settings: SettingsViewModel,
@@ -315,7 +318,7 @@ internal fun FeedHome(
                 modifier = Modifier.padding(padding),
                 listState = messagesListState,
                 onViewChange = { viewModel.messages.showView(it) },
-                actionsFor = { thread -> messageThreadActions(viewModel, thread) },
+                actionsFor = { thread -> messageThreadActions(viewModel, thread, moderation) },
             )
             else when (val s = state) {
                 // Loading is handled by the full-page LaunchLoadingScreen early-return in

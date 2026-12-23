@@ -14,6 +14,9 @@ import androidx.compose.ui.platform.testTag
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import kotlinx.coroutines.flow.Flow
 
+/** The menu item that opens [ReportMessageDialog]; the ellipsis says a dialog follows. */
+internal const val REPORT_MESSAGE_MENU_ITEM = "${UiStrings.REPORT_MESSAGE}…"
+
 /**
  * What the user can do with one conversation (issue #374 follow-up: Ravelry's archive and
  * delete). Handed to the list row menu and the thread overflow menu, so both offer the same
@@ -27,6 +30,8 @@ import kotlinx.coroutines.flow.Flow
  * @property canMarkUnread Whether "Mark unread" applies. False hides the item.
  * @property onMarkUnread Marks its received messages unread.
  * @property onDelete Deletes it. Only called after the user confirmed.
+ * @property report What "Report message…" reports: the newest received message. Null hides
+ *   the item: a conversation with only sent messages has nothing to report.
  */
 class MessageThreadActions(
     val saved: Boolean,
@@ -35,19 +40,22 @@ class MessageThreadActions(
     val onMarkUnread: () -> Unit,
     val onDelete: () -> Unit,
     val canToggleSaved: Boolean = true,
+    val report: MessageReportTarget? = null,
 )
 
 /**
  * The action items of a conversation menu. Call from inside a `DropdownMenu`;
  * [onDismissMenu] closes it. Save and Mark unread close the menu and run. Delete calls
  * [onRequestDelete] only: the caller shows [ConfirmDeleteConversation] outside the menu,
- * which closes the menu once the dialog shows.
+ * which closes the menu once the dialog shows. Report works the same way with
+ * [onRequestReport] and [ReportMessageFromMenu].
  */
 @Composable
 internal fun MessageThreadActionItems(
     actions: MessageThreadActions,
     onDismissMenu: () -> Unit,
     onRequestDelete: () -> Unit,
+    onRequestReport: () -> Unit = {},
 ) {
     if (actions.canToggleSaved) {
         DropdownMenuItem(
@@ -67,6 +75,13 @@ internal fun MessageThreadActionItems(
                 onDismissMenu()
                 actions.onMarkUnread()
             },
+        )
+    }
+    if (actions.report != null) {
+        DropdownMenuItem(
+            text = { Text(REPORT_MESSAGE_MENU_ITEM) },
+            modifier = Modifier.testTag("ThreadActionReport"),
+            onClick = onRequestReport,
         )
     }
     DropdownMenuItem(

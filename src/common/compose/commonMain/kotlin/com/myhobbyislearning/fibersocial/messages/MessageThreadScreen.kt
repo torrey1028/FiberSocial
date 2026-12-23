@@ -284,8 +284,8 @@ private const val SCROLL_TO_END_PX = 1_000_000f
  * The top-bar overflow, modelled on `TopicDetailScreen`'s.
  *
  * Always present. Its first items are the conversation actions (save or move to inbox, mark
- * unread, delete). Its last item, mute, is currently inert, so the mute affordance lands in a
- * place users have already learned rather than appearing from nowhere with #377.
+ * unread, report, delete). Its last item, mute, is currently inert, so the mute affordance
+ * lands in a place users have already learned rather than appearing from nowhere with #377.
  */
 @Composable
 private fun ThreadOverflowMenu(
@@ -295,6 +295,7 @@ private fun ThreadOverflowMenu(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var reportOpen by remember { mutableStateOf(false) }
     IconButton(onClick = { menuOpen = true }) {
         Icon(Icons.Default.MoreVert, contentDescription = UiStrings.MORE_OPTIONS)
     }
@@ -304,6 +305,7 @@ private fun ThreadOverflowMenu(
                 actions = actions,
                 onDismissMenu = { menuOpen = false },
                 onRequestDelete = { confirmDelete = true },
+                onRequestReport = { reportOpen = true },
             )
         }
         DropdownMenuItem(
@@ -325,6 +327,14 @@ private fun ThreadOverflowMenu(
                 actions.onDelete()
             },
             onDismiss = { confirmDelete = false },
+        )
+    }
+    val report = actions?.report
+    if (reportOpen && report != null) {
+        ReportMessageFromMenu(
+            target = report,
+            onShown = { menuOpen = false },
+            onDismiss = { reportOpen = false },
         )
     }
 }

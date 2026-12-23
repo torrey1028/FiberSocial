@@ -37,6 +37,8 @@ object UiStrings {
     const val MARK_UNREAD = "Mark unread"
     const val DELETE_CONVERSATION = "Delete conversation…"
     const val UNDO = "Undo"
+    const val REPORT_ON_RAVELRY_WEB = "Report to Ravelry on the web"
+    const val REPORT_TO_DEVELOPER = "Report to app developer"
 
     // --- Screen, section and field names ---
 
@@ -53,6 +55,7 @@ object UiStrings {
     const val NEW_MESSAGE = "New message"
     const val NEW_MESSAGES = "New messages"
     const val REPORT_POST = "Report post"
+    const val REPORT_MESSAGE = "Report message"
     const val TITLE = "Title"
 
     // --- Messages and descriptions ---

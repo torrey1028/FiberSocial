@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.messages.MessageReportTarget
 import com.myhobbyislearning.fibersocial.messages.MessageThread
 import com.myhobbyislearning.fibersocial.messages.MessageThreadActions
 import com.myhobbyislearning.fibersocial.messages.NewMessageScreen
@@ -14,6 +15,7 @@ import com.myhobbyislearning.fibersocial.messages.MessagesState
 import com.myhobbyislearning.fibersocial.messages.OpenThreadState
 import com.myhobbyislearning.fibersocial.messages.ReplyContext
 import com.myhobbyislearning.fibersocial.messages.matchesRoot
+import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
 import com.myhobbyislearning.fibersocial.messages.replySubject
 
 /**
@@ -83,6 +85,7 @@ internal fun MessageComposerRoute(
 internal fun MessageThreadRoute(
     viewModel: FeedScreenModel,
     threadState: OpenThreadState,
+    moderation: ModerationViewModel,
     onReply: (rootId: Long) -> Unit,
 ) {
     val listState by viewModel.messages.state.collectAsState()
@@ -103,18 +106,30 @@ internal fun MessageThreadRoute(
         // Left null on purpose — the mute affordance renders disabled until issue #377
         // supplies the behaviour. See MessageThreadScreen.
         onToggleMute = null,
-        actions = messageThreadActions(viewModel, threadState.thread),
+        // A block from Report closes the conversation: blocked people's messages are
+        // hidden at once (the list drops the conversation, see filterBlockedThreads).
+        actions = messageThreadActions(
+            viewModel,
+            threadState.thread,
+            moderation,
+            onSenderBlocked = { viewModel.messages.closeThread() },
+        ),
     )
 }
 
 /**
  * The actions of [thread], shared by the list row menu and the thread overflow menu. Each
- * one re-probes the drawer's Messages dot once its requests returned, for the same race
- * `openThread` documents: the probe must not run next to the POSTs.
+ * Ravelry action re-probes the drawer's Messages dot once its requests returned, for the
+ * same race `openThread` documents: the probe must not run next to the POSTs.
+ *
+ * Report's block option blocks the sender through [moderation], then calls
+ * [onSenderBlocked].
  */
 internal fun messageThreadActions(
     viewModel: FeedScreenModel,
     thread: MessageThread,
+    moderation: ModerationViewModel,
+    onSenderBlocked: () -> Unit = {},
 ): MessageThreadActions {
     val refreshDot = { viewModel.feed.refreshMessagesUnreadAfterReading() }
     // From the conversation, not from the list's view: an open conversation can belong to
@@ -133,5 +148,20 @@ internal fun messageThreadActions(
         canMarkUnread = viewModel.messages.canMarkUnread(thread),
         onMarkUnread = { viewModel.messages.markThreadUnread(thread.rootId, refreshDot) },
         onDelete = { viewModel.messages.deleteThread(thread.rootId, refreshDot) },
+        report = viewModel.messages.reportableMessage(thread)?.let { message ->
+            // A received message without a sender was matched on its recipient (us), so
+            // the other party is the conversation's counterpart.
+            val sender = message.sender?.username ?: thread.counterpart?.username
+            MessageReportTarget(
+                message = message,
+                sender = sender,
+                onBlockSender = {
+                    if (sender != null) {
+                        moderation.block(sender)
+                        onSenderBlocked()
+                    }
+                },
+            )
+        },
     )
 }

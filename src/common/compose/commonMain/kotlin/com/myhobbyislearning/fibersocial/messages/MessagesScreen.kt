@@ -162,6 +162,7 @@ private fun MessageThreadList(
         items(threads, key = { it.rootId }) { thread ->
             var menuOpen by remember { mutableStateOf(false) }
             var confirmDelete by remember { mutableStateOf(false) }
+            var reportOpen by remember { mutableStateOf(false) }
             Box(modifier = Modifier.padding(horizontal = 8.dp)) {
                 MessageThreadRow(
                     thread = thread,
@@ -174,6 +175,7 @@ private fun MessageThreadList(
                             actions = actionsFor(thread),
                             onDismissMenu = { menuOpen = false },
                             onRequestDelete = { confirmDelete = true },
+                            onRequestReport = { reportOpen = true },
                         )
                     }
                     if (confirmDelete) {
@@ -184,6 +186,14 @@ private fun MessageThreadList(
                                 actionsFor(thread).onDelete()
                             },
                             onDismiss = { confirmDelete = false },
+                        )
+                    }
+                    val report = if (reportOpen) actionsFor(thread).report else null
+                    if (report != null) {
+                        ReportMessageFromMenu(
+                            target = report,
+                            onShown = { menuOpen = false },
+                            onDismiss = { reportOpen = false },
                         )
                     }
                 }

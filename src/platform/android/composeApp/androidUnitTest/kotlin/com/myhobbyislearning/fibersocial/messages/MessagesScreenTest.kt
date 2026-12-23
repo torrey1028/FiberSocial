@@ -180,6 +180,43 @@ class MessagesScreenTest {
         compose.onAllNodesWithTag("DeleteConversationDialog").assertCountEquals(0)
     }
 
+    private fun reportActions(report: MessageReportTarget?) = MessageThreadActions(
+        saved = false,
+        onToggleSaved = {},
+        canMarkUnread = true,
+        onMarkUnread = {},
+        onDelete = {},
+        report = report,
+    )
+
+    @Test
+    fun `a long press offers Report and opens the report dialog`() {
+        val target = MessageReportTarget(message(1), Username("friend"), onBlockSender = {})
+        setScreen(
+            MessagesState.Loaded(threads = listOf(thread())),
+            actionsFor = { reportActions(target) },
+        )
+
+        compose.onNodeWithTag("MessageThreadRow-1").performTouchInput { longClick() }
+        compose.onNodeWithText("Report message…").performClick()
+
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+        compose.onAllNodesWithTag("ThreadActionReport").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a long press offers no Report for a conversation with only sent messages`() {
+        setScreen(
+            MessagesState.Loaded(threads = listOf(thread())),
+            actionsFor = { reportActions(null) },
+        )
+
+        compose.onNodeWithTag("MessageThreadRow-1").performTouchInput { longClick() }
+
+        compose.onNodeWithTag("ThreadActionDelete").assertIsDisplayed()
+        compose.onAllNodesWithTag("ThreadActionReport").assertCountEquals(0)
+    }
+
     @Test
     fun `a long press without actions opens no menu`() {
         setScreen(MessagesState.Loaded(threads = listOf(thread())))

@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -27,17 +26,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.myhobbyislearning.fibersocial.moderation.RAVELRY_REPORT_VIOLATION_URL
+import com.myhobbyislearning.fibersocial.moderation.ReportOnRavelryWebButton
+import com.myhobbyislearning.fibersocial.moderation.ReportToDeveloperButton
 import com.myhobbyislearning.fibersocial.ui.ErrorText
 import com.myhobbyislearning.fibersocial.ui.SendingSpinner
 import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
-
-/**
- * Ravelry's own public "report a violation of the community guidelines" contact form —
- * reachable signed out, and the only report route to Ravelry that doesn't depend on this
- * app's scraping of their login-walled flag form (issue #467).
- */
-private const val RAVELRY_REPORT_VIOLATION_URL =
-    "https://www.ravelry.com/contact?question=i_want_to_report_a_violation_of_the_ravelry_community_guidelines"
 
 /** Label of the optional free-text box, when Ravelry's form offers one. */
 internal const val COMMENT_LABEL = "Anything the moderators should know? (optional)"
@@ -161,22 +155,18 @@ internal fun ReportPostDialog(
 
                     is ReportState.LoadError -> {
                         ErrorText(text = state.message.ifBlank { "Couldn't load the report form." })
-                        TextButton(
-                            onClick = {
-                                linkOpener.openSafely(RAVELRY_REPORT_VIOLATION_URL)
-                            },
-                            contentPadding = PaddingValues(0.dp),
-                        ) {
-                            Text("Report to Ravelry on the web")
-                        }
+                        ReportOnRavelryWebButton(
+                            onClick = { linkOpener.openSafely(RAVELRY_REPORT_VIOLATION_URL) },
+                        )
                     }
 
                     else -> Unit
                 }
                 HorizontalDivider()
-                TextButton(onClick = onReportToDeveloper, contentPadding = PaddingValues(0.dp)) {
-                    Text("Report to app developer instead")
-                }
+                ReportToDeveloperButton(
+                    label = "${UiStrings.REPORT_TO_DEVELOPER} instead",
+                    onClick = onReportToDeveloper,
+                )
             }
         },
         confirmButton = {
