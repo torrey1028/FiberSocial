@@ -6,12 +6,14 @@ import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -89,18 +91,29 @@ fun routingApiClient(
  * Like [routingApiClient], but [route] may suspend — lets a test gate a specific request
  * (e.g. by `url.parameters["page"]`) on a [kotlinx.coroutines.CompletableDeferred] to
  * deterministically construct an in-flight-request race window.
+ *
+ * Give [dispatcher] the test's own dispatcher when two coroutines of the code under test
+ * wait on requests at the same time. Without it, the engine answers on its own threads,
+ * and coroutines on an unconfined test dispatcher then continue on those threads at the
+ * same time as each other and as the test. The app runs them on one main thread.
  */
 fun suspendableRoutingApiClient(
     storage: TokenStorage = FakeFeedTokenStorage(),
+    dispatcher: CoroutineDispatcher? = null,
     route: suspend (url: io.ktor.http.Url) -> String,
 ): RavelryApiClient {
-    val engine = MockEngine { request ->
-        respond(
-            content = route(request.url),
-            status = HttpStatusCode.OK,
-            headers = headersOf("Content-Type", ContentType.Application.Json.toString()),
-        )
-    }
+    val engine = MockEngine(
+        MockEngineConfig().apply {
+            dispatcher?.let { this.dispatcher = it }
+            addHandler { request ->
+                respond(
+                    content = route(request.url),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            }
+        },
+    )
     val client = HttpClient(engine) {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
