@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.Message
+import com.myhobbyislearning.fibersocial.messages.NO_SUBJECT_LABEL
 import io.ktor.http.encodeURLParameter
 
 /**
@@ -56,23 +57,27 @@ internal fun reportPostEmailUri(topic: FeedItem, post: Post, groupPermalink: Str
  * from [sender] — the message counterpart of [reportPostEmailUri], with the same
  * drafts-only mechanism: the caller opens it and the user still has to send it themself.
  *
- * The body identifies the message (sender, subject, Ravelry message ID, sent time) but
- * does not quote its text: the user adds what they want the developer to see.
+ * The draft identifies the message (sender, subject, Ravelry message ID, sent time). The
+ * subject is text the sender wrote and goes into the draft; the message body is not
+ * included: the user adds what they want the developer to see. A blank subject shows as
+ * [NO_SUBJECT_LABEL], as in the message list.
  *
  * @param sender Who sent [message]; null when Ravelry named nobody.
  */
-internal fun reportMessageEmailUri(message: Message, sender: Username?): String =
-    developerMailto(
-        subject = "FiberSocial message report: ${message.subject}",
+internal fun reportMessageEmailUri(message: Message, sender: Username?): String {
+    val subject = message.subject.takeIf { it.isNotBlank() } ?: NO_SUBJECT_LABEL
+    return developerMailto(
+        subject = "FiberSocial message report: $subject",
         bodyLines = listOfNotNull(
             "Please describe what's objectionable about this private message.",
             "",
             "Sender: ${sender?.let { "@$it" } ?: "unknown"}",
-            "Subject: ${message.subject}",
+            "Subject: $subject",
             "Message ID: ${message.id}",
             message.sentAt?.let { "Sent: $it" },
         ),
     )
+}
 
 /**
  * Builds the pre-addressed "notify the developer" mailto URI for blocking [username]

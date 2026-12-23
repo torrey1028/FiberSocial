@@ -12,8 +12,8 @@ import com.myhobbyislearning.fibersocial.ui.UiStrings
 /**
  * Ravelry's own public "report a violation of the community guidelines" contact form —
  * reachable signed out, and the only report route to Ravelry that doesn't depend on this
- * app's scraping of their login-walled flag form (issue #467). Private messages have no
- * flag form at all, so for a message it is the only route to Ravelry.
+ * app's scraping of their login-walled flag form (issue #467). The app has no flag form
+ * for a private message, so for a message it is the only route to Ravelry.
  */
 internal const val RAVELRY_REPORT_VIOLATION_URL =
     "https://www.ravelry.com/contact?question=i_want_to_report_a_violation_of_the_ravelry_community_guidelines"

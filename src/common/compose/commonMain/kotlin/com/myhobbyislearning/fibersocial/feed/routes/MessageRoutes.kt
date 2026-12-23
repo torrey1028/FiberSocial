@@ -15,8 +15,8 @@ import com.myhobbyislearning.fibersocial.messages.MessagesState
 import com.myhobbyislearning.fibersocial.messages.OpenThreadState
 import com.myhobbyislearning.fibersocial.messages.ReplyContext
 import com.myhobbyislearning.fibersocial.messages.matchesRoot
-import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
 import com.myhobbyislearning.fibersocial.messages.replySubject
+import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
 
 /**
  * The message composer (issue #374): a new conversation ([replyingToRootId] null) or a
@@ -106,16 +106,25 @@ internal fun MessageThreadRoute(
         // Left null on purpose — the mute affordance renders disabled until issue #377
         // supplies the behaviour. See MessageThreadScreen.
         onToggleMute = null,
-        // A block from Report closes the conversation: blocked people's messages are
-        // hidden at once (the list drops the conversation, see filterBlockedThreads).
-        actions = messageThreadActions(
-            viewModel,
-            threadState.thread,
-            moderation,
-            onSenderBlocked = { viewModel.messages.closeThread() },
-        ),
+        actions = openThreadActions(viewModel, threadState.thread, moderation),
     )
 }
+
+/**
+ * [messageThreadActions] for the open conversation. A block from Report also closes the
+ * conversation: blocked people's messages are hidden at once (the list drops the
+ * conversation, see filterBlockedThreads).
+ */
+internal fun openThreadActions(
+    viewModel: FeedScreenModel,
+    thread: MessageThread,
+    moderation: ModerationViewModel,
+): MessageThreadActions = messageThreadActions(
+    viewModel,
+    thread,
+    moderation,
+    onSenderBlocked = { viewModel.messages.closeThread() },
+)
 
 /**
  * The actions of [thread], shared by the list row menu and the thread overflow menu. Each
@@ -149,8 +158,10 @@ internal fun messageThreadActions(
         onMarkUnread = { viewModel.messages.markThreadUnread(thread.rootId, refreshDot) },
         onDelete = { viewModel.messages.deleteThread(thread.rootId, refreshDot) },
         report = viewModel.messages.reportableMessage(thread)?.let { message ->
-            // A received message without a sender was matched on its recipient (us), so
-            // the other party is the conversation's counterpart.
+            // A received message without a sender was matched on its recipient (us). A
+            // Ravelry message has exactly one sender and one recipient, and a conversation
+            // groups the messages between us and one counterpart (see groupIntoThreads),
+            // so that counterpart is the sender.
             val sender = message.sender?.username ?: thread.counterpart?.username
             MessageReportTarget(
                 message = message,

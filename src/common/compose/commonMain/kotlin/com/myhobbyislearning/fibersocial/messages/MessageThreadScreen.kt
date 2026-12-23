@@ -295,7 +295,8 @@ private fun ThreadOverflowMenu(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    var reportOpen by remember { mutableStateOf(false) }
+    // Saveable, so the open report dialog survives a rotation.
+    var reportOpen by rememberSaveable { mutableStateOf(false) }
     IconButton(onClick = { menuOpen = true }) {
         Icon(Icons.Default.MoreVert, contentDescription = UiStrings.MORE_OPTIONS)
     }
@@ -336,6 +337,10 @@ private fun ThreadOverflowMenu(
             onShown = { menuOpen = false },
             onDismiss = { reportOpen = false },
         )
+    } else if (reportOpen) {
+        // Nothing to report any more: close the dialog for good, so that it does not come
+        // back when the conversation has a report target again.
+        LaunchedEffect(Unit) { reportOpen = false }
     }
 }
 

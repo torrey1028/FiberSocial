@@ -391,6 +391,47 @@ class MessageThreadScreenTest {
     }
 
     @Test
+    fun `the report dialog stays open across a recreation`() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            MessageThreadScreen(
+                state = openState(conversation()),
+                onBack = {},
+                actions = actions(report = reportTarget()),
+            )
+        }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithTag("ThreadActionReport").performClick()
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the report dialog closes for good when the report target goes away`() {
+        val current = mutableStateOf<MessageThreadActions?>(actions(report = reportTarget()))
+        compose.setContent {
+            MessageThreadScreen(
+                state = openState(conversation()),
+                onBack = {},
+                actions = current.value,
+            )
+        }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithTag("ThreadActionReport").performClick()
+        compose.onNodeWithTag("ReportMessageDialog").assertIsDisplayed()
+
+        compose.runOnIdle { current.value = actions(report = null) }
+        compose.onAllNodesWithTag("ReportMessageDialog").assertCountEquals(0)
+        compose.runOnIdle { current.value = actions(report = reportTarget()) }
+
+        // Not opened again by itself: only the menu item opens it.
+        compose.onAllNodesWithTag("ReportMessageDialog").assertCountEquals(0)
+    }
+
+    @Test
     fun `Save is hidden for a conversation with nothing to file`() {
         setScreen(actions = actions(canToggleSaved = false))
 

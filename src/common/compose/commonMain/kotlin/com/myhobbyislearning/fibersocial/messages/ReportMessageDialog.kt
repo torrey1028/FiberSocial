@@ -55,11 +55,16 @@ class MessageReportTarget(
  * objectionable content, here in private messages). The message counterpart of
  * [com.myhobbyislearning.fibersocial.feed.ReportPostDialog].
  *
- * Ravelry has no flag form for a private message (its web messages UI offers save,
- * delete, mark read/unread and reply only; posts have `prepare_flag`), so this dialog
- * offers the post dialog's two fallback routes only: Ravelry's public guidelines-violation
- * contact page, and the pre-addressed email to the app developer. Neither sends anything
- * by itself: each opens a page or a draft that the user completes and sends.
+ * The app has no way to send a flag for a private message to Ravelry. Ravelry's own web
+ * view of a message offers reply, save, mark as read and delete, and no flag link. A post
+ * has its own flag form (`forum_posts/{id}/prepare_flag`). Ravelry's web bundle also has
+ * a generic `flaggings/prepare?flaggable_type=…&flaggable_id=…` request, which only its
+ * own pages send: opened in a signed-in browser it returned an error page for a message
+ * and for a forum post alike (2026-12-22), so it is not known whether it accepts messages.
+ * This dialog therefore offers the post dialog's two fallback routes only: Ravelry's
+ * public guidelines-violation contact page, and the pre-addressed email to the app
+ * developer. Neither sends anything by itself: each opens a page or a draft that the user
+ * completes and sends.
  *
  * "Also block this sender" uses the app's local block list (the same as the post menu's
  * Block). The block happens when the user picks a route, before the route opens.
@@ -83,9 +88,10 @@ internal fun ReportMessageDialog(target: MessageReportTarget, onDismiss: () -> U
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
                 Text(
-                    "Ravelry has no report form for private messages. Report this message " +
-                        "on Ravelry's contact page or by email to the app developer. " +
-                        "You send the report yourself from there.",
+                    "FiberSocial can't send a report for private messages to Ravelry " +
+                        "directly. Report this message on Ravelry's contact page or by " +
+                        "email to the app developer. You send the report yourself from " +
+                        "there.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 ReportOnRavelryWebButton(onClick = { report(RAVELRY_REPORT_VIOLATION_URL) })

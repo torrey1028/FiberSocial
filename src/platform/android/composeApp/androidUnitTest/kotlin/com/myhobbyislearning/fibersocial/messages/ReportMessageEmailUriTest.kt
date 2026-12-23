@@ -52,4 +52,16 @@ class ReportMessageEmailUriTest {
         assertTrue(body.contains("Sender: unknown"))
         assertFalse(body.contains("Sent:"))
     }
+
+    @Test
+    fun `a blank subject shows as no subject in the email`() {
+        val uri = reportMessageEmailUri(message.copy(subject = "  "), Username("friend"))
+
+        val subject = uri.substringAfter("subject=").substringBefore("&body=")
+        assertEquals(
+            "FiberSocial message report: (no subject)",
+            subject.decodeURLQueryComponent(),
+        )
+        assertTrue(body(uri).contains("Subject: (no subject)"))
+    }
 }
