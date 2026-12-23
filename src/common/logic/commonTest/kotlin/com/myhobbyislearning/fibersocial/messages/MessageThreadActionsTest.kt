@@ -6,6 +6,8 @@ import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
+import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.ContentType
@@ -20,6 +22,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -85,8 +88,12 @@ private class Mailbox(
     /** Requests arrive in parallel (one per message), so the log needs a lock. */
     private val callsLock = Mutex()
 
-    fun client(): RavelryApiClient {
-        val engine = MockEngine { request ->
+    /**
+     * The client of this mailbox. With a [dispatcher] (the test's), a request runs at once
+     * up to its gate, so a test can assert a request was NOT sent without waiting.
+     */
+    fun client(dispatcher: CoroutineDispatcher? = null): RavelryApiClient {
+        val handler: MockRequestHandler = { request ->
             val path = request.url.encodedPath
             callsLock.withLock { calls += "${request.method.value} $path" }
             val folder = request.url.parameters["folder"]
@@ -112,6 +119,12 @@ private class Mailbox(
                 respond("""{"message":${msg(1, "x")}}""", HttpStatusCode.OK, jsonHeaders)
             }
         }
+        val engine = MockEngine(
+            MockEngineConfig().apply {
+                dispatcher?.let { this.dispatcher = it }
+                addHandler(handler)
+            },
+        )
         val http = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
@@ -139,8 +152,11 @@ class MessageThreadActionsTest {
     private val reply =
         msg(2, "Re: Yarn talk", sender = "yarnie", recipient = "friend", parent = 1)
 
-    private suspend fun kotlinx.coroutines.test.TestScope.loaded(box: Mailbox): MessagesViewModel {
-        val vm = MessagesViewModel(box.client(), this)
+    private suspend fun kotlinx.coroutines.test.TestScope.loaded(
+        box: Mailbox,
+        dispatcher: CoroutineDispatcher? = null,
+    ): MessagesViewModel {
+        val vm = MessagesViewModel(box.client(dispatcher), this)
         vm.load(Username("yarnie"))
         awaitChildren(coroutineContext[Job]!!)
         return vm
@@ -835,6 +851,165 @@ class MessageThreadActionsTest {
             vm.moveToInbox(undo)
             assertEquals(MessageActionKind.MOVED_TO_INBOX, vm.actionEvents.first().kind)
             lists.complete(Unit)
+            settle()
+
+            assertEquals(setOf(1L, 3L), vm.rootIds().toSet())
+        }
+
+    // ---- Review round 3 (#747) ------------------------------------------------------
+
+    @Test
+    fun `opening a conversation while mark unread runs sends mark read after it`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            // On the test's dispatcher, a mark read sent by openThread arrives before it returns.
+            val vm = loaded(box, UnconfinedTestDispatcher(testScheduler))
+            val gate = CompletableDeferred<Unit>()
+            box.holds["POST /messages/3/mark_unread.json"] = gate
+            vm.markThreadUnread(3)
+            box.arrival("POST /messages/3/mark_unread.json").await()
+
+            vm.openThread(3)
+            // The mark read waits: sent now, it could reach the server first.
+            assertEquals(listOf("POST /messages/3/mark_unread.json"), box.actions())
+            gate.complete(Unit)
+            settle()
+
+            assertEquals(
+                listOf("POST /messages/3/mark_unread.json", "POST /messages/3/mark_read.json"),
+                box.actions(),
+            )
+            assertFalse(vm.loaded().threads.single { it.rootId == 3L }.hasUnread)
+            // The open won, so no "Marked unread" snackbar.
+            vm.noEvent()
+        }
+
+    @Test
+    fun `a second open while mark unread waits for the first open marks the conversation read`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box)
+            val gate = CompletableDeferred<Unit>()
+            box.holds["POST /messages/1/mark_read.json"] = gate
+            vm.openThread(1)
+            box.arrival("POST /messages/1/mark_read.json").await()
+            vm.markThreadUnread(1)
+
+            vm.openThread(1)
+            gate.complete(Unit)
+            settle()
+
+            assertEquals(
+                listOf(
+                    "POST /messages/1/mark_read.json",
+                    "POST /messages/1/mark_unread.json",
+                    "POST /messages/1/mark_read.json",
+                ),
+                box.actions(),
+            )
+            assertFalse(vm.loaded().threads.single { it.rootId == 1L }.hasUnread)
+            vm.noEvent()
+        }
+
+    @Test
+    fun `a next page after mark unread settled shows the read state the server reports`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            box.pageCounts["inbox"] = 2
+            val vm = loaded(box)
+            // A held copy wins over a page's copy (see groupIntoThreads), so only a message
+            // the list dropped shows the order. A refresh that started before the mark
+            // unread drops 3, which moved to page 2, but cannot settle its mark unread.
+            box.inbox = listOf(msg(1, "Yarn talk", read = false))
+            val lists = box.holdLists()
+            vm.refresh()
+            vm.markThreadUnread(3)
+            assertEquals(MessageActionKind.MARKED_UNREAD, vm.actionEvents.first().kind)
+            lists.complete(Unit)
+            settle()
+            assertEquals(listOf(1L), vm.rootIds())
+
+            // Read on the website after the mark unread landed: page 2 lists 3, read.
+            box.inbox = listOf(msg(3, "Other", sender = "pal", read = true))
+            vm.loadMore()
+            settle()
+
+            assertFalse(vm.loaded().threads.single { it.rootId == 3L }.hasUnread)
+        }
+
+    @Test
+    fun `a Saved fetch after mark unread settled shows the read state the server reports`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box)
+            // Saved and read on the website. A refresh that started before the mark unread
+            // drops 3 from the list but cannot settle its mark unread.
+            box.inbox = listOf(msg(1, "Yarn talk", read = false))
+            box.archived = listOf(msg(3, "Other", sender = "pal", read = true, folder = "saved"))
+            val lists = box.holdLists()
+            vm.refresh()
+            vm.markThreadUnread(3)
+            assertEquals(MessageActionKind.MARKED_UNREAD, vm.actionEvents.first().kind)
+            lists.complete(Unit)
+            settle()
+            assertEquals(listOf(1L), vm.rootIds())
+
+            vm.showView(MessageListView.SAVED)
+            settle()
+
+            assertFalse(vm.loaded().threads.single { it.rootId == 3L }.hasUnread)
+        }
+
+    @Test
+    fun `a next page during a refresh keeps a move to inbox that the page did not list`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            box.pageCounts["inbox"] = 2
+            val vm = loaded(box)
+            vm.saveThread(1)
+            settle()
+            val undo = vm.actionEvents.first().undoIds
+            // The server state after the save. Holding `sent` holds the refresh alone: the
+            // next page fetches only the inbox, the one folder with one more page.
+            box.inbox = listOf(msg(3, "Other", sender = "pal"))
+            val gate = CompletableDeferred<Unit>()
+            box.holds["GET sent"] = gate
+            vm.refresh()
+            box.arrival("GET sent").await()
+            vm.moveToInbox(undo)
+            assertEquals(MessageActionKind.MOVED_TO_INBOX, vm.actionEvents.first().kind)
+
+            vm.loadMore()
+            vm.state.first { it is MessagesState.Loaded && !it.loadingMore }
+            gate.complete(Unit)
+            settle()
+
+            assertEquals(setOf(1L, 3L), vm.rootIds().toSet())
+        }
+
+    @Test
+    fun `a Saved fetch during a refresh keeps a move to inbox that it did not list`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = mailbox()
+            val vm = loaded(box)
+            vm.saveThread(1)
+            settle()
+            val undo = vm.actionEvents.first().undoIds
+            // The server state after the save. The held refresh lists 1 in neither folder,
+            // and the Saved fetch below, made after the move to inbox, does not list it.
+            box.inbox = listOf(msg(3, "Other", sender = "pal"))
+            val gate = CompletableDeferred<Unit>()
+            box.holds["GET sent"] = gate
+            vm.refresh()
+            box.arrival("GET sent").await()
+            vm.moveToInbox(undo)
+            assertEquals(MessageActionKind.MOVED_TO_INBOX, vm.actionEvents.first().kind)
+
+            vm.showView(MessageListView.SAVED)
+            // The refresh runs on, but the Saved fetch has returned.
+            vm.state.first { it is MessagesState.Loaded && !it.refreshing }
+            vm.showView(MessageListView.INBOX)
+            gate.complete(Unit)
             settle()
 
             assertEquals(setOf(1L, 3L), vm.rootIds().toSet())
