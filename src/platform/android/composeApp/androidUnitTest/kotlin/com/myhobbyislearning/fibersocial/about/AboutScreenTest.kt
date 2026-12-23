@@ -103,7 +103,7 @@ class AboutScreenTest {
                 onReportChildSafetyConcern = {},
             )
         }
-        compose.onNodeWithText("Privacy Policy").performClick()
+        compose.onNodeWithText("Privacy Policy").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, opened) }
     }
 
@@ -119,7 +119,7 @@ class AboutScreenTest {
                 onReportChildSafetyConcern = {},
             )
         }
-        compose.onNodeWithText("Terms of Use").performClick()
+        compose.onNodeWithText("Terms of Use").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, opened) }
     }
 

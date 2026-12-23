@@ -92,22 +92,35 @@ fun AboutScreen(
             )
 
             Text(
-                text = "App preferences — theme, group order, and notification settings — are " +
-                    "kept in ordinary on-device settings storage.",
+                text = "App preferences — theme, group order, muted topics, and notification " +
+                    "settings — and your block list are kept in ordinary on-device settings " +
+                    "storage. They can be part of your own Google or iCloud backup. Your OAuth " +
+                    "token stays on this device and is not copied to another phone.",
                 style = MaterialTheme.typography.bodyMedium,
             )
 
             Text(
-                text = "To detect new events and remind you about the ones you're attending, " +
-                    "the app keeps a small local record of event permalinks and reminder times " +
-                    "on your device. It's used only to avoid re-notifying you and to schedule " +
-                    "reminders, and never leaves your device.",
+                text = "To detect new events, posts, and messages, and to remind you about the " +
+                    "events you're attending, the app keeps a small local record on your device. " +
+                    "It's used only to avoid re-notifying you and to schedule reminders. Your " +
+                    "messages themselves are not saved on the device.",
                 style = MaterialTheme.typography.bodyMedium,
             )
 
             Text(
-                text = "Nothing you do in FiberSocial is sent to the developer or any third " +
-                    "party. The app has no analytics or tracking.",
+                text = "When you open Messages, the app gets your Ravelry private messages " +
+                    "from Ravelry and keeps them only in memory while it runs. Message " +
+                    "notifications show the sender's username and the subject (or a count). " +
+                    "Your block list is kept by the app, not by Ravelry.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+
+            Text(
+                text = "The app sends nothing to the developer or any third party on its own. " +
+                    "Feedback you choose to send is posted publicly in the FiberSocial App " +
+                    "Support group on Ravelry, with any picture you attach and your app " +
+                    "version, device model and OS version unless you remove them. The app has " +
+                    "no analytics or tracking.",
                 style = MaterialTheme.typography.bodyMedium,
             )
 

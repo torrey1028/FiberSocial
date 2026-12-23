@@ -84,7 +84,7 @@
 <body>
 <main>
   <h1>FiberSocial Privacy Policy</h1>
-  <p class="meta">Effective December 19, 2026</p>
+  <p class="meta">Effective December 22, 2026</p>
 
   <div class="callout">
     FiberSocial is an independent, unofficial app for <a href="https://www.ravelry.com/">Ravelry</a>.
@@ -109,33 +109,88 @@
     from your device to Ravelry's servers, authenticated as you.
   </p>
 
+  <h2>Direct messages</h2>
+  <p>
+    FiberSocial shows your Ravelry private messages. When you open Messages, the app gets
+    your inbox and sent messages from Ravelry: who sent each message and to whom, the
+    subject, the date, whether it is read, and the message text. The app also checks your
+    inbox to show a dot when you have unread messages. When you read, send, reply to,
+    archive, or delete a message, the app asks Ravelry to do it. The messages are kept only
+    in the app's memory while it runs; the app does not save them to your device. Pictures
+    in messages can stay in the app's temporary image cache, the same as pictures in the
+    forums.
+  </p>
+  <p>
+    If message notifications are on, the app checks your unread inbox from time to time in
+    the background. A notification shows the sender's Ravelry username and the subject (or
+    a count when there are several new messages). Your phone's notification settings decide
+    whether that text shows on the lock screen. To avoid telling you about the same message
+    twice, the app stores only the number of the newest message it has seen and when it saw
+    it.
+  </p>
+  <p>
+    If you block a user, the app hides your conversations with that user. The block list is
+    kept by the app, not by Ravelry: Ravelry does not know about it, and the other user is
+    not told.
+  </p>
+
   <h2>What's stored on your device</h2>
   <ul>
     <li>
       Your OAuth token and Ravelry session are stored in encrypted, on-device storage
       (on Android, encrypted with a key held in the Android Keystore; on iOS, the Keychain), so you don't
-      have to log in every time.
+      have to log in every time. The system web view that shows Ravelry's own pages in the
+      app (such as sign-in and account deletion) also keeps a Ravelry website cookie in its
+      own storage. Signing out removes it.
     </li>
     <li>
-      App preferences — theme, group order, and notification settings — are kept in ordinary
-      on-device settings storage.
+      App preferences — theme, notification settings, group order, muted topics, groups you
+      get notifications for, and the screen you last had open — are kept in ordinary
+      on-device settings storage, as is the list of users you have blocked.
     </li>
     <li>
-      To detect new events and remind you about the ones you're attending, the app keeps a
-      small local record of event permalinks and reminder times on your device. It's used
-      only to avoid re-notifying you and to schedule reminders, and never leaves your device.
+      To detect new events, posts, and messages, and to remind you about the events you're
+      attending, the app keeps a small local record: event links and titles, reminder times,
+      the topics and groups it has already checked, and the number of the newest message it
+      has seen. It's used only to avoid re-notifying you and to schedule reminders.
     </li>
   </ul>
 
+  <h2>Device backups</h2>
+  <p>
+    Android and iOS can copy app data into your own device backup (Google or iCloud) or to a
+    new phone. Your OAuth token and the app's stored Ravelry session are never copied: they
+    stay on the device where you logged in, so on a new phone you log in again. On Android
+    the app also keeps out the web view's cookies, the record of which account is signed
+    in, and whether it has already asked for notification permission. On iOS, the Ravelry
+    website cookie of the web view (see above) can be part of an iPhone backup or transfer
+    to a new iPhone, until you sign out. Your app preferences, your block list, and the
+    local records for notifications and reminders can be part of your backup if backups are
+    on for your device. That backup is stored by Google or Apple under your own account; the
+    developer cannot see it.
+  </p>
+
   <h2>What FiberSocial does not do</h2>
   <ul>
-    <li>There is no FiberSocial-operated server. Nothing you do in the app is sent to the
-      developer.</li>
+    <li>There is no FiberSocial-operated server. The app sends nothing to the developer on
+      its own. The only exception is feedback you choose to send (see below).</li>
     <li>The app has no analytics or tracking SDKs, and doesn't share data with any third
       party other than Ravelry itself — the service you're already directly authenticated
       with.</li>
     <li>The app does not access your contacts, camera, microphone, or location.</li>
   </ul>
+
+  <h2>Feedback</h2>
+  <p>
+    If you use Send feedback, the app posts your report as a new topic in the FiberSocial App
+    Support group on Ravelry, under your Ravelry username. Anyone who can read that group's
+    forum can see it, including the developer. Under your text, the app adds the app version
+    and build, your device model, and your operating system version. These are filled in
+    before you send, and you can change or remove them. Nothing is posted until you send the
+    report. If you attach a picture, the app uploads it to Ravelry under your account when
+    you pick it, and adds a link to it in the report text; the picture shows in the topic
+    when you send the report. To remove a report, delete the topic on Ravelry.
+  </p>
 
   <h2>Your content and account</h2>
   <p>
@@ -148,12 +203,15 @@
 
   <h2>Data retention and deletion</h2>
   <p>
-    Signing out clears your stored OAuth token and session from the device. Uninstalling the
-    app removes all local app data, including the encrypted credentials, preferences, and the
-    local event/reminder record described above. Because FiberSocial has no server, there is
-    no remote copy of any app data to separately delete — deleting the local data on your
-    device is complete. To delete your underlying Ravelry account or its content, use
-    Ravelry's own account tools.
+    Signing out clears your stored OAuth token and session from the device. Signing out with
+    the option to erase settings also removes that account's settings, local records, and
+    block list. Uninstalling the app removes its local app data: preferences, the block
+    list, and the local records described above. On Android this includes the encrypted
+    login. On iOS, the Keychain can keep the login after the app is removed, so sign out
+    first if you want it gone. Because FiberSocial has no server, the developer holds no
+    copy of your app data. A copy can stay in your own device backup (see Device backups)
+    until you or your backup service delete it. To delete your underlying Ravelry account or
+    its content, including feedback topics and messages, use Ravelry's own tools.
   </p>
 
   <h2>Children's privacy</h2>

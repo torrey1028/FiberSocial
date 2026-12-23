@@ -76,7 +76,11 @@ data class KnownMessages(
  *   shape (`output_format=full`, see
  *   [com.myhobbyislearning.fibersocial.feed.RavelryApiClient.getMessages]). Display copy
  *   therefore falls back to the subject, and previews light up if the sync ever asks for
- *   bodies.
+ *   bodies. The privacy policy (`legal/privacy-policy.html`, "Direct messages") says a
+ *   notification shows only the sender's username and the subject (or a count). That is
+ *   true only because the background sync does not request bodies (`fetchInbox` in
+ *   `NotificationSyncRunner.kt`). If the sync starts to request them, update the privacy
+ *   policy too.
  */
 data class NewMessageNotification(
     val threadRootId: Long,
