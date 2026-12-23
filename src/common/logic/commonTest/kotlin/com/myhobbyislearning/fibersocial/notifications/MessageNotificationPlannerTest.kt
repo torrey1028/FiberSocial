@@ -263,6 +263,50 @@ class MessageNotificationPlannerTest {
         assertEquals(listOf(12L), plan.notifications.map { it.messageId })
     }
 
+    // --- Blocked senders ---
+
+    @Test
+    fun `a blocked sender is skipped but still advances the mark`() {
+        val plan = MessageNotificationPlanner.plan(
+            knownMessages = seeded(10L),
+            inboxMessages = listOf(message(11L, from = "troll")),
+            currentUsername = Username(ME),
+            nowMs = NOW_MS,
+            blockedUsernames = setOf(Username("troll")),
+        )
+        assertTrue(plan.notifications.isEmpty())
+        // Advancing is what stops an unblock from replaying what arrived while blocked.
+        assertEquals(11L, plan.newKnownMessages?.newestMessageId)
+    }
+
+    @Test
+    fun `blocked sender matching ignores case`() {
+        val plan = MessageNotificationPlanner.plan(
+            knownMessages = seeded(10L),
+            inboxMessages = listOf(message(11L, from = "TrOlL")),
+            currentUsername = Username(ME),
+            nowMs = NOW_MS,
+            blockedUsernames = setOf(Username("troll")),
+        )
+        assertTrue(plan.notifications.isEmpty())
+    }
+
+    @Test
+    fun `other senders and senderless messages still notify when someone is blocked`() {
+        val plan = MessageNotificationPlanner.plan(
+            knownMessages = seeded(10L),
+            inboxMessages = listOf(
+                message(11L, from = "troll"),
+                message(12L, from = "friend"),
+                message(13L, from = null),
+            ),
+            currentUsername = Username(ME),
+            nowMs = NOW_MS,
+            blockedUsernames = setOf(Username("troll")),
+        )
+        assertEquals(listOf(12L, 13L), plan.notifications.map { it.messageId })
+    }
+
     // --- Retention ---
 
     @Test

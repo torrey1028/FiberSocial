@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.messages.MessageDirection
 import com.myhobbyislearning.fibersocial.messages.groupIntoThreads
 import com.myhobbyislearning.fibersocial.messages.messageDirection
 import com.myhobbyislearning.fibersocial.messages.messagePreviewText
+import com.myhobbyislearning.fibersocial.moderation.containsUsername
 import kotlinx.serialization.Serializable
 
 /**
@@ -112,8 +113,8 @@ object MessageNotificationPlanner {
      * Plans the messages leg of one sync cycle.
      *
      * A message notifies only when ALL of these hold: its id is above the previous mark,
-     * it is still unread, it did not travel OUTBOUND, and its thread is not
-     * muted. A message with no sender still notifies.
+     * it is still unread, it did not travel OUTBOUND, its sender is not blocked, and its
+     * thread is not muted. A message with no sender still notifies.
      *
      * @param knownMessages Mark persisted by the previous sync; null before the first one.
      * @param inboxMessages One page of `folder=inbox&unread_only=1`, newest first.
@@ -125,6 +126,9 @@ object MessageNotificationPlanner {
      *   so unmuting later measures from now rather than replaying the backlog that
      *   accrued while muted — the same rule [MyPostsNotificationPlanner] applies to muted
      *   topics.
+     * @param blockedUsernames The signed-in account's blocked users, matched without regard
+     *   to case. A blocked sender's message never notifies, but it STILL advances the mark
+     *   (like a muted thread), so unblocking later does not replay what arrived while blocked.
      */
     fun plan(
         knownMessages: KnownMessages?,
@@ -132,6 +136,7 @@ object MessageNotificationPlanner {
         currentUsername: Username,
         nowMs: Long,
         mutedThreads: Set<Long> = emptySet(),
+        blockedUsernames: Set<Username> = emptySet(),
     ): MessagesPlan {
         val live = knownMessages?.takeIf { it.isLiveAt(nowMs) }
         val mark = live?.newestMessageId ?: 0L
@@ -147,7 +152,8 @@ object MessageNotificationPlanner {
                     // otherwise announce itself, so the OUTBOUND rule applies here too.
                     it.id > mark &&
                         !it.readMessage &&
-                        messageDirection(it, currentUsername) != MessageDirection.OUTBOUND
+                        messageDirection(it, currentUsername) != MessageDirection.OUTBOUND &&
+                        !blockedUsernames.containsUsername(it.sender?.username)
                 }
                 .sortedBy { it.id }
                 .mapNotNull { message ->
