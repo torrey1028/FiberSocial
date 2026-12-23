@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -347,6 +348,13 @@ class MessagesViewModel(
     private val markingIds = MutableStateFlow<Set<Long>>(emptySet())
 
     /**
+     * Ids whose `mark_unread` POST is in flight or waits to be sent. A flow, so
+     * [markThreadRead] can wait for those POSTs before it sends `mark_read`: else the two
+     * go out together and the one the server gets last wins.
+     */
+    private val unmarkingIds = MutableStateFlow<Set<Long>>(emptySet())
+
+    /**
      * Ids whose body GET is in flight, so a refresh or a second conversation fetches only
      * the bodies no running backfill already covers. Like [markingIds], it is per message
      * and not global: one conversation's slow backfill must not block the next one's.
@@ -507,18 +515,19 @@ class MessagesViewModel(
      * follow (see [savedSide]) and show in the inbox again. A kept message that changed on
      * the server shows its old state until a reload made after the Saved view was opened.
      *
-     * A message with a save or move that this reload does not report yet is kept too: a
-     * move to the inbox can leave it in neither listing the reload fetched. Call this after
-     * [settleOverrides], so the overrides left are the ones the reload does not report.
+     * A message with a save or move that this reload does not report yet is kept too, also
+     * when it fetched the Saved side: a move to the inbox can leave it in neither listing,
+     * for example when the inbox listing is from before the move and the archived one from
+     * after it. Call this after [settleOverrides], so the overrides left are the ones the
+     * reload does not report.
      */
     private fun savedNotRefetched(
         merged: List<Message>,
         savedPage: Pair<List<Message>, FolderCursor>?,
     ): List<Message> {
-        if (savedPage != null) return emptyList()
         val listed = merged.mapTo(HashSet()) { it.id }
         return accumulated.filter {
-            (isSavedId(it.id) || it.id in savedOverrides) &&
+            (it.id in savedOverrides || (savedPage == null && isSavedId(it.id))) &&
                 it.id !in listed && it.id !in deletedIds
         }
     }
@@ -545,11 +554,16 @@ class MessagesViewModel(
     /**
      * Drops the pending values whose request succeeded before the fetch numbered [started]
      * began: that fetch already reports the new server state.
+     *
+     * A fetch of one more page or of the Saved side passes the ids it got as [fetched], and
+     * only those settle. A message the fetch did not list keeps its value: a refresh that is still running can
+     * need it (see [savedNotRefetched]).
      */
-    private fun settleOverrides(started: Int) {
+    private fun settleOverrides(started: Int, fetched: Set<Long>? = null) {
         listOf(savedOverrides, readOverrides).forEach { overrides ->
-            overrides.entries.removeAll { (_, pending) ->
-                pending.settledAt?.let { started > it } == true
+            overrides.entries.removeAll { (id, pending) ->
+                (fetched == null || id in fetched) &&
+                    pending.settledAt?.let { started > it } == true
             }
         }
     }
@@ -579,10 +593,8 @@ class MessagesViewModel(
             // A refresh that brings every body ends the notice that bodies failed.
             bodyError = if (missing) open.bodyError else null,
         )
-        launchInSession {
-            markThreadRead(refreshed, openOnMarkedRead, expiry)
-            backfillBodies(refreshed.rootId, expiry)
-        }
+        launchInSession { markThreadRead(refreshed, openOnMarkedRead, expiry) }
+        launchInSession { backfillBodies(refreshed.rootId, expiry) }
     }
 
     /**
@@ -613,7 +625,7 @@ class MessagesViewModel(
                 val messages = byFolder.values.flatten()
                 // Append, never replace. Duplicate ids across overlapping pages collapse
                 // in groupIntoThreads, so a message arriving twice is harmless.
-                settleOverrides(started)
+                settleOverrides(started, messages.mapTo(HashSet()) { it.id })
                 accumulated = accumulated + applyReadOverrides(withoutDeleted(messages))
                 savedIds = nextSavedIds(byFolder, started)
                 AppLog.d("MessagesViewModel loadMore added ${messages.size} messages")
@@ -755,10 +767,10 @@ class MessagesViewModel(
         // leak into the wrong thread because every write below re-checks the open rootId.
         val expiry = sessionExpirySignal.token()
         openOnMarkedRead = onMarkedRead
-        launchInSession {
-            markThreadRead(thread, onMarkedRead, expiry)
-            backfillBodies(rootId, expiry)
-        }
+        // Two jobs: the bodies must not wait for a `mark_unread` that [markThreadRead] waits
+        // for. Both launches ran in order before, and still start in this order.
+        launchInSession { markThreadRead(thread, onMarkedRead, expiry) }
+        launchInSession { backfillBodies(rootId, expiry) }
     }
 
     /**
@@ -787,6 +799,7 @@ class MessagesViewModel(
         deletedIds.clear()
         shownSaved = emptySet()
         markingIds.value = emptySet()
+        unmarkingIds.value = emptySet()
         view = MessageListView.INBOX
         savedCursor = FolderCursor()
         savedLoaded = false
@@ -827,7 +840,7 @@ class MessagesViewModel(
             try {
                 val (page, next) = fetchSavedPage(FolderCursor())
                 val held = accumulated.mapTo(HashSet()) { it.id }
-                settleOverrides(started)
+                settleOverrides(started, page.mapTo(HashSet()) { it.id })
                 accumulated = accumulated +
                     applyReadOverrides(withoutDeleted(page.filter { it.id !in held }))
                 savedIds = nextSavedIds(mapOf(MessageFolder.ARCHIVED to page), started)
@@ -997,7 +1010,9 @@ class MessagesViewModel(
      *
      * An open conversation is closed first, because opening one marks it read. A mark-read
      * POST of that open that is still in flight is waited for first, so it cannot land after
-     * the `mark_unread` and make the message read again.
+     * the `mark_unread` and make the message read again. When the conversation is opened
+     * again before the `mark_unread` returns, the open wins: it sends `mark_read` after the
+     * `mark_unread` (see [markThreadRead]), and no "Marked unread" event is sent.
      */
     fun markThreadUnread(rootId: Long, onChanged: () -> Unit = {}) {
         val thread = threadOf(rootId) ?: return
@@ -1007,11 +1022,25 @@ class MessagesViewModel(
         val pending = targets.associateWith { PendingValue(false) }
         readOverrides += pending
         setRead(targets.toSet(), read = false)
+        // Set before the launch, so an open that starts at once already waits for it.
+        unmarkingIds.value += targets
         val expiry = sessionExpirySignal.token()
         launchInSession {
-            markingIds.first { marking -> targets.none { it in marking } }
-            val done = runPerMessage(targets, expiry) { apiClient.markMessageUnread(it) }
+            val done = try {
+                markingIds.first { marking -> targets.none { it in marking } }
+                runPerMessage(targets, expiry) { apiClient.markMessageUnread(it) }
+            } finally {
+                // A cancelled job leaves the ids: [resetSession] clears them after it has
+                // cancelled every job. Freeing them here would wake an open that waits for
+                // them before its own cancel arrives, and it would send a `mark_read`.
+                if (isActive) unmarkingIds.value -= targets.toSet()
+            }
             val failed = targets.filter { it !in done }
+            // An open of the conversation meanwhile took over every message: it marks
+            // them read, so there is nothing to report. The skipped "Marked unread" event
+            // cannot hide a failure: if that `mark_read` fails too, the messages stay
+            // unread locally and on the server, so the two agree.
+            val openWon = pending.all { (id, value) -> readOverrides[id] !== value }
             pending.forEach { (id, value) ->
                 if (readOverrides[id] !== value) return@forEach
                 if (id in done) value.settledAt = fetchCount else readOverrides -= id
@@ -1019,6 +1048,7 @@ class MessagesViewModel(
             // The messages were read before, and a failed request left them read.
             if (failed.isNotEmpty()) setRead(failed.toSet(), read = true)
             if (done.isNotEmpty()) onChanged()
+            if (openWon) return@launchInSession
             emitOutcome(
                 succeeded = done.isNotEmpty(),
                 failed = failed.isNotEmpty(),
@@ -1167,20 +1197,27 @@ class MessagesViewModel(
      *
      * Opening the conversation is newer than a Mark unread of it, so the Mark unread
      * overrides of the messages it marks are dropped first: else [applyLocalRead] and the
-     * next fetch would keep them unread while the server says read.
+     * next fetch would keep them unread while the server says read. A `mark_unread` POST of
+     * them that is still in flight is then waited for, so `mark_read` reaches the server
+     * last. The wait comes before the ids join [markingIds], which [markThreadUnread] waits
+     * on, so the two never wait for each other.
      */
     private suspend fun markThreadRead(
         thread: MessageThread,
         onMarkedRead: () -> Unit,
         expiry: SessionExpirySignal.Token,
     ) {
-        val unreadInbound = thread.messages.filter {
-            !it.readMessage &&
-                it.id !in markingIds.value &&
-                messageDirection(it, currentUsername) == MessageDirection.INBOUND
+        val unread = thread.messages.filter {
+            !it.readMessage && messageDirection(it, currentUsername) == MessageDirection.INBOUND
         }
+        if (unread.isEmpty()) return
+        val unreadIds = unread.mapTo(HashSet()) { it.id }
+        readOverrides -= unreadIds
+        unmarkingIds.first { unmarking -> unreadIds.none { it in unmarking } }
+        // [unread] is from before the wait. When the `mark_unread` failed, these messages
+        // are read again and the `mark_read` below is redundant, but it does no harm.
+        val unreadInbound = unread.filter { it.id !in markingIds.value }
         if (unreadInbound.isEmpty()) return
-        readOverrides -= unreadInbound.mapTo(HashSet()) { it.id }
         markingIds.value += unreadInbound.map { it.id }
 
         val marked = mutableSetOf<Long>()
