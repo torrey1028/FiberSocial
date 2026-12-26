@@ -11,7 +11,7 @@ This is the single source of truth for how changes ship here. Other skills defer
 
 1. **Never push to `main`.** Every change — even a one-line doc or config fix — goes through a feature branch + PR.
 2. **Never edit the primary checkout in place.** Always cut a fresh worktree first (below). This is the maintainer's and agents' rule. Contributors may use a plain clone and branch instead; CONTRIBUTING.md does not require worktrees.
-3. **Never merge a PR yourself.** `gh pr merge` (and any equivalent) is forbidden. Hand the PR URL to the user and wait.
+3. **Never merge a PR into `main` yourself.** `gh pr merge` (and any equivalent) is forbidden for it. Hand the PR URL to the user and wait. Exception: a PR into a long-lived feature branch (e.g. `feat/group-chat`) may be merged by the orchestrating agent, squash (one commit per PR), at the reviewed head SHA, only when no blocking review finding is open and every check has finished green. A feature branch goes into `main` by the owner, with a merge commit (not a squash).
 4. **Never commit `ravelry.client_secret`, and never `Read`/`cat`/`echo` `local.properties`** — it holds a real secret that would leak into the transcript. See the build-and-run skill for the redacted-inspection pattern.
 
 ## Start every change in a fresh worktree

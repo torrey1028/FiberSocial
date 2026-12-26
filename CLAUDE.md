@@ -4,7 +4,9 @@
 
 - **Never push directly to `main`.** All changes — including documentation, formatting, or one-line fixes — must go through a feature branch and a pull request.
 - **Never edit files in the primary checkout to start new work — always create an isolated worktree first.** Before touching any file, run `git worktree add ../FiberSocial-<slug> -b <type>/<slug>` and do the work there. This isn't optional even for "just config" changes: the primary checkout routinely has in-progress uncommitted edits sitting in it, and editing in place mixes unrelated changes into the same diff, making it impossible to cut a clean single-purpose PR without dragging along someone else's WIP (or reverting it by accident).
-- **Never merge a PR yourself.** After creating or updating a PR, hand the URL to the user and wait. Never run `gh pr merge` or any equivalent.
+- **Never merge a PR into `main` yourself.** After creating or updating a PR, hand the URL to the user and wait. Never run `gh pr merge` or any equivalent on it.
+- **PRs into a long-lived feature branch** (e.g. `feat/group-chat`) may be merged by the orchestrating agent: squash (one commit per PR), at the reviewed head SHA, only when no blocking review finding is open and every check has finished green. The owner gates only PRs directly into `main`.
+- **A feature branch goes into `main` by the owner, with a merge commit (not a squash)**, so its history is kept.
 - Branch naming: `feat/`, `fix/`, `chore/`, `docs/` prefixes matching the commit type.
 
 ## Secrets
