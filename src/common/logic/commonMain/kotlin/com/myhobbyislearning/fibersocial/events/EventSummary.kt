@@ -28,9 +28,14 @@ data class EventSummary(
 /**
  * Result of scraping a group's page once (see `RavelryApiClient.getGroupPage`): its
  * upcoming events plus whether the current user moderates the group. Both come from the
- * same fetch, so a caller wanting both avoids a second network round-trip.
+ * same fetch, so a caller wanting both avoids a second network round-trip. The chat id comes
+ * from the same fetch too.
+ *
+ * @property chatId The id of the group's chat room (the number in the chat box's `/chats/<id>`
+ *   link), or null when the page shows no chat box.
  */
 data class GroupPageInfo(
     val events: List<EventSummary>,
     val isModerator: Boolean,
+    val chatId: Long? = null,
 )

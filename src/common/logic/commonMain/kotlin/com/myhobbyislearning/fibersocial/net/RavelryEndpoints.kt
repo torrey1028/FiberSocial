@@ -84,6 +84,9 @@ internal object RavelryEndpoints {
     fun eventPath(eventPermalink: String) = "/events/$eventPermalink"
     const val LOCATIONS_STATES = "$RAVELRY_WWW_URL/locations/states"
 
+    /** The chat page: its HTML holds the room's log. [chatId] is the number in the group page's chat link. */
+    fun chatPage(chatId: Long) = "$RAVELRY_WWW_URL/chats/$chatId"
+
     fun forumPostPage(postId: Long) = "$RAVELRY_WWW_URL/forum_posts/$postId"
     fun forumPostPrepareFlag(postId: Long) = "$RAVELRY_WWW_URL/forum_posts/$postId/prepare_flag"
 
@@ -95,4 +98,5 @@ internal object RavelryEndpoints {
     const val EVENTS_SAVED_GUARD = "/events/saved"
     const val EVENTS_NEW_GUARD = "/events/new"
     const val FORUM_POSTS_GUARD = "/forum_posts/"
+    const val CHATS_GUARD = "/chats/"
 }

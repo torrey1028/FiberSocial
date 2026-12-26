@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.events
 import com.fleeksoft.ksoup.Ksoup
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
+import com.myhobbyislearning.fibersocial.chat.ChatPageParser
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.feed.ActivityPage
 import com.myhobbyislearning.fibersocial.feed.GroupActivityParser
@@ -54,8 +55,12 @@ internal class EventsApi(
         val info = GroupPageInfo(
             events = GroupEventsParser.parse(html),
             isModerator = GroupEventsParser.parseIsModerator(html),
+            chatId = ChatPageParser.parseChatId(html),
         )
-        AppLog.d("getGroupPage -> ${info.events.size} events, isModerator=${info.isModerator}")
+        AppLog.d(
+            "getGroupPage -> ${info.events.size} events, isModerator=${info.isModerator}, " +
+                "hasChat=${info.chatId != null}",
+        )
         return info
     }
 
