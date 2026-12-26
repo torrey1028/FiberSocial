@@ -5,6 +5,10 @@ import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
+import com.myhobbyislearning.fibersocial.chat.ChatApi
+import com.myhobbyislearning.fibersocial.chat.ChatHistory
+import com.myhobbyislearning.fibersocial.chat.ChatMessage
+import com.myhobbyislearning.fibersocial.chat.ChatUnavailableException
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
@@ -137,6 +141,9 @@ class RavelryApiClient(
     /** The upload domain (image upload and attachment creation). */
     private val upload = UploadApi(json, httpClient)
 
+    /** The chat domain (read-only history of a group's chat room). */
+    private val chat = ChatApi(web)
+
     /** The events domain (group page and activity scrape, event detail, RSVP, creation). */
     private val events = EventsApi(json, web)
 
@@ -250,6 +257,22 @@ class RavelryApiClient(
      * @throws IllegalStateException on any other non-2xx response.
      */
     suspend fun getGroupPage(groupPermalink: String): GroupPageInfo = events.getGroupPage(groupPermalink)
+
+    /**
+     * Reads the log of a group's chat room from the chat page (`/chats/{chatId}`). Read-only:
+     * no live updates, no sending. [GroupPageInfo.chatId] gives the id.
+     *
+     * @return the room title and its lines, oldest first. Each line's time is the clock text
+     *   the page shows (see [ChatMessage.timeText]).
+     * @throws SessionExpiredException if the session cookie is rejected (401, or a redirect
+     *   to the login page).
+     * @throws ForbiddenException on 403 — valid session, no permission for this chat.
+     * @throws ChatUnavailableException on any other error status, or when the page holds no
+     *   chat log. It is not a [com.myhobbyislearning.fibersocial.auth.RavelryException]
+     *   (that type is sealed): a caller that handles every Ravelry failure must catch it
+     *   as well.
+     */
+    suspend fun getChatHistory(chatId: Long): ChatHistory = chat.history(chatId)
 
     /**
      * Returns the full details of an event, or null when [eventPermalink] doesn't

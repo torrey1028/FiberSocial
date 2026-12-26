@@ -100,7 +100,7 @@ Source: a headless Chromium run, logged in as the test account, on the test grou
 5. **Does the WebSocket handshake need the session cookie? Not checked.** A run without `--login` is redirected (302) to the login page, so the chat page never loaded and the socket was never opened. The tool does not record the handshake's headers (URL only), and it cannot open the socket alone. The subscribe URL has no token. Still open for chat-4.
 6. **Does Nchan replay its buffer? Partly checked.** A second logged-in run, a few minutes after the first line, opened the socket and received 0 frames for 20 s, although the room held that line. So a plain subscribe replays nothing, at least once the line is minutes old; the Nchan buffer length is not known. Subscribing with `last_event_id` was **not checked** (the tool cannot set the URL).
 7. **Where a line's time comes from: captured.** Three sources, none a full date and zone in the page:
-   - the page and the frame carry `div.time` as a clock time in the account's own zone (the capture browser ran in UTC; the line showed "4:55 PM" for 21:55 UTC, so the account zone is UTC-5), with no date;
+   - the page and the frame carry `div.time` as a clock time 5 hours behind UTC (UTC-5; the capture browser ran in UTC and the line showed "4:55 PM" for 21:55 UTC); the account's time-zone setting is the likely source, not checked; there is no date;
    - the Nchan frame id `id: <seconds>:<tag>` is Unix time in seconds (1798322158 is 2026-12-26 21:55:58 UTC, one second after the client's `message_ts`) followed by a tag. This is the only full time seen, but only for live frames;
    - the frame's `timestamp` is the sender's own string (item 2), not usable.
    History lines have only the clock time. A date for them would need the join notice or the "last message" text on the group page, which are not exact. Chat-2 can show a clock time only. It must not assume device-local time or today's date.
@@ -115,6 +115,10 @@ Source: a headless Chromium run, logged in as the test account, on the test grou
 - How a line older than today renders: still a bare clock time, or with a date; not checked. Chat-2 must not assume device-local time or today's date.
 - Which account the frame's `options.user_id` and the `/users` id list belong to (the two numbers differed in the capture); needed for chat-4 to find the user's own lines.
 - The login-less state of the Nchan channel (is the channel id the only secret).
+- What a stale chat id, a non-member or a chat-less group returns for `GET /chats/<chatId>`: not checked. The transport treats any redirect to a path outside `/chats/` as session expiry (`SessionExpiredException`), so a redirect to the group page or the home page would log the user out. Chat-3 must check this before a UI depends on it.
+- Avatars: the `img.user_image` selector was never captured (the test account had no avatar), so the parser reads none and `ChatMessage.avatarUrl` is always null until a capture shows one.
+
+Note for chat-3 callers: `ChatUnavailableException` is not a `RavelryException` (that class is sealed). Catch it next to `RavelryException` when loading history.
 
 ## Proposed step PRs into `feat/group-chat`
 
