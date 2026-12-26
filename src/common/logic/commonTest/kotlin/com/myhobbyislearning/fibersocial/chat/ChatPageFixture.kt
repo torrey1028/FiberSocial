@@ -4,6 +4,7 @@ package com.myhobbyislearning.fibersocial.chat
  * Golden fixture: redacted captures of the test group's chatroom (2026-12-26, capture step chat-1 of
  * epic #754). Only the test account's own "FiberSocial QA - please ignore" line is kept. The account name
  * and the chat client id are `[REDACTED]` by the capture tool. See `docs/planning/group-chat.md`.
+ * The HTML snippets are cuts from the page, so a snippet may start or end inside an element.
  */
 
 /** The group page's chat box (`div#chat`): the link carries the chat id; the text is the room's state. */
@@ -23,8 +24,6 @@ about 5 hours
 ago
 </div>
 </div>
-</div>
-
 </div>
 """.trimIndent()
 
@@ -68,7 +67,7 @@ has joined the chat
 </div>
 """.trimIndent()
 
-/** The chat page's input area and the "who is here" sidebar with the `R.chat.initialize(chatId, client)` call. */
+/** The chat page's input area: the textarea and the send button, which calls `R.chat.talk(chatId, text)`. */
 internal val CHAT_PAGE_INPUT_HTML = """
 <div id="interactive" style="position: relative;">
 <textarea class="chat__input" id="chat_message" style=""></textarea>
@@ -78,9 +77,9 @@ internal val CHAT_PAGE_INPUT_HTML = """
 <span class="loading_indicator loading_animation" id="default_indicator" style="display: none;"></span>
 </div>
 </div>
-</div>
 """.trimIndent()
 
+/** The "who is here" sidebar (`#chat_users`) and the `R.chat.initialize(chatId, client)` call. */
 internal val CHAT_PAGE_SIDEBAR_HTML = """
 <div id="chat_users" style="margin-bottom: 2em; margin-top: 1em;"><ul>
 <li>
@@ -88,7 +87,6 @@ internal val CHAT_PAGE_SIDEBAR_HTML = """
 <a href="https://www.ravelry.com/people/[REDACTED]">[REDACTED]</a>
 </li>
 </ul>
-</div>
 </div>
 <br clear="all">
 <script type="text/javascript">
