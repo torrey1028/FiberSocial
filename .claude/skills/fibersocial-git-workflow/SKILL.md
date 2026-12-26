@@ -15,7 +15,7 @@ This is the single source of truth for how changes ship here. Other skills defer
    - **Long-lived feature branch** = a branch the owner set up as an integration branch for an epic, branched from `main` (e.g. `feat/group-chat`). An ordinary per-change PR branch (even one named `feat/<slug>`) is not one.
    - **Who merges:** the agent that assigned the work and ran its independent review, never the agent that wrote the PR.
    - **How:** squash (one commit per PR), at the reviewed head SHA.
-   - **When:** no blocking review finding is open, and every check has finished green: every check finished and none failed. A skipped check (for example by a path filter on a docs PR) counts as finished. A PR with no checks, or without the expected named checks, is not green; CLAUDE.md's CI section says which checks.
+   - **When:** no blocking review finding is open, and every check has finished green: every check finished and none failed. A skipped check (for example by a path filter on a docs PR) counts as finished. A PR with no checks, or without the expected named checks, is not green; CLAUDE.md's "CI coverage gate and shared steps" section, bullet "PRs into a long-lived feature branch (CI)", says which checks.
    - A **long-lived** feature branch goes into `main` by the owner, with a merge commit (not a squash), so its history is kept.
 
 4. **Never commit `ravelry.client_secret`, and never `Read`/`cat`/`echo` `local.properties`** — it holds a real secret that would leak into the transcript. See the build-and-run skill for the redacted-inspection pattern.
