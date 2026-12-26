@@ -6,8 +6,11 @@ on:
   # for the same commit on every feat PR, running the whole suite twice.
   push:
     branches: ["main"]
+  # Also PRs into the long-lived feat/group-chat branch (epic #754). Add a
+  # new long-lived feature branch here by name; a feat/** pattern would also
+  # match every short-lived branch that happens to be a PR base.
   pull_request:
-    branches: ["main"]
+    branches: ["main", "feat/group-chat"]
 
 # Cancel an older run on a branch or pull request. Do not cancel runs on
 # main: they publish the coverage baseline and the main-only artifacts.
