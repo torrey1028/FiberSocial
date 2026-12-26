@@ -115,6 +115,10 @@ Source: a headless Chromium run, logged in as the test account, on the test grou
 - How a line older than today renders: still a bare clock time, or with a date; not checked. Chat-2 must not assume device-local time or today's date.
 - Which account the frame's `options.user_id` and the `/users` id list belong to (the two numbers differed in the capture); needed for chat-4 to find the user's own lines.
 - The login-less state of the Nchan channel (is the channel id the only secret).
+- What a stale chat id, a non-member or a chat-less group returns for `GET /chats/<chatId>`: not checked. The transport treats any redirect to a path outside `/chats/` as session expiry (`SessionExpiredException`), so a redirect to the group page or the home page would log the user out. Chat-3 must check this before a UI depends on it.
+- Avatars: the `img.user_image` selector was never captured (the test account had no avatar), so the parser reads none and `ChatMessage.avatarUrl` is always null until a capture shows one.
+
+Note for chat-3 callers: `ChatUnavailableException` is not a `RavelryException` (that class is sealed). Catch it next to `RavelryException` when loading history.
 
 ## Proposed step PRs into `feat/group-chat`
 

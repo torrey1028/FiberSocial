@@ -16,10 +16,17 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import io.ktor.http.headersOf
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 
 class ChatHistoryTest {
@@ -105,6 +112,7 @@ class ChatHistoryTest {
     fun `a status line is a presence notice with the joined user`() = runTest {
         val join = clientFor(page).getChatHistory(25058).messages.first()
         assertEquals(ChatMessageKind.Presence, join.kind)
+        assertTrue(join.body.blocks.first() is PostBlock.Paragraph)
         assertEquals(Username("[REDACTED]"), join.authorUsername)
         assertEquals("[REDACTED] has joined the chat", join.text())
         assertEquals("", join.timeText)
@@ -119,16 +127,6 @@ class ChatHistoryTest {
         assertNull(line.sentAtEpochSeconds)
         assertNull(line.avatarUrl)
         assertEquals("FiberSocial QA - please ignore", line.text())
-    }
-
-    @Test
-    fun `an avatar image is kept`() {
-        val html = """<div id="talk_messages"><div class="chat_message" id="chat_message_5">
-            <div class="message"><span class="message_title"><div class="name">amy</div></span>
-            <img class="user_image" src="https://example.com/a.jpg">
-            <div class="time">9:01 AM</div><div class="message_body markdown"><p>hi</p></div></div></div></div>"""
-        val line = ChatPageParser.parseHistory(1, html)!!.messages.single()
-        assertEquals("https://example.com/a.jpg", line.avatarUrl)
     }
 
     @Test
@@ -173,6 +171,35 @@ class ChatHistoryTest {
         assertFailsWith<ChatUnavailableException> {
             clientFor("not found", HttpStatusCode.NotFound).getChatHistory(1)
         }
+    }
+
+    @Test
+    fun `a cancelled history load stays a cancellation`() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val client = client(MockEngine { started.complete(Unit); awaitCancellation() })
+        var outcome: Throwable? = null
+        val load = launch(Dispatchers.Default) {
+            try {
+                client.getChatHistory(1)
+            } catch (e: Throwable) {
+                outcome = e
+                throw e
+            }
+        }
+        started.await()
+        load.cancelAndJoin()
+        assertTrue(outcome is CancellationException, "got $outcome")
+    }
+
+    @Test
+    fun `a chat link must be a chat path on the Ravelry host`() {
+        fun id(href: String) =
+            ChatPageParser.parseChatId("<div id=\"chat\"><a href=\"$href\">x</a></div>")
+        assertEquals(25058L, id("https://www.ravelry.com/chats/25058"))
+        assertEquals(25058L, id("/chats/25058"))
+        assertNull(id("/chats/25058abc"))
+        assertNull(id("https://example.com/chats/25058"))
+        assertNull(id("/groups/x/chats/25058"))
     }
 
     @Test

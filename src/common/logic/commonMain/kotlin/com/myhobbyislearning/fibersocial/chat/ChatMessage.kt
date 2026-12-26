@@ -18,7 +18,8 @@ enum class ChatMessageKind {
  * @property id The chat message id, the number in `chat_message_<id>`. Ids increase over time.
  * @property kind Whether this is a member's line or a presence notice.
  * @property authorUsername Who wrote the line, or who joined or left. Null when the markup has no name.
- * @property avatarUrl The author's avatar, or null when the line shows none.
+ * @property avatarUrl Always null for now. No capture has shown an avatar in a chat line, so
+ *   the selector is not known and the parser reads none.
  * @property timeText The time as the page shows it, for example "4:55 PM". It is a clock time
  *   only: no date, and its zone is not known (the account's time-zone setting is the likely
  *   source). Show it as text. Do not convert it or add a date to it. Empty for a
@@ -57,5 +58,8 @@ data class ChatHistory(
  * A refused permission (for example a non-member) is a
  * [com.myhobbyislearning.fibersocial.auth.ForbiddenException] and an expired session is a
  * [com.myhobbyislearning.fibersocial.auth.SessionExpiredException], as for every web scrape.
+ *
+ * This class is not a [com.myhobbyislearning.fibersocial.auth.RavelryException] (that type is
+ * sealed), so a caller that handles every Ravelry failure must catch this one as well.
  */
 class ChatUnavailableException(message: String, cause: Throwable? = null) : Exception(message, cause)

@@ -12,12 +12,12 @@ import com.myhobbyislearning.fibersocial.feed.models.Username
  */
 internal object ChatPageParser {
 
-    private val CHAT_LINK_REGEX = Regex("""/chats/(\d+)""")
+    private val CHAT_LINK_REGEX = Regex("""^(?:https://www\.ravelry\.com)?/chats/(\d+)(?:[/?#]|$)""")
     private const val MESSAGE_ID_PREFIX = "chat_message_"
 
     /**
-     * The chat id from a group page's chat box (`div#chat`, a link to `/chats/<id>`), or null
-     * when the page has no chat box (the group has chat off, or the viewer is not a member).
+     * The chat id from a group page's chat box (`div#chat`, a link to `/chats/<id>` on
+     * www.ravelry.com or relative), or null when the page has no chat box (the group has chat off, or the viewer is not a member).
      */
     fun parseChatId(groupPageHtml: String): Long? =
         Ksoup.parse(groupPageHtml).select("#chat a[href]").firstNotNullOfOrNull { link ->
@@ -61,7 +61,7 @@ internal object ChatPageParser {
             id = id,
             kind = ChatMessageKind.Message,
             authorUsername = message.selectFirst("div.name")?.text()?.toUsername(),
-            avatarUrl = message.selectFirst("img.user_image")?.attr("src")?.takeIf { it.isNotBlank() },
+            avatarUrl = null,
             timeText = message.selectFirst("div.time")?.text()?.trim().orEmpty(),
             sentAtEpochSeconds = null,
             body = HtmlPostParser.parse(message.selectFirst("div.message_body")?.html().orEmpty()),

@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.chat
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * The group chat domain. Ravelry has no JSON API for chat, so this reads the website
@@ -22,8 +23,15 @@ internal class ChatApi(private val web: RavelryWebTransport) {
                 RavelryEndpoints.CHATS_GUARD,
                 "Chat page $chatId",
             )
+        } catch (e: CancellationException) {
+            // CancellationException is an IllegalStateException on every target: it must not
+            // become "unavailable".
+            throw e
         } catch (e: IllegalStateException) {
-            // scrapeHtml reports an error status other than 401/403 this way.
+            // The broad catch is safe: scrapeHtml's only IllegalStateException is its
+            // `error("<what> returned <status>")` for a status other than 2xx, 401 or 403.
+            // Session expiry and 403 are their own types and pass through; network failures
+            // are not IllegalStateExceptions.
             throw ChatUnavailableException("The chat is not available right now.", e)
         }
         val history = ChatPageParser.parseHistory(chatId, html)
