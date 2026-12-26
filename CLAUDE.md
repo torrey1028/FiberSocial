@@ -71,7 +71,11 @@
 ## CI coverage gate and shared steps
 
 - **Coverage gate** (`tests.yml`, `scripts/compare_coverage.py`): the `:common` gate runs on the JVM report (label `JVM`). Every run checks an absolute floor (`COVERAGE_FLOORS_BY_LABEL`) and, on PRs, a ratchet against the artifact of the latest successful `main` run. A missing baseline emits `::warning::` and still checks the floor.
-  - `tests.yml` and `android-build.yml` also run on PRs whose base is `feat/group-chat` (epic #754). Such a PR still ratchets against the latest `main` baseline, and gets blank Ravelry credentials like any PR.
+  - `tests.yml` and `android-build.yml` also run on PRs whose base is a long-lived epic branch (`feat/group-chat`, epic #754), once that branch contains the workflow change. A `pull_request` run reads the workflow files from the PR's merge commit, so after the change reaches `main`, bring the epic branch up to `main`. A base update does not re-trigger open PRs, and neither does re-targeting a PR: push again to each (or close and reopen) before trusting it.
+  - A PR into an epic branch needs the expected checks by name to have run on its head before it merges: at least both "Detect code changes" jobs, with the code jobs run or skipped by change detection. A PR with no checks is never green.
+  - Add each new epic branch to both `pull_request.branches` lists (`tests.yml` and `android-build.yml`), and remove it once the epic has merged. `push` stays `main` only.
+  - Such a PR ratchets against the latest `main` baseline and gets blank Ravelry credentials like any PR. Merge `main` into the epic branch regularly. On a ratchet failure, check current `main` before writing tests.
+  - No run tests the squashed state of the epic branch. Re-run the checks of a PR whose base moved since its last run before it merges. `ios-app-build` stays `main` only, so the epic's final PR into `main` is the first to run it.
   - Raise a floor when coverage rises; never lower it to pass an ordinary change.
   - The one exception is a Kotlin, Jacoco or AGP bump that shifts the aggregate: that PR may lower a floor, with the reason stated in the PR.
   - A `main` run below the floor publishes no new baseline, so PRs keep the last good one.
