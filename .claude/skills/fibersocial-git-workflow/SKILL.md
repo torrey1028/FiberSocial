@@ -11,7 +11,13 @@ This is the single source of truth for how changes ship here. Other skills defer
 
 1. **Never push to `main`.** Every change — even a one-line doc or config fix — goes through a feature branch + PR.
 2. **Never edit the primary checkout in place.** Always cut a fresh worktree first (below). This is the maintainer's and agents' rule. Contributors may use a plain clone and branch instead; CONTRIBUTING.md does not require worktrees.
-3. **Never merge a PR yourself.** `gh pr merge` (and any equivalent) is forbidden. Hand the PR URL to the user and wait.
+3. **Never merge a PR into `main` yourself.** `gh pr merge` (and any equivalent) is forbidden for it. Hand the PR URL to the user and wait. Exception: a PR into a long-lived feature branch may be merged without the owner, under these conditions:
+   - **Long-lived feature branch** = a branch the owner set up as an integration branch for an epic, branched from `main` (e.g. `feat/group-chat`). An ordinary per-change PR branch (even one named `feat/<slug>`) is not one.
+   - **Who merges:** the agent that assigned the work and ran its independent review, never the agent that wrote the PR.
+   - **How:** squash (one commit per PR), at the reviewed head SHA.
+   - **When:** no blocking review finding is open, and every check has finished green: every check finished and none failed. A skipped check (for example by a path filter on a docs PR) counts as finished.
+   - A **long-lived** feature branch goes into `main` by the owner, with a merge commit (not a squash), so its history is kept.
+
 4. **Never commit `ravelry.client_secret`, and never `Read`/`cat`/`echo` `local.properties`** — it holds a real secret that would leak into the transcript. See the build-and-run skill for the redacted-inspection pattern.
 
 ## Start every change in a fresh worktree
@@ -44,22 +50,22 @@ from other sessions — leave those alone, but flag anything that looks like a
 duplicate of work you're about to do (e.g. a branch name close to yours) before it
 turns into a merge conflict with your own PR.
 
-## Update an open PR after `main` moved
+## Update an open PR after its base moved
 
 ```bash
 # from inside the PR's worktree
 git fetch origin
-git merge origin/main   # resolve any conflicts
+git merge origin/<base>   # <base> = the PR's base branch (main, or a long-lived feature branch); resolve any conflicts
 git push                # plain push, NO --force
 ```
 
-- **TRAP: do NOT rebase + force-push.** The user squash-merges every PR, so linear history is irrelevant, and a merge never rewrites history. A force-push once clobbered a just-merged sibling PR. Only rebase if the user explicitly asks.
+- **TRAP: do NOT rebase + force-push.** The user squash-merges every PR into `main` (PRs into a long-lived feature branch: see rule 3), so linear history is irrelevant, and a merge never rewrites history. A force-push once clobbered a just-merged sibling PR. Only rebase if the user explicitly asks.
 
 ## Reviewing a PR
 
-**TRAP: `git merge origin/main` into the PR's worktree FIRST, before you diff or run any finders.** Otherwise commits that already landed on `main` show up in the diff as phantom "reverts" and you will chase ghosts.
+**TRAP: `git merge origin/<base>` (the PR's base branch) into the PR's worktree FIRST, before you diff or run any finders, and diff against `origin/<base>`.** Otherwise commits that already landed on the base show up in the diff as phantom "reverts" and you will chase ghosts.
 
-Then check the PR against `.claude/agents/kmp-code-reviewer.md`, the project checklist. Fixes land as new commits on the PR branch (no force-push). The maintainer merges. Maintainers may also run their own review loop on top.
+Then check the PR against `.claude/agents/kmp-code-reviewer.md`, the project checklist. Fixes land as new commits on the PR branch (no force-push). The maintainer merges PRs into `main`; for a PR into a long-lived feature branch, see rule 3. Maintainers may also run their own review loop on top.
 
 ## When is a PR "done enough to move on"?
 
