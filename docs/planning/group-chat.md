@@ -12,10 +12,10 @@ Every claim about Ravelry names its source. "Not checked" means we did not see i
 | Site JS, public, no login: `https://style-cdn.ravelrycache.com/javascripts/ravelry_2612240949.js` | Contains the whole chat client: `R.chat`, `R.chatListener`, `R.pushstream`. This is the main evidence. |
 | Site JS: `https://style-cdn.ravelrycache.com/javascripts/base11_2604101327.js` | Contains the `NchanSubscriber` client library (Nchan WebSocket/long-poll/EventSource client). |
 | Ravelry help search for "Chat": https://www.ravelry.com/help/search?query=Chat (public) | Blog tips "Group Chat" and "Ravelry Chat and Some Related Notes" (2013 to 2015). |
-| The test group's chat page, logged in | **Not checked.** Not captured on a device yet: the chat page HTML, the history markup and a live message were never captured. |
+| The test group's page and chat page, logged in (headless browser capture, 2026-12-26, step chat-1) | Captured: see "Capture results (chat-1)" below. Fixtures: `src/common/logic/commonTest/.../chat/ChatPageFixture.kt`, `ChatLiveFixture.kt`. |
 | Ravelry API terms of use, wording about chat | Not checked. |
 
-Everything below about transport and endpoints comes from reading the JS. It is a description of the site's client code, not of captured traffic.
+Everything in "How chat works" comes from reading the JS. The section "Capture results (chat-1)" holds what a real capture showed; where the two differ, the capture wins.
 
 ## How chat works (from the site's JS)
 
@@ -45,7 +45,7 @@ Everything below about transport and endpoints comes from reading the JS. It is 
 
 **Presence and focus.** The page marks the user "away" 10 s after the window loses focus and "paused" (stops auto-scrolling) at the same time. The client keeps at most 1000 messages in the DOM.
 
-**History on load.** Not checked. The JS has no history request, so the initial log is probably rendered into the page HTML, and Nchan may also replay its buffer on subscribe. Both are open.
+**History on load.** Captured: the initial log is rendered into the page HTML; a plain Nchan subscribe replayed nothing (see Capture results, items 1 and 6).
 
 **Message shape.** Known from JS: an id (`chatMessageId`), a `timestamp` field (for own lines the echoed `message_ts`, see Sending), and an HTML fragment (`message`). Author, mentions, emoji, images, edits and deletes live inside the HTML or are absent; none was inspected. The blog says most forum formatting commands work in chat (bold, italics, strikeout, small), but not "definitions".
 
@@ -82,16 +82,44 @@ Everything below about transport and endpoints comes from reading the JS. It is 
 2. Read-only first, or read and send together?
 3. OK to depend on the website's private WebSocket host (`websocket2.ravelry.com`)?
 4. Should we ask Ravelry (support or the API group) whether they accept third-party chat clients?
-5. May we do the next discovery step on a device? It needs the test account logged in on the debug app and the WebView's page HTML captured.
+5. ~~May we do the next discovery step on a device?~~ Answered: chat-1 used a headless browser instead. Only items 5 and 6 of the capture results (handshake with no cookie, `last_event_id`) need other tooling that can open the socket and set its URL.
 
-## Next discovery items (before chat-2)
+## Capture results (chat-1)
 
-Capture, with the test account in the test group, only test lines marked "FiberSocial QA – please ignore": the chat page HTML (history markup, how the group page shows the chat link), one pushed frame, the `/talk` request and response shape (headers needed), the `/users` response, whether the WebSocket handshake needs a cookie, whether Nchan replays its buffer on subscribe or with `last_event_id`, and where a line's time comes from. Store only redacted fixtures.
+Source: a headless Chromium run, logged in as the test account, on the test group's page and chat page, 2026-12-26 (4 runs; header values, cookies and tokens were never recorded). Only one chat line was posted: "FiberSocial QA - please ignore". Redacted samples are in the fixtures named above (the tool replaced the account's username and the chat client id with `[REDACTED]`).
+
+1. **Chat page HTML: captured.**
+   - The group page has a box `div#chat` (title "chat room") with a link `https://www.ravelry.com/chats/<chatId>` whose text is the room state (seen: "chat room is empty") and a line "last message: about 5 hours ago". The chat id (here 25058) is the number in that link. Only the empty-room text was seen; the text with users present was not.
+   - The chat page is `GET /chats/<chatId>` (200, HTML). History is rendered into the page: `#talk_messages` holds one `div.chat_message#chat_message_<chatMessageId>` per entry, in time order, oldest first. A normal line is `div.message` with `span.message_title > div.name` (username), an optional `img.user_image` (avatar; the test account had none), `div.time` (local clock time such as "4:55 PM", no date) and `div.message_body.markdown` (HTML paragraphs). A join notice is `div.status_message.entry_message` with `<strong>username</strong> has joined the chat`. Message ids are numeric and increase.
+   - A logged-out `GET /chats/<chatId>` redirects (302) to the login page.
+   - The page calls `R.chat.initialize(<chatId>, '<client>')` in an inline script; the second argument is a per-page value (redacted by the tool). The sidebar `#chat_users` lists the users present as links to `/people/<username>`.
+   - How many lines the page shows (a limit or a date cut-off) was not checked: the room had only a few lines.
+2. **Pushed frame: captured.** The own line came back as a frame on `wss://websocket2.ravelry.com/nchan/sub?id=chat<chatId>`: `id: 1798322158:0`, then `content-type: application/x-www-form-urlencoded`, a blank line, then JSON `{timestamp, chatMessageId, message, options}`. `message` is the same `div.chat_message` markup as in the page history (with `div.time`). `options` is a JSON string: `{"user_id": <number>, "message": "<html>", "messageType": 0}` (so `options` is a string, not an object). The `user_id` in it is a numeric Ravelry user id. In the capture it was not the same number as the one in the `/users` response (item 4), and which account each number belongs to was not checked. The fixtures use invented placeholder ids (1000001, 1000002). The `timestamp` was the sender's echoed `message_ts` string. The join notice for the sender (message 17076843) came with the page and was not seen as a frame (the browser had not yet subscribed).
+3. **`/talk`: captured (from the capture log only; there is no fixture for it).** `POST https://www.ravelry.com/chats/<chatId>/talk`, form fields `message`, `message_ts`, `authenticity_token` and one more field `_` (redacted by the tool; its purpose is not known). `message_ts` was `0-Sat Dec 26 2026 21:55:57 GMT+0000 (Coordinated Universal Time)`, as the JS reading predicted. Request header names: accept, content-type, cookie, origin, referer, user-agent, x-prototype-version, x-requested-with (and sec-ch-ua*). Response: 200, a body of one space, content type not recorded as a value; the line arrived as the frame in item 2, not in the response. Whether the server rejects a request without `authenticity_token` was **not checked** (the browser always sent it). Whether an `x-requested-with` or `x-prototype-version` header is needed was not checked.
+4. **`/users`: captured.** `GET /chats/<chatId>/users?compare=<ids>` returns a JavaScript snippet, not JSON or HTML: `R.chat.setActiveUsers([<userIds>]);` then `Element.update("chat_users", "<ul><li><a href=\".../people/<username>\">name</a></li></ul>");`. The page called it with an empty `compare` at 60 s and with `compare=<userId>` at 120 s (the 60 s poll; a join/leave frame was not seen). A client has to parse the id list and the HTML out of the script text, or take the list from the page's `#chat_users`.
+5. **Does the WebSocket handshake need the session cookie? Not checked.** A run without `--login` is redirected (302) to the login page, so the chat page never loaded and the socket was never opened. The tool does not record the handshake's headers (URL only), and it cannot open the socket alone. The subscribe URL has no token. Still open for chat-4.
+6. **Does Nchan replay its buffer? Partly checked.** A second logged-in run, a few minutes after the first line, opened the socket and received 0 frames for 20 s, although the room held that line. So a plain subscribe replays nothing, at least once the line is minutes old; the Nchan buffer length is not known. Subscribing with `last_event_id` was **not checked** (the tool cannot set the URL).
+7. **Where a line's time comes from: captured.** Three sources, none a full date and zone in the page:
+   - the page and the frame carry `div.time` as a clock time in the account's own zone (the capture browser ran in UTC; the line showed "4:55 PM" for 21:55 UTC, so the account zone is UTC-5), with no date;
+   - the Nchan frame id `id: <seconds>:<tag>` is Unix time in seconds (1798322158 is 2026-12-26 21:55:58 UTC, one second after the client's `message_ts`) followed by a tag. This is the only full time seen, but only for live frames;
+   - the frame's `timestamp` is the sender's own string (item 2), not usable.
+   History lines have only the clock time. A date for them would need the join notice or the "last message" text on the group page, which are not exact. Chat-2 can show a clock time only. It must not assume device-local time or today's date.
+
+## Next discovery items (still open after chat-1)
+
+- Handshake with no cookie (item 5): needs a tool that can open the socket logged out and record its handshake result.
+- Subscribe with `last_event_id` (item 6) and the buffer length.
+- Whether `/talk` needs `authenticity_token`, and its error responses (for example a line over a length limit or a non-member).
+- The group page's chat box text with users present; the history length limit; avatars, images and mentions inside lines.
+- Where the history `div.time` zone comes from: the Ravelry account's time-zone setting is the guess (not the device zone); not checked.
+- How a line older than today renders: still a bare clock time, or with a date; not checked. Chat-2 must not assume device-local time or today's date.
+- Which account the frame's `options.user_id` and the `/users` id list belong to (the two numbers differed in the capture); needed for chat-4 to find the user's own lines.
+- The login-less state of the Nchan channel (is the channel id the only secret).
 
 ## Proposed step PRs into `feat/group-chat`
 
 - **chat-1. Capture and fixtures** (docs + test fixtures only): the items above; update this note with facts.
-  Gate: chat-2 does not start until chat-1 has settled where history comes from; chat-4 waits on the handshake-cookie answer.
+  Gate: **settled for chat-2**: history comes from the chat page HTML (`GET /chats/<chatId>`; chat id from the link in the group page's `div#chat`), so chat-2 may start. Chat-4 still waits on the handshake-cookie answer (item 5, not checked) and on the engine decision (chat-4a).
 - **chat-2. Read-only history**: `RavelryEndpoints` entries, `ChatApi.history`, parser into `ChatMessage` (reusing the flattener), MockEngine tests. No UI.
 - **chat-3. Chat screen, history only**: group-screen entry shown when the group has chat, list UI, loading and error states, Android and iOS.
 - **chat-4a. Engine decision** (see Fit with the app), then **chat-4. Live updates**: add the WebSocket dependency, `ChatLiveClient`, merge and dedupe, reconnect, close on leave. iOS check.
