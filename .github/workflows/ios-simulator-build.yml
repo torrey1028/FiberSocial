@@ -1,0 +1,87 @@
+name: iOS Simulator Build
+
+# Manual only. Builds FiberSocial.app for the iOS simulator from any ref (tag,
+# branch or SHA) so someone can install it on a simulator, for example to take
+# App Store screenshots of a released version (#762).
+#
+#   gh workflow run ios-simulator-build.yml -f ref=v1.0.2
+#
+# Release configuration, because it is closest to the store build; it builds
+# unsigned for the simulator (CODE_SIGNING_ALLOWED=NO, no team, identity or
+# profile). arm64 only, universal device family as the project defines it.
+#
+# No secrets: the Ravelry credentials stay blank, as in PR builds. A build made
+# this way cannot log in (login fails with invalid_client), so screenshots of a
+# logged-in app need the credentials question settled first.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag, branch or SHA to build
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-simulator-build-${{ inputs.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build simulator app
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          # full history so a tag or branch name resolves
+          fetch-depth: 0
+
+      - name: Select Xcode 26
+        uses: ./.github/actions/select-xcode
+
+      - name: Set up Android build environment
+        uses: ./.github/actions/setup-android-build
+        with:
+          install-android-sdk: "true"
+          cache-konan: "restore-only"
+
+      # The Xcode "Build ComposeApp framework" phase runs
+      # embedAndSignAppleFrameworkForXcode, so no separate Gradle step.
+      - name: Build for the iOS simulator
+        working-directory: src/platform/ios
+        run: |
+          set -o pipefail
+          xcodebuild -project FiberSocial.xcodeproj -scheme FiberSocial \
+            -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/DerivedData \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
+            build 2>&1 | tail -80
+
+      - name: Zip the app
+        id: zip
+        working-directory: src/platform/ios/build/DerivedData/Build/Products/Release-iphonesimulator
+        run: |
+          set -euo pipefail
+          ls
+          ditto -c -k --sequesterRsrc --keepParent FiberSocial.app "$RUNNER_TEMP/FiberSocial.app.zip"
+          unzip -Z1 "$RUNNER_TEMP/FiberSocial.app.zip" | cut -d/ -f1 | sort -u
+          # only the ref and short SHA go into the artifact name; slashes are not allowed
+          name="FiberSocial-simulator-$(echo "$INPUT_REF" | tr '/' '-')-$(git rev-parse --short HEAD)"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+
+      - name: Upload the zipped app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.zip.outputs.name }}
+          path: ${{ runner.temp }}/FiberSocial.app.zip
+          retention-days: 3
+          if-no-files-found: error
