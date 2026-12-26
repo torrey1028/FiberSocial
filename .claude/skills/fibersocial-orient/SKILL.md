@@ -160,7 +160,7 @@ looking for the library — it isn't there.
 - **Cut a versioned release** (`scripts/release.sh`, tag→CI, versionCode rules)
   → the **cut-release** skill.
 - **Any git action — branch, worktree, PR, update-a-PR** (never push to `main`,
-  never merge, worktree-first) → the **fibersocial-git-workflow** skill.
+  never merge into `main`, worktree-first) → the **fibersocial-git-workflow** skill.
 - **Secrets, signing, deploy gotchas, logging conventions** not covered above →
   the project **`CLAUDE.md`** (source of truth for policy).
 
