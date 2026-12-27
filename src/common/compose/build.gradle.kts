@@ -30,6 +30,7 @@ kotlin {
                 implementation(libs.compose.components.resources)
                 // The shared back handler (ui/AppBackHandler.kt).
                 implementation(libs.navigationevent.compose)
+                implementation(libs.jetbrains.lifecycle.runtime.compose)
                 // Final release of the KMP icons artifact (discontinued upstream; the icons
                 // are plain ImageVectors, independent of the Compose version). Newer
                 // material3 no longer pulls icons in transitively. api: the app module's

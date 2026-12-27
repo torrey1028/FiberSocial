@@ -29,6 +29,7 @@ kotlin {
                 // HttpClient in their signatures, so it must resolve on consumers' classpath.
                 api(libs.ktor.client.core)
                 implementation(libs.ktor.client.content.negotiation)
+                implementation(libs.ktor.client.websockets)
                 implementation(libs.ktor.serialization.kotlinx.json)
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.serialization.json)

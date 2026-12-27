@@ -22,6 +22,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 
 /**
  * Runs the real OkHttp engine (the one the Android app ships) against local servers. The other
@@ -93,6 +94,13 @@ class RavelryOkHttpEngineTest {
             assertEquals("/login", response.call.request.url.encodedPath)
         }
         assertEquals(listOf("/get", "/login"), seen.map { it.path })
+    }
+
+    @Test
+    fun `the engine pings every 30 seconds and does not retry a dropped connection by itself`() {
+        val client = OkHttpClient.Builder().apply { configureRavelryOkHttp() }.build()
+        assertEquals(30_000, client.pingIntervalMillis)
+        assertEquals(false, client.retryOnConnectionFailure)
     }
 
     @Test

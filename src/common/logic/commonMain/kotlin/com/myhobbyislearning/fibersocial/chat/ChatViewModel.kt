@@ -8,11 +8,14 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 /** The state of the chat screen, as emitted by [ChatViewModel]. */
 sealed class ChatState {
@@ -56,18 +59,55 @@ sealed class ChatSendState {
     class Failed(val message: String) : ChatSendState()
 }
 
+/** Whether the open room is receiving live lines. */
+enum class ChatLiveStatus {
+    /** No live socket: the screen is not open on a room, or the session expired. */
+    Off,
+
+    /** The first socket is being opened and has not failed yet. No notice shows. */
+    Connecting,
+
+    /** The socket is open: new lines arrive without a refresh. */
+    Live,
+
+    /** The socket failed after a try and a new try is scheduled. The lines on screen are unchanged. */
+    Paused,
+
+    /**
+     * The server refused the socket (HTTP 403). No new try is made while the screen stays open;
+     * the lines on screen are unchanged and a refresh still reads the room.
+     */
+    Refused,
+}
+
 /**
- * Drives the chat screen: reads the history of one group chat room and sends lines to it (no
- * live updates: after a send the history is read again). Chat text is user content, so it is
+ * Drives the chat screen: reads the history of one group chat room, sends lines to it, and
+ * while the screen is open ([startLive] to [stopLive]) adds the lines the live socket pushes.
+ * Live lines are matched to the history by line id, so a line that is in both, such as one the
+ * user just sent, shows once. Every time the socket reconnects the history is read again and
+ * merged, whether or not the server replays missed lines. Chat text is user content, so it is
  * never logged here.
  *
  * @param apiClient Reads the chat page.
  * @param scope Coroutine scope tied to the host ViewModel's lifecycle.
+ * @param liveClient Opens the live socket of a room.
+ * @param reconnectDelayMillis How long to wait before a new try, the site's random 5 to 10 s.
  */
-class ChatViewModel(
+class ChatViewModel internal constructor(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
+    private val liveClient: ChatLiveClient,
+    private val reconnectDelayMillis: () -> Long,
 ) : SessionScoped {
+
+    constructor(apiClient: RavelryApiClient, scope: CoroutineScope) :
+        this(
+            apiClient,
+            scope,
+            apiClient.chatLiveClient(),
+            { Random.nextLong(RECONNECT_MIN_MILLIS, RECONNECT_MAX_MILLIS) },
+        )
+
     private val _state = MutableStateFlow<ChatState>(ChatState.Loading)
     private val sessionExpirySignal = SessionExpirySignal()
 
@@ -85,6 +125,22 @@ class ChatViewModel(
 
     /** Observable chat state. */
     val state: StateFlow<ChatState> = _state.asStateFlow()
+
+    private val _liveStatus = MutableStateFlow(ChatLiveStatus.Off)
+    private var liveJob: Job? = null
+
+    /** The lines the socket delivered for the open room, kept so a history read never drops one. */
+    private val liveLines = LinkedHashMap<Long, ChatMessage>()
+    private var liveChatId: Long? = null
+
+    /** The room whose live socket [stopLive] ended, so the next [startLive] of it reads the room again. */
+    private var stoppedLiveChatId: Long? = null
+
+    /**
+     * Whether live lines arrive. The screen shows a notice while it is [ChatLiveStatus.Paused]
+     * or [ChatLiveStatus.Refused].
+     */
+    val liveStatus: StateFlow<ChatLiveStatus> = _liveStatus.asStateFlow()
 
     /** Observable state of the send action, separate from [state]. */
     val sendState: StateFlow<ChatSendState> = _sendState.asStateFlow()
@@ -136,7 +192,7 @@ class ChatViewModel(
             if (generation != sessionGeneration) return@launch
             AppLog.d("ChatViewModel.load($chatId)")
             val result = try {
-                ChatState.Loaded(apiClient.getChatHistory(chatId))
+                ChatState.Loaded(withLiveLines(apiClient.getChatHistory(chatId)))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {
@@ -214,6 +270,143 @@ class ChatViewModel(
     }
 
     /**
+     * Starts the live socket of the room [chatId], and replaces a socket of another room. The socket
+     * stays up, and is opened again after a failure, until [stopLive]. Call it when the chat
+     * screen opens and when the app starts again: there is no background connection. Lines that
+     * arrive are added to the loaded history (or kept until it loads). When the socket of the
+     * same room was stopped before, the first connect reads the room again, like a reconnect.
+     */
+    fun startLive(chatId: Long) {
+        liveJob?.cancel()
+        liveLines.clear()
+        liveChatId = chatId
+        _liveStatus.value = ChatLiveStatus.Connecting
+        val generation = sessionGeneration
+        val refetchOnOpen = stoppedLiveChatId == chatId
+        stoppedLiveChatId = null
+        liveJob = scope.launch { runLive(chatId, generation, refetchOnOpen) }
+    }
+
+    /** Ends the live socket. Call it when the chat screen closes or the app stops. */
+    fun stopLive() {
+        if (liveJob != null) AppLog.d("chat live socket stopped")
+        liveJob?.cancel()
+        liveJob = null
+        liveLines.clear()
+        stoppedLiveChatId = liveChatId
+        liveChatId = null
+        _liveStatus.value = ChatLiveStatus.Off
+    }
+
+    private suspend fun runLive(chatId: Long, generation: Int, refetchOnOpen: Boolean) {
+        var lastEventId: String? = null
+        var attempts = 0
+        var failures = 0
+        val expiryToken = sessionExpirySignal.token()
+        while (true) {
+            // Every connect after the first one may have missed lines: read the page again.
+            val reconnect = refetchOnOpen || attempts++ > 0
+            try {
+                liveClient.connect(chatId, lastEventId).collect { event ->
+                    when (event) {
+                        ChatLiveEvent.Open -> {
+                            _liveStatus.value = ChatLiveStatus.Live
+                            failures = 0
+                            AppLog.d("chat live socket open (reconnect=$reconnect)")
+                            if (reconnect) refetchHistory(chatId, generation, expiryToken)
+                        }
+                        is ChatLiveEvent.Line -> {
+                            lastEventId = event.frame.eventId
+                            applyLiveFrame(chatId, event.frame)
+                        }
+                    }
+                }
+                AppLog.d("chat live socket closed by the server")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SessionExpiredException) {
+                if (generation == sessionGeneration) sessionExpirySignal.signal(expiryToken)
+                _liveStatus.value = ChatLiveStatus.Off
+                return
+            } catch (e: ForbiddenException) {
+                // A 403 is a refused permission, not an expired session, and a new try would be
+                // refused again.
+                AppLog.error("chat live socket forbidden", e)
+                _liveStatus.value = ChatLiveStatus.Refused
+                return
+            } catch (e: Exception) {
+                AppLog.error("chat live socket failed", e)
+            }
+            _liveStatus.value = ChatLiveStatus.Paused
+            failures++
+            // A socket that keeps failing may be failing because the session expired. Read the
+            // room once: that read runs the expiry detection (a socket never opened gives none).
+            if (failures == FAILURES_BEFORE_BACKOFF) refetchHistory(chatId, generation, expiryToken)
+            delay(retryDelayMillis(failures))
+        }
+    }
+
+    /** The wait before the next try: the site's delay, growing after [FAILURES_BEFORE_BACKOFF] failures. */
+    private fun retryDelayMillis(failures: Int): Long {
+        val base = reconnectDelayMillis()
+        val steps = failures - FAILURES_BEFORE_BACKOFF
+        if (steps < 0) return base
+        return minOf(base shl minOf(steps + 1, BACKOFF_MAX_SHIFT), BACKOFF_MAX_MILLIS)
+    }
+
+    private fun applyLiveFrame(chatId: Long, frame: ChatLiveFrame) {
+        val line = ChatPageParser.parseLiveLine(frame)
+        if (line == null) {
+            AppLog.d("chat live frame had no line (type ${frame.messageType})")
+            return
+        }
+        AppLog.d("chat live line ${line.id} (${line.kind}), already shown=${line.id in liveLines}")
+        liveLines[line.id] = line
+        val current = _state.value
+        if (current is ChatState.Loaded && current.history.chatId == chatId) {
+            val history = current.history
+            _state.value = current.copy(
+                history = history.copy(messages = mergeChatMessages(history.messages, listOf(line))),
+            )
+        }
+    }
+
+    /**
+     * Reads the page again after a reconnect and merges it into the lines on screen. Failures are
+     * not shown. The lines on screen are kept, so a line the room has since removed stays until
+     * the next [load] (intended: the live socket sends no removals either).
+     */
+    private suspend fun refetchHistory(chatId: Long, generation: Int, expiryToken: SessionExpirySignal.Token) {
+        val fresh = try {
+            apiClient.getChatHistory(chatId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SessionExpiredException) {
+            if (generation == sessionGeneration) sessionExpirySignal.signal(expiryToken)
+            return
+        } catch (e: Exception) {
+            AppLog.error("chat live refetch failed", e)
+            return
+        }
+        val current = _state.value
+        if (generation != sessionGeneration || current !is ChatState.Loaded || current.history.chatId != chatId) return
+        val shown = current.history
+        _state.value = current.copy(
+            history = fresh.copy(
+                title = fresh.title ?: shown.title,
+                messages = mergeChatMessages(fresh.messages, shown.messages + liveLines.values),
+            ),
+        )
+    }
+
+    private fun withLiveLines(history: ChatHistory): ChatHistory =
+        if (history.chatId == liveChatId && liveLines.isNotEmpty()) {
+            history.copy(messages = mergeChatMessages(history.messages, liveLines.values))
+        } else {
+            history
+        }
+
+    /**
      * Drops the loaded history, the draft and the send state. A load or send still in flight
      * is not cancelled, but its result is ignored. A [load] started after the reset is not
      * affected.
@@ -221,6 +414,7 @@ class ChatViewModel(
     override fun resetSession() {
         sessionGeneration++
         sessionExpirySignal.drain()
+        stopLive()
         _state.value = ChatState.Loading
         sendGeneration++
         _sendState.value = ChatSendState.Idle
@@ -228,6 +422,21 @@ class ChatViewModel(
     }
 
     companion object {
+        /** The site's reconnect delay is a random 5000 to 9999 ms. */
+        private const val RECONNECT_MIN_MILLIS = 5_000L
+        private const val RECONNECT_MAX_MILLIS = 10_000L
+
+        /** Failures in a row (no socket opened between them) after which the waits grow. */
+        private const val FAILURES_BEFORE_BACKOFF = 5
+        private const val BACKOFF_MAX_SHIFT = 3
+        private const val BACKOFF_MAX_MILLIS = 60_000L
+
+        /** Shown while [ChatLiveStatus.Refused]. */
+        const val CHAT_LIVE_REFUSED_MESSAGE = "Live updates aren't available for this chat"
+
+        /** Shown while [ChatLiveStatus.Paused]. */
+        const val CHAT_LIVE_PAUSED_MESSAGE = "Live updates paused. Trying again\u2026"
+
         /** Shown when the chat page cannot be read or has an unexpected format. */
         const val CHAT_UNAVAILABLE_MESSAGE = "Chat isn't available right now"
 

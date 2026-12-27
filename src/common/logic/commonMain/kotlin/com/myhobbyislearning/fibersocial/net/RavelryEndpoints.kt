@@ -90,6 +90,17 @@ internal object RavelryEndpoints {
     /** The chat send endpoint: a form POST whose body carries the line (never the query). */
     fun chatTalk(chatId: Long) = "$RAVELRY_WWW_URL/chats/$chatId/talk"
 
+    /**
+     * The Nchan WebSocket that pushes a room's new lines (`wss://websocket2.ravelry.com/nchan/sub`
+     * with the channel `chat<chatId>`). [lastEventId] is the id of the last frame seen, which the
+     * site's own script adds as `last_event_id` on a reconnect.
+     */
+    fun chatSocket(chatId: Long, lastEventId: String? = null): String =
+        "$CHAT_SOCKET_URL?id=chat$chatId" + lastEventId?.let { "&last_event_id=$it" }.orEmpty()
+
+    /** The Nchan subscribe endpoint, without its query. */
+    const val CHAT_SOCKET_URL = "wss://websocket2.ravelry.com/nchan/sub"
+
     fun forumPostPage(postId: Long) = "$RAVELRY_WWW_URL/forum_posts/$postId"
     fun forumPostPrepareFlag(postId: Long) = "$RAVELRY_WWW_URL/forum_posts/$postId/prepare_flag"
 

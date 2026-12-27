@@ -7,6 +7,8 @@ import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
 import com.myhobbyislearning.fibersocial.chat.ChatApi
 import com.myhobbyislearning.fibersocial.chat.ChatHistory
+import com.myhobbyislearning.fibersocial.chat.ChatLiveClient
+import com.myhobbyislearning.fibersocial.chat.KtorChatLiveClient
 import com.myhobbyislearning.fibersocial.chat.ChatMessage
 import com.myhobbyislearning.fibersocial.chat.ChatUnavailableException
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
@@ -259,8 +261,8 @@ class RavelryApiClient(
     suspend fun getGroupPage(groupPermalink: String): GroupPageInfo = events.getGroupPage(groupPermalink)
 
     /**
-     * Reads the log of a group's chat room from the chat page (`/chats/{chatId}`). No live
-     * updates. [GroupPageInfo.chatId] gives the id.
+     * Reads the log of a group's chat room from the chat page (`/chats/{chatId}`). Live lines
+     * come from [chatLiveClient]. [GroupPageInfo.chatId] gives the id.
      *
      * @return the room title and its lines, oldest first. Each line's time is the clock text
      *   the page shows (see [ChatMessage.timeText]).
@@ -273,6 +275,12 @@ class RavelryApiClient(
      *   as well.
      */
     suspend fun getChatHistory(chatId: Long): ChatHistory = chat.history(chatId)
+
+    /**
+     * The live socket of a chat room, on a client derived from the shared one (it shares the
+     * engine and is never closed). [com.myhobbyislearning.fibersocial.chat.ChatViewModel] uses it.
+     */
+    internal fun chatLiveClient(): ChatLiveClient = KtorChatLiveClient(httpClient, web)
 
     /**
      * Sends one line to a group's chat room (`POST /chats/{chatId}/talk`). The text goes in the
