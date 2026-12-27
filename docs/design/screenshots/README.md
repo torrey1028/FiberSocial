@@ -11,7 +11,7 @@ battery; notifications were cleared and Do Not Disturb was on.
 | File | Screen |
 |------|--------|
 | `android-01-group-feed.png` | Group feed — topic list of the test group. |
-| `android-02-topic-thread.png` | Topic thread "What is on your needles this week", with replies from both accounts. |
+| `android-02-topic-thread.png` | Topic thread "Casting on for a first sweater", with posts that alternate between FiberSocialTester and testAccount12345. |
 | `android-03-drawer.png` | Side drawer — Posts, Messages and the group list. |
 | `android-04-messages.png` | Messages — inbox list. |
 | `android-05-conversation.png` | Message conversation "Yarn swap" between FiberSocialTester and testAccount12345. |
