@@ -57,11 +57,11 @@ turns into a merge conflict with your own PR.
 ```bash
 # from inside the PR's worktree
 git fetch origin
-git merge origin/<base>   # <base> = the PR's base branch (main, a `release/*` branch, or a long-lived feature branch); resolve any conflicts
+git merge origin/<base>   # <base> = the PR's base branch (main, a `release/*` branch, or a long-lived feature branch); resolve any conflicts. A PR into `release/*` merges `origin/release/X.Y`, never `origin/main`: a release branch never takes `main`, only the release machinery comes over, in its own PR
 git push                # plain push, NO --force
 ```
 
-- **TRAP: do NOT rebase + force-push.** The user squash-merges every PR into `main` (PRs into a long-lived feature branch: see rule 3), so linear history is irrelevant, and a merge never rewrites history. A force-push once clobbered a just-merged sibling PR. Only rebase if the user explicitly asks.
+- **TRAP: do NOT rebase + force-push.** The user squash-merges every PR into `main` and into `release/*` (PRs into a long-lived feature branch: see rule 3), so linear history is irrelevant, and a merge never rewrites history. A force-push once clobbered a just-merged sibling PR. Only rebase if the user explicitly asks.
 
 ## Reviewing a PR
 
