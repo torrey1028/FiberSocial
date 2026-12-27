@@ -57,8 +57,8 @@ import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
  * @param sendState Whether a line is being sent, or the last send failed (the text stays in the box).
  * @param onDraftChange Called with the new text on every edit.
  * @param onSend Called by the Send button and by the keyboard's Send action.
- * @param liveStatus Whether live lines arrive. While it is [ChatLiveStatus.Paused] a notice shows
- *   above the lines, which stay as they were.
+ * @param liveStatus Whether live lines arrive. While it is [ChatLiveStatus.Paused] or
+ *   [ChatLiveStatus.Refused] a notice shows above the lines, which stay as they were.
  */
 @Composable
 fun ChatScreen(
@@ -90,7 +90,11 @@ fun ChatScreen(
                 // consumed here: imePadding() alone would add the keyboard height twice.
                 Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
             ) {
-                if (liveStatus == ChatLiveStatus.Paused) LivePausedNotice()
+                when (liveStatus) {
+                    ChatLiveStatus.Paused -> LiveNotice(ChatViewModel.CHAT_LIVE_PAUSED_MESSAGE, "ChatLivePaused")
+                    ChatLiveStatus.Refused -> LiveNotice(ChatViewModel.CHAT_LIVE_REFUSED_MESSAGE, "ChatLiveRefused")
+                    ChatLiveStatus.Off, ChatLiveStatus.Connecting, ChatLiveStatus.Live -> Unit
+                }
                 PullToRefreshBox(
                     refreshing = state.refreshing,
                     onRefresh = onRefresh,
@@ -106,15 +110,15 @@ fun ChatScreen(
 
 /** A thin, non-blocking notice: the lines stay readable and the input stays usable. */
 @Composable
-private fun LivePausedNotice() {
+private fun LiveNotice(message: String, tag: String) {
     Text(
-        ChatViewModel.CHAT_LIVE_PAUSED_MESSAGE,
+        message,
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
             .semantics { liveRegion = LiveRegionMode.Polite }
-            .testTag("ChatLivePaused"),
+            .testTag(tag),
     )
 }
 

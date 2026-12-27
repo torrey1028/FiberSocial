@@ -40,7 +40,8 @@ internal interface ChatLiveClient {
      * closes the session. It does not reconnect: the caller decides when to try again.
      *
      * @param lastEventId The [ChatLiveFrame.eventId] of the last frame seen, or null.
-     * @throws SessionExpiredException when there is no session cookie or the handshake answers 401.
+     * @throws SessionExpiredException when there is no session cookie, the handshake answers 401,
+     *   or it lands on the login page (a redirect to it, or a 200 page after the client followed one).
      * @throws ForbiddenException when the handshake answers 403 (not session expiry).
      */
     fun connect(chatId: Long, lastEventId: String?): Flow<ChatLiveEvent>
@@ -55,7 +56,9 @@ internal class ChatSocketHandshakeException(val status: Int, cause: Throwable?) 
  *
  * The socket runs on [socketClient], a client derived from the shared one with
  * `HttpClient.config { }`. It shares the engine, the User-Agent and the other plugins with the
- * shared client, and does not change any of them. **It is never closed**: a derived client keeps
+ * shared client, and does not change any of them. The handshake is a GET, so the inherited
+ * `HttpRequestRetry` may repeat it once after a connection error: a connect can take two
+ * handshake attempts before it reports a failure. **It is never closed**: a derived client keeps
  * the parent's engine management, so closing it would close the shared engine and every later
  * Ravelry call would fail. A session ends by cancelling its own scope.
  *
@@ -117,23 +120,42 @@ internal class KtorChatLiveClient(
         }
     }
 
-    /** Maps a handshake failure: 401 is expiry, 403 is a refusal, anything else passes through. */
+    /**
+     * Maps a handshake failure. Session expiry (the re-login path) is a 401, a redirect to the
+     * login page (the rule of [RavelryWebTransport.isLoginRedirect]) and a 200: the shared
+     * client follows redirects, so a redirect to the login page ends as a 200 page where a
+     * socket was expected, and the socket never answers 200 on its own. A 403 is a refusal.
+     * Anything else passes through.
+     */
     private fun handshakeFailure(e: Exception): Exception {
         val status = handshakeStatus(e) ?: return e
-        return when (status) {
-            HttpStatusCode.Unauthorized.value -> SessionExpiredException("The chat socket answered 401")
-            HttpStatusCode.Forbidden.value -> ForbiddenException("The chat socket answered 403")
-            else -> ChatSocketHandshakeException(status, e)
+        return when {
+            status.code == HttpStatusCode.Unauthorized.value ->
+                SessionExpiredException("The chat socket answered 401")
+            status.code == HttpStatusCode.Forbidden.value -> ForbiddenException("The chat socket answered 403")
+            status.code == HttpStatusCode.OK.value ->
+                SessionExpiredException("The chat socket answered a page (a followed redirect to login)")
+            status.code in 300..399 && web.isLoginLocation(status.location) ->
+                SessionExpiredException("The chat socket redirected to login")
+            else -> ChatSocketHandshakeException(status.code, e)
         }
     }
 
-    private fun handshakeStatus(e: Throwable): Int? {
+    private class HandshakeStatus(val code: Int, val location: String?)
+
+    private fun handshakeStatus(e: Throwable): HandshakeStatus? {
         var cause: Throwable? = e
         while (cause != null) {
-            if (cause is ResponseException) return cause.response.status.value
+            if (cause is ResponseException) {
+                val response = cause.response
+                return HandshakeStatus(response.status.value, response.headers[HttpHeaders.Location])
+            }
             // CIO: "expected status code 101 but was 403". OkHttp: "Expected HTTP 101 response but
-            // was '403 Forbidden'".
-            STATUS_IN_MESSAGE.find(cause.message.orEmpty())?.let { return it.groupValues[1].toInt() }
+            // was '403 Forbidden'". Neither names a Location, so only a ResponseException can
+            // show a redirect target.
+            STATUS_IN_MESSAGE.find(cause.message.orEmpty())?.let {
+                return HandshakeStatus(it.groupValues[1].toInt(), null)
+            }
             cause = cause.cause
         }
         return null

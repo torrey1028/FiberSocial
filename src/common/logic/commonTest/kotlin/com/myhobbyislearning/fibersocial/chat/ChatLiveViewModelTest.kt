@@ -31,11 +31,13 @@ import kotlinx.coroutines.test.runTest
 /** A [ChatLiveClient] that plays one scripted session per connect, then waits quietly. */
 private class FakeChatLiveClient : ChatLiveClient {
     val lastEventIds = mutableListOf<String?>()
+    val chatIds = mutableListOf<Long>()
     val sessions = ArrayDeque<suspend kotlinx.coroutines.flow.FlowCollector<ChatLiveEvent>.() -> Unit>()
     var cancelled = false
 
     override fun connect(chatId: Long, lastEventId: String?): Flow<ChatLiveEvent> {
         lastEventIds += lastEventId
+        chatIds += chatId
         val session = sessions.removeFirstOrNull()
         return flow {
             try {
@@ -253,10 +255,153 @@ class ChatLiveViewModelTest {
         vm.load(25058)
         vm.startLive(25058)
         runCurrent()
-        assertEquals(ChatLiveStatus.Paused, vm.liveStatus.value)
+        assertEquals(ChatLiveStatus.Refused, vm.liveStatus.value)
         assertIs<ChatState.Loaded>(vm.state.value)
         advanceTimeBy(60_000)
         assertEquals(1, fake.lastEventIds.size)
+        assertEquals(ChatLiveStatus.Refused, vm.liveStatus.value)
+    }
+
+    @Test
+    fun `the first socket shows no notice until it fails`() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeChatLiveClient()
+        val vm = viewModel(api(page()), fake)
+        assertEquals(ChatLiveStatus.Off, vm.liveStatus.value)
+        vm.startLive(25058)
+        runCurrent()
+        assertEquals(ChatLiveStatus.Connecting, vm.liveStatus.value)
+        vm.stopLive()
+    }
+
+    @Test
+    fun `stopping and starting the same room opens a socket again and reads the room again`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val requests = mutableListOf<String>()
+            val fake = FakeChatLiveClient().apply {
+                sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+                sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+            }
+            val vm = viewModel(api(page(), page(17076860), requests = requests), fake)
+            vm.load(25058)
+            vm.startLive(25058)
+            runCurrent()
+            assertEquals(1, requests.size)
+            // The app goes to the background and comes back.
+            vm.stopLive()
+            runCurrent()
+            assertTrue(fake.cancelled)
+            assertEquals(ChatLiveStatus.Off, vm.liveStatus.value)
+            vm.startLive(25058)
+            runCurrent()
+            assertEquals(2, fake.chatIds.size)
+            assertEquals(2, requests.size)
+            assertTrue(17076860L in vm.ids())
+            assertEquals(ChatLiveStatus.Live, vm.liveStatus.value)
+            vm.stopLive()
+        }
+
+    @Test
+    fun `starting another room never shows the lines of the first room`() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeChatLiveClient().apply {
+            sessions += { emit(ChatLiveEvent.Open); emit(line(17076845)); awaitCancellation() }
+            sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+        }
+        val vm = viewModel(api(page(), page()), fake)
+        vm.load(25058)
+        vm.startLive(25058)
+        runCurrent()
+        assertTrue(17076845L in vm.ids())
+        // The room changes without a stop in between.
+        vm.startLive(25059)
+        vm.load(25059)
+        runCurrent()
+        assertEquals(listOf(25058L, 25059L), fake.chatIds)
+        assertEquals(listOf(17076843L, 17076844L), vm.ids())
+        vm.stopLive()
+    }
+
+    @Test
+    fun `five failures in a row read the room once and wait longer`() = runTest(UnconfinedTestDispatcher()) {
+        val requests = mutableListOf<String>()
+        val fake = FakeChatLiveClient().apply { repeat(8) { sessions += { throw IllegalStateException("down") } } }
+        val vm = viewModel(api(page(), page(), requests = requests), fake)
+        vm.load(25058)
+        vm.startLive(25058)
+        runCurrent()
+        repeat(4) { advanceTimeBy(7_000) }
+        runCurrent()
+        assertEquals(5, fake.lastEventIds.size)
+        // The fifth failure read the room (once) and doubled the wait.
+        assertEquals(2, requests.size)
+        advanceTimeBy(13_999)
+        assertEquals(5, fake.lastEventIds.size)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(6, fake.lastEventIds.size)
+        advanceTimeBy(27_999)
+        assertEquals(6, fake.lastEventIds.size)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(7, fake.lastEventIds.size)
+        assertEquals(2, requests.size)
+        vm.stopLive()
+    }
+
+    @Test
+    fun `the wait after repeated failures stops growing at one minute`() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeChatLiveClient().apply { repeat(9) { sessions += { throw IllegalStateException("down") } } }
+        val vm = viewModel(api(page()), fake, delayMs = 10_000)
+        vm.load(25058)
+        vm.startLive(25058)
+        runCurrent()
+        // 4 waits of 10 s, then 20 s and 40 s: the seventh socket is the next one to open.
+        advanceTimeBy(4 * 10_000L + 20_000 + 40_000)
+        runCurrent()
+        assertEquals(7, fake.lastEventIds.size)
+        // 80 s would follow; the cap is 60 s.
+        advanceTimeBy(59_999)
+        assertEquals(7, fake.lastEventIds.size)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(8, fake.lastEventIds.size)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(9, fake.lastEventIds.size)
+        vm.stopLive()
+    }
+
+    @Test
+    fun `a socket that never opens still finds an expired session`() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeChatLiveClient().apply { repeat(6) { sessions += { throw IllegalStateException("down") } } }
+        val vm = viewModel(api(page(), UNAUTHORIZED), fake)
+        vm.load(25058)
+        vm.startLive(25058)
+        runCurrent()
+        repeat(4) { advanceTimeBy(7_000) }
+        runCurrent()
+        vm.sessionExpired.awaitSignal()
+        vm.stopLive()
+    }
+
+    @Test
+    fun `an open socket resets the count of failures`() = runTest(UnconfinedTestDispatcher()) {
+        val requests = mutableListOf<String>()
+        val fake = FakeChatLiveClient().apply {
+            repeat(4) { sessions += { throw IllegalStateException("down") } }
+            sessions += { emit(ChatLiveEvent.Open); throw IllegalStateException("down") }
+            repeat(3) { sessions += { throw IllegalStateException("down") } }
+        }
+        val vm = viewModel(api(page(), requests = requests), fake)
+        vm.load(25058)
+        vm.startLive(25058)
+        runCurrent()
+        repeat(7) { advanceTimeBy(7_000) }
+        runCurrent()
+        assertEquals(8, fake.lastEventIds.size)
+        // The load and the reconnect after the open socket read the room. Eight failures
+        // without the reset would have read it a third time.
+        assertEquals(2, requests.size)
+        vm.stopLive()
     }
 
     @Test

@@ -1,9 +1,9 @@
 package com.myhobbyislearning.fibersocial.feed.routes
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.myhobbyislearning.fibersocial.chat.ChatScreen
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.models.Group
@@ -20,10 +20,12 @@ internal fun ChatRoute(
     val sendState by viewModel.chat.sendState.collectAsState()
     val draft by viewModel.chat.draft.collectAsState()
     val liveStatus by viewModel.chat.liveStatus.collectAsState()
-    // Live only while this screen is open: leaving it closes the socket session.
-    DisposableEffect(chatId) {
+    // Live only while this screen is open and the app is in the foreground: the socket is
+    // closed when the route leaves composition and when the app stops (home, lock), and opened
+    // again on start. The reconnect reads the room again, so lines missed meanwhile appear.
+    LifecycleStartEffect(chatId) {
         viewModel.chat.startLive(chatId)
-        onDispose { viewModel.chat.stopLive() }
+        onStopOrDispose { viewModel.chat.stopLive() }
     }
     ChatScreen(
         liveStatus = liveStatus,

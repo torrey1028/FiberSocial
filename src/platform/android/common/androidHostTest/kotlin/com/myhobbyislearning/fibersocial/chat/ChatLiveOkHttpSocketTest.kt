@@ -60,6 +60,9 @@ class ChatLiveOkHttpSocketTest {
         /** The frame is sent only after this is counted down: a quiet room until then. */
         val release = CountDownLatch(1)
 
+        /** Counted down when the client has closed the connection after the handshake. */
+        val closedByClient = CountDownLatch(1)
+
         init {
             Thread {
                 while (!server.isClosed) {
@@ -78,7 +81,7 @@ class ChatLiveOkHttpSocketTest {
             val (target, headers) = readRequest(it.getInputStream()) ?: return
             targets += target
             val out = it.getOutputStream()
-            if (headers["upgrade"] == null) {
+            if (headers["upgrade"] == null || target.startsWith("/login")) {
                 val body = "plain"
                 out.write("HTTP/1.1 200 OK\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body".toByteArray())
                 out.flush()
@@ -88,7 +91,8 @@ class ChatLiveOkHttpSocketTest {
             // 0: hang up without an answer.
             if (handshakeStatus == 0) return
             if (handshakeStatus != 101) {
-                out.write("HTTP/1.1 $handshakeStatus X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                val location = if (handshakeStatus in 300..399) "Location: /login\r\n" else ""
+                out.write("HTTP/1.1 $handshakeStatus X\r\n${location}Content-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
                 out.flush()
                 return
             }
@@ -110,8 +114,11 @@ class ChatLiveOkHttpSocketTest {
             val payload = rawFrame(1).toByteArray()
             out.write(byteArrayOf(0x81.toByte()) + lengthBytes(payload.size) + payload)
             out.flush()
-            // Keep the socket open and read until the client goes away.
-            runCatching { it.getInputStream().readAllBytes() }
+            // Keep the socket open and read until the client goes away: its close frame (0x88,
+            // the one frame it sends here) or the end of the stream.
+            val input = it.getInputStream()
+            try { while (true) { val b = input.read(); if (b < 0 || b == 0x88) break } } catch (_: java.io.IOException) {}
+            closedByClient.countDown()
             }
         }
 
@@ -149,7 +156,7 @@ class ChatLiveOkHttpSocketTest {
 
     private fun server(status: Int = 101) = NchanLikeServer(status).also { closeables += it }
 
-    /** The shared client of the app on CIO, with its socket timeout cut so a test can outlast it. */
+    /** The shared client of the app on OkHttp, with its socket timeout cut so a test can outlast it. */
     private fun sharedClient(socketTimeoutMillis: Long = 100): HttpClient = HttpClient(OkHttp) {
         installRavelryEngine()
         installRavelryDefaults()
@@ -245,6 +252,29 @@ class ChatLiveOkHttpSocketTest {
             liveClient(sharedClient(), server(500)).connect(1, null).first()
         }
         assertEquals(500, other.status)
+    }
+
+    @Test
+    fun `a login page answer is session expiry and a bare redirect is left to the history read`() =
+        runBlocking<Unit> {
+            assertFailsWith<SessionExpiredException> {
+                liveClient(sharedClient(), server(200)).connect(1, null).first()
+            }
+            // OkHttp does not follow a redirect on a WebSocket and its message names no Location,
+            // so the target cannot be checked: the failure counts, and the view model reads the
+            // room after five of them (that read finds an expired session).
+            val redirect = assertFailsWith<ChatSocketHandshakeException> {
+                liveClient(sharedClient(), server(302)).connect(1, null).first()
+            }
+            assertEquals(302, redirect.status)
+        }
+
+    @Test
+    fun `cancelling the collector closes the connection on the server`() = runBlocking<Unit> {
+        val server = server()
+        server.release.countDown()
+        liveClient(sharedClient(), server).connect(1, null).take(1).toList()
+        assertTrue(server.closedByClient.await(5, TimeUnit.SECONDS))
     }
 
     @Test
