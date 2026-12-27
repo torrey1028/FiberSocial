@@ -7,14 +7,17 @@ name: Release Android
 # testing track) and a promote job gated on manual QA sign-off (#265).
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    # vX.Y.Z (final) and vX.Y.Z-rc.N (candidate). The iOS-only candidate form
+    # vX.Y.Z-rc.N-ios does not match either pattern, so it never starts this
+    # workflow. See scripts/release_version.sh for the forms.
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"]
   # Lets the test/build/signing pipeline be dry-run tested without cutting a
   # real version tag — mirrors release-ios.yml's workflow_dispatch, with one
   # necessary difference: iOS can use a sentinel "0.0.0" marketing version
-  # because that's the one value scripts/release.sh rejects, so it can never
-  # collide with a real TestFlight build. Android has no equivalent safe
-  # sentinel — build.gradle.kts's own versionCode derivation also rejects
-  # "0.0.0" (it packs to versionCode 0, which Android disallows), and Play
+  # because scripts/release_version.sh rejects every version up to 1.0.2, so it
+  # can never collide with a real TestFlight build. Android has no equivalent
+  # safe sentinel — build.gradle.kts logs a warning for such a tag and builds
+  # with versionCode 1, which Play would reject as too low — and Play
   # Console requires versionCode to strictly increase across the app's
   # *entire* release history, not per-track, so there's no reserved value a
   # dry run could safely reuse without either risking a real collision or
@@ -60,7 +63,10 @@ jobs:
       # picks one by its own priority rules, not the tag that triggered this
       # run, so the APK's baked-in version could silently mismatch the release
       # it ships under. Assert both before spending a build.
-      - name: Verify tag is on main and resolves unambiguously
+      # A final tag must be on main. A candidate tag must be on the matching
+      # release/X.Y branch.
+      - name: Verify tag is on the right branch and resolves unambiguously
+        id: verify
         if: github.event_name == 'push'
         uses: ./.github/actions/verify-release-tag
         with:
@@ -193,13 +199,19 @@ jobs:
       # before they click Approve.
       - name: Write QA summary
         if: github.event_name == 'push'
+        env:
+          BUILD_NUMBER: ${{ steps.verify.outputs.build_number }}
+          KIND: ${{ steps.verify.outputs.kind }}
         run: |
           {
-            echo "## Release candidate $GITHUB_REF_NAME is ready for QA"
+            echo "## Release candidate $GITHUB_REF_NAME (build number $BUILD_NUMBER) is ready for QA"
             echo ""
             echo "- Install from the Play Console **$PLAY_TESTING_TRACK** open testing track (public opt-in testers; Play reviews each release before testers get it), or download the prerelease APK from the [GitHub Release]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME)."
             echo "- Run through [docs/android-release-qa-checklist.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/android-release-qa-checklist.md)."
-            echo "- Once QA passes, approve the \`android-release\` environment on the \`promote\` job of this run to push to production and flip the GitHub Release live."
+            # Only a final tag has a `promote` job to approve.
+            if [ "$KIND" = final ]; then
+              echo "- Once QA passes, approve the \`android-release\` environment on the \`promote\` job of this run to push to production and flip the GitHub Release live."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Dispatch runs stop here — see the on.workflow_dispatch comment for
@@ -223,7 +235,10 @@ jobs:
     # Dispatch (dry-run) builds never reach this job: with no real tag there's
     # no GitHub Release to promote and no guaranteed-safe versionCode to push
     # to Play's production track — see the on.workflow_dispatch comment above.
-    if: github.event_name == 'push'
+    # A candidate tag (vX.Y.Z-rc.N) stops after build-rc: going live from a
+    # candidate is a separate step that is not part of this workflow yet. Only
+    # a final tag reaches the environment approval below.
+    if: github.event_name == 'push' && !contains(github.ref_name, '-rc.')
     runs-on: ubuntu-latest
     # No concurrency group here (unlike build-rc): this job can sit paused for
     # however long manual QA/approval takes, and the tag it promotes is already
@@ -252,20 +267,18 @@ jobs:
       # API's edits.tracks endpoints, which reference the already-uploaded
       # versionCode instead of uploading anything.
       #
-      # Mirrors app/build.gradle.kts's versionCode packing so this promote
-      # job can identify which release on the source track to move, without
-      # needing build-rc to hand it the value via an artifact/output.
+      # Same derivation as app/build.gradle.kts (both call
+      # scripts/release_version.sh), so this job identifies the release on the
+      # source track without build-rc handing it the value. A final tag packs
+      # RC as 0: MAJOR*1_000_000 + MINOR*10_000 + PATCH*100.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Determine expected versionCode
         id: version
         run: |
-          if [[ ! "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            echo "::error::Tag '$GITHUB_REF_NAME' doesn't match vMAJOR.MINOR.PATCH"
-            exit 1
-          fi
-          major="${BASH_REMATCH[1]}"
-          minor="${BASH_REMATCH[2]}"
-          patch="${BASH_REMATCH[3]}"
-          echo "version_code=$((major * 1000000 + minor * 1000 + patch))" >> "$GITHUB_OUTPUT"
+          derived="$(bash scripts/release_version.sh "$GITHUB_REF_NAME")"
+          echo "$derived"
+          echo "version_code=$(sed -n 's/^build_number=//p' <<<"$derived")" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
