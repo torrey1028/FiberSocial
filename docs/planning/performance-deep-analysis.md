@@ -66,7 +66,7 @@ parsing. This pass adds these points. Each has a section below.
 10. **On iOS a full notification sync can run during a cold start**, on the main thread, with
     its own HTTP client, and repeats the group resolution. (D14)
 11. **On Android a rotation or a dark-mode switch reloads everything** (about 100 requests and
-    the full-page spinner), because the load call has no "already loaded" check. (D20)
+    the full-page spinner), because the load call has no "already loaded" check. (D19)
 12. **Post and summary text is parsed on the main thread during scrolling**, and parsed again
     on every return to a screen. (D18)
 13. **Group count scaling**: today about `56 + 3G` requests per cold start (G = groups): 101 at
@@ -549,7 +549,7 @@ whether the user sees a change, and how to measure it.
 - **Risk.** Low. **Size.** S to M. **User-visible.** No.
 - **Measure.** Frame times while scrolling page 1 and a 25-post topic, minified build.
 
-### D20. Android: an activity restart reloads everything
+### D19. Android: an activity restart reloads everything
 
 - **Evidence.** `App` calls `models.load()` in a `LaunchedEffect(Unit)` of the signed-in branch
   (`C/app/App.kt:176-179`). `FeedViewModel.load()` sets the state to `Loading` and runs the
@@ -569,7 +569,7 @@ whether the user sees a change, and how to measure it.
 - **Risk.** Low. **Size.** S. **User-visible.** Yes, as an improvement (no spinner on rotation).
 - **Measure.** Requests after a rotation.
 
-### D21. Compose: models count as unstable, and lists are rebuilt in composition
+### D20. Compose: models count as unstable, and lists are rebuilt in composition
 
 - **Evidence.** The model classes (`FeedItem`, `Post`, `Group`, `MessageThread`, `PostDocument`)
   are in the logic module, which does not apply the Compose compiler
@@ -593,7 +593,7 @@ whether the user sees a change, and how to measure it.
 - **Measure.** Recomposition counts of `FeedList` and `GroupDrawer` during a load-more, and the
   frame times of M2.
 
-### D22. Smaller points
+### D21. Smaller points
 
 | Point | Evidence | Note |
 |---|---|---|
@@ -624,7 +624,7 @@ whether the user sees a change, and how to measure it.
 
 ## 6. Ranked plan (this note merged with #786)
 
-P1 to P9 are the proposals of #786. D1 to D22 are the findings above. "Stance" compares with
+P1 to P9 are the proposals of #786. D1 to D21 are the findings above. "Stance" compares with
 #786. Gains are estimates for a cold start with 15 groups unless stated.
 
 | Rank | Item | Gain (estimate) | Risk | Size | Needs owner | Stance on #786 |
@@ -638,8 +638,8 @@ P1 to P9 are the proposals of #786. D1 to D22 are the findings above. "Stance" c
 | 7 | D11 + D12 + P5: background limiter, dot budget, events on demand | 32 requests leave the first 3 s; no switch delay; requests per day fall with G | Low | S to M | Yes (dots and badges later) | Agree with P5; add the shared limiter and the missing interval |
 | 8 | D16: start the topic list at once (needs rank 3) | First content at about 0.7 s with ranks 3 and 4 | Medium | S to M | No | New |
 | 9 | D14: sync uses the map, runs after first content on iOS, off the main thread | iOS cold start: about 35 fewer competing requests | Low to medium | M | No | New |
-| 9a | D20: no reload on an Android activity restart | A rotation: about 100 requests and 4 s to 0 | Low | S | No | New |
-| 9b | D21: `remember` derived lists, stability file, photo height | Less work per state change; size unknown | Low | S | No | New |
+| 9a | D19: no reload on an Android activity restart | A rotation: about 100 requests and 4 s to 0 | Low | S | No | New |
+| 9b | D20: `remember` derived lists, stability file, photo height | Less work per state change; size unknown | Low | S | No | New |
 | 10 | D15 + P7: limit every fan-out, handle 429 | Protection, no speed gain | Low | S to M | No | Agree with P7; widen it |
 | 11 | D9, then D8: `extras=1`, `forums/sets.json` (after the probes) | 2 fewer requests per dot pass; first-ever start without G searches | Unknown | S, M | No | New |
 | 12 | P6: last page per group in memory | Switch back: instant | Medium | M | Yes (stale first) | Lower: after ranks 4 and 6 a switch costs 1 request |
