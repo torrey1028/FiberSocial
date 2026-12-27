@@ -23,6 +23,7 @@ here (the per-topic detail requests) and is not repeated here.
   and one page scrape per group for events). They run while the user starts to interact.
 - **The main thread stalls twice per start-up**, about 33 frames at 1.4 s and about 60 frames at
   4.7 s, every run. No code in `:common` moves decoding or parsing off the main thread.
+- No iOS timings yet (see the iOS section).
 - Opening a topic (0.3 to 0.8 s, 1 request), opening Messages (0.2 s, 2 requests) and a hot start
   (about 70 ms, no reload) are fast.
 
@@ -67,7 +68,24 @@ name, group name, topic title or query string.
 
 ### iOS
 
-PENDING
+**No iOS timings were taken.** What was tried, and why it stopped:
+
+- The iPhone 15 holds the published v1.0.2 app, signed in as the owner's own account, not
+  FiberSocialTester. Timing it needs the owner's session, so it was left alone until the owner
+  decides (no screenshots, names or content would be kept).
+- A device build cannot be installed from the Linux host (no signing identity), so the
+  instrumented build cannot run on the phone.
+- The Mac simulator built the instrumented app (`build` step, about 6 min) and installed it, but
+  the sign-in failed in four runs: the tester's `type` and `type-secret` steps reached no field of
+  the Ravelry login page (a web view the element list does not show), and the page answered "Your
+  password is incorrect" with both fields empty. The simulator also has no `--console` step, so
+  its `perf` log lines cannot be read.
+- Follow-up options: a run on the iPhone after the owner's decision (wall-clock times of
+  `wait-for` steps only, as the release app prints no marks), or a tester step that can fill a web
+  view field.
+
+The iOS code paths are the same shared `:common` code (same requests, same fan-out), so the
+request counts and the stage order above apply. The time per stage on iOS is not known.
 
 ## Results: Android (OnePlus 9 Pro, perf build, Wi-Fi, 7 runs each)
 
