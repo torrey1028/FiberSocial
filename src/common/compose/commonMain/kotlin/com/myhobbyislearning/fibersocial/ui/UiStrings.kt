@@ -66,6 +66,9 @@ object UiStrings {
     const val UNREAD_POSTS = "Unread posts"
     const val UNREAD_MESSAGES = "Unread messages"
     const val ALL_CAUGHT_UP = "You're all caught up"
+    const val FILTER_AND_SORT = "Filter and sort"
+    const val SORT = "Sort"
+    const val SHOW = "Show"
 
     /** Shown when nothing on the device can open a link (no browser, no mail app). */
     const val NO_APP_FOR_LINK_MESSAGE = "No app found to open this link"
