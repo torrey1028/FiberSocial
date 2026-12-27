@@ -169,9 +169,9 @@ requests.
 | Stage | G = 15 (measured, minified build) | G = 50 (estimate) | G = 100 (estimate) |
 |---|---|---|---|
 | Group searches | 1.06 s | 2.5 to 3.1 s | 4.5 to 6.3 s |
-| Earliest start of the topic list | 2.3 s | 3.6 to 4.2 s | 5.6 to 7.4 s |
-| First content | 4.8 s | 6.1 to 6.7 s | 8.1 to 9.9 s |
-| Dots finished after first content | within 1.5 s (0.7 s by the formula below) | about 2.4 s (estimate) | about 4.8 s (estimate) |
+| Earliest start of the topic list | 2.3 s | 3.8 to 4.4 s | 5.8 to 7.6 s |
+| First content | 4.8 s | 6.3 to 6.9 s | 8.3 to 10.1 s |
+| Dots finished after first content | within 1.5 s (estimate 0.7 s) | about 2.4 s (estimate) | about 4.8 s (estimate) |
 
 Reasoning: the 15 searches took 1.06 s although one takes 0.38 to 0.61 s and no limit applies. The
 low figure assumes the extra 0.5 to 0.7 s is per-response work on the main thread (about 40 ms
@@ -264,10 +264,9 @@ whether the user sees a change, and how to measure it.
   group objects per search, `GroupsApi.kt:129`), and `toFeedItem`.
 - **Other explanations.** New connections for the parallel searches, or the server answering
   parallel requests more slowly. The log cannot tell these apart. #786 also saw its requests 0.1 to
-  0.4 s slower in the minified
-  run, so part of the gap may be the day's network.
+  0.4 s slower in the minified run, so part of the gap may be the day's network.
 - **Expected gain.** If the unexplained time is main-thread work, moving decoding off the main
-  thread (#786 proposal 3) and D1 cut first content by up to about 1.2 s, and do not only remove
+  thread (#786 proposal 3) and D1 cut first content by about 1.0 to 1.4 s, and do not only remove
   jank. That raises the value of proposal 3.
 - **Risk, size.** As #786 proposal 3. **User-visible.** No.
 - **Measure.** M2: per response, log the time from headers received to decoded object, and the
@@ -289,7 +288,7 @@ whether the user sees a change, and how to measure it.
   starter is unknown only when the block list is not empty, or accept the title. The owner
   decides.
 - **Expected gain.** First content after the list: 2.31 s earlier on a cold start (4.8 s to
-  about 2.5 s with nothing else changed). Page 2 and a group switch: 2.3 to 2.7 s to about
+  about 2.5 s with nothing else changed). Page 2 and a group switch: 2.3* to 2.7 s to about
   0.2 s for the rows, plus about 0.3 s for the visible details (two rounds of 4). Requests per
   page: 51 to about 9 when the user does not scroll.
 - **Difference from #786 proposal 1.** Proposal 1 still waits for the first 8 to 10 details
@@ -327,8 +326,7 @@ whether the user sees a change, and how to measure it.
   The caller then shows the old feed or the error state (`FeedViewModel.kt:922-936`,
   `1092-1094`). `getMyPostsPage` isolates each topic for this reason (`:384-403`); the group feed
   does not. The transport has no retry on `main` (`L/net/RavelryHttpClient.kt`). `feat/group-chat`
-  adds
-  one: its Android engine installs `HttpRequestRetry` (`maxRetries = 1`, GET `IOException`s that
+  adds one: its Android engine installs `HttpRequestRetry` (`maxRetries = 1`, GET `IOException`s that
   are not timeouts).
 - **Expected gain.** Reliability, not speed. If one request in 200 fails on a weak mobile
   connection, a page of 51 requests fails about 23 % of the time (1 - 0.995^51, an example, not
@@ -373,7 +371,7 @@ whether the user sees a change, and how to measure it.
   drawer's pull-to-refresh adds the dots pass (`C/feed/routes/FeedHome.kt:200-204`). A reply
   written in a topic (`C/feed/TopicDetailRoute.kt:74-76`) and a join from group search
   (`C/app/FeedScreenModels.kt:83`) also call `refresh()`.
-- **Expected gain.** A feed pull-to-refresh from 68 requests and about 4.8 s to 51 requests and
+- **Expected gain.** A feed pull-to-refresh from 68 requests and about 4.6 s to 51 requests and
   about 2.5 s by fetching the topic page only; with D3 and D4, to 1 request and about 0.2 s.
   The estimate uses the #786 stage times.
 - **Fix.** The feed's pull-to-refresh reloads the topic page of the current group. The group
@@ -588,8 +586,7 @@ whether the user sees a change, and how to measure it.
   parses every visible card again. A card is also parsed again when any field of its item
   changes (for example the unread count after reading).
 - **Expected gain.** Fewer slow frames while scrolling a feed or a long topic (#786: 1.5 to 2.4 %
-janky
-  frames while scrolling page 1 in the minified build, 9 % in its first, unminified run with
+  janky frames while scrolling page 1 in the minified build, 9 % in its first, unminified run with
   another script), and a smoother Back. The size is not known.
 - **Fix.** Parse where the item is built, off the main thread, and keep the parsed document with
   the item (for the summary, in D4's cache).
@@ -609,8 +606,8 @@ janky
   key goes from empty to the full set, `:592-595`). A comment already names the effect
   ("the feed reloads after a rotation (issue #406)", `FeedScreen.kt:313`). iOS has no activity
   restart, so it is not affected.
-- **Expected gain.** A rotation costs about 100 requests and a 4.8 s full-page spinner today
-  (the cold-start figures of #786, minus the first frame). It should cost 0 requests.
+- **Expected gain.** A rotation costs about 100 requests and a 4.6 s full-page spinner today
+  (the cold-start figure of #786, 4.82 s, minus the 0.22 s first frame). It should cost 0 requests.
 - **Fix.** `load()` returns at once when the feed is loaded for the current session; the first
   dots pass and the events load are remembered in the view model, not in the composition.
 - **Risk.** Low. "`load()` returns at once when loaded" must keep three things working, and
@@ -650,7 +647,7 @@ janky
 |---|---|---|
 | Debug log strings are built in release builds | `AppLog.d(message: String)` (`L/debug/AppLog.kt:26`); for example `fetched.map { it.name }` at `FeedViewModel.kt:1048` | The string is built, then dropped. Take a lambda. Tiny gain, S. |
 | Topic mark-read posts on every Back | `TopicDetailViewModel.kt:440-444`; the only guard is `lastRead <= 0` | Skip the POST when the marker would not move. 1 request per topic visit. S. |
-| Messages reloads on every entry | `FeedScreen.kt:392-395`; 2 requests (inbox and sent), no reuse | Show the kept list, refresh behind it. 0.2 s today, so low value. |
+| Messages reloads on every entry | `FeedScreen.kt:392-395`; 2 requests (inbox and sent), no reuse | Show the kept list, refresh behind it. 0.2* s today, so low value. |
 | Message body backfill and per-message actions have no limit | `MessagesViewModel.kt:1311`, `:1153-1175` | #786 proposal 7 covers the first; add the second. S. |
 | Profile open resolves the other user's groups | `UserProfileViewModel.kt:112` | 1 + G' requests per profile open; D6's map removes most. |
 | The feed load starts after the first composition | `C/app/App.kt:176-179` (`LaunchedEffect`) | About 0.2 s (#786: `feed.load` starts at 0.20 s). Start it from the model once D16 exists. |
@@ -671,7 +668,7 @@ janky
   the user replied.
 - **Polling.** No polling loop exists. `forum_posts/unread` (which Ravelry flags) is not called.
 - **Search fields.** Group search and recipient search are debounced (350 ms and 300 ms).
-- **Hot start.** No reload (#786: 68 ms).
+- **Hot start.** No reload (#786: 68 ms*).
 
 ## 6. Ranked plan (this note merged with #786)
 
@@ -681,15 +678,15 @@ P1 to P9 are the proposals of #786. D1 to D21 are the findings above. "Stance" c
 | Rank | Item | Gain (estimate) | Risk | Size | Needs owner | Stance on #786 |
 |---|---|---|---|---|---|---|
 | 1 | D1: token in memory | 0.3 to 1.4 s of main-thread time; part of it on the critical path | Low to medium | S | No | New |
-| 2 | P3 + D13 (parse once, limit 4) + D18: decoding and parsing off the main thread | Both frame stalls; up to about 1.2 s of first content if D2 holds | Low to medium | S to M | No | Agree, and rank it higher: it also cuts load time |
+| 2 | P3 + D13 (parse once, limit 4) + D18: decoding and parsing off the main thread | Both frame stalls; about 1.0 to 1.4 s of first content if D2 holds | Low to medium | S to M | No | Agree, and rank it higher: it also cuts load time |
 | 3 | D6 (with P2): saved group map, search only new groups | Group stage 1.06 s and 15 requests to 0; G fewer requests per sync | Low to medium | M | Yes (stale drawer for about 1 s) | Agree with P2 and extend it: the refresh itself must not search |
-| 4 | D3 (replaces P1) + D5: list first, details for visible cards | First content 2.31 s earlier; page 2 and group switch 2.3 to 2.7 s to about 0.2 s; 51 to about 9 requests per page | Medium | M to L | Yes (cards fill in; blocked-starter rule) | Change P1: wait for no detail, fetch the rest on scroll only |
+| 4 | D3 (replaces P1) + D5: list first, details for visible cards | First content 2.31 s earlier; page 2 and group switch 2.3* to 2.7 s to about 0.2 s; 51 to about 9 requests per page | Medium | M to L | Yes (cards fill in; blocked-starter rule) | Change P1: wait for no detail, fetch the rest on scroll only |
 | 5 | D7: pull-to-refresh reloads the topic page only | 68 to 51 requests now; to 1 with rank 4 | Low | S | No | New |
 | 6 | D4: starter and summary cache (memory, then disk) | Return visits and later starts: about 0 to 5 details instead of 50 | Low to medium | M | No | New. Makes P6 mostly unnecessary |
 | 7 | D11 + D12 + P5: background limiter, dot budget, events on demand | 32 requests leave the first 3 s; no switch delay; requests per day fall with G | Low | S to M | Yes (dots and badges later) | Agree with P5; add the shared limiter and the missing interval |
 | 8 | D16: start the topic list at once (needs rank 3) | First content at about 0.7 s with ranks 3 and 4 | Medium | S to M | No | New |
 | 9 | D14: sync uses the map, runs after first content on iOS, off the main thread | iOS cold start: about 35 fewer competing requests | Low to medium | M | No | New |
-| 10 | D19: no reload on an Android activity restart | A rotation: about 100 requests and 4 s to 0 | Low | S | No | New |
+| 10 | D19: no reload on an Android activity restart | A rotation: about 100 requests and 4.6 s to 0 | Low | S | No | New |
 | 11 | D20: `remember` derived lists, stability file, photo height | Less work per state change; size unknown | Low | S | No | New |
 | 12 | D15 + P7: limit every fan-out, handle 429 | Protection, no speed gain | Low | S to M | No | Agree with P7; widen it |
 | 13 | D9, then D8: `extras=1`, `forums/sets.json` (after the probes) | 2 fewer requests per dot pass; first-ever start without G searches | Unknown | S, M | No | New |
