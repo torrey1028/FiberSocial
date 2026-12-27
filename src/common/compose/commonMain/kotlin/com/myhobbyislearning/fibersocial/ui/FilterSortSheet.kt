@@ -27,7 +27,11 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -84,11 +88,14 @@ internal data class FilterSortState(
 
     /** Words for a screen reader: names every active choice, so state is not only a colour. */
     val description: String
-        get() = if (isActive) {
-            "${UiStrings.FILTER_AND_SORT}: ${activeChoices.joinToString { it.option.label }}."
-        } else {
-            UiStrings.FILTER_AND_SORT + "."
-        } + " Tap to change."
+        get() {
+            val base = if (isActive) {
+                "${UiStrings.FILTER_AND_SORT}: ${activeChoices.joinToString { it.option.label }}."
+            } else {
+                "${UiStrings.FILTER_AND_SORT}."
+            }
+            return "$base Tap to change."
+        }
 }
 
 /** An applied non-default [option] and the [group] it belongs to. */
@@ -99,7 +106,9 @@ internal data class ActiveChoice(val option: ChoiceOption, val group: ChoiceGrou
  * announces each choice with its position and selected state. Choosing applies at once
  * ([onSelect] gets the [ChoiceGroup] and the option id). A sheet with one section closes
  * after a choice, like the menu it replaced; with two sections it stays open until the
- * person dismisses it, so both can be set in one visit.
+ * person dismisses it, so both can be set in one visit. [onDismiss] runs once for a close
+ * after a choice (a second tap during the slide does not run it again). It can also run for a
+ * swipe or a tap outside, so it must be safe to call more than once.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,12 +119,16 @@ internal fun FilterSortSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         val single = listOfNotNull(state.sort, state.show).size == 1
         FilterSortSheetContent(state) { group, optionId ->
             onSelect(group, optionId)
             // Slide the sheet away first, then tell the screen, so the close is animated.
-            if (single) scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
+            if (single && !closing) {
+                closing = true
+                scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
+            }
         }
     }
 }

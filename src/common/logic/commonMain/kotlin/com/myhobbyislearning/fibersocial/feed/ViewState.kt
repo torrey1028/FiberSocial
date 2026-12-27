@@ -18,12 +18,19 @@ interface ViewStateStore {
     suspend fun save(screen: String, choice: String, optionId: String)
 }
 
-/** [KeyValueStore]-backed [ViewStateStore]. The stored key is `<screen>.<choice>`. */
+/**
+ * [KeyValueStore]-backed [ViewStateStore]. The stored key is `<screen>.<choice>`.
+ *
+ * Each key a screen saves must be in [KNOWN_KEYS], or a sign-out and erase leaves it behind.
+ * [save] rejects a pair that is not in the list, so a missing entry fails at once in a test.
+ */
 class KeyValueViewStateStore(private val store: KeyValueStore) : ViewStateStore, AccountDataStore {
     override suspend fun load(screen: String, choice: String): String? = store.getString(key(screen, choice))
 
     override suspend fun save(screen: String, choice: String, optionId: String) {
-        store.putString(key(screen, choice), optionId)
+        val key = key(screen, choice)
+        require(key in KNOWN_KEYS) { "Add $key to KNOWN_KEYS, so a sign-out and erase removes it." }
+        store.putString(key, optionId)
     }
 
     override suspend fun clearAccountData() {
@@ -39,6 +46,6 @@ class KeyValueViewStateStore(private val store: KeyValueStore) : ViewStateStore,
         const val FEED_SCREEN = "feed"
         const val SHOW_CHOICE = "show"
 
-        private val KNOWN_KEYS = listOf("$FEED_SCREEN.$SHOW_CHOICE")
+        internal val KNOWN_KEYS = listOf("$FEED_SCREEN.$SHOW_CHOICE")
     }
 }

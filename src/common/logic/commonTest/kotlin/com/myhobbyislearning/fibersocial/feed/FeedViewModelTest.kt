@@ -27,6 +27,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 
@@ -3368,5 +3369,37 @@ class FeedViewModelTest {
 
             assertEquals("unread", vm.showChoice.value)
             assertEquals("unread", device.viewState.load("feed", "show"))
+        }
+
+    @Test
+    fun `a reset before the save runs drops the show choice write`() = runTest {
+        val device = TestDevice()
+        val vm = accountFeed(device, accountRepo(CURRENT_USER_JSON))
+        vm.load()
+        advanceUntilIdle()
+        awaitChildren(coroutineContext[Job]!!)
+
+        vm.setShowChoice("unread")
+        vm.reset()
+        advanceUntilIdle()
+        awaitChildren(coroutineContext[Job]!!)
+
+        assertNull(device.viewState.load("feed", "show"))
+    }
+
+    @Test
+    fun `the saved show choice is read once per session`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val vm = accountFeed(device, accountRepo(CURRENT_USER_JSON))
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            // Changed behind the view model's back: a second read would show it.
+            device.viewState.save("feed", "show", "unread")
+
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertNull(vm.showChoice.value)
         }
 }

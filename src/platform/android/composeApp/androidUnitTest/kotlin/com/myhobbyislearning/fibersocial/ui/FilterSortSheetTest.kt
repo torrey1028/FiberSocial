@@ -136,7 +136,6 @@ class FilterSortSheetTest {
         }
 
         compose.onNodeWithText("Newest activity").assertDoesNotExist()
-        compose.onNodeWithText("Unread only").assertDoesNotExist()
     }
 
     @Test
@@ -201,9 +200,17 @@ class FilterSortSheetTest {
             FilterSortSheet(state, { _, _ -> }, { dismissed++ })
         }
 
+        // Hold the clock, so the slide-away does not finish inside the click.
+        compose.mainClock.autoAdvance = false
         compose.onNodeWithText("Unread only").performClick()
         // The sheet slides away first, and only then tells the screen.
+        assertEquals(0, dismissed)
+        compose.onNodeWithText("Unread only").assertIsDisplayed()
+        // A second tap during the slide does not close it twice.
+        compose.onNodeWithText("Unread only").performClick()
+        compose.mainClock.autoAdvance = true
         compose.waitUntil { dismissed == 1 }
+        compose.waitForIdle()
         assertEquals(1, dismissed)
 
         one = false

@@ -148,6 +148,10 @@ class FeedViewModel(
     // which can finish later, must not replace it.
     private var showChoiceSet = false
 
+    // True once the saved choices of this session's account were read. [announceUser] can run
+    // more than once in a session, but the saved choices are read once.
+    private var viewStateLoaded = false
+
     private val _joinState = MutableStateFlow<JoinState>(JoinState.Idle)
 
     /** Observable state of a "join the support group" action (see [joinSupportGroup]). */
@@ -254,6 +258,8 @@ class FeedViewModel(
     // Reads the saved choices of the account that just became known (account stores are selected).
     private suspend fun loadViewState(generation: Int) {
         val store = viewStateStore ?: return
+        if (viewStateLoaded) return
+        viewStateLoaded = true
         val saved = store.load(KeyValueViewStateStore.FEED_SCREEN, KeyValueViewStateStore.SHOW_CHOICE)
         if (generation != sessionGeneration) return
         if (showChoiceSet) {
@@ -497,6 +503,7 @@ class FeedViewModel(
         lastDestinationRestored = false
         _showChoice.value = null
         showChoiceSet = false
+        viewStateLoaded = false
     }
 
     /**

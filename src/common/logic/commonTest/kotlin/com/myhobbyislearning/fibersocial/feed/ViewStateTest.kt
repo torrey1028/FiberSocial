@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.StoreNames
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlinx.coroutines.test.runTest
 
@@ -14,11 +15,18 @@ class ViewStateTest {
         val store = KeyValueViewStateStore(FakeKeyValueStore())
 
         store.save("feed", "show", "unread")
-        store.save("feed", "sort", "started")
 
         assertEquals("unread", store.load("feed", "show"))
-        assertEquals("started", store.load("feed", "sort"))
+        assertNull(store.load("feed", "sort"))
         assertNull(store.load("messages", "show"))
+    }
+
+    @Test
+    fun `a key that is not in the known list is rejected so erase cannot miss it`() = runTest {
+        val store = KeyValueViewStateStore(FakeKeyValueStore())
+
+        assertFailsWith<IllegalArgumentException> { store.save("feed", "sort", "started") }
+        assertNull(store.load("feed", "sort"))
     }
 
     @Test
