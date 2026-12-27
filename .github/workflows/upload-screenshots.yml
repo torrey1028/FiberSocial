@@ -16,7 +16,7 @@ on:
         type: string
         default: "1.0.2"
       overwrite:
-        description: "Replace the screenshots already in the listing (otherwise the upload adds to them)"
+        description: "Replace the screenshots already in the listing (otherwise the upload adds to them). Only with set = both: replacing deletes every en-US display type, so a single set would leave the other empty"
         required: true
         type: boolean
         default: true
@@ -61,12 +61,19 @@ jobs:
       - name: Verify inputs and secrets
         env:
           APP_VERSION: ${{ inputs.app_version }}
+          OVERWRITE: ${{ inputs.overwrite }}
+          SET: ${{ inputs.set }}
           IOS_ASC_API_KEY_BASE64: ${{ secrets.IOS_ASC_API_KEY_BASE64 }}
           IOS_ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
           IOS_ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
         run: |
           if ! printf '%s' "$APP_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "::error::app_version must look like X.Y.Z."
+            exit 1
+          fi
+          # Replacing deletes every en-US display type, so a single set would leave the other empty.
+          if [ "$OVERWRITE" = "true" ] && [ "$SET" != "both" ]; then
+            echo "::error::overwrite replaces every screenshot of every display type. Use set = both, or turn overwrite off."
             exit 1
           fi
           missing=""
@@ -145,6 +152,56 @@ jobs:
                          "key": key, "in_house": False}, out)
           PY
 
+      # deliver edits the editable App Store version, not the one it is told to.
+      # Read that version from App Store Connect with the same key and stop if
+      # it is not the version this run was asked for.
+      - name: Check the editable App Store version
+        id: version
+        env:
+          APP_VERSION: ${{ inputs.app_version }}
+          ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+        run: |
+          export ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          python3 -m pip install --quiet "pyjwt[crypto]==2.10.1"
+          python3 -I - <<'PY'
+          import os, sys
+          sys.path.insert(0, "scripts")
+          import asc_release as asc
+          client = asc.Client(None, token_factory=lambda: asc.make_token(
+              os.environ["ASC_KEY_PATH"], os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"]))
+          try:
+              app_id = asc.find_app(client, "com.myhobbyislearning.fibersocial")
+              versions = client.call("GET", f"/v1/apps/{app_id}/appStoreVersions",
+                                     {"filter[platform]": "IOS", "limit": "50"})["data"]
+          except asc.AscError as e:
+              print(f"::error::App Store Connect: {e}")
+              sys.exit(1)
+          editable = []
+          for v in versions:
+              attrs = v["attributes"]
+              state = attrs.get("appVersionState") or attrs.get("appStoreState")
+              if state in asc.EDITABLE_STATES:
+                  editable.append(attrs["versionString"])
+          wanted = os.environ["APP_VERSION"]
+          if not editable:
+              print("::error::No iOS App Store version is editable in App Store Connect. "
+                    "Run the ios-release go-live job first, or create the version by hand.")
+              sys.exit(1)
+          if editable != [wanted]:
+              print(f"::error::The editable App Store version is {', '.join(editable)}, "
+                    f"not {wanted}. deliver would change the editable version. Nothing was uploaded.")
+              sys.exit(1)
+          print(f"Editable App Store version: {editable[0]}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"edited_version={editable[0]}\n")
+          PY
+
+      - name: Install fastlane if the runner has none
+        run: |
+          command -v fastlane >/dev/null || gem install fastlane --no-document
+          fastlane --version
+
       - name: Upload screenshots with fastlane deliver
         env:
           APP_VERSION: ${{ inputs.app_version }}
@@ -163,6 +220,8 @@ jobs:
             --skip_metadata
             --skip_app_version_update
             --submit_for_review false
+            # With an API key, precheck fails on in-app purchases and would turn a good upload red.
+            --run_precheck_before_submit false
             --force
           )
           if [ "$OVERWRITE" = "true" ]; then
@@ -172,7 +231,7 @@ jobs:
 
       - name: Write summary
         env:
-          APP_VERSION: ${{ inputs.app_version }}
+          APP_VERSION: ${{ steps.version.outputs.edited_version }}
           OVERWRITE: ${{ inputs.overwrite }}
           SET: ${{ inputs.set }}
         run: |
