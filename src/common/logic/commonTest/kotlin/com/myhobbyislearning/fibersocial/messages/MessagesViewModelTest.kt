@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.messages
 
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.net.ParseDispatcher
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
@@ -869,6 +870,11 @@ class MessagesViewModelTest {
     @Test
     fun `a refresh that re-roots the open conversation during a backfill still loads its bodies`() =
         runTest(UnconfinedTestDispatcher()) {
+            // Decoding runs off the main thread in the app. This test pins the order of work on
+            // one thread, so decoding runs on the test's scheduler too.
+            val previousParsing = ParseDispatcher.dispatcher
+            ParseDispatcher.dispatcher = UnconfinedTestDispatcher(testScheduler)
+            try {
             val gate = CompletableDeferred<Unit>()
             var rootListed = false
             // The engine answers on the test's scheduler, so every coroutine resumes on the
@@ -921,6 +927,9 @@ class MessagesViewModelTest {
                 listOf("<p>Body 1</p>", "<p>Body 2</p>", "<p>Body 3</p>"),
                 vm.openThread.value?.thread?.messages?.map { it.contentHtml },
             )
+            } finally {
+                ParseDispatcher.dispatcher = previousParsing
+            }
         }
 
     /** A failed backfill keeps the spinner while another backfill still owns missing bodies. */

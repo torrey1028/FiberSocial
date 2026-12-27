@@ -14,6 +14,8 @@ import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
 import com.myhobbyislearning.fibersocial.net.FAN_OUT_CONCURRENCY
+import com.myhobbyislearning.fibersocial.net.offMain
+import com.myhobbyislearning.fibersocial.feed.html.withParsedSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -437,7 +439,12 @@ class FeedRepository(
         return FeedItemsPage(items = items, hasMore = topicsPage.hasMore)
     }
 
-    private fun Topic.toFeedItem(groupId: GroupId, groupName: String): FeedItem {
+    /**
+     * Builds the card for this topic and parses its summary on [[com.myhobbyislearning.fibersocial.net.ParseDispatcher], so the
+     * card carries its document ([FeedItem.parsedSummary]) and the screen does not parse it
+     * during composition.
+     */
+    private suspend fun Topic.toFeedItem(groupId: GroupId, groupName: String): FeedItem {
         // The card attributes to the topic's starter (issue #185), not the latest replier.
         val author = createdByUser ?: RavelryUser(username = UNKNOWN_AUTHOR_USERNAME)
         // Unread from Ravelry's own read marker: posts numbered (lastRead, postsCount]
@@ -447,7 +454,7 @@ class FeedRepository(
         // the total-count is the reliable upper bound). Guarded so a marker transiently
         // ahead of the count never yields a negative.
         val firstUnread = if (unreadCount > 0) lastRead + 1 else null
-        return FeedItem(
+        val item = FeedItem(
             id = id,
             groupId = groupId,
             groupName = groupName,
@@ -464,6 +471,7 @@ class FeedRepository(
             sticky = sticky,
             createdAt = createdAt,
         )
+        return offMain { item.withParsedSummary() }
     }
 
 }

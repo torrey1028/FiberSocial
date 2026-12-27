@@ -476,7 +476,7 @@ private fun MessageBubble(
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                MessageBodyView(contentHtml = message.contentHtml)
+                MessageBodyView(message = message)
             }
         }
     }
@@ -491,8 +491,8 @@ private fun MessageBubble(
  * showing. Saying so beats a blank bubble that reads as a rendering bug.
  */
 @Composable
-private fun MessageBodyView(contentHtml: String?) {
-    if (contentHtml.isNullOrBlank()) {
+private fun MessageBodyView(message: Message) {
+    if (message.contentHtml.isNullOrBlank()) {
         Text(
             text = "(no message body)",
             style = MaterialTheme.typography.bodyMedium,
@@ -501,9 +501,10 @@ private fun MessageBodyView(contentHtml: String?) {
         )
         return
     }
-    // Parsed once per body rather than on every recomposition — a long conversation is a
-    // column of these and scrolling recomposes them.
-    val document = remember(contentHtml) { HtmlPostParser.parse(contentHtml) }
+    // Parsed off the main thread when the message was loaded (`Message.parsedBody`), so
+    // composing a bubble does not parse; `messageDocument` parses only for a message that
+    // arrived without one.
+    val document = remember(message) { message.messageDocument() }
     Box {
         // interactive = true (the default): unlike a feed card, a bubble is not itself a
         // tap target, so a link in a PM should behave like a link.

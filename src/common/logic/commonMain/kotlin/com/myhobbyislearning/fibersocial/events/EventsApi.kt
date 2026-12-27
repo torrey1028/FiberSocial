@@ -14,6 +14,7 @@ import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
 import com.myhobbyislearning.fibersocial.net.WebFormOutcome
 import com.myhobbyislearning.fibersocial.net.WebXhr
+import com.myhobbyislearning.fibersocial.net.offMain
 import com.myhobbyislearning.fibersocial.net.resolveFormAction
 import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
 import io.ktor.http.HttpStatusCode
@@ -40,7 +41,7 @@ internal class EventsApi(
             RavelryEndpoints.GROUPS_GUARD,
             "Activity page $page for $groupPermalink",
         )
-        val activityPage = GroupActivityParser.parse(html)
+        val activityPage = offMain { GroupActivityParser.parse(html) }
         AppLog.d(
             "getGroupActivityPage(page=$page) -> " +
                 "${activityPage.items.size} items, hasMore=${activityPage.hasMore}",
@@ -51,10 +52,9 @@ internal class EventsApi(
     suspend fun getGroupPage(groupPermalink: String): GroupPageInfo {
         val html = web.scrapeHtml(RavelryEndpoints.groupPage(groupPermalink), RavelryEndpoints.GROUPS_GUARD,
             "Group page for $groupPermalink")
-        val info = GroupPageInfo(
-            events = GroupEventsParser.parse(html),
-            isModerator = GroupEventsParser.parseIsModerator(html),
-        )
+        // One parse of the page, off the main thread: the events and the moderator marker
+        // both come from the same document.
+        val info = offMain { GroupEventsParser.parsePage(html) }
         AppLog.d("getGroupPage -> ${info.events.size} events, isModerator=${info.isModerator}")
         return info
     }
@@ -62,7 +62,7 @@ internal class EventsApi(
     suspend fun getEvent(eventPermalink: String): EventDetail? {
         val html = web.scrapeHtml(RavelryEndpoints.eventPage(eventPermalink), RavelryEndpoints.EVENTS_GUARD,
             "Event page for $eventPermalink")
-        val detail = EventPageParser.parse(html)
+        val detail = offMain { EventPageParser.parse(html) }
         AppLog.d("getEvent -> ${if (detail != null) "found" else "NOT AN EVENT PAGE"}")
         return detail
     }
@@ -70,7 +70,7 @@ internal class EventsApi(
     suspend fun getEventAttendees(eventPermalink: String): List<EventAttendee> {
         val html = web.scrapeHtml(RavelryEndpoints.eventPeople(eventPermalink), RavelryEndpoints.EVENTS_GUARD,
             "Event people page for $eventPermalink")
-        val attendees = EventPeopleParser.parse(html)
+        val attendees = offMain { EventPeopleParser.parse(html) }
         AppLog.d("getEventAttendees -> ${attendees.size} attendees")
         return attendees
     }
@@ -82,7 +82,7 @@ internal class EventsApi(
         // otherwise parse as a bogus RSVP list.
         val html = web.scrapeHtml(RavelryEndpoints.EVENTS_SAVED, RavelryEndpoints.EVENTS_SAVED_GUARD,
             "Saved events page")
-        val saved = SavedEventsParser.parse(html)
+        val saved = offMain { SavedEventsParser.parse(html) }
         AppLog.d("getSavedEvents -> ${saved.size} saved events")
         return saved
     }
@@ -90,7 +90,7 @@ internal class EventsApi(
     suspend fun getNewEventForm(groupId: GroupId): NewEventForm {
         val html = web.scrapeHtml(RavelryEndpoints.eventsNewForGroup(groupId), RavelryEndpoints.EVENTS_NEW_GUARD,
             "New event form for group $groupId")
-        return NewEventFormParser.parse(html)
+        return offMain { NewEventFormParser.parse(html) }
             ?: error("New event form for group $groupId didn't contain the expected form")
     }
 

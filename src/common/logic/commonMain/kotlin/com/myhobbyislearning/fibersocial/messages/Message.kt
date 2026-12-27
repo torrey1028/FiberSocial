@@ -5,6 +5,8 @@ import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import kotlin.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import com.myhobbyislearning.fibersocial.feed.html.ParsedBody
 
 /**
  * Which Ravelry message box to list (issue #366, epic #365).
@@ -83,4 +85,9 @@ data class Message(
     @SerialName("message_type_name") val messageTypeName: String? = null,
     @SerialName("folder_name") val folderName: String? = null,
     @SerialName("content_html") val contentHtml: String? = null,
+    /**
+     * [contentHtml] parsed once, off the main thread, by `MessagesApi`. Not part of Ravelry's
+     * JSON. Read it through `Message.messageDocument()`.
+     */
+    @Transient val parsedBody: ParsedBody? = null,
 )
