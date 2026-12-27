@@ -14,14 +14,14 @@ battery; notifications were cleared and Do Not Disturb was on.
 | `android-02-topic-thread.png` | Topic thread "Casting on for a first sweater", with posts that alternate between FiberSocialTester and testAccount12345. |
 | `android-03-drawer.png` | Side drawer — Posts, Messages and the group list. |
 | `android-04-messages.png` | Messages — inbox list. |
-| `android-05-conversation.png` | Message conversation "Yarn swap" between FiberSocialTester and testAccount12345. |
+| `android-05-conversation.png` | Three-message conversation "Yarn swap" between FiberSocialTester and testAccount12345. |
 | `android-06-profile.png` | FiberSocialTester's own profile, with its groups. |
 
 The iOS and iPadOS sets below will be refreshed separately.
 
 # iOS screenshots
 
-The same four screens, replicated on iOS for comparison. Captured from the
+The four screens of the earlier Android set, replicated on iOS for comparison. Captured from the
 iPhone 14 Plus Simulator (iOS 26.3) at 1284×2778 — App Store Connect's
 required 6.7" display size — dark theme, same Ravelry account.
 
@@ -30,11 +30,11 @@ required 6.7" display size — dark theme, same Ravelry account.
 | `ios-01-group-feed.png` | Group feed — forum topic list (FiberSocial App Support). |
 | `ios-02-group-drawer.png` | Group drawer — "Your Groups" list. |
 | `ios-03-group-feed.png` | Group feed, same screen as `ios-01` a moment later. |
-| `ios-04-event-detail.png` | Event detail screen — "Fake Event" test event, found in "FiberSocial App Test Group - super long name on purpose" rather than "FiberSocial App Support" (its group assignment on Ravelry differs from when the Android set was captured). |
+| `ios-04-event-detail.png` | Event detail screen — "Fake Event" test event, found in "FiberSocial App Test Group - super long name on purpose" rather than "FiberSocial App Support" (its group assignment on Ravelry differs from when the earlier Android set was captured). |
 
 # iPadOS screenshots
 
-The same four screens again, for App Store Connect's required 13" iPad
+The four screens of the earlier Android set again, for App Store Connect's required 13" iPad
 display set (the app is universal — `TARGETED_DEVICE_FAMILY = "1,2"` — so
 Connect requires iPad screenshots alongside the iPhone set, not just phone
 screenshots). Captured from the iPad Pro 13-inch (M5) Simulator (iOS 26.3) at
