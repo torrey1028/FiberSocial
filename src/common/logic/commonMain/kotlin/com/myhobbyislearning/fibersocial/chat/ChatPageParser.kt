@@ -40,6 +40,17 @@ internal object ChatPageParser {
         )
     }
 
+    /**
+     * Parses the HTML fragment of a live frame (one `div.chat_message`), or returns null when it
+     * holds no usable line. The line carries the frame's send time ([ChatMessage.sentAtEpochSeconds]).
+     * The id is the one in the markup, the same as in the history, so a line that arrives in both
+     * places has one id.
+     */
+    fun parseLiveLine(frame: ChatLiveFrame): ChatMessage? {
+        val line = Ksoup.parse(frame.messageHtml).selectFirst("div.chat_message") ?: return null
+        return parseLine(line)?.copy(sentAtEpochSeconds = frame.epochSeconds)
+    }
+
     private fun parseLine(line: Element): ChatMessage? {
         val rawId = line.id()
         if (!rawId.startsWith(MESSAGE_ID_PREFIX)) return null

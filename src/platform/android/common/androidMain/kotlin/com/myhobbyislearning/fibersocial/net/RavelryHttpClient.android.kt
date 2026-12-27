@@ -11,6 +11,7 @@ import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.http.HttpMethod
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.util.concurrent.TimeUnit
 
 /**
  * The engine settings of the Android client, in one place so the app and its test build the
@@ -35,6 +36,11 @@ internal fun HttpClientConfig<OkHttpConfig>.installRavelryEngine() {
     engine {
         config {
             retryOnConnectionFailure(false)
+            // Only the chat socket and HTTP/2 connections are pinged. OkHttp has no other use
+            // for it, and the Ktor WebSockets plugin's own interval does not reach OkHttp. A
+            // missing pong closes a half-open socket, so a quiet room that lost its network
+            // is noticed (the socket client has no read timeout).
+            pingInterval(30, TimeUnit.SECONDS)
         }
     }
     install(HttpRequestRetry) {

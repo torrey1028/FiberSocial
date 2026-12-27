@@ -63,3 +63,21 @@ data class ChatHistory(
  * sealed), so a caller that handles every Ravelry failure must catch this one as well.
  */
 class ChatUnavailableException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/**
+ * Joins [extra] lines to [base] without repeating one: a line is the same when its id is the same.
+ * The line already in [base] stays, but it takes the send time of the [extra] line when it has none
+ * (a line read from the page has no time, a live one has). New lines are placed by id, because ids
+ * increase over time. The order of [base] is not changed when nothing is added.
+ */
+internal fun mergeChatMessages(base: List<ChatMessage>, extra: Collection<ChatMessage>): List<ChatMessage> {
+    if (extra.isEmpty()) return base
+    val extraById = extra.associateBy { it.id }
+    val known = base.mapTo(HashSet()) { it.id }
+    val filled = base.map { line ->
+        val sentAt = extraById[line.id]?.sentAtEpochSeconds
+        if (line.sentAtEpochSeconds == null && sentAt != null) line.copy(sentAtEpochSeconds = sentAt) else line
+    }
+    val added = extraById.values.filter { it.id !in known }
+    return if (added.isEmpty()) filled else (filled + added).sortedBy { it.id }
+}
