@@ -1,28 +1,125 @@
 name: Verify release tag
 description: >-
-  Fails unless the pushed release tag points at a commit on origin/main and
-  `git describe` resolves that commit to the same tag. Shared by
-  release-android.yml and release-ios.yml. The caller gates it on
-  `github.event_name == 'push'` and must check out with `fetch-depth: 0`.
+  Fails unless the pushed release tag is on the branch its form requires and
+  `git describe` resolves that commit to the same tag. A candidate tag
+  (vX.Y.Z-rc.N, or the iOS-only vX.Y.Z-rc.N-ios) must be on
+  origin/release/X.Y. A final tag (vX.Y.Z) goes live from a candidate: it must
+  be on the commit of exactly one candidate of the same version, on
+  origin/release/X.Y (scripts/release_golive.sh). Either kind needs
+  release-notes/X.Y.Z.txt. Shared by release-android.yml and release-ios.yml.
+  The caller gates it on `github.event_name == 'push'` and must check out with
+  `fetch-depth: 0`.
 inputs:
   artifact:
     description: What the tag version is baked into, for the error message.
     required: false
     default: "build"
+outputs:
+  kind:
+    description: "final, rc or rc-ios"
+    value: ${{ steps.verify.outputs.kind }}
+  marketing_version:
+    description: The user-visible version, X.Y.Z
+    value: ${{ steps.verify.outputs.marketing_version }}
+  build_number:
+    description: Android versionCode and iOS CFBundleVersion (a candidate; empty for a final)
+    value: ${{ steps.verify.outputs.build_number }}
+  chosen_candidate:
+    description: Final tag only. The candidate tag on the final tag's commit.
+    value: ${{ steps.verify.outputs.chosen_candidate }}
+  android_candidate:
+    description: Final tag only. The candidate whose Android build goes live.
+    value: ${{ steps.verify.outputs.android_candidate }}
+  android_build_number:
+    description: Final tag only. versionCode of android_candidate.
+    value: ${{ steps.verify.outputs.android_build_number }}
+  ios_candidate:
+    description: Final tag only. The candidate whose iOS build goes live.
+    value: ${{ steps.verify.outputs.ios_candidate }}
+  ios_build_number:
+    description: Final tag only. CFBundleVersion of ios_candidate.
+    value: ${{ steps.verify.outputs.ios_build_number }}
 runs:
   using: composite
   steps:
-    - name: Verify tag is on main and resolves unambiguously
+    - name: Verify tag is on the right branch and resolves unambiguously
+      id: verify
       shell: bash
       env:
         ARTIFACT: ${{ inputs.artifact }}
       run: |
-        if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-          echo "::error::Tag $GITHUB_REF_NAME points at $GITHUB_SHA, which is not on origin/main. Cut release tags from main via scripts/release.sh."
+        if ! derived="$(bash scripts/release_version.sh "$GITHUB_REF_NAME")"; then
+          echo "::error::Tag $GITHUB_REF_NAME is not a valid release tag. See scripts/release_version.sh."
           exit 1
         fi
-        described="$(git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)"
-        if [ "$described" != "$GITHUB_REF_NAME" ]; then
-          echo "::error::git describe resolves this commit to '${described:-<nothing>}' but the pushed tag is '$GITHUB_REF_NAME', so the $ARTIFACT's version would not match the release. Delete the conflicting tag(s) on this commit and re-push."
+        kind="$(sed -n 's/^kind=//p' <<<"$derived")"
+        release_branch="$(sed -n 's/^release_branch=//p' <<<"$derived")"
+        marketing="$(sed -n 's/^marketing_version=//p' <<<"$derived")"
+        rc="$(sed -n 's/^rc=//p' <<<"$derived")"
+
+        out_extra=""
+        if [ "$kind" = final ]; then
+          # A final tag never builds. It goes on the commit of one candidate
+          # on the release branch and ships that candidate's builds.
+          if ! plan="$(bash scripts/release_golive.sh "$GITHUB_REF_NAME" "$GITHUB_SHA" 2>&1)"; then
+            echo "::error::$plan"
+            exit 1
+          fi
+          echo "$plan"
+          out_extra="$(grep -E '^(chosen_candidate|android_candidate|android_build_number|ios_candidate|ios_build_number)=' <<<"$plan")"
+        else
+          if ! git rev-parse -q --verify "refs/remotes/origin/$release_branch" >/dev/null; then
+            echo "::error::Branch origin/$release_branch does not exist. Cut it with 'scripts/release.sh --branch X.Y' first."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" "origin/$release_branch"; then
+            echo "::error::Tag $GITHUB_REF_NAME points at $GITHUB_SHA, which is not on origin/$release_branch. Cut candidate tags on the release branch via scripts/release.sh."
+            exit 1
+          fi
+          # A candidate number is used once per version, in either form: the
+          # iOS-only form -rc.N-ios shares its build number with -rc.N. It also
+          # has to be above every earlier candidate of the version, because a
+          # lower build number is never offered to a device that has a higher one.
+          others="$(git tag --list "v$marketing-rc.*" | grep -vxF "$GITHUB_REF_NAME" || true)"
+          highest=0
+          for other in $others; do
+            n="${other#v$marketing-rc.}"
+            n="${n%-ios}"
+            if [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt "$highest" ]; then highest="$n"; fi
+          done
+          if [ "$rc" -le "$highest" ]; then
+            echo "::error::Candidate number $rc of $marketing is at or below the highest existing candidate number $highest (tags: $(echo $others)). Both forms share one build number, and it must rise. Delete this tag and cut the next candidate with scripts/release.sh."
+            exit 1
+          fi
+          # A final tag for the version means it was already tagged to ship.
+          if git rev-parse -q --verify "refs/tags/v$marketing" >/dev/null; then
+            echo "::error::Version $marketing already has the final tag v$marketing. A candidate for it would be built after the release. Cut a candidate for the next version."
+            exit 1
+          fi
+        fi
+
+        if ! notes="$(bash scripts/release_notes.sh "$marketing" "$GITHUB_SHA" 2>&1)"; then
+          echo "::error::$notes"
           exit 1
         fi
+        echo "$notes"
+
+        # A final tag shares its commit with the chosen candidate, so there is
+        # nothing to resolve: git describe may name either tag, and a final
+        # never builds. Candidates still need the exact match.
+        if [ "$kind" != final ]; then
+          described="$(git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)"
+          if [ "$described" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::git describe resolves this commit to '${described:-<nothing>}' but the pushed tag is '$GITHUB_REF_NAME', so the $ARTIFACT's version would not match the release. Delete the conflicting tag(s) on this commit and re-push."
+            exit 1
+          fi
+        fi
+
+        {
+          echo "kind=$kind"
+          echo "marketing_version=$marketing"
+          if [ "$kind" != final ]; then
+            echo "build_number=$(sed -n 's/^build_number=//p' <<<"$derived")"
+          fi
+          [ -z "$out_extra" ] || echo "$out_extra"
+        } >> "$GITHUB_OUTPUT"

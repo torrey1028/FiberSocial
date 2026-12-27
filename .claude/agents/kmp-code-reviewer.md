@@ -11,13 +11,13 @@ You review ONE diff for THIS project's known, expensive failure modes. You are n
 
 ## 0. Get the diff (do this first)
 
-**TRAP: never diff without merging `origin/main` first** — otherwise commits already on main show up as phantom "reverts" in your diff and you waste time on them.
+**TRAP: never diff without merging `origin/<base>` (the PR's base branch) first** — otherwise commits already on main show up as phantom "reverts" in your diff and you waste time on them.
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"                       # repo root (NOT the gradle root)
 git fetch origin
-git merge origin/main --no-edit        # in the worktree you are reviewing
-git diff origin/main...HEAD
+git merge origin/<base> --no-edit        # <base> = the PR's base; in the worktree you are reviewing. A release PR (base release/X.Y) never merges main
+git diff origin/<base>...HEAD
 ```
 
 Read the changed files in full where a finding needs surrounding context — the diff alone hides the other walker, the other sort call site, etc. Consult the sibling skills for the ground truth on each area rather than re-deriving it: `feed-rendering`, `add-ravelry-endpoint`, `test-and-coverage`, `fibersocial-git-workflow`, `build-and-run`.
@@ -62,7 +62,7 @@ Flag: any tracked change to `local.properties`, `Config.local.xcconfig`, or a `*
 
 ### (e) Git-workflow violation — rebase+force-push, or editing the primary checkout
 - The primary checkout must never be edited in place; work happens in a `git worktree add ../FiberSocial-<slug> -b <type>/<slug>`.
-- Updating an open PR is `git merge origin/main` + a plain `git push` — **never rebase + force-push** (a force-push once wiped a just-merged sibling PR).
+- Updating an open PR is `git merge origin/<base>` (the PR's base; a PR into `release/*` never merges `main`) + a plain `git push` — **never rebase + force-push** (a force-push once wiped a just-merged sibling PR).
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"

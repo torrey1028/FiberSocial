@@ -1,26 +1,30 @@
 name: Release Android
 
-# See the twin file release-ios.yml: this used to be the `release` job inside
-# release.yml, building signed artifacts and publishing them immediately on
-# every tag push with no automated tests and no QA gate. It's now split into
-# a build-rc job (test, build, publish as a prerelease, push to the Play
-# testing track) and a promote job gated on manual QA sign-off (#265).
+# See the twin file release-ios.yml. A candidate tag (vX.Y.Z-rc.N) runs the
+# build-rc job: tests, signed build, GitHub prerelease, Play open testing
+# track. A final tag (vX.Y.Z) builds nothing: it goes live from the candidate
+# on its commit. The `plan` job checks the tag, then the `go-live` job waits
+# for the android-release environment approval (#265) and moves that
+# candidate's release to production and publishes the GitHub release.
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    # vX.Y.Z (final: go live) and vX.Y.Z-rc.N (candidate). The iOS-only
+    # candidate form vX.Y.Z-rc.N-ios does not match either pattern, so it never
+    # starts this workflow. See scripts/release_version.sh for the forms.
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"]
   # Lets the test/build/signing pipeline be dry-run tested without cutting a
   # real version tag — mirrors release-ios.yml's workflow_dispatch, with one
   # necessary difference: iOS can use a sentinel "0.0.0" marketing version
-  # because that's the one value scripts/release.sh rejects, so it can never
-  # collide with a real TestFlight build. Android has no equivalent safe
-  # sentinel — build.gradle.kts's own versionCode derivation also rejects
-  # "0.0.0" (it packs to versionCode 0, which Android disallows), and Play
+  # because scripts/release_version.sh rejects every version up to 1.0.2, so it
+  # can never collide with a real TestFlight build. Android has no equivalent
+  # safe sentinel — build.gradle.kts logs a warning for such a tag and builds
+  # with versionCode 1, which Play would reject as too low — and Play
   # Console requires versionCode to strictly increase across the app's
   # *entire* release history, not per-track, so there's no reserved value a
   # dry run could safely reuse without either risking a real collision or
   # widening build.gradle.kts's validated range. A dispatch run therefore
   # skips the tag-only steps below (Play Console upload, GitHub Release
-  # create/promote) — it still exercises the tests and the signed release
+  # create) — it still exercises the tests and the signed release
   # build itself, which is the fragile part.
   workflow_dispatch:
 
@@ -28,12 +32,14 @@ env:
   # Play's API id for the open testing track (closed testing is `alpha`,
   # internal is `internal`). The owner asked on 2026-12-21 for release
   # candidates to go straight to open testing instead of the closed alpha
-  # track. Defined once: the build-rc upload and the promote job's source
+  # track. Defined once: the build-rc upload and the go-live job's source
   # track must always agree.
   PLAY_TESTING_TRACK: beta
 
 jobs:
   build-rc:
+    # A final tag never builds (see the go-live job). Dispatch dry runs do.
+    if: github.event_name == 'workflow_dispatch' || contains(github.ref_name, '-rc.')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     # Serialize release runs (each tag is a distinct ref, so a per-ref group
@@ -60,7 +66,10 @@ jobs:
       # picks one by its own priority rules, not the tag that triggered this
       # run, so the APK's baked-in version could silently mismatch the release
       # it ships under. Assert both before spending a build.
-      - name: Verify tag is on main and resolves unambiguously
+      # A candidate tag must be on the matching release/X.Y branch, and its
+      # version needs release-notes/X.Y.Z.txt.
+      - name: Verify tag is on the right branch and resolves unambiguously
+        id: verify
         if: github.event_name == 'push'
         uses: ./.github/actions/verify-release-tag
         with:
@@ -152,14 +161,15 @@ jobs:
           retention-days: 90
 
       # $GITHUB_REF_NAME is the tag name (e.g. v1.2.0) for a tag-push event.
-      # --generate-notes pulls auto-generated release notes from merged PRs
-      # since the previous tag. --prerelease (and no --latest) is the whole
-      # point of this job: this is a release *candidate*, not the released
-      # build — the `promote` job below flips it in place once QA signs off.
+      # The body is release-notes/X.Y.Z.txt, the same text the store listings
+      # get at go-live. --prerelease (and no --latest) is the whole point of
+      # this job: this is a release *candidate*. The final tag's go-live job
+      # later creates a separate release for vX.Y.Z from these assets.
       - name: Publish GitHub Release as a release candidate
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          MARKETING_VERSION: ${{ steps.verify.outputs.marketing_version }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
             "${{ steps.paths.outputs.apk }}" \
@@ -167,12 +177,22 @@ jobs:
             "${{ steps.paths.outputs.mapping }}" \
             --repo "$GITHUB_REPOSITORY" \
             --title "$GITHUB_REF_NAME" \
-            --generate-notes \
+            --notes-file "release-notes/$MARKETING_VERSION.txt" \
             --prerelease
+
+      # r0adkll/upload-google-play reads "What's new" from a directory with one
+      # file per language, named whatsnew-<language>.
+      - name: Prepare Play release notes
+        if: github.event_name == 'push'
+        env:
+          MARKETING_VERSION: ${{ steps.verify.outputs.marketing_version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/whatsnew"
+          cp "release-notes/$MARKETING_VERSION.txt" "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
 
       # The only upload this versionCode ever gets: Play rejects re-uploading
       # a bundle whose versionCode it's already seen on any track, so the
-      # `promote` job below moves this exact release to production via the
+      # `go-live` job below moves this exact release to production via the
       # Play Developer API's track-update endpoint instead of uploading again
       # — see that job's comment.
       - name: Upload AAB to Play Console open testing track
@@ -184,22 +204,21 @@ jobs:
           releaseFiles: ${{ steps.paths.outputs.aab }}
           # Lets Play Console de-obfuscate crashes and ANRs from the R8 build.
           mappingFile: ${{ steps.paths.outputs.mapping }}
+          whatsNewDirectory: ${{ runner.temp }}/whatsnew
           track: ${{ env.PLAY_TESTING_TRACK }}
           status: completed
 
-      # The `android-release` environment (configured with required reviewers
-      # in Settings > Environments) is what actually pauses the `promote` job
-      # below — this summary just tells the approving reviewer what to check
-      # before they click Approve.
       - name: Write QA summary
         if: github.event_name == 'push'
+        env:
+          BUILD_NUMBER: ${{ steps.verify.outputs.build_number }}
         run: |
           {
-            echo "## Release candidate $GITHUB_REF_NAME is ready for QA"
+            echo "## Release candidate $GITHUB_REF_NAME (build number $BUILD_NUMBER) is ready for QA"
             echo ""
             echo "- Install from the Play Console **$PLAY_TESTING_TRACK** open testing track (public opt-in testers; Play reviews each release before testers get it), or download the prerelease APK from the [GitHub Release]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME)."
             echo "- Run through [docs/android-release-qa-checklist.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/android-release-qa-checklist.md)."
-            echo "- Once QA passes, approve the \`android-release\` environment on the \`promote\` job of this run to push to production and flip the GitHub Release live."
+            echo "- A candidate has no approval step. To go live from it after QA, run \`scripts/release.sh --live $GITHUB_REF_NAME\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Dispatch runs stop here — see the on.workflow_dispatch comment for
@@ -211,146 +230,141 @@ jobs:
             echo "## Dry run complete"
             echo ""
             echo "Tests passed and the release APK/AAB built and signed successfully."
-            echo "The Play Console upload, GitHub Release, and \`promote\` steps only run"
+            echo "The Play Console upload, GitHub Release, and go-live steps only run"
             echo "on a real version-tag push — see the \`workflow_dispatch\` comment in"
             echo "this workflow file for why."
           } >> "$GITHUB_STEP_SUMMARY"
 
-  promote:
-    needs: build-rc
+  # A final tag (vX.Y.Z) builds nothing. It sits on the commit of one candidate
+  # and ships that candidate's builds. `plan` runs without approval, so a wrong
+  # tag fails before anyone is asked to approve.
+  plan:
+    if: github.event_name == 'push' && !contains(github.ref_name, '-rc.')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      marketing-version: ${{ steps.verify.outputs.marketing_version }}
+      android-candidate: ${{ steps.verify.outputs.android_candidate }}
+      android-version-code: ${{ steps.verify.outputs.android_build_number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Verify the final tag sits on exactly one candidate on the release branch
+        id: verify
+        uses: ./.github/actions/verify-release-tag
+        with:
+          artifact: released version
+
+      # A candidate whose build-rc failed (tests, signing, upload) is refused
+      # here, before anyone is asked to approve. The candidate tag's run must
+      # have finished with success.
+      - name: Check the Android candidate's build finished
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_CANDIDATE: ${{ steps.verify.outputs.android_candidate }}
+        run: |
+          ok="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release-android.yml \
+            --branch "$ANDROID_CANDIDATE" --event push --status success --json databaseId --jq 'length')"
+          if [ "$ok" -lt 1 ]; then
+            echo "::error::No successful Release Android run found for $ANDROID_CANDIDATE. Its build-rc did not finish (or failed), so there is nothing tested to ship. Delete $GITHUB_REF_NAME and fix or recut the candidate."
+            exit 1
+          fi
+
+      - name: Write go-live plan
+        env:
+          VERIFIED_CHOSEN: ${{ steps.verify.outputs.chosen_candidate }}
+          ANDROID_CANDIDATE: ${{ steps.verify.outputs.android_candidate }}
+          VERSION_CODE: ${{ steps.verify.outputs.android_build_number }}
+        run: |
+          {
+            echo "## $GITHUB_REF_NAME goes live from candidate $VERIFIED_CHOSEN"
+            echo ""
+            echo "After approval of the \`android-release\` environment, this run builds nothing and:"
+            echo "- moves versionCode $VERSION_CODE (from $ANDROID_CANDIDATE) from Play \`$PLAY_TESTING_TRACK\` to \`production\` with the notes in release-notes/ for this version. With Managed publishing on, it then waits for the **Publish changes** click in Play Console."
+            echo "- creates the GitHub release $GITHUB_REF_NAME from the assets of $ANDROID_CANDIDATE, marks it latest, and leaves the candidate prereleases as they are."
+            echo ""
+            echo "Approve only after QA of the candidate has passed (docs/android-release-qa-checklist.md) and its Play \`$PLAY_TESTING_TRACK\` release has passed review."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  go-live:
+    needs: plan
     # The wait for reviewer approval does not count: the timer starts when the job starts.
     timeout-minutes: 30
-    # Dispatch (dry-run) builds never reach this job: with no real tag there's
-    # no GitHub Release to promote and no guaranteed-safe versionCode to push
-    # to Play's production track — see the on.workflow_dispatch comment above.
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     # No concurrency group here (unlike build-rc): this job can sit paused for
-    # however long manual QA/approval takes, and the tag it promotes is already
-    # pinned by $GITHUB_REF_NAME (see "Determine expected versionCode"), so it
-    # can only ever act on its own run's RC — sharing build-rc's `release-android`
-    # group would make a still-pending approval block every later run's
-    # build-rc (a real release fix-forward) from even starting.
+    # however long approval takes, and sharing build-rc's `release-android`
+    # group would make a still-pending approval block every later candidate's
+    # build-rc from even starting.
     permissions:
       contents: write
     # Required reviewers on this environment (Settings > Environments >
-    # android-release) are the actual manual-QA gate: this job sits paused in
-    # the Actions UI until someone who has run the QA checklist against the
-    # release candidate above approves it.
+    # android-release) are the approval gate: this job sits paused in the
+    # Actions UI until someone who has QA'd the candidate approves it.
     environment:
       name: android-release
 
     steps:
-      # A real run (v0.3.0) proved the assumption this job used to be built
-      # on wrong: Play's API rejects re-uploading a bundle whose versionCode
-      # has already been used on *any* track ("Version code N has already
-      # been used"), and build-rc's upload to PLAY_TESTING_TRACK already used
-      # this release's versionCode. So promotion can't be "re-upload the same
-      # bytes to a different track" (there is no such thing, mechanically,
-      # for a versionCode Play has already seen) — it has to be a real
-      # track-to-track move of the existing release via the Play Developer
-      # API's edits.tracks endpoints, which reference the already-uploaded
-      # versionCode instead of uploading anything.
-      #
-      # Mirrors app/build.gradle.kts's versionCode packing so this promote
-      # job can identify which release on the source track to move, without
-      # needing build-rc to hand it the value via an artifact/output.
-      - name: Determine expected versionCode
-        id: version
-        run: |
-          if [[ ! "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            echo "::error::Tag '$GITHUB_REF_NAME' doesn't match vMAJOR.MINOR.PATCH"
-            exit 1
-          fi
-          major="${BASH_REMATCH[1]}"
-          minor="${BASH_REMATCH[2]}"
-          patch="${BASH_REMATCH[3]}"
-          echo "version_code=$((major * 1000000 + minor * 1000 + patch))" >> "$GITHUB_OUTPUT"
+      # The checkout is the final tag's commit, which is the candidate's commit,
+      # so release-notes/ here is the notes the candidate was tested with.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.x"
 
-      # google-api-python-client/google-auth aren't preinstalled on the
-      # runner image (unlike, say, a Node action's bundled deps) — install
-      # them fresh rather than hand-rolling the JWT-bearer OAuth flow with
-      # raw HTTP calls.
-      - name: Move the release from the open testing track to production
+      # A real run (v0.3.0) proved Play's API rejects re-uploading a bundle
+      # whose versionCode has already been used on *any* track, so going live
+      # is a track-to-track move of the existing release via the Play Developer
+      # API's edits.tracks endpoints (scripts/play_go_live.py), not an upload.
+      # The release is found by versionCode, which scripts/release_version.sh
+      # derived from the chosen candidate in the `plan` job.
+      - name: Move the candidate's release from the open testing track to production
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_CODE: ${{ needs.plan.outputs.android-version-code }}
+          MARKETING_VERSION: ${{ needs.plan.outputs.marketing-version }}
         run: |
           pip install --quiet google-api-python-client==2.204.1 google-auth==2.63.7
-          # Fed on stdin via a quoted heredoc, NOT `python3 -c '...'`: inside a
-          # single-quoted shell argument the first apostrophe in the Python source
-          # ends the string, so a literal like release.get('name') silently reaches
-          # Python as release.get(name) and the whole program dies with a
-          # SyntaxError before it does anything. A <<'PY' heredoc quotes nothing and
-          # expands nothing, so the Python below is passed through byte for byte.
-          python3 - <<'PY'
-          import json, os
-          from google.oauth2 import service_account
-          from googleapiclient.discovery import build
+          # Play rejects a commit while the beta release is still in review; if
+          # it fails, approve again (re-run this job) after the release is live on beta.
+          python3 -I scripts/play_go_live.py \
+            --package com.myhobbyislearning.fibersocial \
+            --version-code "$VERSION_CODE" \
+            --notes-file "release-notes/$MARKETING_VERSION.txt" \
+            --name "$MARKETING_VERSION" \
+            --source-track "$PLAY_TESTING_TRACK" \
+            --target-track production
 
-          package_name = "com.myhobbyislearning.fibersocial"
-          source_track = os.environ["PLAY_TESTING_TRACK"]
-          version_code = int(os.environ["VERSION_CODE"])
-
-          credentials = service_account.Credentials.from_service_account_info(
-              json.loads(os.environ["PLAY_SERVICE_ACCOUNT_JSON"]),
-              scopes=["https://www.googleapis.com/auth/androidpublisher"],
-          )
-          service = build("androidpublisher", "v3", credentials=credentials)
-          edits = service.edits()
-
-          edit_id = edits.insert(body={}, packageName=package_name).execute()["id"]
-
-          try:
-              releases = edits.tracks().get(
-                  editId=edit_id, packageName=package_name, track=source_track,
-              ).execute().get("releases", [])
-              release = next((r for r in releases if version_code in [int(v) for v in r.get("versionCodes", [])]), None)
-              if release is None:
-                  found = [r.get("versionCodes") for r in releases]
-                  raise SystemExit(
-                      f"No release with versionCode {version_code} found on the {source_track!r} track "
-                      f"(found: {found}). build-rc may not have finished uploading it yet, or it landed "
-                      f"on a different track."
-                  )
-
-              # Show what production holds now, so the log records what the update below replaces.
-              current = edits.tracks().get(
-                  editId=edit_id, packageName=package_name, track="production",
-              ).execute().get("releases", [])
-              print("Production releases before the update:",
-                    [(r.get("versionCodes"), r.get("status")) for r in current])
-
-              # Replacing the whole production track is intended: this flow has no staged rollouts.
-              edits.tracks().update(
-                  editId=edit_id, packageName=package_name, track="production",
-                  body={"track": "production", "releases": [release]},
-              ).execute()
-              # If Play requires changesNotSentForReview (Managed Publishing, or after a
-              # rejected update), this commit fails with Google's error. It can also fail while
-              # the beta release is still in Play review: approve this promote only once that
-              # release has passed review and is live.
-              edits.commit(editId=edit_id, packageName=package_name).execute()
-          except BaseException:
-              # Drop the open edit, then still exit non-zero.
-              try:
-                  edits.delete(editId=edit_id, packageName=package_name).execute()
-              except Exception as delete_error:
-                  print(f"Could not delete edit {edit_id}: {type(delete_error).__name__}")
-              raise
-
-          print(f"Promoted versionCode {version_code} ({release.get('name', '?')}) from {source_track!r} to production.")
-          PY
-
-      # Flips the one GitHub Release object for this tag from release
-      # candidate to released — this is what moves the public
+      # Creates the one GitHub release for vX.Y.Z from the candidate's assets (no
+      # rebuild) and marks it latest: this is what moves the public
       # releases/latest/download/app-release.apk link documented in the root
-      # CLAUDE.md.
-      - name: Promote GitHub Release from candidate to released
+      # CLAUDE.md. The candidate prereleases stay prereleases.
+      - name: Publish the GitHub release from the candidate's assets
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
+          ANDROID_CANDIDATE: ${{ needs.plan.outputs.android-candidate }}
+          MARKETING_VERSION: ${{ needs.plan.outputs.marketing-version }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A re-run after the release was created: only make sure it is live.
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
+            exit 0
+          fi
+          if ! gh release view "$ANDROID_CANDIDATE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::No GitHub release $ANDROID_CANDIDATE to take the assets from."
+            exit 1
+          fi
+          assets="$RUNNER_TEMP/candidate-assets"
+          mkdir -p "$assets"
+          gh release download "$ANDROID_CANDIDATE" --repo "$GITHUB_REPOSITORY" --dir "$assets"
+          gh release create "$GITHUB_REF_NAME" "$assets"/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file "release-notes/$MARKETING_VERSION.txt" \
+            --latest
