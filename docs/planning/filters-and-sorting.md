@@ -1,6 +1,6 @@
 # Filters and sorting — design note
 
-Status: proposal with the owner's answers recorded (section 4) and Ravelry's support investigated (section 2). No question is open.
+Status: proposal with the owner's answers recorded (section 4) and Ravelry's support investigated (section 2). One owner question is open (section 4, question A).
 Source: owner feedback, 2026-12-27: "should be able to filter messages, groups, posts, etc., filters should include unread. groups and posts should be able to be reordered both by original post date and last activity date. also add any other filters or controls that make sense".
 
 All paths below are under `src/common/` (`logic/commonMain/kotlin/com/myhobbyislearning/fibersocial/` = `L/`, `compose/commonMain/kotlin/com/myhobbyislearning/fibersocial/` = `C/`).
@@ -60,16 +60,16 @@ Direction (the `created` / "time since" inversion in the repo skill): the doc de
 | Control | Path | Note |
 |---|---|---|
 | Group feed: sort by last activity | API default order (**unverified**) or website `discuss/browse?forum_id=<id>&sort=replied` | Step 0 probe decides whether the JSON list is already in activity order |
-| Group feed: sort by original post date | **website (scrape), accepted**: `discuss/browse?forum_id=<id>&sort=started` (newest first) / `started_` (oldest first). API: **not supported** for one group (`filtered_topics` has no forum parameter, `forums/{id}/topics.json` has no sort) | Owner accepted the scrape path (section 4, answer 10). If the page cannot be read or parsed, the app shows the normal feed and a short note (section 3.1) |
-| Group feed: unread only | **website (scrape), accepted**: `discuss/browse?forum_id=<id>&status=unread`. API: **not supported** | same rule |
+| Group feed: sort by original post date | **website (scrape), accepted**: `discuss/browse?forum_id=<id>&sort=started` (newest first) / `started_` (oldest first). API: **not supported** for one group (`filtered_topics` has no forum parameter, `forums/{id}/topics.json` has no sort) | Owner accepted the scrape path (section 4, answer 10). Newest first is the bare `started`; the sheet also offers oldest first (`started_`). A login redirect or 401 goes to the re-login path, any other read failure to the normal feed with a short note (section 3.1) |
+| Group feed: unread only | **website (scrape), accepted**: `discuss/browse?forum_id=<id>&status=unread`. API: **not supported** | same rule; part of the single Show choice (All / Unread / Started by me), section 3.1 |
 | Group feed: topics I started | **website (scrape), accepted**: `discuss/browse?forum_id=<id>&status=mine`. API: `filtered_topics status=mine` covers all groups only | same rule |
 | Group feed: pinned first | **dropped** (Q4: pinned topics stay as they are, no toggle) | |
 | Group feed: has pictures | **not supported** → dropped | no list field, filter or page option |
 | Group feed: hide muted | **dropped** (Q9; mute is a local notification setting, not a Ravelry state) | |
 | My Posts: sort by last activity | **API**: `sort=replied` (today) | |
 | My Posts: sort by original post date | **API**: `sort=started` (newest first) / `started_` | |
-| My Posts: group filter | **not supported** by the API; **website (scrape), accepted**: `discuss/browse?status=posting&forum_id=<id>` | Same reader and fallback as the group feed (section 3.1) |
-| My Posts: unread only | **not supported** by the API (a topic list takes one `status`: `posting` or `unread`, not both); **website (scrape), accepted**: `discuss/browse?status=unread` | Shows the user's unread topics; it replaces the `posting` view while on, so it lists unread topics of all groups, not only the ones the user posted in. Same reader and fallback |
+| My Posts: group filter | **not supported** by the API; **website (scrape), accepted**: `discuss/browse?status=posting&forum_id=<id>` | Same reader and the same two fallback branches as the group feed (section 3.1) |
+| My Posts: unread only | **not supported** by the API (a topic list takes one `status`: `posting` or `unread`, not both); **website (scrape), accepted**: `discuss/browse?status=unread` | Shows the user's unread topics; it replaces the `posting` view while on, so it lists unread topics of all groups, not only the ones the user posted in. Same reader and fallback. With a group chosen too, the request is `status=unread&forum_id=<id>`: it lists the unread topics of that group, **not only the ones the user posted in**, and the chip says "Unread topics in this group" |
 | Messages: unread only | **API**: `unread_only=1` with `folder=inbox` (Q6) | server filter, not `hasUnread` over loaded rows |
 | Messages: search | **API**: `search=<text>` (full text) | replaces the client "search in loaded messages" |
 | Messages: oldest first | **API**: `sort=time` | **dropped by Q7**. The app builds conversations from message pages, so a reversed message order does not give "oldest conversation first" |
@@ -81,7 +81,7 @@ Direction (the `created` / "time since" inversion in the repo skill): the doc de
 
 ### One control pattern for every list
 
-One **"Filter and sort" bottom sheet** opened from one icon in the top bar of the screen (the existing filter icon becomes this entry point; it already sits there on the feed). The sheet has two groups: **Show** (toggles/radio) and **Sort by** (radio). The icon tints when anything other than the defaults is active, and its content description names the active state ("Filter and sort: unread only, newest activity first. Tap to change."), as `FeedTopBar` does today. A row of chips under the bar shows the active filters with an "x" to clear each (chips are already used for Inbox/Saved). Rules: every option is reachable without drag or gesture; touch targets 48 dp; every state has text, not only colour; text is plain Kotlin / `UiStrings` for shared words ("Unread only", "Newest activity", "Original post date", "Clear"), English only.
+One **"Filter and sort" bottom sheet** opened from one icon in the top bar of the screen (the existing filter icon becomes this entry point; it already sits there on the feed). The sheet has two groups: **Show** (toggles/radio) and **Sort by** (radio). The icon tints when anything other than the defaults is active, and its content description names the active state ("Filter and sort: unread only, newest activity first. Tap to change."), as `FeedTopBar` does today. A row of chips under the bar shows the active filters with an "x" to clear each (chips are already used for Inbox/Saved). Rules: every option is reachable without drag or gesture; touch targets 48 dp; every state has text, not only colour; text is plain Kotlin / `UiStrings` for shared words ("Unread only", "Newest activity", "Newest started", "Oldest started", "Clear"), English only.
 
 Why a sheet and not the current dropdown: the dropdown holds two items. It cannot hold sort plus several filters and still read well at large font sizes.
 
@@ -89,17 +89,23 @@ Why a sheet and not the current dropdown: the dropdown holds two items. It canno
 
 | Control | Path | Paging | Saved? |
 |---|---|---|---|
-| Sort: last activity (default) / original post date | Activity: today's `forums/{id}/topics.json` order if the Step 0 probe shows it is activity order, else website `discuss/browse?forum_id=<id>&sort=replied`. Original post date: **website (scrape), accepted** `sort=started` / `started_`. The server orders, so every page continues the order | server paging | per account (Q1) |
-| Unread only | **website (scrape), accepted** `discuss/browse?forum_id=<id>&status=unread`; the state comes from Ravelry (Q6) | server paging; no client filtering of loaded rows | per account |
-| Topics I started | **website (scrape), accepted** `discuss/browse?forum_id=<id>&status=mine` | server paging | per account |
+| Sort: last activity (default) / original post date | Activity: today's `forums/{id}/topics.json` order if the Step 0 probe shows it is activity order, else website `discuss/browse?forum_id=<id>&sort=replied`. Original post date: **website (scrape), accepted**: "Newest started" sends the bare `sort=started` (newest first), "Oldest started" sends `sort=started_`. The server orders, so every page continues the order | server paging | per account (Q1) |
+| Show: All (default) / Unread / Started by me | **One choice, not toggles**, because `discuss/browse` takes one `status`. **website (scrape), accepted**: Unread = `discuss/browse?forum_id=<id>&status=unread` (the state comes from Ravelry, Q6); Started by me = `status=mine`; All = no `status` filter | server paging; no client filtering of loaded rows | per account |
 
-Pinned topics keep their place as today (Q4): no toggle. Dropped: pinned toggle (Q4), hide muted (Q9), has pictures (not supported). The client no longer re-sorts a loaded page. The owner accepted (section 4, answer 10) that the group feed reads the website's `discuss/browse` HTML for a filtered or re-sorted view (the default view can stay on the JSON list). **Fallback:** if the page cannot be read or parsed (request failure, login page, changed layout, no rows found where rows are expected), the app shows the normal feed (today's JSON list and order) and a short note that the sort or filter is not available now. It never shows a partly parsed list or an empty list as a result. The browse page shows no sticky flag and no summary, so a pinned topic's place in a re-sorted view is **unverified** (Step 0).
+Pinned topics keep their place as today (Q4): no toggle. Dropped: pinned toggle (Q4), hide muted (Q9), has pictures (not supported). The client no longer re-sorts a loaded page. The owner accepted (section 4, answer 10) that the group feed reads the website's `discuss/browse` HTML for a filtered or re-sorted view (the default view can stay on the JSON list).
+
+**Pinned topics in a scraped view.** The browse page shows no sticky flag, so the app does not trust the scraped order for pins. Conditional on what Step 0.2 shows (if browse already lists sticky topics first and marks them, this rule is not needed): the app takes the sticky topics from page 1 of the JSON list, shows them in the pinned section above the scraped list, and drops them from the scraped rows. The pinned section then stays as today whatever the sort.
+
+**Failure handling has two branches.**
+1. **Session expired:** a redirect to the login page, or a 401, is a `SessionExpiredException` (the transport's `scrapeHtml` maps it). The app goes to its session-expired / re-login path. It never shows the "not available now" note for it, because the website session cookie does not refresh and every scrape would fail until the user logs in again.
+2. **Not readable:** a 403 is a `ForbiddenException` and is never treated as expiry (it shows the note as a failure of the request). A request failure, a changed layout, or no rows where rows are expected also falls back to the normal feed and a short note that the sort or filter is not available now. The fallback order is the plain JSON order of `forums/{id}/topics.json` (no client re-sort); the pinned section is unaffected. The app never shows a partly parsed list or an empty list as a result.
 
 ### 3.2 Posts ("My Posts")
 
 Same sheet. Only the options Ravelry supports:
 - **Sort: last activity** (default) = `sort=replied`; **original post date** = `sort=started` (both **API**, server order, paging exact). `_` reverses.
-- **Group filter** (`discuss/browse?status=posting&forum_id=<id>`) and **unread only** (`discuss/browse?status=unread`) come back on the website (scrape) path, accepted (section 4, answer 10). They use the same reader as the group feed. Sort stays on the API while neither is on. Fallback: the normal My Posts list and a short note (section 3.1).
+- **Group filter** (`discuss/browse?status=posting&forum_id=<id>`) and **unread only** (`discuss/browse?status=unread`) come back on the website (scrape) path, accepted (section 4, answer 10). They use the same reader as the group feed. Sort stays on the API while neither is on. Ravelry takes one `status`, so unread with a group sends `status=unread&forum_id=<id>`: it lists the unread topics of that group, not only the ones the user posted in, and the chip says so. Fallback: the two branches of section 3.1 (re-login on expiry; otherwise the normal My Posts list and a short note).
+- The sort options are "Newest activity", "Newest started" and "Oldest started" (`replied`, `started`, `started_`).
 - No "pinned first" (sticky means nothing in a cross-group list; see the comment in `getMyPostsPage`).
 - The saved choice is separate from the group feed's (Q1).
 
@@ -117,9 +123,9 @@ Dropped: oldest first (Q7; the API has `sort=time`, but conversations are built 
 
 | Control | Where | Notes |
 |---|---|---|
-| Sort: custom order (default, exists) / name A→Z / unread first / most recent activity | client | "Unread first" uses `unreadGroupForumIds` (it means "activity since last opened"). "Most recent activity" needs new plumbing: `getGroupActivity` is private and `DrawerUnread` exposes only `unreadGroupForumIds` (`FeedRepository.kt:62-67`), not the per-group timestamps. The value is also the max over the first 10 topics of the unverified default order (section 2). Custom order stays stored and is not overwritten by the other sorts: the sort is a view, drag-reorder (Edit) only works in custom order, and the Edit button says why when another sort is active. |
+| Sort: custom order (default, exists) / name A→Z / New activity first | client | "New activity first" uses `unreadGroupForumIds` (it means "activity since last opened"). "Most recent activity" is dropped (Q7). Custom order stays stored and is not overwritten by the other sorts: the sort is a view, drag-reorder (Edit) only works in custom order, and the Edit button says why when another sort is active. |
 | Unread only | client over `unreadGroupForumIds` | shows only groups with the dot; the selected group stays visible so the user does not lose their place |
-| Search groups in the drawer | client | useful for users with many groups; *proposal, owner may drop* |
+| Search groups in the drawer | client | **Open owner question A.** Recommendation: drop it. Nothing in the owner's request or answers supports it, and the drawer already offers name order and unread only. |
 
 The first group is the default group (`GroupOrder.kt` KDoc). That rule stays tied to the **custom** order only, so changing the view sort never changes the default group.
 
@@ -139,19 +145,23 @@ No controls (Q7; for the thread and events Ravelry offers no sort or filter). Gr
 8. **Drawer "Unread first":** label "New activity first".
 9. **Hide muted:** dropped.
 
-10. **Scrape path (answered "Yes", 2026-12-27):** the group feed may read Ravelry's `discuss/browse` web page (HTML scrape) for **sort by original post date**, **unread only** and **topics I started** in one group. My Posts' **group filter** and **unread only**, which also exist only on that page, use the same path. If the page cannot be read or parsed, the app falls back to the normal feed and shows a short note (section 3.1). The messages controls and My Posts' sort need no scrape.
+10. **Scrape path (answered "Yes", 2026-12-27):** the group feed may read Ravelry's `discuss/browse` web page (HTML scrape) for **sort by original post date**, **unread only** and **topics I started** in one group. My Posts' **group filter** and **unread only**, which also exist only on that page, use the same path. If the page cannot be read or parsed, the app falls back to the normal feed and shows a short note (section 3.1). The messages controls and My Posts' sort need no scrape. A login redirect or 401 goes to the re-login path, not to the fallback (section 3.1).
+
+**Still open:**
+- **Owner question A:** keep or drop "Search groups in the drawer"? Recommendation: drop.
+- **Step 0 unknowns:** the default order of `forums/{id}/topics.json`; the paging parameter, link format and page size of `discuss/browse`; where sticky topics sit on the browse page (decides the pinned rule in section 3.1).
 
 ## 5. Proposed step PRs (small, in order)
 
 0. **API probe note** (docs only; test account only; GET only, no `mark_read`/`mark_unread`, no topic `posts.json`, no message show request). Answers, recorded in section 2:
    1. `forums/{id}/topics.json` pages 1 and 2, no `sort`: record topic ids, `replied_at` and `created_at` and fetch both pages back to back. Is page 2 older than page 1? Does the list put pinned topics first?
-   2. `discuss/browse?forum_id=<id>&sort=started&status=unread` page 1 and 2 (paging parameter, row ids, whether a sticky flag shows).
+   2. `discuss/browse?forum_id=<id>&sort=started&status=unread` page 1 and 2 (paging parameter, row ids, whether a sticky flag shows). That list may be short, so also probe a combination with more than one page (for example `status=any&forum_id=<a large group>`, read-only, test account) and record the pager link format and the page size.
    No app change. Step 0 is not needed for My Posts or Messages (documented in section 2.1).
 1. **Shared filter-and-sort sheet + chip row component** with the feed's unread filter moved into it. Accessibility tests (content descriptions, 48 dp targets).
 2. **Per-account saved view state store** (`StoreNames` entry, `AppStores` factory, iOS parity), wired to the feed.
 3. **My Posts**: sort by last activity / original post date (`sort=replied` / `started`, API). Tests check which topics come back first.
 4. **Messages**: server-side unread only (`unread_only=1`) and search (`search=`), same sheet. No oldest-first.
-5. **Group feed and My Posts on `discuss/browse`** (owner accepted the scrape path): reader (HTML parser with fixture tests) with the fallback to the normal list and a short note, then sort by original post date, unread only and topics I started on the group feed, and group filter and unread only on My Posts. Tests check which topic comes first on each page and that a parse failure falls back.
+5. **Group feed and My Posts on `discuss/browse`** (owner accepted the scrape path): reader (HTML parser with fixture tests) with the fallback to the normal list and a short note, then sort by original post date, unread only and topics I started on the group feed, and group filter and unread only on My Posts. Tests check which topic comes first on each page (newest started is bare `started`), and both failure branches: a login redirect or 401 reaches the re-login path, a 403 does not count as expiry, and a request failure, changed layout or empty result falls back to the plain JSON list with the note.
 6. **Drawer**: sort views (name, new activity) and unread only, custom order untouched.
 
 Each PR changes one screen or one control and adds unit tests for pure functions and MockEngine tests that check which item comes first. A new endpoint or web page follows the `add-ravelry-endpoint` recipe.
