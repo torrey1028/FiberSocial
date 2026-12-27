@@ -289,6 +289,7 @@ class ChatViewModel internal constructor(
 
     /** Ends the live socket. Call it when the chat screen closes or the app stops. */
     fun stopLive() {
+        if (liveJob != null) AppLog.d("chat live socket stopped")
         liveJob?.cancel()
         liveJob = null
         liveLines.clear()
