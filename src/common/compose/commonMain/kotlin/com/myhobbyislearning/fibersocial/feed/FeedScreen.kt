@@ -31,6 +31,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.routes.AboutRoute
 import com.myhobbyislearning.fibersocial.feed.routes.BlockedUsersRoute
+import com.myhobbyislearning.fibersocial.feed.routes.ChatRoute
 import com.myhobbyislearning.fibersocial.feed.routes.DeleteAccountRoute
 import com.myhobbyislearning.fibersocial.feed.routes.EventRoute
 import com.myhobbyislearning.fibersocial.feed.routes.EventsRoute
@@ -789,7 +790,7 @@ fun FeedScreen(
             // Low-layer screens are drawn further down. Listing them keeps the `when`
             // exhaustive: a new high-layer Screen without a branch is a compile error.
             is Screen.Topic, Screen.GroupSearch, Screen.NewTopic, is Screen.EventDetail,
-            is Screen.NewEvent, is Screen.Events,
+            is Screen.NewEvent, is Screen.Events, is Screen.Chat,
             -> Unit
         }
         return
@@ -877,6 +878,15 @@ fun FeedScreen(
             )
             return
         }
+        is Screen.Chat -> {
+            ChatRoute(
+                viewModel = viewModel,
+                group = topScreen.group,
+                chatId = topScreen.chatId,
+                onBack = { stack.remove(topScreen) },
+            )
+            return
+        }
         else -> Unit
     }
 
@@ -917,6 +927,11 @@ fun FeedScreen(
         onOpenTopic = { openTopic(it) },
         onOpenGroupSearch = { stack.push(Screen.GroupSearch) },
         onOpenGroupEvents = { group -> stack.push(Screen.Events(group)) },
+        onOpenGroupChat = { group, chatId ->
+            // Fresh Loading state for the room: no lines of an earlier visit flash first.
+            viewModel.chat.load(chatId)
+            stack.push(Screen.Chat(group, chatId))
+        },
         onOpenSettings = { stack.push(Screen.Settings) },
         onSendFeedback = {
             // Reset on open as well as on close (the ImageAttachmentViewModel

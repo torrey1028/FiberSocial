@@ -150,4 +150,28 @@ class FeedFabsTest {
         assertTrue(bellTop < calendarTop, "bell ($bellTop) should sit above the calendar ($calendarTop)")
         assertTrue(calendarTop < newTopicTop, "calendar ($calendarTop) should sit above new topic ($newTopicTop)")
     }
+
+    @Test
+    fun `chat button opens the selected group's chat`() {
+        var opened: Group? = null
+        compose.setContent {
+            FeedFabs(
+                selectedGroup = kalHub,
+                onGroupEventsClick = {},
+                onNewTopicClick = {},
+                onGroupChatClick = { opened = it },
+            )
+        }
+        compose.onNodeWithContentDescription("Group chat").performClick()
+        compose.runOnIdle { assertEquals(kalHub, opened) }
+    }
+
+    @Test
+    fun `chat button is hidden when the group has no chat`() {
+        compose.setContent {
+            FeedFabs(selectedGroup = kalHub, onGroupEventsClick = {}, onNewTopicClick = {})
+        }
+        compose.onNodeWithContentDescription("Group chat").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Group events").assertIsDisplayed()
+    }
 }

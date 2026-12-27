@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionPlatform
 import com.myhobbyislearning.fibersocial.auth.SessionResetter
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.chat.ChatViewModel
 import com.myhobbyislearning.fibersocial.events.EventDetailViewModel
 import com.myhobbyislearning.fibersocial.events.EventsViewModel
 import com.myhobbyislearning.fibersocial.events.NewEventViewModel
@@ -109,6 +110,9 @@ class FeedScreenModels(
 
     // Private-message conversation list (issue #370, epic #365).
     override val messages = MessagesViewModel(apiClient, scope)
+
+    // Group chat history (chat-3 of epic #754); read-only.
+    override val chat = ChatViewModel(apiClient, scope)
     override val newEvent = NewEventViewModel(
         apiClient,
         scope,
@@ -144,6 +148,7 @@ class FeedScreenModels(
         SessionViewModel(feedbackImage, feedbackImage.sessionExpired),
         SessionViewModel(events, events.sessionExpired),
         SessionViewModel(messages, messages.sessionExpired),
+        SessionViewModel(chat, chat.sessionExpired),
         SessionViewModel(newEvent, newEvent.sessionExpired),
         SessionViewModel(eventDetail, eventDetail.sessionExpired),
     )

@@ -34,6 +34,8 @@ sealed class EventsState {
      *   whether a group's [EventsScreen] offers an "Add Event" entry point.
      * @property failedGroupIds Groups whose page could not be read this load (issue #329).
      *   Their events are missing from [events]; the others still show.
+     * @property chatIds The chat id of each group whose page showed a chat box, from the same
+     *   group-page scrape as [events]. A group without an entry has no chat.
      * @property refreshing Whether a pull-to-refresh is in flight over this content: the
      *   events stay on screen under the pull spinner until the new result lands.
      */
@@ -41,6 +43,7 @@ sealed class EventsState {
         val events: List<GroupEvent>,
         val moderatedGroupIds: Set<GroupId> = emptySet(),
         val failedGroupIds: Set<GroupId> = emptySet(),
+        val chatIds: Map<GroupId, Long> = emptyMap(),
         val refreshing: Boolean = false,
     ) : EventsState()
 
@@ -139,8 +142,11 @@ class EventsViewModel(
                 val moderatedGroupIds = perGroup
                     .filter { (_, page) -> page.isModerator }
                     .mapTo(mutableSetOf()) { (group, _) -> group.id }
+                val chatIds = perGroup
+                    .mapNotNull { (group, page) -> page.chatId?.let { group.id to it } }
+                    .toMap()
                 AppLog.d("EventsViewModel loaded ${events.size} events, moderates ${moderatedGroupIds.size} groups")
-                EventsState.Loaded(events, moderatedGroupIds, failedGroupIds)
+                EventsState.Loaded(events, moderatedGroupIds, failedGroupIds, chatIds)
             } catch (e: SessionExpiredException) {
                 if (generation != sessionGeneration) return@launch
                 AppLog.d("EventsViewModel.load session expired")

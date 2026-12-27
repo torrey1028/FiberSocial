@@ -33,6 +33,8 @@ import com.myhobbyislearning.fibersocial.ui.AppIcons
  *   null to hide the bell entirely — which is what happens when the settings-level
  *   "New posts in subscribed groups" switch is off. A hidden control is deliberate rather than a
  *   disabled one: with the kind off the toggle would record a preference nothing acts on.
+ * @param onGroupChatClick Opens the group's chat. Null hides the chat button: the group has no
+ *   chat (the group page showed no chat box).
  * @param onToggleSubscribe Invoked with the group and its new subscribed state.
  */
 @Composable
@@ -41,6 +43,7 @@ internal fun FeedFabs(
     onGroupEventsClick: (Group) -> Unit,
     onNewTopicClick: () -> Unit,
     subscribedGroupIds: Set<GroupId>? = null,
+    onGroupChatClick: ((Group) -> Unit)? = null,
     onToggleSubscribe: (Group, Boolean) -> Unit = { _, _ -> },
 ) {
     Column(horizontalAlignment = Alignment.End) {
@@ -63,6 +66,15 @@ internal fun FeedFabs(
                             "Notify me about new posts in ${group.name}"
                         },
                     )
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            if (onGroupChatClick != null) {
+                SmallFloatingActionButton(
+                    onClick = { onGroupChatClick(group) },
+                    modifier = Modifier.testTag("ChatFab"),
+                ) {
+                    Icon(AppIcons.Chat, contentDescription = "Group chat")
                 }
                 Spacer(Modifier.height(16.dp))
             }

@@ -94,6 +94,7 @@ internal fun FeedHome(
     onOpenTopic: (FeedItem) -> Unit,
     onOpenGroupSearch: () -> Unit,
     onOpenGroupEvents: (Group) -> Unit,
+    onOpenGroupChat: (Group, chatId: Long) -> Unit,
     onOpenSettings: () -> Unit,
     onSendFeedback: () -> Unit,
     onNewMessage: () -> Unit,
@@ -117,6 +118,11 @@ internal fun FeedHome(
         is EventsState.Loaded -> s.events.groupingBy { it.group.id }.eachCount()
         else -> emptyMap()
     }
+
+    // The selected group's chat room, from the same group-page scrape as the event counts.
+    // Null when the group shows no chat box (or the scrape has not finished): no entry then.
+    val selectedChatId: Long? = (eventsState as? EventsState.Loaded)
+        ?.chatIds?.get(loaded?.selectedGroup?.id)
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -274,6 +280,9 @@ internal fun FeedHome(
                             settings.setSubscribed(group.id, subscribe)
                         },
                         onGroupEventsClick = onOpenGroupEvents,
+                        onGroupChatClick = selectedChatId?.let { chatId ->
+                            { group -> onOpenGroupChat(group, chatId) }
+                        },
                         onNewTopicClick = onNewTopic,
                     )
                 }

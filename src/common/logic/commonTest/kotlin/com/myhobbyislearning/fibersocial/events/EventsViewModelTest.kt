@@ -60,6 +60,22 @@ class EventsViewModelTest {
     }
 
     @Test
+    fun `a group whose page shows a chat box gets its chat id`() = runTest(UnconfinedTestDispatcher()) {
+        val client = routingApiClient { path ->
+            if (path.contains("knitters")) {
+                eventBox() + com.myhobbyislearning.fibersocial.chat.GROUP_PAGE_CHAT_BOX_HTML
+            } else {
+                eventBox()
+            }
+        }
+        val vm = EventsViewModel(client, this)
+        vm.load(listOf(group("knitters"), group("spinners")))
+        awaitChildren(coroutineContext[Job]!!)
+        val loaded = assertIs<EventsState.Loaded>(vm.state.value)
+        assertEquals(mapOf(group("knitters").id to 25058L), loaded.chatIds)
+    }
+
+    @Test
     fun `load merges events across groups sorted by start time`() = runTest(UnconfinedTestDispatcher()) {
         val client = routingApiClient { path ->
             when {
