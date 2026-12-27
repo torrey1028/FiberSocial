@@ -8,7 +8,12 @@ name: Release iOS
 # group's App Store Connect "Automatic distribution" — no CI step needed.
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    # vX.Y.Z (final), vX.Y.Z-rc.N (candidate, both platforms) and
+    # vX.Y.Z-rc.N-ios (iOS-only candidate: Android has no matching trigger).
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+-ios"
   # Lets the signing/upload pipeline be dry-run tested without cutting a real
   # version tag.
   workflow_dispatch:
@@ -38,33 +43,31 @@ jobs:
       # Same check the Android job runs, adjusted for workflow_dispatch: a
       # dry-run has no tag to validate against, so it skips straight to the
       # sentinel version below instead.
-      - name: Verify tag is on main and resolves unambiguously
+      - name: Verify tag is on the right branch and resolves unambiguously
+        id: verify
         if: github.event_name == 'push'
         uses: ./.github/actions/verify-release-tag
         with:
           artifact: archived build
 
-      # Mirrors app/build.gradle.kts's versionCode packing (MAJOR*1_000_000 +
-      # MINOR*1_000 + PATCH) so both platforms' release-over-release build
-      # numbers stay in the same scheme. workflow_dispatch dry runs get a
-      # sentinel marketing version that can never collide with a real
-      # vMAJOR.MINOR.PATCH tag: scripts/release.sh explicitly rejects 0.0.0
-      # (it's the one version that can never be a real release), with the
-      # run number as the build number so repeated dry runs still satisfy
-      # TestFlight's strictly-increasing build-number-per-version rule.
+      # Same build number as Android's versionCode: both come from
+      # scripts/release_version.sh (MAJOR*1_000_000 + MINOR*10_000 +
+      # PATCH*100 + RC). The verify step above already derived it for a push.
+      # workflow_dispatch dry runs get a sentinel marketing version that can
+      # never collide with a real tag: the script rejects 0.0.0 (it is below
+      # v1.0.2's build number), with the run number as the build number so
+      # repeated dry runs still satisfy TestFlight's rule that a build number
+      # is not reused within a version.
       - name: Determine release version
         id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          VERIFIED_MARKETING: ${{ steps.verify.outputs.marketing_version }}
+          VERIFIED_BUILD: ${{ steps.verify.outputs.build_number }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            if [[ ! "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-              echo "::error::Tag '$GITHUB_REF_NAME' doesn't match vMAJOR.MINOR.PATCH"
-              exit 1
-            fi
-            major="${BASH_REMATCH[1]}"
-            minor="${BASH_REMATCH[2]}"
-            patch="${BASH_REMATCH[3]}"
-            echo "marketing_version=$major.$minor.$patch" >> "$GITHUB_OUTPUT"
-            echo "build_number=$((major * 1000000 + minor * 1000 + patch))" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT_NAME" = "push" ]; then
+            echo "marketing_version=$VERIFIED_MARKETING" >> "$GITHUB_OUTPUT"
+            echo "build_number=$VERIFIED_BUILD" >> "$GITHUB_OUTPUT"
           else
             echo "marketing_version=0.0.0" >> "$GITHUB_OUTPUT"
             echo "build_number=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
@@ -262,6 +265,10 @@ jobs:
 
   promote:
     needs: build-rc
+    # Only a final tag reaches the approval gate. A candidate tag (-rc.N or
+    # -rc.N-ios) ends after the TestFlight upload. A workflow_dispatch dry run
+    # also reaches this job today, as before.
+    if: ${{ !contains(github.ref_name, '-rc.') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # No concurrency group here (unlike build-rc): this job can sit paused for

@@ -1,7 +1,9 @@
 name: Verify release tag
 description: >-
-  Fails unless the pushed release tag points at a commit on origin/main and
-  `git describe` resolves that commit to the same tag. Shared by
+  Fails unless the pushed release tag is on the branch its form requires and
+  `git describe` resolves that commit to the same tag. A final tag (vX.Y.Z)
+  must be on origin/main. A candidate tag (vX.Y.Z-rc.N, or the iOS-only
+  vX.Y.Z-rc.N-ios) must be on origin/release/X.Y. Shared by
   release-android.yml and release-ios.yml. The caller gates it on
   `github.event_name == 'push'` and must check out with `fetch-depth: 0`.
 inputs:
@@ -9,20 +11,74 @@ inputs:
     description: What the tag version is baked into, for the error message.
     required: false
     default: "build"
+outputs:
+  kind:
+    description: "final, rc or rc-ios"
+    value: ${{ steps.verify.outputs.kind }}
+  marketing_version:
+    description: The user-visible version, X.Y.Z
+    value: ${{ steps.verify.outputs.marketing_version }}
+  build_number:
+    description: Android versionCode and iOS CFBundleVersion
+    value: ${{ steps.verify.outputs.build_number }}
 runs:
   using: composite
   steps:
-    - name: Verify tag is on main and resolves unambiguously
+    - name: Verify tag is on the right branch and resolves unambiguously
+      id: verify
       shell: bash
       env:
         ARTIFACT: ${{ inputs.artifact }}
       run: |
-        if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-          echo "::error::Tag $GITHUB_REF_NAME points at $GITHUB_SHA, which is not on origin/main. Cut release tags from main via scripts/release.sh."
+        if ! derived="$(bash scripts/release_version.sh "$GITHUB_REF_NAME")"; then
+          echo "::error::Tag $GITHUB_REF_NAME is not a valid release tag. See scripts/release_version.sh."
           exit 1
         fi
+        kind="$(sed -n 's/^kind=//p' <<<"$derived")"
+        release_branch="$(sed -n 's/^release_branch=//p' <<<"$derived")"
+        marketing="$(sed -n 's/^marketing_version=//p' <<<"$derived")"
+        rc="$(sed -n 's/^rc=//p' <<<"$derived")"
+
+        if [ "$kind" = final ]; then
+          # Until the go-live flow lands, a final tag still builds again and
+          # still ends at the `promote` environment approval. It is only valid
+          # from main. A version that already has candidates goes live from one
+          # of them, not from a rebuild at a lower build number.
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME points at $GITHUB_SHA, which is not on origin/main. A final tag is cut from main via scripts/release.sh. A release branch commit is released through a candidate tag (vX.Y.Z-rc.N)."
+            exit 1
+          fi
+          existing="$(git tag --list "v$marketing-rc.*" | tr '\n' ' ')"
+          if [ -n "$existing" ]; then
+            echo "::error::Version $marketing already has candidate tag(s): $existing. A final tag would rebuild at a lower build number than those candidates. Cut another candidate instead."
+            exit 1
+          fi
+        else
+          if ! git rev-parse -q --verify "refs/remotes/origin/$release_branch" >/dev/null; then
+            echo "::error::Branch origin/$release_branch does not exist. Cut it with 'scripts/release.sh --branch X.Y' first."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" "origin/$release_branch"; then
+            echo "::error::Tag $GITHUB_REF_NAME points at $GITHUB_SHA, which is not on origin/$release_branch. Cut candidate tags on the release branch via scripts/release.sh."
+            exit 1
+          fi
+          # A candidate number is used once per version, in either form: the
+          # iOS-only form -rc.N-ios shares its build number with -rc.N.
+          clash="$(git tag --list "v$marketing-rc.$rc" "v$marketing-rc.$rc-ios" | grep -vx "$GITHUB_REF_NAME" || true)"
+          if [ -n "$clash" ]; then
+            echo "::error::Candidate number $rc of $marketing is already used by tag $clash. Both forms share one build number."
+            exit 1
+          fi
+        fi
+
         described="$(git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)"
         if [ "$described" != "$GITHUB_REF_NAME" ]; then
           echo "::error::git describe resolves this commit to '${described:-<nothing>}' but the pushed tag is '$GITHUB_REF_NAME', so the $ARTIFACT's version would not match the release. Delete the conflicting tag(s) on this commit and re-push."
           exit 1
         fi
+
+        {
+          echo "kind=$kind"
+          echo "marketing_version=$marketing"
+          echo "build_number=$(sed -n 's/^build_number=//p' <<<"$derived")"
+        } >> "$GITHUB_OUTPUT"
