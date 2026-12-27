@@ -8,8 +8,8 @@
 #               version is below the version of <ref> (a tag name like
 #               vX.Y.Z-rc.N counts as X.Y.Z), on any branch, no ancestry needed.
 #               A <ref> that is not a version tag (HEAD) takes the highest final.
-#               After a hotfix final on a release branch this can pick an older
-#               base than expected; that only over-reports.
+#               A fix forward-ported to main that an older line's hotfix
+#               already cleared is listed again; that only over-reports.
 #   <ref>       what the release ships (default HEAD, for a candidate its tag).
 #
 # Compares <prev-tag>..<ref> for changes that can make a store declaration

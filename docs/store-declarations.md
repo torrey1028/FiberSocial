@@ -95,6 +95,7 @@ receives nothing automatically.
 |---|---|---|
 | OAuth token, session cookie | login, every request | Ravelry only |
 | Forum replies, new topics, votes, event RSVPs | the user sends or taps | Ravelry |
+| Post report: flag reason, escalate choice, optional comment (`feed/ReportPostDialog.kt`) | the user sends the report | Ravelry |
 | Private messages (read, send, reply, archive, delete) | the user opens Messages or acts; an unread check runs in the background when message notifications are on | Ravelry |
 | Photos | the user attaches one; uploaded to the user's Ravelry account when picked | Ravelry |
 | Searches (groups, users) | the user searches | Ravelry |
@@ -103,7 +104,7 @@ receives nothing automatically.
 
 How the Data safety form should read, as far as the code shows (the form itself is **Check in
 Play Console**): data is collected and transmitted to Ravelry only, not to the developer and not
-to any other third party; messages, photos and posts are user-generated content that Ravelry
+to any other third party (see Network hosts for image fetches and the maps link); messages, photos and posts are user-generated content that Ravelry
 stores; no analytics, no advertising id, no location. Sharing with Ravelry is the app's
 function and happens with the user's action. Deletion: the app holds no server copy; the user
 signs out to clear the device, and deletes content and account on Ravelry (the account deletion
@@ -158,15 +159,16 @@ Content (Android `SyncNotifier.kt`; iOS `IosSyncNotifier.kt`):
 
 | Kind | Shows |
 |---|---|
-| Message | title: the sender's Ravelry username. Body: the first 140 characters of the message text when Ravelry gives a preview, otherwise the subject; "N new messages" when several are unread in one conversation |
+| Message | title: the sender's Ravelry username. Body: the first 140 characters of the message text when Ravelry gives a preview, otherwise the subject; "N new messages" (a count) when one conversation has several new messages at the same check |
 | Reply to the user's post | text built by `MyPostsNotificationContent` |
 | New posts in followed groups | text built by `GroupPostsNotificationContent`, grouped by count |
 | Event reminder | event title and the kind of reminder |
 
 Source for the message row: `MessageNotificationContent` and `previewOf` in
 `notifications/MessageNotifications.kt` (`PREVIEW_MAX_CHARS = 140`), used by `SyncNotifier.kt`
-(Android) and `IosSyncNotifier.kt` (iOS). Ravelry's inbox list often carries no body, so the
-preview is often empty and the subject shows; the code shows the preview whenever it is there.
+(Android) and `IosSyncNotifier.kt` (iOS). The background sync (`fetchInbox` in `NotificationSyncRunner.kt`) asks for the list shape, which
+carries no body, so today the subject shows; the code shows the preview whenever one is there.
+`fetchInbox` with `full = true` would be the switch that makes every notification show message text.
 
 The privacy policy ("Direct messages") still says a notification shows the sender's username
 and the subject. That is narrower than the code. The owner decided (2026-12-27) to keep the
