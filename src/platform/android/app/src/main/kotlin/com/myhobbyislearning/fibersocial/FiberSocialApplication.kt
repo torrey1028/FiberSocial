@@ -38,7 +38,7 @@ class FiberSocialApplication : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         // WorkManager can start the process with no Activity (EventSyncWorker). Set the debug
         // gate here so background logs work in debug builds. It fails closed if it is missed.
-        DebugFlags.initDebugBuild(BuildConfig.DEBUG)
+        DebugFlags.initDebugBuild(BuildConfig.DEBUG || BuildConfig.PERF_BUILD)
         // A revoke of the exact-alarm permission cancels the exact alarms and sends no broadcast.
         // Arm the reminders again at every start, from the persisted state; this is idempotent.
         CoroutineScope(Dispatchers.IO).launch {

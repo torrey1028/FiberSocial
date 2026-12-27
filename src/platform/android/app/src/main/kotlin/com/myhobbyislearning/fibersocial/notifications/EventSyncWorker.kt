@@ -39,7 +39,7 @@ class EventSyncWorker(
     override suspend fun doWork(): Result {
         // WorkManager's start-up provider can run an overdue worker before Application.onCreate.
         // Seed the debug flag here too. The call is idempotent.
-        DebugFlags.initDebugBuild(BuildConfig.DEBUG)
+        DebugFlags.initDebugBuild(BuildConfig.DEBUG || BuildConfig.PERF_BUILD)
         AppLog.d("EventSyncWorker starting (attempt $runAttemptCount)")
         // A CancellationException propagates: WorkManager stopped us (constraint lost,
         // timeout), and that must not be turned into a retry result.

@@ -61,6 +61,9 @@ android {
         applicationId = "com.myhobbyislearning.fibersocial"
         versionCode = releaseTag?.second ?: 1
         versionName = releaseTag?.first ?: gitVersionName()
+        // True only in the `perf` build type below: turns the debug-only timing logs on in a build
+        // that is otherwise like release. Never set in debug or release.
+        buildConfigField("boolean", "PERF_BUILD", "false")
         buildConfigField("String", "RAVELRY_CLIENT_ID", "\"${localProps.getProperty("ravelry.client_id", "")}\"")
         buildConfigField("String", "RAVELRY_CLIENT_SECRET", "\"${localProps.getProperty("ravelry.client_secret", "")}\"")
     }
@@ -114,6 +117,18 @@ android {
             // Surfaces in the feedback form's device context (DeviceContext.kt),
             // so a report from the side-by-side debug install says so.
             versionNameSuffix = "-debug"
+        }
+        // A release-like build for measuring start-up and load times (docs/planning/performance.md):
+        // minified like release, not debuggable, `profileable` (src/perf manifest), signed with the
+        // debug key, installs as the `.debug` id, and keeps the debug-only timing logs on.
+        // Not published: no workflow builds it.
+        create("perf") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-perf"
+            signingConfig = ciDebugSigningConfig ?: signingConfigs.getByName("debug")
+            buildConfigField("boolean", "PERF_BUILD", "true")
         }
         release {
             // R8 shrinks, optimises and obfuscates; resource shrinking drops unused resources.
