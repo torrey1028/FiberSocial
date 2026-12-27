@@ -1,8 +1,57 @@
 package com.myhobbyislearning.fibersocial.net
 
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.android.Android
+import io.ktor.client.HttpClientConfig
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.engine.okhttp.OkHttpConfig
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
+import io.ktor.client.plugins.HttpRequestRetry
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.http.HttpMethod
+import java.io.IOException
+import java.io.InterruptedIOException
 
-actual fun ravelryHttpClient(): HttpClient = HttpClient(Android) {
+/**
+ * The engine settings of the Android client, in one place so the app and its test build the
+ * same engine.
+ *
+ * Ktor's OkHttp default already turns off `followRedirects` and `followSslRedirects`, which the
+ * app relies on: `postWebForm` must see the 302 to the login page, and Ktor's own redirect
+ * plugin decides what to follow. Do not turn either on here.
+ *
+ * `retryOnConnectionFailure` is off. OkHttp's default sends a request again on a new connection
+ * when a pooled connection is dropped, and that includes a POST: a chat line, a forum post or a
+ * message could arrive twice. With it off, the caller sees the failure and decides.
+ *
+ * The setting is client-wide, so it also removes OkHttp's silent retry of a GET on a pooled
+ * connection that the server closed while idle. [HttpRequestRetry] gives that back for GET only:
+ * one more try after an [IOException], never after a status code (the transports handle 401 and
+ * 403) and never after a timeout (that would double the wait). POST, PUT and DELETE are never
+ * sent again. This app assumes GET is idempotent (no GET changes state), and a retry happens
+ * only when the first attempt failed before a response arrived.
+ */
+internal fun HttpClientConfig<OkHttpConfig>.installRavelryEngine() {
+    engine {
+        config {
+            retryOnConnectionFailure(false)
+        }
+    }
+    install(HttpRequestRetry) {
+        maxRetries = 1
+        retryIf { _, _ -> false }
+        retryOnExceptionIf { request, cause ->
+            request.method == HttpMethod.Get && cause is IOException && !cause.isTimeout()
+        }
+        delayMillis(respectRetryAfterHeader = false) { 0L }
+    }
+}
+
+private fun IOException.isTimeout(): Boolean =
+    this is HttpRequestTimeoutException || this is ConnectTimeoutException ||
+        this is SocketTimeoutException || this is InterruptedIOException
+
+actual fun ravelryHttpClient(): HttpClient = HttpClient(OkHttp) {
+    installRavelryEngine()
     installRavelryDefaults()
 }

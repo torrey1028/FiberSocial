@@ -5,7 +5,7 @@ import io.ktor.client.engine.cio.CIO
 
 /**
  * Exists only so the jvm() target (used by `:common:jvmTest`, never shipped) satisfies
- * the `expect`. The Android app always gets the Android-engine actual.
+ * the `expect`. The Android app always gets the OkHttp-engine actual.
  */
 actual fun ravelryHttpClient(): HttpClient = HttpClient(CIO) {
     installRavelryDefaults()

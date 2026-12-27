@@ -48,7 +48,7 @@ kotlin {
         }
         androidMain {
             dependencies {
-                implementation(libs.ktor.client.android)
+                implementation(libs.ktor.client.okhttp)
             }
         }
         iosMain {
@@ -60,7 +60,7 @@ kotlin {
             dependencies {
                 // Only used by the jvm() target's `ravelryHttpClient()` actual, which
                 // exists solely so :common:jvmTest can compile — the jvm() target isn't
-                // shipped. The Android app gets the Android-engine actual below.
+                // shipped. The Android app gets the OkHttp-engine actual below.
                 implementation(libs.ktor.client.cio)
             }
         }
