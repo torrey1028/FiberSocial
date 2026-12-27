@@ -1,17 +1,23 @@
 # Play Store screenshots
 
-Phone screenshots submitted with the Google Play closed-testing listing.
-Captured from a physical device, dark theme.
+Phone screenshots for the Google Play listing. Captured on 2026-12-26 from a
+OnePlus 9 Pro (1080×2412, portrait) running the published release build v1.0.2,
+dark theme, signed in as FiberSocialTester. The content is generic: topics and
+replies in "FiberSocial App Test Group - super long name on purpose" (replies
+from FiberSocialTester and testAccount12345) and messages with torrey1028 and
+testAccount12345. The status bar shows the real clock, signal, Wi-Fi and
+battery; notifications were cleared and Do Not Disturb was on.
 
 | File | Screen |
 |------|--------|
-| `01-group-feed.png` | Group feed — forum topic list (FiberSocial App Support). |
-| `02-group-drawer.png` | Group drawer — "Your Groups" list. |
-| `03-group-feed.png` | Group feed, same screen as `01` a moment later. |
-| `04-event-detail.png` | Event detail screen. |
+| `android-01-group-feed.png` | Group feed — topic list of the test group. |
+| `android-02-topic-thread.png` | Topic thread "What is on your needles this week", with replies from both accounts. |
+| `android-03-drawer.png` | Side drawer — Posts, Messages and the group list. |
+| `android-04-messages.png` | Messages — inbox list. |
+| `android-05-conversation.png` | Message conversation "Yarn swap" between FiberSocialTester and testAccount12345. |
+| `android-06-profile.png` | FiberSocialTester's own profile, with its groups. |
 
-Play Console accepted phone-only screenshots for the closed test — no
-tablet-specific set was required.
+The iOS and iPadOS sets below will be refreshed separately.
 
 # iOS screenshots
 
