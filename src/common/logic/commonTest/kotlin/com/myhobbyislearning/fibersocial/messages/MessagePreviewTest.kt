@@ -134,4 +134,18 @@ class MessagePreviewTest {
         val html = "<p>My answer.</p><blockquote><p>Older</p><blockquote><p>Oldest</p></blockquote></blockquote>"
         assertEquals("My answer.", messagePreviewText(html))
     }
+
+    /** A quote inside a div wrapper (as the site wraps bodies) is skipped as well. */
+    @Test
+    fun `a quote nested in a div wrapper is skipped`() {
+        val html = "<div><blockquote><p>Old text</p></blockquote><p>My answer.</p></div>"
+        assertEquals("My answer.", messagePreviewText(html))
+    }
+
+    /** A quote wrapped in an inline tag is still a quote. */
+    @Test
+    fun `a quote wrapped in an inline tag is skipped`() {
+        val html = "<span><blockquote><p>Old text</p></blockquote></span><p>My answer.</p>"
+        assertEquals("My answer.", messagePreviewText(html))
+    }
 }

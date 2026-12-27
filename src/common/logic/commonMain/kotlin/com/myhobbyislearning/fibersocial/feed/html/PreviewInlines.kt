@@ -14,7 +14,8 @@ package com.myhobbyislearning.fibersocial.feed.html
  * - Photos are dropped (the card stays text-only, issue #77); inline emoji become
  *   their alt text so a smiley doesn't vanish into "".
  * - With [skipQuotes], quoted blocks are left out when the document has other text, as a
- *   mail client does for a reply. A document that is only a quote still shows the quote.
+ *   mail client does for a reply. A document that is only a quote still shows the quote:
+ *   that case collects a second time from all blocks, which only runs for such documents.
  * - Accumulation stops once [maxLength] characters of text have been collected —
  *   the card ellipsizes visually, this just avoids styling kilobytes nobody sees.
  */
