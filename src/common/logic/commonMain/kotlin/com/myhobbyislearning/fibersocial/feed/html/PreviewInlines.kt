@@ -13,13 +13,28 @@ package com.myhobbyislearning.fibersocial.feed.html
  *   two lines for no information.
  * - Photos are dropped (the card stays text-only, issue #77); inline emoji become
  *   their alt text so a smiley doesn't vanish into "".
+ * - With [skipQuotes], quoted blocks are left out when the document has other text, as a
+ *   mail client does for a reply. A document that is only a quote still shows the quote.
  * - Accumulation stops once [maxLength] characters of text have been collected —
  *   the card ellipsizes visually, this just avoids styling kilobytes nobody sees.
  */
-fun PostDocument.previewInlines(maxLength: Int = 200): List<Inline> {
+fun PostDocument.previewInlines(maxLength: Int = 200, skipQuotes: Boolean = false): List<Inline> {
+    val own = if (skipQuotes) blocks.withoutQuotes() else blocks
     val collector = PreviewCollector(maxLength)
-    collector.addBlocks(blocks)
-    return collector.result()
+    collector.addBlocks(own)
+    val result = collector.result()
+    if (!skipQuotes || result.toPlainText().isNotBlank()) return result
+    // Only quoted text: show it rather than an empty preview.
+    return PreviewCollector(maxLength).also { it.addBlocks(blocks) }.result()
+}
+
+private fun List<PostBlock>.withoutQuotes(): List<PostBlock> = mapNotNull { block ->
+    when (block) {
+        is PostBlock.Quote -> null
+        is PostBlock.BulletList -> block.copy(items = block.items.map { it.withoutQuotes() })
+        is PostBlock.OrderedList -> block.copy(items = block.items.map { it.withoutQuotes() })
+        else -> block
+    }
 }
 
 private class PreviewCollector(private val maxLength: Int) {

@@ -186,6 +186,10 @@ object HtmlPostParser {
             "br" -> listOf(Inline.HardBreak)
             // Purely presentational wrapper; unwrap without noise.
             "span" -> parseInlineChildren(node)
+            // A block tag in inline position (e.g. a `<div>` inside a `<span>` or `<a>`)
+            // keeps its edges as line breaks, so its text does not run into its neighbours.
+            in BLOCK_TAGS, "li" -> listOf(Inline.HardBreak) + parseInlineChildren(node) +
+                Inline.HardBreak
             else -> {
                 // Once per parse of an affected post (parses are remember-cached by
                 // callers); flags Ravelry renderer drift worth adding support for.

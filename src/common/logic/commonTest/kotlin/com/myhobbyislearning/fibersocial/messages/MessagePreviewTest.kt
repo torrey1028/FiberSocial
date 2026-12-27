@@ -102,4 +102,36 @@ class MessagePreviewTest {
         val preview = messagePreviewText("<p>$long</p>")
         assertTrue(preview.length <= 160, "expected a clipped preview but got ${preview.length} chars")
     }
+
+    /** Block tags nested in an inline wrapper must still separate their text. */
+    @Test
+    fun `blocks nested in an inline wrapper are joined with a space`() {
+        assertEquals(
+            "One Two Three",
+            messagePreviewText("<span><div>One</div><div>Two</div></span><b><p>Three</p></b>"),
+        )
+        assertEquals("Buy a set. Hi.", messagePreviewText("<a href=\"/x\"><div>Buy a set.</div>Hi.</a>"))
+    }
+
+    /** A reply that quotes an earlier message previews its own text, not the quote. */
+    @Test
+    fun `a quoted earlier message is skipped when the reply has its own text`() {
+        val html = "<blockquote><p>Tester wrote:</p><p>I am about to buy a set.</p></blockquote>" +
+            "<p>Hi. Do you prefer ring markers?</p>"
+        assertEquals("Hi. Do you prefer ring markers?", messagePreviewText(html))
+    }
+
+    /** A message that is only a quote still has a preview. */
+    @Test
+    fun `a message that is only a quote previews the quote`() {
+        val html = "<blockquote><p>Tester wrote:</p><p>I am about to buy a set.</p></blockquote>"
+        assertEquals("Tester wrote: I am about to buy a set.", messagePreviewText(html))
+    }
+
+    /** The quote may come after the reply, and nested quotes go too. */
+    @Test
+    fun `quotes after the reply and nested quotes are skipped`() {
+        val html = "<p>My answer.</p><blockquote><p>Older</p><blockquote><p>Oldest</p></blockquote></blockquote>"
+        assertEquals("My answer.", messagePreviewText(html))
+    }
 }
