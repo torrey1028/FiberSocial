@@ -139,11 +139,21 @@ class ChatSendTest {
     }
 
     @Test
-    fun `a redirect that is not the login page is not taken for success`() = runTest {
-        val api = client(engine {
+    fun `a redirect that is not the login page is a sent line`() = runTest {
+        // A saved write often answers with a bounce to the page. Reporting it as a failure would
+        // invite a retry that posts the line twice.
+        val sent = requestRecorder<Sent>()
+        val api = client(engine(sent) {
             respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://www.ravelry.com/chats/7"))
         })
-        assertFailsWith<IllegalStateException> { api.sendChatMessage(7, "hi") }
+        api.sendChatMessage(7, "hi")
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun `the failure text does not promise that a retry is safe`() {
+        assertTrue(ChatViewModel.CHAT_SEND_FAILED_MESSAGE.contains("may have been sent"))
+        assertFalse(ChatViewModel.CHAT_SEND_FAILED_MESSAGE.contains("try again.", ignoreCase = true))
     }
 
     // --- view model -------------------------------------------------------------------
@@ -182,13 +192,17 @@ class ChatSendTest {
     fun `a successful send reloads the history with the lines kept visible`() =
         runTest(UnconfinedTestDispatcher()) {
             val gate = CompletableDeferred<Unit>()
+            val reloadStarted = CompletableDeferred<Unit>()
             var historyCalls = 0
             val vm = ChatViewModel(client(MockEngine { request ->
                 when (request.url.encodedPath) {
                     "", "/" -> html(TOKEN_PAGE_HTML)
                     "/chats/7/talk" -> html(" ")
                     else -> {
-                        if (++historyCalls == 2) gate.await()
+                        if (++historyCalls == 2) {
+                            reloadStarted.complete(Unit)
+                            gate.await()
+                        }
                         html(page)
                     }
                 }
@@ -198,7 +212,7 @@ class ChatSendTest {
             vm.setDraft("hi")
             vm.send(7)
             // The second history read is held: the first lines show under the spinner.
-            while (historyCalls < 2) kotlinx.coroutines.yield()
+            reloadStarted.await()
             val during = assertIs<ChatState.Loaded>(vm.state.value)
             assertTrue(during.refreshing)
             assertTrue(during.history.messages.isNotEmpty())
@@ -299,6 +313,20 @@ class ChatSendTest {
     }
 
     @Test
+    fun `two taps before the send coroutine runs send once`() = runTest {
+        // The default test dispatcher queues the launch, so the second tap comes before the
+        // first coroutine starts: only the synchronous Sending guard can stop it.
+        val sent = requestRecorder<Sent>()
+        val vm = ChatViewModel(client(engine(sent)), this)
+        vm.setDraft("once")
+        vm.send(7)
+        vm.send(7)
+        assertIs<ChatSendState.Sending>(vm.sendState.value)
+        awaitChildren(coroutineContext[Job]!!)
+        assertEquals(1, sent.size)
+    }
+
+    @Test
     fun `a cancelled send is not shown as a failure`() = runTest(UnconfinedTestDispatcher()) {
         val started = CompletableDeferred<Unit>()
         val job = Job()
@@ -358,6 +386,27 @@ class ChatSendTest {
         release.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
         assertEquals("", vm.draft.value)
+        assertIs<ChatSendState.Idle>(vm.sendState.value)
+    }
+
+    @Test
+    fun `opening another room drops a send still in flight`() = runTest(UnconfinedTestDispatcher()) {
+        val release = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        val vm = ChatViewModel(client(MockEngine { request ->
+            when (request.url.encodedPath) {
+                "", "/" -> html(TOKEN_PAGE_HTML)
+                "/chats/7/talk" -> { started.complete(Unit); release.await(); html("no", HttpStatusCode.InternalServerError) }
+                else -> html(page)
+            }
+        }), this)
+        vm.setDraft("x")
+        vm.send(7)
+        started.await()
+        vm.load(8)
+        release.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+        // The failure of room 7's send must not show in room 8.
         assertIs<ChatSendState.Idle>(vm.sendState.value)
     }
 

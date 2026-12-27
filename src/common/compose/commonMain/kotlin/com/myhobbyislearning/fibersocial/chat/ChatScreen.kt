@@ -4,10 +4,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -15,19 +20,17 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -79,7 +82,11 @@ fun ChatScreen(
                 ErrorState(message = state.message, onRetry = onRefresh)
             }
 
-            is ChatState.Loaded -> Column(Modifier.padding(padding).imePadding()) {
+            is ChatState.Loaded -> Column(
+                // Scaffold's default insets already include the keyboard, so its padding is
+                // consumed here: imePadding() alone would add the keyboard height twice.
+                Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
+            ) {
                 PullToRefreshBox(
                     refreshing = state.refreshing,
                     onRefresh = onRefresh,
@@ -129,15 +136,17 @@ private fun ChatInput(
                 sendState.message,
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(bottom = 4.dp).testTag("ChatSendError"),
+                modifier = Modifier.padding(bottom = 4.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("ChatSendError"),
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = draft,
                 onValueChange = onDraftChange,
-                modifier = Modifier.weight(1f).semantics { contentDescription = "Message" }.testTag("ChatInput"),
-                placeholder = { Text("Message") },
+                modifier = Modifier.weight(1f).testTag("ChatInput"),
+                label = { Text("Message") },
                 maxLines = 4,
                 isError = sendState is ChatSendState.Failed,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),

@@ -2,20 +2,25 @@ package com.myhobbyislearning.fibersocial.chat
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.profile.LocalProfileOpener
@@ -23,14 +28,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
 
 /** The chat screen draws every [ChatState] and passes Back and Retry on. */
 @RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [33], qualifiers = "w360dp-h640dp-xhdpi")
 class ChatScreenTest {
 
     @get:Rule
@@ -209,7 +210,7 @@ class ChatScreenTest {
     }
 
     @Test
-    fun `the keyboard Send action does nothing for a blank draft or while sending`() {
+    fun `the keyboard Send action does nothing for a blank draft`() {
         var sends = 0
         show(loaded(line(1, "sam", "4:55 PM", "<p>Hi</p>")), draft = " ", onSend = { sends++ })
         compose.onNodeWithTag("ChatInput").performImeAction()
@@ -245,6 +246,25 @@ class ChatScreenTest {
     }
 
     @Test
+    fun `the input is named by a label and has no content description override`() {
+        show(loaded(), draft = "hello")
+        // A label stays visible and TalkBack reads it with the typed text; a contentDescription
+        // on the field would replace what TalkBack reads.
+        compose.onNode(hasText("Message") and hasTestTag("ChatInput")).assertExists()
+        compose.onNode(
+            hasTestTag("ChatInput") and SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription),
+        ).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a failed send is announced as a polite live region`() {
+        show(loaded(), draft = "hello", sendState = ChatSendState.Failed("Could not send."))
+        compose.onNodeWithTag("ChatSendError").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+        )
+    }
+
+    @Test
     fun `an empty room still has the input`() {
         show(loaded())
         compose.onNodeWithText("No messages in this chat yet.").assertIsDisplayed()
@@ -252,7 +272,7 @@ class ChatScreenTest {
     }
 
     @Test
-    fun `loading and error states have no input`() {
+    fun `the loading state has no input`() {
         show(ChatState.Loading)
         compose.onAllNodesWithTag("ChatInput").assertCountEquals(0)
     }
@@ -262,49 +282,4 @@ class ChatScreenTest {
         show(ChatState.Error("Chat isn't available right now"))
         compose.onAllNodesWithTag("ChatInput").assertCountEquals(0)
     }
-
-    // --- renders for the PR: set FIBERSOCIAL_RENDER_DIR to write PNGs --------------------
-
-    private fun render(name: String, draft: String, sendState: ChatSendState) {
-        val dir = System.getenv("FIBERSOCIAL_RENDER_DIR") ?: return
-        show(
-            loaded(
-                line(1, "testuser1", "4:55 PM", "<p>Hello knitters</p>"),
-                line(2, "testuser2", "4:56 PM", "<p>Anyone casting on tonight?</p>"),
-                title = "Test Group chat",
-            ),
-            draft = draft,
-            sendState = sendState,
-        )
-        compose.waitForIdle()
-        // Draw the window directly: captureToImage() waits for a PixelCopy that never
-        // completes under Robolectric on this host.
-        val view = compose.activity.window.decorView
-        val img = android.graphics.Bitmap.createBitmap(
-            view.width.coerceAtLeast(1), view.height.coerceAtLeast(1),
-            android.graphics.Bitmap.Config.ARGB_8888,
-        )
-        view.draw(android.graphics.Canvas(img))
-        java.io.File(dir).mkdirs()
-        val w = img.width
-        val h = img.height
-        val bi = java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB)
-        val px = IntArray(w * h)
-        img.getPixels(px, 0, w, 0, 0, w, h)
-        bi.setRGB(0, 0, w, h, px, 0, w)
-        javax.imageio.ImageIO.write(bi, "png", java.io.File(dir, "chat-send-$name.png"))
-    }
-
-    @Test fun `render empty input`() = render("empty", "", ChatSendState.Idle)
-
-    @Test fun `render typed input`() = render("typed", "Yes! Starting a hat.", ChatSendState.Idle)
-
-    @Test fun `render sending`() = render("sending", "Yes! Starting a hat.", ChatSendState.Sending)
-
-    @Test
-    fun `render failed`() = render(
-        "failed",
-        "Yes! Starting a hat.",
-        ChatSendState.Failed(ChatViewModel.CHAT_SEND_FAILED_MESSAGE),
-    )
 }

@@ -237,8 +237,13 @@ class ChatViewModel(
         /** Shown when Ravelry refuses the user to talk in the chat (HTTP 403). */
         const val CHAT_SEND_FORBIDDEN_MESSAGE = "You can't send messages in this chat"
 
-        /** Shown when a line could not be sent, such as after a network error. */
-        const val CHAT_SEND_FAILED_MESSAGE = "Couldn't send your message. Check your connection and try again."
+        /**
+         * Shown when a line could not be confirmed as sent, such as after a network error. The
+         * line may have been posted, so the text does not say that a retry is safe.
+         */
+        const val CHAT_SEND_FAILED_MESSAGE =
+            "Couldn't confirm your message was sent. Check the chat before you try again; " +
+                "your message may have been sent."
 
         /** Shown for any other failure, such as a network error. */
         const val CHAT_LOAD_FAILED_MESSAGE = "Couldn't load the chat. Check your connection and try again."

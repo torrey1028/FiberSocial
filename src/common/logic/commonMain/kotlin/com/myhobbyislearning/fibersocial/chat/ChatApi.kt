@@ -61,7 +61,8 @@ internal class ChatApi(
      * @throws com.myhobbyislearning.fibersocial.auth.SessionExpiredException on a login redirect or 401.
      * @throws com.myhobbyislearning.fibersocial.auth.ForbiddenException on 403 (not session expiry).
      * @throws ChatUnavailableException on 404 (the room is gone or off).
-     * @throws IllegalStateException on any other status that is not a 2xx.
+     * @throws IllegalStateException on any other status that is not a 2xx or a redirect. The
+     *     line may still have been posted (a 5xx can come after the save).
      */
     suspend fun send(chatId: Long, text: String) {
         val outcome = web.postWithAuthenticityToken(
@@ -71,9 +72,14 @@ internal class ChatApi(
             append("message", text)
             append("message_ts", messageTimestamp(now()))
         }
-        AppLog.d("chat send -> ${outcome.status}")
+        // Only the length of a 2xx body is logged, never its text. The body is not read: a
+        // 2xx is taken as sent until a live check shows what the site answers on an error.
+        val bodyLength = (outcome as? WebFormOutcome.Ok)?.let { " (${it.body.length} chars)" }.orEmpty()
+        AppLog.d("chat send -> ${outcome.status}$bodyLength")
         when {
-            outcome is WebFormOutcome.Ok -> Unit
+            // A redirect is how a saved write usually looks, so it is success. Treating it as a
+            // failure would invite a retry that posts the line twice.
+            outcome is WebFormOutcome.Ok || outcome is WebFormOutcome.Redirected -> Unit
             outcome.status == HttpStatusCode.NotFound ->
                 throw ChatUnavailableException("The chat is not available right now.")
             else -> error("Chat send returned ${outcome.status}")
