@@ -152,9 +152,15 @@ jobs:
                          "key": key, "in_house": False}, out)
           PY
 
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.x"
+
       # deliver edits the editable App Store version, not the one it is told to.
       # Read that version from App Store Connect with the same key and stop if
-      # it is not the version this run was asked for.
+      # it is not the version this run was asked for. A version already submitted
+      # (waiting for review) is not editable, so it is refused here. The request
+      # reads at most 50 versions (no paging), which is more than an app has.
       - name: Check the editable App Store version
         id: version
         env:
@@ -186,7 +192,8 @@ jobs:
           wanted = os.environ["APP_VERSION"]
           if not editable:
               print("::error::No iOS App Store version is editable in App Store Connect. "
-                    "Run the ios-release go-live job first, or create the version by hand.")
+                    "Run the ios-release go-live job first, or create the version by hand. "
+                    "A version already submitted (waiting for review) is not editable: cancel the submission first.")
               sys.exit(1)
           if editable != [wanted]:
               print(f"::error::The editable App Store version is {', '.join(editable)}, "
@@ -198,6 +205,9 @@ jobs:
           PY
 
       - name: Install fastlane if the runner has none
+        env:
+          FASTLANE_SKIP_UPDATE_CHECK: "1"
+          FASTLANE_HIDE_CHANGELOG: "1"
         run: |
           command -v fastlane >/dev/null || gem install fastlane --no-document
           fastlane --version

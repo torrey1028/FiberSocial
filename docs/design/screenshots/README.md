@@ -60,5 +60,5 @@ The `ios-*` and `ipad-*` files are uploaded by the `upload-screenshots.yml` work
 from `main`, behind the `ios-release` approval, on the owner's go-ahead). It checks each file's
 pixel size (iPhone 1320×2868, iPad 2064×2752) before it uploads, so a replacement must keep
 those sizes. The target is the editable App Store version: the run stops if its version is not the
-`app_version` input. `overwrite` works only with `set` = both. Precheck is off and nothing is
+`app_version` input. A version already submitted (waiting for review) is refused, because it is not editable. `overwrite` works only with `set` = both. Precheck is off and nothing is
 submitted for review. Each run changes the live listing.
