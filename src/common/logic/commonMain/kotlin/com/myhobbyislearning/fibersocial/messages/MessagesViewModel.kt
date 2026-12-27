@@ -1320,18 +1320,13 @@ class MessagesViewModel(
             republish()
             // The open conversation may have been re-rooted by a refresh meanwhile, so it
             // is found by its ids and not by the root this backfill started with. It keeps
-            // loading while bodies fetched by another backfill are still missing.
-            updateOpenHolding(fetchIds) { current ->
-                current.copy(
-                    loadingBodies = current.thread.messages.any { it.contentHtml.isNullOrBlank() },
-                    bodyError = null,
-                )
-            }
+            // loading while bodies fetched by another backfill are still missing: the
+            // `finally` below settles the spinner.
+            updateOpenHolding(fetchIds) { it.copy(bodyError = null) }
             AppLog.d("backfilled ${fetched.size} message body/bodies in thread $rootId")
         } catch (e: SessionExpiredException) {
             AppLog.d("MessagesViewModel body backfill session expired")
             sessionExpirySignal.signal(expiry)
-            updateOpenHolding(fetchIds) { it.copy(loadingBodies = false) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1339,10 +1334,19 @@ class MessagesViewModel(
             // partially-blank conversation, never a dead screen.
             AppLog.error("MessagesViewModel body backfill failed", e)
             updateOpenHolding(fetchIds) {
-                it.copy(loadingBodies = false, bodyError = e.message ?: "Couldn't load messages")
+                it.copy(bodyError = e.message ?: "Couldn't load messages")
             }
         } finally {
             fetchingBodyIds -= fetchIds
+            // Success, failure and cancellation all end here. The spinner stays on only
+            // while another backfill still fetches a body this conversation lacks.
+            updateOpenHolding(fetchIds) { current ->
+                current.copy(
+                    loadingBodies = current.thread.messages.any {
+                        it.contentHtml.isNullOrBlank() && it.id in fetchingBodyIds
+                    },
+                )
+            }
         }
     }
 
