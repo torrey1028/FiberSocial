@@ -2945,6 +2945,22 @@ class RavelryApiClientTest {
     }
 
     @Test
+    fun `redactedPath hides a group permalink and keeps the fixed group paths`() {
+        assertEquals("/groups/<group>", redactedPath("/groups/knit-along-club"))
+        assertEquals("/groups/<group>/join", redactedPath("/groups/knit-along-club/join"))
+        assertEquals("/groups/browse/activity/<group>", redactedPath("/groups/browse/activity/knit-along-club"))
+        assertEquals("/groups/search.json", redactedPath("/groups/search.json"))
+    }
+
+    @Test
+    fun `redactedPath hides an event permalink and keeps saved and new`() {
+        assertEquals("/events/<event>", redactedPath("/events/spring-retreat"))
+        assertEquals("/events/<event>/people", redactedPath("/events/spring-retreat/people"))
+        assertEquals("/events/saved", redactedPath("/events/saved"))
+        assertEquals("/events/new", redactedPath("/events/new"))
+    }
+
+    @Test
     fun `createEvent skips the venue step for online events`() = runTest {
         val paths = requestRecorder<String>()
         val engine = MockEngine { request ->

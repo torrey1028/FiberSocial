@@ -30,10 +30,17 @@ def summarize(lines, package):
     lines = lines[starts[-1]:]
     t0 = seconds(lines[0])
     out = []
+    day = 0  # logcat stamps have no date: add a day when the clock jumps back past midnight
+    last = t0
     for line in lines:
         t = seconds(line)
         if t is None:
             continue
+        # Lines of different buffers can be a few ms out of order: only a jump of half a day is a wrap.
+        if t < last - 43200:
+            day += 86400
+        last = t
+        t += day
         mark, http = MARK.search(line), HTTP.search(line)
         if mark:
             ms = " %sms" % mark[3] if mark[3] else ""
