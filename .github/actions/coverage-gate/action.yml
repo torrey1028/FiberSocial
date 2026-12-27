@@ -6,6 +6,9 @@ description: >-
   caller job needs `actions: read` (for `gh run list` / `gh run download`) and
   must have produced the report already. A missing baseline emits a
   `::warning::` and the floor check still runs; the gate never skips silently.
+  A pull request into a `release/*` base is floor-only by design: release
+  branches get no `main`-style baseline, so the ratchet would compare release
+  code against unrelated `main` code.
 inputs:
   label:
     description: Label printed by scripts/compare_coverage.py (for example JVM).
@@ -32,7 +35,7 @@ runs:
     # A baseline that cannot be fetched must be loud, but it must not block the
     # pull request on a flaky download: the floor still gates the run.
     - name: Download ${{ inputs.label }} coverage baseline from latest main run
-      if: github.event_name == 'pull_request'
+      if: github.event_name == 'pull_request' && !startsWith(github.base_ref, 'release/')
       id: baseline
       shell: bash
       env:
