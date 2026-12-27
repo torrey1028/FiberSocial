@@ -44,13 +44,14 @@ from the tag, dark appearance, signed in as FiberSocialTester. The simulator sta
 test content (topics and replies in "FiberSocial App Test Group - super long name on purpose",
 messages with torrey1028 and testAccount12345). The files carry relative times ("18h ago"),
 because the shots were taken at different times from those of the other sets. In the drawer shot
-the group list is scrolled to its end, so the top row is partly hidden under the "Groups" header.
+the group list is not scrolled. "Sock Knitters Anonymous" is selected, and the last row
+("Crochet Basics") is partly hidden above "Send feedback".
 
 | File | Screen |
 |------|--------|
 | `iphone-medium-01-group-feed.png` | Group feed — topic list of the test group. |
 | `iphone-medium-02-topic-thread.png` | Topic thread "Casting on for a first sweater", with posts that alternate between FiberSocialTester and testAccount12345. |
-| `iphone-medium-03-drawer.png` | Side drawer — Posts, Messages and the group list (scrolled so the test group shows). |
+| `iphone-medium-03-drawer.png` | Side drawer — Posts, Messages and the group list (group list not scrolled, "Sock Knitters Anonymous" selected). |
 | `iphone-medium-04-messages.png` | Messages — inbox list. |
 | `iphone-medium-05-conversation.png` | Three-message conversation "Yarn swap" between FiberSocialTester and testAccount12345. |
 | `iphone-medium-06-profile.png` | FiberSocialTester's own profile, with its groups. |
