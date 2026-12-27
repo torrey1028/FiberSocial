@@ -12,7 +12,7 @@ internal const val FEED_SHOW_UNREAD = "unread"
 /**
  * The group feed's view of the shared filter-and-sort sheet (issue #779): a "Show" choice of
  * all topics or unread only, and no "Sort" section yet, because the feed has only one order.
- * The unread flag stays the feed's own in-memory state ([filterUnread] reads it).
+ * The choice is saved per account by `FeedViewModel.showChoice` ([filterUnread] reads the flag).
  */
 internal fun feedFilterSort(showUnreadOnly: Boolean) = FilterSortState(
     show = ChoiceGroup(
@@ -26,3 +26,9 @@ internal fun feedFilterSort(showUnreadOnly: Boolean) = FilterSortState(
         defaultId = FEED_SHOW_ALL,
     ),
 )
+
+/**
+ * Whether the saved Show choice [savedId] means "unread only". A missing id, or one that no
+ * option has (for example one a later release removed), means the default: all topics.
+ */
+internal fun feedShowsUnreadOnly(savedId: String?): Boolean = savedId == FEED_SHOW_UNREAD

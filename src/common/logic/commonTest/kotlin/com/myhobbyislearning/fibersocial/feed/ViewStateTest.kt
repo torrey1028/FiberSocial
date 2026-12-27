@@ -1,0 +1,76 @@
+package com.myhobbyislearning.fibersocial.feed
+
+import com.myhobbyislearning.fibersocial.auth.TestDevice
+import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
+import com.myhobbyislearning.fibersocial.storage.StoreNames
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlinx.coroutines.test.runTest
+
+class ViewStateTest {
+    @Test
+    fun `a saved choice reads back by screen and choice`() = runTest {
+        val store = KeyValueViewStateStore(FakeKeyValueStore())
+
+        store.save("feed", "show", "unread")
+        store.save("feed", "sort", "started")
+
+        assertEquals("unread", store.load("feed", "show"))
+        assertEquals("started", store.load("feed", "sort"))
+        assertNull(store.load("messages", "show"))
+    }
+
+    @Test
+    fun `the choices of two accounts stay apart`() = runTest {
+        val device = TestDevice()
+        device.logIn("1")
+        device.viewState.save("feed", "show", "unread")
+        device.accounts.detachAccount()
+
+        device.logIn("2")
+        assertNull(device.viewState.load("feed", "show"))
+        device.viewState.save("feed", "show", "all")
+        device.accounts.detachAccount()
+
+        device.logIn("1")
+        assertEquals("unread", device.viewState.load("feed", "show"))
+    }
+
+    @Test
+    fun `the stored value is the option id under the account key`() = runTest {
+        val device = TestDevice()
+        device.logIn("1")
+
+        device.viewState.save("feed", "show", "unread")
+
+        assertEquals("unread", device.raw(StoreNames.VIEW_STATE).getString("acct:1:feed.show"))
+    }
+
+    @Test
+    fun `no account selected reads nothing and drops the write`() = runTest {
+        val device = TestDevice()
+
+        device.viewState.save("feed", "show", "unread")
+
+        assertNull(device.viewState.load("feed", "show"))
+        assertNull(device.raw(StoreNames.VIEW_STATE).getString("feed.show"))
+    }
+
+    @Test
+    fun `sign out and erase removes the choices of the account only`() = runTest {
+        val device = TestDevice()
+        device.logIn("1")
+        device.viewState.save("feed", "show", "unread")
+        device.accounts.detachAccount()
+        device.logIn("2")
+        device.viewState.save("feed", "show", "unread")
+
+        device.accountStores.forEach { it.clearAccountData() }
+
+        assertNull(device.viewState.load("feed", "show"))
+        device.accounts.detachAccount()
+        device.logIn("1")
+        assertEquals("unread", device.viewState.load("feed", "show"))
+    }
+}

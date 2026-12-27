@@ -3111,6 +3111,7 @@ class FeedViewModelTest {
     // The stores of one phone and a feed that selects the account like the app does.
     private fun kotlinx.coroutines.CoroutineScope.accountFeed(device: TestDevice, repo: FeedRepository) = FeedViewModel(
         repo, this, FakeGroupOrderStore(), device.lastViewed, device.lastDestination,
+        viewStateStore = device.viewState,
         onUserKnown = { user, _ -> device.logIn(user.accountKey) },
     )
 
@@ -3289,5 +3290,83 @@ class FeedViewModelTest {
             awaitChildren(coroutineContext[Job]!!)
 
             device.assertAliceLastViewedKept()
+        }
+
+    // ---- Saved Show choice (issue #779) ----
+
+    @Test
+    fun `a new view model restores the saved show choice of the account`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val first = accountFeed(device, accountRepo(CURRENT_USER_JSON))
+            first.load()
+            awaitChildren(coroutineContext[Job]!!)
+            assertNull(first.showChoice.value)
+            first.setShowChoice("unread")
+            awaitChildren(coroutineContext[Job]!!)
+            device.accounts.detachAccount()
+
+            val second = accountFeed(device, accountRepo(CURRENT_USER_JSON))
+            second.load()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals("unread", second.showChoice.value)
+        }
+
+    @Test
+    fun `an account switch loads that account's own show choice`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val alice = accountFeed(device, accountRepo(CURRENT_USER_JSON))
+            alice.load()
+            awaitChildren(coroutineContext[Job]!!)
+            alice.setShowChoice("unread")
+            awaitChildren(coroutineContext[Job]!!)
+            alice.resetSession()
+            device.accounts.detachAccount()
+
+            val bob = accountFeed(device, accountRepo(bobJson))
+            bob.load()
+            awaitChildren(coroutineContext[Job]!!)
+            assertNull(bob.showChoice.value)
+            bob.setShowChoice("all")
+            awaitChildren(coroutineContext[Job]!!)
+            bob.resetSession()
+            device.accounts.detachAccount()
+
+            val aliceAgain = accountFeed(device, accountRepo(CURRENT_USER_JSON))
+            aliceAgain.load()
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals("unread", aliceAgain.showChoice.value)
+        }
+
+    @Test
+    fun `a reset clears the show choice so the next account does not see it`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val vm = accountFeed(device, accountRepo(CURRENT_USER_JSON))
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            vm.setShowChoice("unread")
+
+            vm.resetSession()
+
+            assertNull(vm.showChoice.value)
+        }
+
+    @Test
+    fun `a choice made before the account is known is kept for the account`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val vm = accountFeed(device, accountRepo(CURRENT_USER_JSON))
+            // No account is selected yet, so the store drops this write.
+            vm.setShowChoice("unread")
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals("unread", vm.showChoice.value)
+            assertEquals("unread", device.viewState.load("feed", "show"))
         }
 }

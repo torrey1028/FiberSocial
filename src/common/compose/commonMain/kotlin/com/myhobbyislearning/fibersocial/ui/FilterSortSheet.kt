@@ -5,28 +5,29 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -34,6 +35,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 /** One choice in a [ChoiceGroup]: a stable [id] for state and storage, and its visible [label]. */
 internal data class ChoiceOption(val id: String, val label: String)
@@ -83,11 +85,10 @@ internal data class FilterSortState(
     /** Words for a screen reader: names every active choice, so state is not only a colour. */
     val description: String
         get() = if (isActive) {
-            "${UiStrings.FILTER_AND_SORT}: ${activeChoices.joinToString { it.option.label }}. " +
-                "Tap to change."
+            "${UiStrings.FILTER_AND_SORT}: ${activeChoices.joinToString { it.option.label }}."
         } else {
-            "${UiStrings.FILTER_AND_SORT}. Tap to change."
-        }
+            UiStrings.FILTER_AND_SORT + "."
+        } + " Tap to change."
 }
 
 /** An applied non-default [option] and the [group] it belongs to. */
@@ -107,14 +108,14 @@ internal fun FilterSortSheet(
     onSelect: (group: ChoiceGroup, optionId: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         val single = listOfNotNull(state.sort, state.show).size == 1
         FilterSortSheetContent(state) { group, optionId ->
             onSelect(group, optionId)
-            if (single) onDismiss()
+            // Slide the sheet away first, then tell the screen, so the close is animated.
+            if (single) scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
         }
     }
 }

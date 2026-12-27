@@ -11,17 +11,20 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -148,7 +151,9 @@ class FilterSortSheetTest {
 
         compose.onNodeWithContentDescription("Clear Unread only").assertIsDisplayed()
         // The chip itself is shorter; Material reserves a 48 dp touch target around it.
-        compose.onNodeWithContentDescription("Clear Newest started").assertTouchHeightIsEqualTo(48.dp)
+        val chip = compose.onNodeWithContentDescription("Clear Newest started")
+        chip.assertTouchHeightIsEqualTo(48.dp)
+        assertTrue(chip.getUnclippedBoundsInRoot().height < 48.dp, "the chip draws shorter than its target")
         compose.onNodeWithContentDescription("Clear Unread only").performClick()
 
         assertEquals(listOf("show" to "all"), cleared)
@@ -197,6 +202,8 @@ class FilterSortSheetTest {
         }
 
         compose.onNodeWithText("Unread only").performClick()
+        // The sheet slides away first, and only then tells the screen.
+        compose.waitUntil { dismissed == 1 }
         assertEquals(1, dismissed)
 
         one = false
