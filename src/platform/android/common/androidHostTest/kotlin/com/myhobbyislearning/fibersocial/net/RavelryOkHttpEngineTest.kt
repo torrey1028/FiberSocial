@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFails
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -48,15 +48,12 @@ class RavelryOkHttpEngineTest {
             seen += Seen(
                 exchange.requestMethod,
                 exchange.requestURI.path,
-                exchange.requestHeaders.entries.associate { it.key.lowercase() to it.value.first() },
+                exchange.requestHeaders.entries
+                    .associate { it.key.lowercase() to it.value.first() },
             )
-            exchange.requestBody.use { it.readBytes() }
+            exchange.requestBody.use { it.transferTo(java.io.OutputStream.nullOutputStream()) }
             when (exchange.requestURI.path) {
-                "/post" -> {
-                    exchange.responseHeaders.add("Location", "/login")
-                    exchange.sendResponseHeaders(302, -1)
-                }
-                "/get" -> {
+                "/post", "/get" -> {
                     exchange.responseHeaders.add("Location", "/login")
                     exchange.sendResponseHeaders(302, -1)
                 }
@@ -114,9 +111,13 @@ class RavelryOkHttpEngineTest {
     /**
      * Serves one request normally and keeps the connection open, then reads the next request
      * on that connection and closes it without an answer: a dropped pooled connection. Every
-     * later connection answers normally. [posts] counts each POST the server read.
+     * later connection answers normally. [posts] counts each POST and [reads] each GET the
+     * server read. The server sends `Content-Length` bodies only, which is all Ktor needs here.
      */
-    private fun startDroppingServer(posts: AtomicInteger): Int {
+    private fun startDroppingServer(
+        posts: AtomicInteger,
+        reads: AtomicInteger = AtomicInteger(),
+    ): Int {
         val socket = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
         val dropped = AtomicInteger(0)
         val thread = Thread {
@@ -126,7 +127,7 @@ class RavelryOkHttpEngineTest {
                 } catch (e: java.io.IOException) {
                     return@Thread
                 }
-                Thread { serve(connection, posts, dropped) }.apply { isDaemon = true }.start()
+                Thread { serve(connection, posts, reads, dropped) }.apply { isDaemon = true }.start()
             }
         }.apply { isDaemon = true }
         thread.start()
@@ -134,7 +135,12 @@ class RavelryOkHttpEngineTest {
         return socket.localPort
     }
 
-    private fun serve(connection: Socket, posts: AtomicInteger, dropped: AtomicInteger) {
+    private fun serve(
+        connection: Socket,
+        posts: AtomicInteger,
+        reads: AtomicInteger,
+        dropped: AtomicInteger,
+    ) {
         connection.use {
             val input = connection.getInputStream()
             var requests = 0
@@ -144,11 +150,13 @@ class RavelryOkHttpEngineTest {
                     ?.toInt() ?: 0
                 input.readNBytes(length)
                 if (head.startsWith("POST")) posts.incrementAndGet()
+                if (head.startsWith("GET")) reads.incrementAndGet()
                 requests++
                 if (requests == 2 && dropped.compareAndSet(0, 1)) return
                 val body = "ok"
                 connection.getOutputStream().write(
-                    ("HTTP/1.1 200 OK\r\nContent-Length: ${body.length}\r\n\r\n$body").toByteArray(),
+                    "HTTP/1.1 200 OK\r\nContent-Length: ${body.length}\r\n\r\n$body"
+                        .toByteArray(),
                 )
                 connection.getOutputStream().flush()
             }
@@ -171,8 +179,46 @@ class RavelryOkHttpEngineTest {
         val port = startDroppingServer(posts)
         appClient().use { client ->
             client.post("http://127.0.0.1:$port/first") { setBody("one") }.bodyAsText()
-            assertFails { client.post("http://127.0.0.1:$port/second") { setBody("two") } }
+            val failure = runCatching {
+                client.post("http://127.0.0.1:$port/second") { setBody("two") }
+            }.exceptionOrNull()
+            assertTrue(failure is java.io.IOException, "expected an IOException but got $failure")
         }
         assertEquals(2, posts.get(), "the dropped POST must not be repeated")
+    }
+
+    @Test
+    fun `a GET on a dropped pooled connection is sent again once`() = runBlocking {
+        val reads = AtomicInteger(0)
+        val port = startDroppingServer(AtomicInteger(0), reads)
+        appClient().use { client ->
+            client.get("http://127.0.0.1:$port/first").bodyAsText()
+            assertEquals("ok", client.get("http://127.0.0.1:$port/second").bodyAsText())
+        }
+        assertEquals(3, reads.get(), "first, the dropped second and its single retry")
+    }
+
+    @Test
+    fun `a GET answered with 500 or 401 is not sent again`() = runBlocking {
+        val seen = CopyOnWriteArrayList<Seen>()
+        val port = startStatusServer(seen)
+        appClient().use { client ->
+            val base = "http://127.0.0.1:$port"
+            assertEquals(HttpStatusCode.InternalServerError, client.get("$base/500").status)
+            assertEquals(HttpStatusCode.Unauthorized, client.get("$base/401").status)
+        }
+        assertEquals(listOf("/500", "/401"), seen.map { it.path })
+    }
+
+    private fun startStatusServer(seen: MutableList<Seen>): Int {
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        server.createContext("/") { exchange ->
+            seen += Seen(exchange.requestMethod, exchange.requestURI.path, emptyMap())
+            exchange.sendResponseHeaders(exchange.requestURI.path.removePrefix("/").toInt(), -1)
+            exchange.close()
+        }
+        server.start()
+        servers += AutoCloseable { server.stop(0) }
+        return server.address.port
     }
 }
