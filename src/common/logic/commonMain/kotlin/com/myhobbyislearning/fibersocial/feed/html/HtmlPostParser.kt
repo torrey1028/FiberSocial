@@ -43,10 +43,10 @@ object HtmlPostParser {
      */
     private fun parseBlocks(container: Element): List<PostBlock> {
         val blocks = mutableListOf<PostBlock>()
-        val pendingInline = mutableListOf<Inline>()
+        val pendingInline = mutableListOf<Node>()
 
         fun flushParagraph() {
-            val content = trimEdges(pendingInline)
+            val content = trimEdges(parseInlineNodes(pendingInline))
             if (content.isNotEmpty()) blocks += PostBlock.Paragraph(content)
             pendingInline.clear()
         }
@@ -58,12 +58,19 @@ object HtmlPostParser {
                     flushParagraph()
                     blocks += parseBlock(element)
                 }
+                element != null && element.tagName() in INLINE_TAGS &&
+                    element.selectFirst("blockquote") != null -> {
+                    // An inline wrapper around a quote (`<span><blockquote>…`): unwrap it so
+                    // the quote stays a `Quote` block that `previewInlines` can skip.
+                    flushParagraph()
+                    blocks += parseBlocks(element)
+                }
                 element != null && element.tagName() !in INLINE_TAGS -> {
                     // Unknown container at block position: unwrap in place.
                     flushParagraph()
                     blocks += parseBlocks(element)
                 }
-                else -> pendingInline += parseInlineNode(node)
+                else -> pendingInline += node
             }
         }
         flushParagraph()
@@ -151,7 +158,28 @@ object HtmlPostParser {
     private val PIXEL_VALUE = Regex("(\\d+)(?:px)?")
 
     private fun parseInlineChildren(element: Element): List<Inline> =
-        element.childNodes().flatMap { parseInlineNode(it) }
+        parseInlineNodes(element.childNodes())
+
+    private fun parseInlineNodes(nodes: List<Node>): List<Inline> {
+        val out = mutableListOf<Inline>()
+        var prevEdged = false
+        for (node in nodes) {
+            val parsed = parseInlineNode(node)
+            // A nested block brings a break at each edge. Two adjacent ones keep one
+            // break between them, not two (and not one more for blank text in between).
+            val edged = node is Element && node.tagName() != "br" &&
+                parsed.firstOrNull() == Inline.HardBreak && parsed.lastOrNull() == Inline.HardBreak
+            if (edged && prevEdged) {
+                while ((out.lastOrNull() as? Inline.Text)?.text?.isBlank() == true) out.removeAt(out.lastIndex)
+                out += parsed.drop(1)
+            } else {
+                out += parsed
+            }
+            val blankText = parsed.singleOrNull().let { it is Inline.Text && it.text.isBlank() }
+            if (!blankText && parsed.isNotEmpty()) prevEdged = edged
+        }
+        return out
+    }
 
     /** Parses one node in inline position. Returns a list: unknown tags unwrap to children. */
     private fun parseInlineNode(node: Node): List<Inline> = when {
@@ -168,7 +196,9 @@ object HtmlPostParser {
             "sub" -> styled(InlineStyle.SUBSCRIPT, node)
             "sup" -> styled(InlineStyle.SUPERSCRIPT, node)
             "code" -> listOf(Inline.Code(node.text()))
-            "a" -> listOf(Inline.Link(href = node.attr("href"), children = parseInlineChildren(node)))
+            "a" -> wrapLiftingEdges(parseInlineChildren(node)) {
+                Inline.Link(href = node.attr("href"), children = it)
+            }
             // An image whose source fails the scheme allow-list is dropped, not kept
             // with a bad URL: an author controls `src` (Markdown path) and must not
             // steer the image loader to `file:`, `content:`, `data:` or cleartext URLs.
@@ -186,6 +216,12 @@ object HtmlPostParser {
             "br" -> listOf(Inline.HardBreak)
             // Purely presentational wrapper; unwrap without noise.
             "span" -> parseInlineChildren(node)
+            // A block tag in inline position (e.g. a `<div>` inside a `<span>` or `<a>`)
+            // keeps its edges as line breaks, so its text does not run into its neighbours.
+            // `li` is only reachable here as a stray item outside a list.
+            // `trimEdges` drops the breaks at the edges of the enclosing block.
+            in BLOCK_TAGS, "li" -> listOf(Inline.HardBreak) + parseInlineChildren(node) +
+                Inline.HardBreak
             else -> {
                 // Once per parse of an affected post (parses are remember-cached by
                 // callers); flags Ravelry renderer drift worth adding support for.
@@ -196,7 +232,22 @@ object HtmlPostParser {
     }
 
     private fun styled(style: InlineStyle, element: Element): List<Inline> =
-        listOf(Inline.Styled(style, parseInlineChildren(element)))
+        wrapLiftingEdges(parseInlineChildren(element)) { Inline.Styled(style, it) }
+
+    /**
+     * Wraps [children] in a container but moves the hard breaks at their edges (from a nested
+     * block) outside it. The enclosing block then treats them like the breaks of a block in a
+     * `span`: `trimEdges` drops them at its edges and two adjacent blocks keep one break.
+     */
+    private fun wrapLiftingEdges(children: List<Inline>, wrap: (List<Inline>) -> Inline): List<Inline> {
+        val start = children.indexOfFirst { it != Inline.HardBreak }.let { if (it < 0) children.size else it }
+        val end = children.indexOfLast { it != Inline.HardBreak } + 1
+        if (start == 0 && end == children.size) return listOf(wrap(children))
+        val inner = if (start < end) children.subList(start, end) else emptyList()
+        val lead = if (start > 0) listOf(Inline.HardBreak) else emptyList()
+        val trail = if (children.size > end) listOf(Inline.HardBreak) else emptyList()
+        return lead + wrap(inner) + trail
+    }
 
     /**
      * Collapses whitespace runs (including the newlines HTML source wraps at) to single
@@ -206,16 +257,29 @@ object HtmlPostParser {
 
     private val WHITESPACE_RUN = Regex("\\s+")
 
-    /** Strips leading/trailing whitespace at the edges of a block's inline content. */
+    /**
+     * Strips leading/trailing whitespace and hard breaks at the edges of a block's inline
+     * content. A break at an edge would show as an empty line above or below the block.
+     */
     private fun trimEdges(content: List<Inline>): List<Inline> {
         val result = content.toMutableList()
-        (result.firstOrNull() as? Inline.Text)?.let {
-            val trimmed = it.text.trimStart()
-            if (trimmed.isEmpty()) result.removeAt(0) else result[0] = Inline.Text(trimmed)
+        while (result.isNotEmpty()) {
+            val first = result.first()
+            if (first is Inline.HardBreak) { result.removeAt(0); continue }
+            if (first !is Inline.Text) break
+            val trimmed = first.text.trimStart()
+            if (trimmed.isEmpty()) { result.removeAt(0); continue }
+            result[0] = Inline.Text(trimmed)
+            break
         }
-        (result.lastOrNull() as? Inline.Text)?.let {
-            val trimmed = it.text.trimEnd()
-            if (trimmed.isEmpty()) result.removeAt(result.lastIndex) else result[result.lastIndex] = Inline.Text(trimmed)
+        while (result.isNotEmpty()) {
+            val last = result.last()
+            if (last is Inline.HardBreak) { result.removeAt(result.lastIndex); continue }
+            if (last !is Inline.Text) break
+            val trimmed = last.text.trimEnd()
+            if (trimmed.isEmpty()) { result.removeAt(result.lastIndex); continue }
+            result[result.lastIndex] = Inline.Text(trimmed)
+            break
         }
         return result
     }

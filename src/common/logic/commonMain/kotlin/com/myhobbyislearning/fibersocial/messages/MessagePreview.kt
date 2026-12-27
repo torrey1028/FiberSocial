@@ -33,6 +33,10 @@ private val WHITESPACE_RUN = Regex("[\\s\u00A0]+")
  * fold the inline run to a `String` with the shared `List<Inline>.toPlainText()`. The message
  * row and the notification text both come from here, so they agree by construction.
  *
+ * A quoted earlier message (`<blockquote>`) is left out when the reply has text of its own,
+ * as mail clients do; a message that is only a quote previews the quote. Feed previews keep
+ * their quotes.
+ *
  * Whitespace runs are collapsed to single spaces because block joins, hard breaks and the
  * source HTML's own indentation all survive flattening as literal whitespace, and a
  * one-line row would otherwise render a ragged gap mid-sentence.
@@ -46,7 +50,7 @@ private val WHITESPACE_RUN = Regex("[\\s\u00A0]+")
 fun messagePreviewText(contentHtml: String?, maxLength: Int = MESSAGE_PREVIEW_MAX_LENGTH): String {
     if (contentHtml.isNullOrBlank()) return ""
     val document = HtmlPostParser.parse(contentHtml)
-    return document.previewInlines(maxLength).toPlainText()
+    return document.previewInlines(maxLength, skipQuotes = true).toPlainText()
         .replace(WHITESPACE_RUN, " ")
         .trim()
 }

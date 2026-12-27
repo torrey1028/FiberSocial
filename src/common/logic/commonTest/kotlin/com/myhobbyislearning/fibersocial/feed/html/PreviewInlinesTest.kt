@@ -169,4 +169,46 @@ class PreviewInlinesTest {
         )
         assertEquals(emptyList(), imageOnly.previewInlines())
     }
+
+    private val quoted = PostDocument(
+        blocks = listOf(
+            PostBlock.Quote(listOf(PostBlock.Paragraph(listOf(Inline.Text("Old"))))),
+            PostBlock.Paragraph(listOf(Inline.Text("New"))),
+        ),
+    )
+
+    @Test
+    fun `keeps quotes by default`() {
+        assertEquals("Old New", plain(quoted.previewInlines()))
+    }
+
+    @Test
+    fun `skipQuotes leaves the quote out`() {
+        assertEquals("New", plain(quoted.previewInlines(skipQuotes = true)))
+    }
+
+    @Test
+    fun `skipQuotes leaves out a quote inside a list item`() {
+        val doc = PostDocument(
+            blocks = listOf(
+                PostBlock.BulletList(
+                    listOf(
+                        listOf(
+                            PostBlock.Quote(listOf(PostBlock.Paragraph(listOf(Inline.Text("Old"))))),
+                            PostBlock.Paragraph(listOf(Inline.Text("Own"))),
+                        ),
+                    ),
+                ),
+                PostBlock.OrderedList(
+                    listOf(
+                        listOf(
+                            PostBlock.Quote(listOf(PostBlock.Paragraph(listOf(Inline.Text("Older"))))),
+                            PostBlock.Paragraph(listOf(Inline.Text("Mine"))),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        assertEquals("Own Mine", plain(doc.previewInlines(skipQuotes = true)))
+    }
 }

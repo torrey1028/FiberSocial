@@ -159,7 +159,7 @@ Content (Android `SyncNotifier.kt`; iOS `IosSyncNotifier.kt`):
 
 | Kind | Shows |
 |---|---|
-| Message | title: the sender's Ravelry username. Body: the first 140 characters of the message text when Ravelry gives a preview, otherwise the subject; "N new messages" (a count) when one conversation has several new messages at the same check |
+| Message | title: the sender's Ravelry username. Body: when Ravelry gives a preview, the first 140 characters of the reply's own text when the message quotes an earlier one, otherwise of the message; otherwise the subject; "N new messages" (a count) when one conversation has several new messages at the same check |
 | Reply to the user's post | text built by `MyPostsNotificationContent` |
 | New posts in followed groups | text built by `GroupPostsNotificationContent`, grouped by count |
 | Event reminder | event title and the kind of reminder |
