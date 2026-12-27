@@ -189,7 +189,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/whatsnew"
           # Same normalisation as scripts/release_notes.sh: CRLF to LF, outer whitespace trimmed.
-          python3 -I -c 'import sys; t = open(sys.argv[1], encoding="utf-8", newline="").read().replace("\r\n", "\n").strip(); open(sys.argv[2], "w", encoding="utf-8", newline="").write(t + "\n")' \
+          python3 -I -c 'import sys; t = open(sys.argv[1], encoding="utf-8", newline="").read().replace("\r\n", "\n").strip(); open(sys.argv[2], "w", encoding="utf-8", newline="").write(t)' \
             "release-notes/$MARKETING_VERSION.txt" "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
 
       # The only upload this versionCode ever gets: Play rejects re-uploading
