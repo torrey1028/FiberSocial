@@ -1,0 +1,203 @@
+# Performance investigation: measurements and bottlenecks
+
+Step 1 of the performance investigation (issue #781): measure real load times, find the
+bottlenecks, rank the improvements. This note changes no behaviour. The fixes come as separate
+PRs, each with its own before and after numbers.
+
+Related: PR #780 (filters and sorting design) is looking at whether Ravelry's API or website can
+return topic summaries and starters in the list request. That would remove the largest cost found
+here (the per-topic detail requests) and is not repeated here.
+
+## Summary
+
+- **Time to first feed content after a cold start is about 4.2 s on the OnePlus 9 Pro** (median of
+  7 runs, 4.0 to 4.6 s). The first frame is much earlier (about 0.23 s), so the user sees the
+  loading state for about 4 s.
+- **68 requests run before the first content**, one after another in four stages:
+  `current_user` (0.4 s), the group memberships page (0.4 s), 15 `groups/search.json` requests to
+  turn each membership into a group id and forum id (0.8 s), the topic list (0.15 s), then 50
+  `topics/{id}.json` detail requests at 4 in parallel (2.15 s).
+- **The detail requests are about half of the wait.** Opening a group, scrolling to page 2 and
+  switching group all pay the same 51 requests and 2.2 to 2.5 s.
+- **About 32 more requests start right after the first content** (drawer dots, the Messages dot,
+  and one page scrape per group for events). They run while the user starts to interact.
+- **The main thread stalls twice per start-up**, about 33 frames at 1.4 s and about 60 frames at
+  4.7 s, every run. No code in `:common` moves decoding or parsing off the main thread.
+- Opening a topic (0.3 to 0.8 s, 1 request), opening Messages (0.2 s, 2 requests) and a hot start
+  (about 70 ms, no reload) are fast.
+
+## How it was measured
+
+### Code added by this PR
+
+All of it logs through `AppLog.d`, so a release build prints nothing, and no line carries a user
+name, group name, topic title or query string.
+
+- `PerfLog` (`debug/PerfLog.kt`): `perf start/end/event <scenario>` lines with a duration.
+  Marks: `feed.load`, `feed.page.N`, `feed.page.N.list`, `topic.load.*`, `messages.load.*`,
+  `messages.openThread.*`.
+- `RequestTimingPlugin` (`net/RequestTimingPlugin.kt`), installed in `installRavelryDefaults`:
+  one `perf http METHOD host/path status ms` line per request. The user name is removed from the
+  path and the query is not logged. The time is from sending the request to receiving its headers.
+  Counting the `http` lines between two marks gives the request count of a scenario.
+- A `perf` build type in `app/build.gradle.kts`: minified and resource-shrunk like release, not
+  debuggable, `profileable` (`src/perf/AndroidManifest.xml`), signed with the debug key, installed
+  as `com.myhobbyislearning.fibersocial.debug`, and with `BuildConfig.PERF_BUILD = true`, which
+  turns the debug-only logs on. No workflow builds it. Build: `./gradlew :app:assemblePerf`.
+- `scripts/perf_logcat_summary.py LOGCAT_FILE`: prints one cold start's marks and requests from a
+  saved `adb logcat -d`.
+
+### Android
+
+- Device: OnePlus 9 Pro (LE2125), Android 14 (ColorOS 14), on the lab Wi-Fi.
+- Build: the `perf` build above from commit `c5e540b8`. Baseline: the published v1.0.2 release app.
+- Account: FiberSocialTester. 15 groups. The feed measured is "Sock Knitters Anonymous": 8 pinned
+  topics, 50 topics on page 1.
+- Each scenario ran 7 times, in a scripted sequence (stop the app, launch, wait for the feed, open
+  the first topic, back, scroll to the end of page 1, open Messages, open a conversation, switch
+  to two other groups). Every run started with a process stop, so each start was a cold start.
+  The runs are from 21:25 to 21:45 PST on 2026-12-26.
+- Start times come from the system's `Displayed` line and the app's marks in logcat. Jank comes
+  from `dumpsys gfxinfo`, read before and after the scroll. Marks end when the data is ready, not
+  when the frame is drawn, so every "load" time here is a lower bound of what the user waits.
+- Scenario times start at the `start` mark, which is logged a few milliseconds after the tap.
+- Not measured: image loading (no image traffic goes through the logging plugin), and warm start
+  with a live process and no activity (the phone tester cannot produce it). Back from the feed
+  moves the task to the background, so the "warm" runs below are hot starts.
+
+### iOS
+
+PENDING
+
+## Results: Android (OnePlus 9 Pro, perf build, Wi-Fi, 7 runs each)
+
+| Scenario | Median | Range | Requests |
+|---|---|---|---|
+| Cold start: first frame (`Displayed`) | 226 ms | 207 to 238 ms | n/a |
+| Cold start: first frame, v1.0.2 release app (5 runs) | 205 ms | 191 to 208 ms | n/a |
+| Cold start: process start to first feed content | 4.23 s | 4.03 to 4.57 s | 68 |
+| Hot start (app in background, activity alive; 14 starts) | 68 ms | 64 to 78 ms | 0 (no reload) |
+| Open a topic (tap to posts ready) | 0.56 s | 0.28 to 0.77 s | 1 |
+| Scroll to page 2 (load more, 50 topics) | 2.5 s | 2.2 to 3.1 s | 51 |
+| Open Messages | 0.20 s | 0.19 to 0.23 s | 2 |
+| Open a conversation (bodies already in the list) | no wait | n/a | 0 |
+| Switch group (50 topics) | 2.3 s | 2.2 to 2.7 s (14 switches) | 51 |
+
+A warm start (live process, no activity) is not in the table, see above.
+
+### Cold start, stage by stage (seconds after the process start, median of 7)
+
+| Stage | Done at | Takes |
+|---|---|---|
+| First frame (loading state) | 0.23 | 0.23 |
+| `feed.load` starts | 0.20 | n/a |
+| `current_user.json` returns | 0.63 | 0.43 |
+| Memberships page returns (scrape) | 1.06 | 0.43 |
+| 15 `groups/search.json` return (all at once) | 1.89 | 0.81 |
+| Topic list `forums/12/topics.json` returns | 2.08 | 0.19 |
+| 50 `topics/{id}.json` return (4 at a time) | 4.23 | 2.15 |
+| First content (state published) | 4.23 | n/a |
+
+One search request takes 380 to 415 ms, one detail request 135 to 140 ms.
+
+### Jank (`dumpsys gfxinfo`, 5 runs)
+
+| Phase | Frames | Janky | Notes |
+|---|---|---|---|
+| First 12 s after a cold start | 182 to 235 | 42 to 51 (median 24 %) | loading state, first content, background requests |
+| Scroll through the 50 topics of page 1 | 616 to 628 | 45 to 59 (median 9 %) | p50 6 ms, p90 16 to 20 ms, p95 26 to 28 ms, p99 53 to 73 ms |
+
+PSS after the scroll is 120 to 123 MB.
+
+The log also shows `Choreographer: Skipped N frames` on the app's main thread in every run, at
+the same two points: 32 to 35 frames at 1.3 to 1.5 s, and 57 to 63 frames at 4.6 to 5.1 s. Android
+counts these at a 60 Hz period, so each is a stall of 0.5 to 1 s of UI time (less if the display
+runs at 120 Hz).
+
+### Requests
+
+| Scenario | Requests | Which |
+|---|---|---|
+| Cold start to first content | 68 | 1 `current_user`, 1 memberships page, 15 `groups/search`, 1 topic list, 50 topic details |
+| Right after the first content (3 s) | 32 | 15 `forums/N/topics` (drawer dots), `forums/filtered_topics`, 1 `messages/list`, about 15 `groups/<permalink>` page scrapes (events) |
+| Page 2, group switch | 51 each | 1 list, 50 details |
+| Open a topic | 1 | `topics/{id}/posts` |
+| Open Messages | 2 | `messages/list` twice |
+
+## Bottlenecks
+
+1. **Group resolution fans out 15 searches on every cold start.**
+   `GroupsApi.getUserGroupsResult` (`groups/GroupsApi.kt:59`) scrapes the memberships page for
+   permalinks, then runs one `groups/search.json` per permalink with no concurrency limit
+   (`async { getGroup(permalink) }`). It costs 0.8 s and 15 requests, and nothing is cached
+   between launches. The two requests before it (`current_user`, memberships) add 0.9 s, so the
+   feed list request cannot start before 1.9 s.
+2. **The feed pays one detail request per topic.** `FeedRepository.fetchTopicsPage`
+   (`feed/FeedRepository.kt:~420`) waits for all details before it publishes anything, behind
+   `FAN_OUT_CONCURRENCY = 4` (`net/ConcurrencyLimits.kt:9`). 50 details at 4 in parallel take
+   2.15 s on page 1, 2.5 s on page 2 and 2.3 s on a group switch. The client sends
+   `page_size=25` (`DEFAULT_FEED_PAGE_SIZE`), but the log shows 50 topics (and 50 detail
+   requests) per page for this group. Ravelry seems to ignore `page_size` on
+   `forums/{id}/topics.json` for this group; the request query is not logged, so this is an
+   inference. The number of details is therefore not in the app's hands, but which of them the
+   first screen needs is.
+3. **Nothing is shown until everything is ready.** The first screen holds only a few cards (8 pinned topics
+   are collapsed under one header). The remaining details are fetched before the first card is drawn.
+4. **Decoding and parsing run on the main thread.** `FeedAndroidViewModel` creates its scope with
+   `Dispatchers.Main.immediate` (`platform/android/app/.../feed/FeedAndroidViewModel.kt:37`; iOS uses `MainScope()`), and
+   `commonMain` has no `withContext(Dispatchers.Default)` anywhere. JSON decoding, the memberships
+   HTML scrape, `toFeedItem` and the sort run in that scope. This matches the two stalls
+   (after the 15 search responses at 1.4 s, and when the 50 details land and the first screen is
+   composed at 4.7 s). The marks cannot tell JSON decode from HTML parse or Compose measure; that
+   needs a Perfetto trace of the `profileable` build (not available through the phone tester).
+5. **A burst of 32 requests starts at the first content.** The drawer dots
+   (`FeedRepository.getGroupActivity`, one `topics.json` per group), the Messages dot and the
+   events scrape (`EventsViewModel.load`, one group page per group) all start together. They
+   compete with the first taps, and a request log shows them all finishing within 1.5 s of the
+   first content.
+6. **A group switch or a return to a group refetches everything.** There is no per-group cache of
+   the last page, so every switch pays 2.3 s for the same 51 requests.
+7. **Opening a conversation fetches one message per message with no cap**
+   (`messages/MessagesViewModel.kt:1315`, `toFetch.map { async { apiClient.getMessage(it.id) } }`).
+   It did not fire in these runs (the list already held the bodies), so this is from the code
+   only. A long conversation would send one request per message at once, which is the burst
+   `FAN_OUT_CONCURRENCY` exists to prevent.
+
+What is not a bottleneck here: the first frame (0.2 s), a hot start (0.07 s), opening a topic
+(one request) and opening Messages. Memory is 121 MB PSS.
+
+## Proposals, ranked
+
+Gain is the change to the Android cold start unless stated. "Needs owner" marks a change that is
+visible to the user or changes how the app treats Ravelry.
+
+| # | Proposal | Expected gain | Risk | Size | Needs owner |
+|---|---|---|---|---|---|
+| 1 | Show the first screen before all details are in: fetch the details of the first 8 to 10 topics, publish, then fill in the rest (or fetch the rest as cards scroll in) | First content about 4.2 s to about 2.5 s; page 2 and group switch from 2.3 s to about 0.6 s to first cards | Medium: cards change after they appear (a placeholder summary, then text), layout shift | M to L | Yes (visible) |
+| 2 | Cache the group list (id, forum id, name, permalink) and show it at once; refresh in the background | Skips `current_user`, memberships and 15 searches on later starts: first content about 1.7 s earlier, 17 fewer requests | Low to medium: a left group shows until the refresh finishes | M | Yes (stale list for a moment) |
+| 3 | Move decoding and parsing off the main thread (`withContext(Dispatchers.Default)` in the transports and in `toFeedItem`, sort) | Removes or shrinks the two stalls (0.5 to 1 s of frozen UI); janky start-up frames should fall from 24 % | Low to medium: state touched from two threads; tests need the test dispatcher | S to M | No |
+| 4 | Raise `FAN_OUT_CONCURRENCY` for topic details from 4 to 8 | Details phase 2.15 s to about 1.1 s on page 1, page 2 and group switch | Medium: Ravelry may rate-limit (the constant exists for that); every request in the 7 runs returned 200 | S | Yes (load on Ravelry) |
+| 5 | Delay and thin the post-load burst: events scrape only when Events is opened; stagger the 15 drawer-dot requests | 32 requests leave the first 3 s; smoother first taps | Low: dots and events appear later | S to M | Yes (dots later) |
+| 6 | Keep the last page of each visited group in memory and show it while a refresh runs | Switching back to a group: 2.3 s to instant | Medium: stale content, memory | M | Yes (stale first) |
+| 7 | Cap the per-message fetch in `backfillBodies` with the shared fan-out limit | Protects long conversations from a request burst (no gain in these runs) | Low | S | No |
+| 8 | Android baseline profile | First frame 0.23 s to about 0.18 s, fewer start-up janky frames; no change to the 4 s network wait | Low | M | No |
+| 9 | If PR #780 finds that the list request can return the summary and starter | Removes the 50 details: first content about 2.1 s earlier and 50 fewer requests per page | Depends on Ravelry | Depends | Yes |
+
+Suggested order: 3 first (no behaviour change, and it makes later numbers cleaner), then 1 and 2
+(together about 4.2 s to under 1.5 s on a warm cache), then 4 and 5 after the owner decides.
+Proposal 8 comes last, because the first frame is already fast.
+
+## Reproduce
+
+```sh
+cd src/platform/android
+./gradlew :app:assemblePerf          # app/build/outputs/apk/perf/app-perf.apk
+adb install -r app/build/outputs/apk/perf/app-perf.apk
+adb shell am force-stop com.myhobbyislearning.fibersocial.debug
+adb shell am start -n com.myhobbyislearning.fibersocial.debug/com.myhobbyislearning.fibersocial.MainActivity
+sleep 12; adb logcat -d > cold.txt
+python3 -I ../../../scripts/perf_logcat_summary.py cold.txt
+```
+
+Sign in once first (the `.debug` id has its own login). The summary prints the marks and every
+request of that cold start with seconds after the process start.
