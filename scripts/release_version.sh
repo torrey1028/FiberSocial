@@ -15,7 +15,7 @@
 #
 # build_number = MAJOR*1_000_000 + MINOR*10_000 + PATCH*100 + RC
 # (RC is 0 for a final tag). The user-visible version stays X.Y.Z.
-set -e
+set -euo pipefail
 
 TAG="${1:-}"
 if [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then

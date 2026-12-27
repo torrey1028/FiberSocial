@@ -63,10 +63,23 @@ runs:
             exit 1
           fi
           # A candidate number is used once per version, in either form: the
-          # iOS-only form -rc.N-ios shares its build number with -rc.N.
-          clash="$(git tag --list "v$marketing-rc.$rc" "v$marketing-rc.$rc-ios" | grep -vx "$GITHUB_REF_NAME" || true)"
-          if [ -n "$clash" ]; then
-            echo "::error::Candidate number $rc of $marketing is already used by tag $clash. Both forms share one build number."
+          # iOS-only form -rc.N-ios shares its build number with -rc.N. It also
+          # has to be above every earlier candidate of the version, because a
+          # lower build number is never offered to a device that has a higher one.
+          others="$(git tag --list "v$marketing-rc.*" | grep -vxF "$GITHUB_REF_NAME" || true)"
+          highest=0
+          for other in $others; do
+            n="${other#v$marketing-rc.}"
+            n="${n%-ios}"
+            if [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt "$highest" ]; then highest="$n"; fi
+          done
+          if [ "$rc" -le "$highest" ]; then
+            echo "::error::Candidate number $rc of $marketing is at or below the highest existing candidate number $highest (tags: $(echo $others)). Both forms share one build number, and it must rise. Delete this tag and cut the next candidate with scripts/release.sh."
+            exit 1
+          fi
+          # A final tag for the version means it was already tagged to ship.
+          if git rev-parse -q --verify "refs/tags/v$marketing" >/dev/null; then
+            echo "::error::Version $marketing already has the final tag v$marketing. A candidate for it would be built after the release. Cut a candidate for the next version."
             exit 1
           fi
         fi

@@ -13,24 +13,24 @@
 #
 # The "v" prefix on a version is optional. Tag forms, build numbers and
 # their limits live in scripts/release_version.sh.
-set -e
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR/.."
 
 usage() {
-    sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '5,14p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 1
 }
 
 MODE=final
-case "$1" in
+case "${1:-}" in
     --branch) MODE=branch; shift ;;
     --rc) MODE=rc; shift ;;
     --rc-ios) MODE=rc-ios; shift ;;
     -*) usage ;;
 esac
-[ -n "$1" ] || usage
+[ -n "${1:-}" ] || usage
 
 VERSION="${1#v}"
 if [ "$MODE" = branch ]; then
@@ -92,7 +92,8 @@ if [ "$MODE" = branch ]; then
     echo "Pushed $BRANCH_NAME. Next steps:"
     echo "  - Fix PRs for $VERSION target $BRANCH_NAME; the owner merges them."
     echo "  - Each fix also gets a forward-port PR into main."
-    echo "  - Cut a candidate: git switch $BRANCH_NAME && git pull && scripts/release.sh --rc $VERSION.0"
+    echo "  - Cut a candidate: git switch $BRANCH_NAME && git pull && scripts/release.sh --rc $VERSION.<patch>"
+    echo "    (the patch is the version to ship, e.g. $VERSION.3; versions up to 1.0.2 are refused)"
     exit 0
 fi
 
@@ -108,14 +109,34 @@ if [ "$MODE" = final ]; then
         exit 1
     fi
 else
+    # A candidate for a version whose final tag exists would be a candidate
+    # for a version that already shipped (or was tagged for shipping).
+    if [ -n "$(git ls-remote --tags origin "refs/tags/v$VERSION")" ]; then
+        echo "ERROR: v$VERSION already exists on origin. Cut a candidate for the next version instead." >&2
+        exit 1
+    fi
     # The next candidate number is one above the highest used in either form
     # (-rc.N and -rc.N-ios share one build number).
     LAST="$(git ls-remote --tags origin "refs/tags/v$VERSION-rc.*" \
         | sed -n 's|.*refs/tags/v[0-9.]*-rc\.\([0-9]*\)\(-ios\)\{0,1\}$|\1|p' | sort -n | tail -1)"
     NEXT=$(( ${LAST:-0} + 1 ))
+    # NEXT is one above the highest number in use, so a candidate is always
+    # above the earlier ones (verify-release-tag checks the same order in CI).
     TAG="v$VERSION-rc.$NEXT"
-    [ "$MODE" = rc-ios ] && TAG="$TAG-ios"
+    if [ "$MODE" = rc-ios ]; then TAG="$TAG-ios"; fi
     bash scripts/release_version.sh "$TAG" >/dev/null
+fi
+
+# One release tag per commit: `git describe` has to resolve the commit to the
+# tag a run was started for. A retry of an iOS-only candidate needs a new commit.
+HEAD_SHA="$(git rev-parse HEAD)"
+ON_COMMIT="$({ git tag --points-at HEAD 'v[0-9]*'
+    git ls-remote --tags origin 'refs/tags/v[0-9]*^{}' | sed -n "s|^$HEAD_SHA[[:space:]]*refs/tags/\(.*\)^{}\$|\1|p"
+} | sort -u | tr '\n' ' ')"
+if [ -n "${ON_COMMIT// /}" ]; then
+    echo "ERROR: commit $(git rev-parse --short HEAD) already carries release tag(s): $ON_COMMIT" >&2
+    echo "  A commit takes one release tag. Add a new commit (even a small one) and tag that." >&2
+    exit 1
 fi
 
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then

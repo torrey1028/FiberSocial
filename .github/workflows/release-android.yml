@@ -14,10 +14,10 @@ on:
   # Lets the test/build/signing pipeline be dry-run tested without cutting a
   # real version tag — mirrors release-ios.yml's workflow_dispatch, with one
   # necessary difference: iOS can use a sentinel "0.0.0" marketing version
-  # because that's the one value scripts/release.sh rejects, so it can never
-  # collide with a real TestFlight build. Android has no equivalent safe
-  # sentinel — build.gradle.kts's own versionCode derivation also rejects
-  # "0.0.0" (it packs to versionCode 0, which Android disallows), and Play
+  # because scripts/release_version.sh rejects every version up to 1.0.2, so it
+  # can never collide with a real TestFlight build. Android has no equivalent
+  # safe sentinel — build.gradle.kts logs a warning for such a tag and builds
+  # with versionCode 1, which Play would reject as too low — and Play
   # Console requires versionCode to strictly increase across the app's
   # *entire* release history, not per-track, so there's no reserved value a
   # dry run could safely reuse without either risking a real collision or
@@ -201,13 +201,17 @@ jobs:
         if: github.event_name == 'push'
         env:
           BUILD_NUMBER: ${{ steps.verify.outputs.build_number }}
+          KIND: ${{ steps.verify.outputs.kind }}
         run: |
           {
             echo "## Release candidate $GITHUB_REF_NAME (build number $BUILD_NUMBER) is ready for QA"
             echo ""
             echo "- Install from the Play Console **$PLAY_TESTING_TRACK** open testing track (public opt-in testers; Play reviews each release before testers get it), or download the prerelease APK from the [GitHub Release]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME)."
             echo "- Run through [docs/android-release-qa-checklist.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/android-release-qa-checklist.md)."
-            echo "- Once QA passes, approve the \`android-release\` environment on the \`promote\` job of this run to push to production and flip the GitHub Release live."
+            # Only a final tag has a `promote` job to approve.
+            if [ "$KIND" = final ]; then
+              echo "- Once QA passes, approve the \`android-release\` environment on the \`promote\` job of this run to push to production and flip the GitHub Release live."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Dispatch runs stop here — see the on.workflow_dispatch comment for

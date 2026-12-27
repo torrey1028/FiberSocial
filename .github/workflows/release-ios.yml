@@ -254,13 +254,18 @@ jobs:
           # metacharacters can't inject commands into this step.
           BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
           MARKETING_VERSION: ${{ steps.version.outputs.marketing_version }}
+          KIND: ${{ steps.verify.outputs.kind }}
         run: |
           {
             echo "## Release candidate build $BUILD_NUMBER ($MARKETING_VERSION) is ready for QA"
             echo ""
             echo "- Install via TestFlight — the QA internal group is configured in App Store Connect to auto-distribute every new build, so no manual step is needed to get it there."
             echo "- Run through [docs/ios-device-checklist.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/ios-device-checklist.md)."
-            echo "- Once QA passes, approve the \`ios-release\` environment on the \`promote\` job of this run. Note: that job cannot submit to the App Store for you (Apple review can't be API-triggered) — it's a reminder gate, not an automatic publish."
+            # A candidate tag (-rc.N, -rc.N-ios) has no `promote` job. A final tag
+            # and a dispatch dry run (empty KIND) still reach it.
+            if [ "$KIND" != rc ] && [ "$KIND" != rc-ios ]; then
+              echo "- Once QA passes, approve the \`ios-release\` environment on the \`promote\` job of this run. Note: that job cannot submit to the App Store for you (Apple review can't be API-triggered) — it's a reminder gate, not an automatic publish."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
   promote:
