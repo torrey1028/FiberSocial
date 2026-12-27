@@ -196,7 +196,9 @@ object HtmlPostParser {
             "sub" -> styled(InlineStyle.SUBSCRIPT, node)
             "sup" -> styled(InlineStyle.SUPERSCRIPT, node)
             "code" -> listOf(Inline.Code(node.text()))
-            "a" -> listOf(Inline.Link(href = node.attr("href"), children = parseInlineChildren(node)))
+            "a" -> wrapLiftingEdges(parseInlineChildren(node)) {
+                Inline.Link(href = node.attr("href"), children = it)
+            }
             // An image whose source fails the scheme allow-list is dropped, not kept
             // with a bad URL: an author controls `src` (Markdown path) and must not
             // steer the image loader to `file:`, `content:`, `data:` or cleartext URLs.
@@ -230,7 +232,22 @@ object HtmlPostParser {
     }
 
     private fun styled(style: InlineStyle, element: Element): List<Inline> =
-        listOf(Inline.Styled(style, parseInlineChildren(element)))
+        wrapLiftingEdges(parseInlineChildren(element)) { Inline.Styled(style, it) }
+
+    /**
+     * Wraps [children] in a container but moves the hard breaks at their edges (from a nested
+     * block) outside it. The enclosing block then treats them like the breaks of a block in a
+     * `span`: `trimEdges` drops them at its edges and two adjacent blocks keep one break.
+     */
+    private fun wrapLiftingEdges(children: List<Inline>, wrap: (List<Inline>) -> Inline): List<Inline> {
+        val start = children.indexOfFirst { it != Inline.HardBreak }.let { if (it < 0) children.size else it }
+        val end = children.indexOfLast { it != Inline.HardBreak } + 1
+        if (start == 0 && end == children.size) return listOf(wrap(children))
+        val inner = if (start < end) children.subList(start, end) else emptyList()
+        val lead = if (start > 0) listOf(Inline.HardBreak) else emptyList()
+        val trail = if (children.size > end) listOf(Inline.HardBreak) else emptyList()
+        return lead + wrap(inner) + trail
+    }
 
     /**
      * Collapses whitespace runs (including the newlines HTML source wraps at) to single

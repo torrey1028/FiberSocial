@@ -565,6 +565,43 @@ class HtmlPostParserNestedBlockTest {
     }
 
     @Test
+    fun `a div nested in a link has no edge breaks`() {
+        assertEquals(
+            listOf<Inline>(Inline.Link("u", listOf(Inline.Text("x")))),
+            paragraph("<a href=\"u\"><div>x</div></a>"),
+        )
+    }
+
+    @Test
+    fun `a photo in a div in a link has no empty linked lines`() {
+        val image = Inline.Image(url = "https://x.test/a.png", alt = "", cssClass = "", width = null, height = null)
+        assertEquals(
+            listOf<Inline>(Inline.Link("u", listOf(image))),
+            paragraph("<a href=\"u\"><div><img src=\"https://x.test/a.png\"></div></a>"),
+        )
+    }
+
+    @Test
+    fun `a div nested in a styled tag has no edge breaks`() {
+        assertEquals(
+            listOf<Inline>(Inline.Styled(InlineStyle.BOLD, listOf(Inline.Text("x")))),
+            paragraph("<strong><div>x</div></strong>"),
+        )
+    }
+
+    @Test
+    fun `adjacent linked blocks are separated by one break`() {
+        assertEquals(
+            listOf(
+                Inline.Link("a", listOf(Inline.Text("One"))),
+                Inline.HardBreak,
+                Inline.Link("b", listOf(Inline.Text("Two"))),
+            ),
+            paragraph("<a href=\"a\"><div>One</div></a><a href=\"b\"><div>Two</div></a>"),
+        )
+    }
+
+    @Test
     fun `adjacent nested blocks are separated by one break`() {
         assertEquals(
             listOf(Inline.Text("One"), Inline.HardBreak, Inline.Text("Two")),
