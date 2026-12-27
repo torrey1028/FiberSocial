@@ -12,6 +12,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import com.myhobbyislearning.fibersocial.BuildConfig
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
+import com.myhobbyislearning.fibersocial.auth.TokenHolder
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.storage.AUTH_PREFS_NAME
@@ -45,6 +46,8 @@ class EventSyncWorkerTest {
     @Before
     fun setUp() {
         FakeAndroidKeyStore.install()
+        // The process-wide token holder outlives a test while Robolectric resets the stores.
+        runBlocking { TokenHolder.process.reset() }
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
     }
 
