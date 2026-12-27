@@ -103,7 +103,10 @@ jobs:
         uses: ./.github/actions/setup-android-build
 
       - name: Test the coverage scripts
-        run: python3 -m unittest scripts/test_compare_coverage.py scripts/test_coverage_summary.py scripts/test_release_go_live.py scripts/test_store_impact.py
+        run: |
+          # Pillow for the store listing image tests (they skip without it).
+          python3 -m pip install --quiet pillow==11.3.0
+          python3 -m unittest scripts/test_compare_coverage.py scripts/test_coverage_summary.py scripts/test_release_go_live.py scripts/test_store_impact.py scripts/test_store_listing.py
 
       - name: Run JVM tests and generate coverage report
         working-directory: src/platform/android

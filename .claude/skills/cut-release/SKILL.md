@@ -58,9 +58,14 @@ The final tag runs a `plan` job (checks the tag) and a `go-live` job per platfor
 
 **GOTCHA:** pushing a *tag* is the one sanctioned exception to "never push to main"; the tag's commit already went through a PR into a release branch. All *code* lands via PRs first. See the **fibersocial-git-workflow** skill.
 
-## App Store screenshots
+## Store listing (screenshots and description)
 
-The screenshots in `docs/design/screenshots/` reach App Store Connect through the `upload-screenshots.yml` workflow (`workflow_dispatch` from `main`, `ios-release` approval). Run it on the owner's go-ahead, after the `ios-release` go-live job has created the App Store version and before the owner submits it. Inputs: `app_version` (X.Y.Z), `overwrite` (default true, replaces the screenshots in the listing; only with `set` = both, the run fails otherwise), `set` (`both`, `iphone`, `ipad`). **Each run changes the live listing; you never dispatch it yourself.** The target is the editable App Store version: the run fails if that version is not `app_version`, or none is editable. It fails on a wrong pixel size (iPhone 6.9" 1320x2868, iPad 13" 2064x2752), uploads no binary or metadata and never submits for review; precheck is off. The `ios-release` approval comes before the check that the run is on `main`. Unverified until the first run: that deliver maps the iPad size to the 13" display type, and the order of the files. Check the listing after the first run.
+The screenshots, the feature graphic and the description in `docs/design/` reach the stores through the "Update store listing" workflow (`upload-screenshots.yml`; `workflow_dispatch` from `main` only). Inputs: `store` (`ios`, `android`, `both`), `part` (`screenshots`, `description`, `both`), `app_version` (iOS only), `overwrite` and `set` (iOS screenshots only; `overwrite` only with `set` = `all`, the run fails otherwise). iOS runs behind the `ios-release` approval, Android behind `android-release`. Run it on the owner's go-ahead; for iOS, after the `ios-release` go-live job has created the App Store version and before the owner submits it. **Each run changes a live listing; you never dispatch it yourself.**
+
+- iOS: `fastlane deliver` 2.243.0. Targets the editable version and fails if that is not `app_version`. Sizes: iPhone 6.9" 1320x2868 (`ios-*`), medium iPhone 1206x2622 or 1179x2556 (`iphone-medium-*`), iPad 13" 2064x2752 (`ipad-*`). The description comes from the App Store block of `docs/design/screenshots/store-listing.md` and is set by one API PATCH (only `description`); deliver runs for screenshots only, with `--skip_metadata`, because its metadata upload would delete a phased release. Never submits for review.
+- Android: `fastlane supply`. Six `android-0*.png` phone screenshots and `docs/design/logo/feature-graphic.png`, and the Google Play full description (short description only when recorded). No binary, release or track change. Managed publishing holds the change until the owner clicks "Publish changes" in Play Console. The service account may need "Manage store presence".
+- Release notes are not part of it: the release workflows set them from `release-notes/X.Y.Z.txt`.
+- Unverified until the first run per store: see CLAUDE.md. Check each listing after the first run.
 
 ## versionCode packing
 

@@ -1,40 +1,65 @@
-name: Upload App Store screenshots
+name: Update store listing
 
-# Uploads the App Store screenshots in docs/design/screenshots/ to the App Store
-# Connect version listing with fastlane deliver (release overhaul A9, #790).
+# Uploads the store listing in docs/design/ to the stores (release overhaul A9, #790):
+#   - screenshots of the App Store version (fastlane deliver, --skip_metadata) and its
+#     description (one PATCH through scripts/store_listing.py, see the iOS job),
+#   - screenshots, feature graphic and description of the Google Play listing (fastlane supply).
+# Release notes are NOT handled here: the release workflows set them from
+# release-notes/X.Y.Z.txt (release-ios.yml, release-android.yml).
 #
-# EVERY RUN CHANGES THE LIVE APP STORE CONNECT LISTING. It is manual only and
-# runs on the owner's go-ahead. The version must already exist in App Store
-# Connect in an editable state (the go-live job of release-ios.yml creates it).
-# This workflow uploads no binary, no metadata and never submits for review.
+# EVERY RUN CHANGES A LIVE STORE LISTING. It is manual only and runs on the
+# owner's go-ahead. It uploads no binary, changes no release or track, changes
+# no listing field that this workflow does not name, and never submits for review.
+# Sources: scripts/store_listing.py reads docs/design/screenshots/ (screenshots,
+# store-listing.md) and docs/design/logo/feature-graphic.png.
 on:
   workflow_dispatch:
     inputs:
+      store:
+        description: "Which store to update"
+        required: true
+        type: choice
+        options:
+          - ios
+          - android
+          - both
+        default: ios
+      part:
+        description: "Which part of the listing to update"
+        required: true
+        type: choice
+        options:
+          - screenshots
+          - description
+          - both
+        default: screenshots
       app_version:
-        description: "App Store version to upload to, for example 1.0.2"
+        description: "iOS only: the App Store version to edit, for example 1.0.2. It must be the editable version in App Store Connect. Android has no version"
         required: true
         type: string
         default: "1.0.2"
       overwrite:
-        description: "Replace the screenshots already in the listing (otherwise the upload adds to them). Only with set = both: replacing deletes every en-US display type, so a single set would leave the other empty"
+        description: "iOS screenshots only: replace the screenshots already in the listing (otherwise the upload adds to them). Only with set = all: replacing deletes every en-US display type. Android always replaces its phone screenshots and feature graphic"
         required: true
         type: boolean
         default: true
       set:
-        description: "Which screenshot set to upload"
+        description: "iOS screenshots only: which set to upload. all = every set that has files (iPhone 6.9in, iPhone medium when present, iPad 13in)"
         required: true
         type: choice
         options:
-          - both
-          - iphone
+          - all
+          - iphone-69
+          - iphone-medium
           - ipad
-        default: both
+        default: all
 
 permissions:
   contents: read
 
 jobs:
-  upload:
+  ios:
+    if: inputs.store == 'ios' || inputs.store == 'both'
     runs-on: macos-15
     timeout-minutes: 20
     # Same approval gate as the iOS go-live: required reviewers on this
@@ -42,17 +67,17 @@ jobs:
     environment:
       name: ios-release
     concurrency:
-      group: upload-screenshots
+      group: store-listing-ios
       cancel-in-progress: false
 
     steps:
-      # The screenshots come from the checked-out ref, so only main is allowed.
+      # The files come from the checked-out ref, so only main is allowed.
       - name: Require main
         env:
           REF: ${{ github.ref }}
         run: |
           if [ "$REF" != "refs/heads/main" ]; then
-            echo "::error::Run this workflow from main (got $REF). The screenshots are read from the checked-out ref."
+            echo "::error::Run this workflow from main (got $REF). The files are read from the checked-out ref."
             exit 1
           fi
 
@@ -61,6 +86,7 @@ jobs:
       - name: Verify inputs and secrets
         env:
           APP_VERSION: ${{ inputs.app_version }}
+          PART: ${{ inputs.part }}
           OVERWRITE: ${{ inputs.overwrite }}
           SET: ${{ inputs.set }}
           IOS_ASC_API_KEY_BASE64: ${{ secrets.IOS_ASC_API_KEY_BASE64 }}
@@ -71,9 +97,9 @@ jobs:
             echo "::error::app_version must look like X.Y.Z."
             exit 1
           fi
-          # Replacing deletes every en-US display type, so a single set would leave the other empty.
-          if [ "$OVERWRITE" = "true" ] && [ "$SET" != "both" ]; then
-            echo "::error::overwrite replaces every screenshot of every display type. Use set = both, or turn overwrite off."
+          # Replacing deletes every en-US display type, so a part of the sets would leave the others empty.
+          if [ "$PART" != "description" ] && [ "$OVERWRITE" = "true" ] && [ "$SET" != "all" ]; then
+            echo "::error::overwrite replaces every screenshot of every display type. Use set = all, or turn overwrite off."
             exit 1
           fi
           missing=""
@@ -89,47 +115,13 @@ jobs:
       # Names sort in screen order (01 to 06). Each file is checked against the
       # App Store size for its display type before anything is uploaded.
       - name: Stage and check the screenshots
+        if: inputs.part != 'description'
         env:
           SET: ${{ inputs.set }}
         run: |
           shots="$RUNNER_TEMP/screenshots"
           rm -rf "$shots"
-          mkdir -p "$shots/en-US"
-          case "$SET" in
-            iphone) globs="ios-0*.png" ;;
-            ipad) globs="ipad-0*.png" ;;
-            both) globs="ios-0*.png ipad-0*.png" ;;
-            *) echo "::error::Unknown set: $SET"; exit 1 ;;
-          esac
-          python3 -I - "$shots/en-US" $globs <<'PY'
-          import glob, os, shutil, struct, sys
-          dest, patterns = sys.argv[1], sys.argv[2:]
-          # (prefix, display type, width, height): App Store sizes.
-          sizes = {"ios-": ("iPhone 6.9in", 1320, 2868), "ipad-": ("iPad 13in", 2064, 2752)}
-          bad = False
-          for pattern in patterns:
-              files = sorted(glob.glob(os.path.join("docs/design/screenshots", pattern)))
-              if not files:
-                  print(f"::error::No files match {pattern}")
-                  sys.exit(1)
-              for f in files:
-                  name = os.path.basename(f)
-                  label, w, h = next(v for k, v in sizes.items() if name.startswith(k))
-                  with open(f, "rb") as fh:
-                      head = fh.read(24)
-                  if head[:8] != b"\x89PNG\r\n\x1a\n":
-                      print(f"::error::{name} is not a PNG")
-                      bad = True
-                      continue
-                  fw, fh_ = struct.unpack(">II", head[16:24])
-                  if (fw, fh_) != (w, h):
-                      print(f"::error::{name} is {fw}x{fh_}, {label} needs {w}x{h}")
-                      bad = True
-                      continue
-                  shutil.copy(f, os.path.join(dest, name))
-          sys.exit(1 if bad else 0)
-          PY
-          ls -1 "$shots/en-US"
+          python3 -I scripts/store_listing.py stage-ios "$SET" "$shots/en-US"
 
       # fastlane deliver reads the key from a JSON file with the key text in it.
       # The file lives in the job's temp dir, the key never reaches a log, and
@@ -183,12 +175,13 @@ jobs:
           except asc.AscError as e:
               print(f"::error::App Store Connect: {e}")
               sys.exit(1)
-          editable = []
+          editable, ids = [], {}
           for v in versions:
               attrs = v["attributes"]
               state = attrs.get("appVersionState") or attrs.get("appStoreState")
               if state in asc.EDITABLE_STATES:
                   editable.append(attrs["versionString"])
+                  ids[attrs["versionString"]] = v["id"]
           wanted = os.environ["APP_VERSION"]
           if not editable:
               print("::error::No iOS App Store version is editable in App Store Connect. "
@@ -202,17 +195,40 @@ jobs:
           print(f"Editable App Store version: {editable[0]}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"edited_version={editable[0]}\n")
+              out.write(f"edited_version_id={ids[editable[0]]}\n")
           PY
 
-      - name: Install fastlane if the runner has none
+      # The description is set with one PATCH on the en-US localization of the
+      # editable version, with `description` as the only attribute. deliver is
+      # not used for text: its metadata upload sends phased_release and
+      # reset_ratings too, and with both at their default (false) it DELETES an
+      # existing phased release and reset-ratings request of the version
+      # (fastlane 2.243.0, deliver/lib/deliver/upload_metadata.rb upload). So
+      # deliver runs only for screenshots, always with --skip_metadata.
+      - name: Set the description
+        if: inputs.part != 'screenshots'
+        env:
+          VERSION_ID: ${{ steps.version.outputs.edited_version_id }}
+          ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+        run: |
+          export ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          python3 -I scripts/store_listing.py set-ios-description "$VERSION_ID"
+
+      # Pinned to the version the first upload run used (run 52165878526, #800).
+      - name: Install fastlane
         env:
           FASTLANE_SKIP_UPDATE_CHECK: "1"
           FASTLANE_HIDE_CHANGELOG: "1"
         run: |
-          command -v fastlane >/dev/null || gem install fastlane --no-document
+          gem install fastlane -v 2.243.0 --no-document
           fastlane --version
 
-      - name: Upload screenshots with fastlane deliver
+      # deliver runs for screenshots only, always with --skip_metadata, so it
+      # touches no text field, phased release or reset-ratings request (see the
+      # description step). Release notes are never uploaded here.
+      - name: Update the screenshots with fastlane deliver
+        if: inputs.part != 'description'
         env:
           APP_VERSION: ${{ inputs.app_version }}
           OVERWRITE: ${{ inputs.overwrite }}
@@ -223,17 +239,17 @@ jobs:
           # unless the current directory has a Deliverfile or a "metadata" folder
           # (fastlane 2.243.0, deliver/lib/deliver/commands_generator.rb lines 68-74).
           # --metadata_path is not looked at there. Run from a directory that has one.
-          mkdir -p "$RUNNER_TEMP/metadata" "$RUNNER_TEMP/deliver-cwd/metadata"
+          mkdir -p "$RUNNER_TEMP/deliver-cwd/metadata"
           cd "$RUNNER_TEMP/deliver-cwd"
           args=(
             --api_key_path "$RUNNER_TEMP/asc_api_key.json"
             --app_identifier com.myhobbyislearning.fibersocial
             --app_version "$APP_VERSION"
-            --screenshots_path "$RUNNER_TEMP/screenshots"
-            --metadata_path "$RUNNER_TEMP/metadata"
+            --metadata_path "$RUNNER_TEMP/deliver-cwd/metadata"
             --skip_binary_upload
-            --skip_metadata
             --skip_app_version_update
+            --skip_metadata
+            --screenshots_path "$RUNNER_TEMP/screenshots"
             --submit_for_review false
             # With an API key, precheck fails on in-app purchases and would turn a good upload red.
             --run_precheck_before_submit false
@@ -247,26 +263,165 @@ jobs:
       - name: Write summary
         env:
           APP_VERSION: ${{ steps.version.outputs.edited_version }}
+          PART: ${{ inputs.part }}
           OVERWRITE: ${{ inputs.overwrite }}
           SET: ${{ inputs.set }}
         run: |
           {
-            echo "## Screenshots uploaded to App Store version $APP_VERSION"
+            echo "## App Store version $APP_VERSION updated"
             echo ""
-            echo "Set: $SET. Replaced the existing screenshots: $OVERWRITE. Language: en-US."
-            echo ""
-            echo "| Display type | Size | Files |"
-            echo "|---|---|---|"
-            for row in "ios-|iPhone 6.9-inch|1320x2868" "ipad-|iPad 13-inch|2064x2752"; do
-              IFS='|' read -r prefix label size <<<"$row"
-              files=$(cd "$RUNNER_TEMP/screenshots/en-US" && ls -1 "$prefix"*.png 2>/dev/null | tr '\n' ' ')
-              [ -n "$files" ] && echo "| $label | $size | $files |"
-            done
-            echo ""
-            echo "Check the listing in App Store Connect: the display type is chosen by deliver from the file size."
-            echo "Nothing was submitted for review."
+            echo "Part: $PART. Language: en-US. Nothing was submitted for review."
+            if [ "$PART" != "description" ]; then
+              echo ""
+              echo "Screenshots: set $SET. Replaced the existing screenshots: $OVERWRITE."
+              echo ""
+              echo "| Display type | Size | Files |"
+              echo "|---|---|---|"
+              for row in "ios-|iPhone 6.9-inch|1320x2868" "iphone-medium-|iPhone 6.3-inch or 6.1-inch|1206x2622 or 1179x2556" "ipad-|iPad 13-inch|2064x2752"; do
+                IFS='|' read -r prefix label size <<<"$row"
+                files=$(cd "$RUNNER_TEMP/screenshots/en-US" && ls -1 "$prefix"*.png 2>/dev/null | tr '\n' ' ')
+                [ -n "$files" ] && echo "| $label | $size | $files |"
+              done
+              echo ""
+              echo "Check the listing in App Store Connect: deliver chooses the display type from the file size, and the owner orders the sets there."
+            fi
+            if [ "$PART" != "screenshots" ]; then
+              echo ""
+              echo "Description: from docs/design/screenshots/store-listing.md, set on the en-US localization with one PATCH. No other field was sent."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove the key files
         if: always()
         run: rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/asc_api_key.json"
+
+  android:
+    if: inputs.store == 'android' || inputs.store == 'both'
+    # macOS like the iOS job: the fastlane install path there is the one a run has proven.
+    runs-on: macos-15
+    timeout-minutes: 20
+    # Approval gate: required reviewers on this environment
+    # (Settings > Environments > android-release) must approve each run.
+    environment:
+      name: android-release
+    concurrency:
+      group: store-listing-android
+      cancel-in-progress: false
+
+    steps:
+      - name: Require main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::Run this workflow from main (got $REF). The files are read from the checked-out ref."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify secrets
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::Missing required repo secret PLAY_SERVICE_ACCOUNT_JSON."
+            exit 1
+          fi
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.x"
+
+      # Lays the files out the way supply reads them:
+      # <metadata>/en-US/images/phoneScreenshots/*.png, images/featureGraphic.png,
+      # full_description.txt (and short_description.txt only when store-listing.md
+      # records one). Each file is checked first; a PNG with an alpha channel is
+      # written without it (Play wants 24-bit PNG) and the run fails if a pixel
+      # is transparent.
+      - name: Stage and check the files
+        env:
+          PART: ${{ inputs.part }}
+        run: |
+          meta="$RUNNER_TEMP/play-metadata"
+          rm -rf "$meta"
+          mkdir -p "$meta/en-US"
+          if [ "$PART" != "description" ]; then
+            python3 -m pip install --quiet pillow==11.3.0
+            python3 -I scripts/store_listing.py stage-android "$meta/en-US/images"
+          fi
+          if [ "$PART" != "screenshots" ]; then
+            python3 -I scripts/store_listing.py description android "$meta/en-US"
+          fi
+          find "$meta" -type f | sed "s|$meta/||" | sort
+
+      # Same handling as release-android.yml: the key goes to a file in the job's
+      # temp dir, never to a log, and the last step removes it.
+      - name: Write the Play service account file
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          umask 077
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/play-key.json"
+
+      # Pinned to the version the first iOS upload run used (run 52165878526, #800).
+      - name: Install fastlane
+        env:
+          FASTLANE_SKIP_UPDATE_CHECK: "1"
+          FASTLANE_HIDE_CHANGELOG: "1"
+        run: |
+          gem install fastlane -v 2.243.0 --no-document
+          fastlane --version
+
+      # What supply changes, by part (fastlane 2.243.0 source):
+      #   no binary (--skip_upload_apk/aab), no changelogs, no track or rollout change.
+      #   screenshots: phoneScreenshots are cleared and re-uploaded, the feature
+      #     graphic is replaced. Text is skipped (--skip_upload_metadata).
+      #   description: only the files present in en-US/ are set on the listing
+      #     (supply/lib/supply/uploader.rb upload_metadata), so title, video
+      #     and, when no short description is recorded, the short description stay.
+      # supply looks up the production release even with changelogs skipped
+      # (supply/lib/supply/uploader.rb). The run therefore fails, safely and with
+      # nothing committed, when production has no release or more than one
+      # (for example during a staged rollout).
+      - name: Update the listing with fastlane supply
+        env:
+          PART: ${{ inputs.part }}
+          FASTLANE_SKIP_UPDATE_CHECK: "1"
+          FASTLANE_HIDE_CHANGELOG: "1"
+        run: |
+          args=(
+            --json_key "$RUNNER_TEMP/play-key.json"
+            --package_name com.myhobbyislearning.fibersocial
+            --metadata_path "$RUNNER_TEMP/play-metadata"
+            --track production
+            --skip_upload_apk
+            --skip_upload_aab
+            --skip_upload_changelogs
+          )
+          if [ "$PART" = "description" ]; then
+            args+=(--skip_upload_images --skip_upload_screenshots)
+          elif [ "$PART" = "screenshots" ]; then
+            args+=(--skip_upload_metadata)
+          fi
+          fastlane supply "${args[@]}"
+
+      - name: Write summary
+        env:
+          PART: ${{ inputs.part }}
+        run: |
+          {
+            echo "## Google Play listing updated"
+            echo ""
+            echo "Part: $PART. Language: en-US. No release or track was changed."
+            echo ""
+            echo "Files sent:"
+            echo ""
+            (cd "$RUNNER_TEMP/play-metadata/en-US" && find . -type f | sed 's|^\./|- |' | sort)
+            echo ""
+            echo "With Managed publishing on, Play holds the change under \"Ready to publish\": the owner clicks \"Publish changes\" in Play Console."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/play-key.json"
