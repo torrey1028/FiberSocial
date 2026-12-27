@@ -97,10 +97,47 @@ class StoreImpactTest(unittest.TestCase):
         self.write("legal/terms-of-use.html", "x\n")
         self.commit("legal")
         self.git("tag", "v1.0.1-rc.1")
-        r = self.run_script("auto")
+        r = self.run_script("auto", "refs/tags/v1.0.1-rc.1")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("v1.0.0", r.stdout.splitlines()[0])
         self.assertIn("legal/terms-of-use.html", r.stdout)
+
+    def test_auto_uses_the_highest_lower_final_tag_on_a_diverged_branch(self):
+        # v1.1.0 went live from release/1.1, which main never merged: not an ancestor of the
+        # 1.2.0 candidate, but still the right base.
+        self.git("checkout", "-q", "-b", "release/1.1")
+        self.write("legal/a.html", "a\n")
+        self.commit("release 1.1 fix")
+        self.git("tag", "v1.1.0")
+        self.git("checkout", "-q", "main")
+        self.write("legal/b.html", "b\n")
+        self.commit("main work")
+        self.git("tag", "v1.2.0-rc.1")
+        r = self.run_script("auto", "refs/tags/v1.2.0-rc.1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("v1.1.0", r.stdout.splitlines()[0])
+        # A final above the ref's version is not a base.
+        self.git("tag", "v1.3.0", "release/1.1")
+        r = self.run_script("auto", "refs/tags/v1.2.0-rc.1")
+        self.assertIn("v1.1.0", r.stdout.splitlines()[0])
+
+    def test_auto_for_head_takes_the_highest_final_tag(self):
+        self.write("legal/terms-of-use.html", "x\n")
+        self.commit("legal")
+        r = self.run_script("auto")
+        self.assertIn("v1.0.0", r.stdout.splitlines()[0])
+
+    def test_helper_named_writes_and_backticks(self):
+        self.write("src/common/logic/commonMain/kotlin/Msg.kt",
+                   "suspend fun go() = api.postForm(url) // `tick`\nfun f() = submitMessage(m)\n")
+        self.write("README-in-src.md", "")
+        self.write("src/README.md", "we search for things; searchUsers(x)\n")
+        self.commit("helpers")
+        r = self.run_script("v1.0.0")
+        self.assertIn("api.postForm(url)", r.stdout)
+        self.assertIn("submitMessage(m)", r.stdout)
+        self.assertNotIn("`tick`", r.stdout)
+        self.assertNotIn("searchUsers", r.stdout)
 
     def test_auto_without_a_final_tag_says_so(self):
         self.git("tag", "-d", "v1.0.0")

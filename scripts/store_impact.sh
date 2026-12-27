@@ -4,8 +4,12 @@
 # Usage: scripts/store_impact.sh <prev-tag|auto> [<ref>]
 #
 #   <prev-tag>  the tag of the last release that went live (a final tag, for
-#               example v1.0.2). `auto` picks the highest final vX.Y.Z tag that
-#               is an ancestor of <ref> and not on the same commit.
+#               example v1.0.2). `auto` picks the highest final vX.Y.Z tag whose
+#               version is below the version of <ref> (a tag name like
+#               vX.Y.Z-rc.N counts as X.Y.Z), on any branch, no ancestry needed.
+#               A <ref> that is not a version tag (HEAD) takes the highest final.
+#               After a hotfix final on a release branch this can pick an older
+#               base than expected; that only over-reports.
 #   <ref>       what the release ships (default HEAD, for a candidate its tag).
 #
 # Compares <prev-tag>..<ref> for changes that can make a store declaration
@@ -14,7 +18,8 @@
 # screenshots. Prints a Markdown checklist, each item pointing at a section of
 # docs/store-declarations.md. The checks are text searches, so they over-report
 # (a match is a prompt to look, not a finding) and can miss a change that uses
-# other words. Read the diff of anything marked, and the release notes.
+# other words (for example a write sent through a helper not named post*/submit*).
+# Read the diff of anything marked, and the release notes.
 #
 # It informs and never blocks: the exit status is 0 whether or not a trigger
 # matched. A bad argument exits 2 (workflows run it with `|| true`).
@@ -34,12 +39,14 @@ if ! git rev-parse --verify --quiet "$REF^{commit}" >/dev/null; then
     exit 2
 fi
 if [ "$PREV" = auto ]; then
-    REF_SHA="$(git rev-parse "$REF^{commit}")"
+    # Version of the ref: from the tag name when REF is a tag (vX.Y.Z or vX.Y.Z-rc.N). Any
+    # other ref (HEAD, a branch) has no version, so every final tag counts.
+    REF_VER="$(echo "${REF#refs/tags/}" | sed -nE 's/^v([0-9]+\.[0-9]+\.[0-9]+).*/\1/p')"
     PREV=""
     while read -r t; do
-        sha="$(git rev-parse "$t^{commit}" 2>/dev/null)" || continue
-        [ "$sha" = "$REF_SHA" ] && continue
-        if git merge-base --is-ancestor "$sha" "$REF_SHA" 2>/dev/null; then
+        if [ -z "$REF_VER" ] ||
+            { [ "${t#v}" != "$REF_VER" ] &&
+              [ "$(printf '%s\n%s\n' "${t#v}" "$REF_VER" | sort -V | head -1)" = "${t#v}" ]; }; then
             PREV="$t"
             break
         fi
@@ -47,7 +54,7 @@ if [ "$PREV" = auto ]; then
     if [ -z "$PREV" ]; then
         echo "## Store-impact check"
         echo ""
-        echo "No earlier final tag found before $REF, so there is nothing to compare."
+        echo "No earlier final tag found below the version of $REF, so there is nothing to compare."
         echo "Go through every section of docs/store-declarations.md by hand."
         exit 0
     fi
@@ -63,7 +70,7 @@ SHORT_PREV="$(git rev-parse --short "$PREV^{commit}")"
 
 # Source files that ship (tests, fixtures and build output do not).
 SHIP=(':(exclude)*Test*' ':(exclude)*/test/*' ':(exclude)*/build/*' ':(exclude)docs/*')
-SRC=(src '*.kt' '*.swift')
+SRC=('src/*.kt' 'src/*.swift' 'src/*.xml' 'src/*.plist')
 
 # added_lines <pathspec...>: added lines of PREV..REF in those paths, without the diff marker.
 added_lines() {
@@ -90,7 +97,7 @@ item() {
     FOUND=$((FOUND + 1))
     echo "- [ ] **$title** → $DOC, $section"
     if [ -n "$evidence" ]; then
-        echo "$evidence" | head -8 | sed 's/^/  - `/; s/$/`/'
+        echo "$evidence" | head -8 | tr -d '`' | sed 's/^/  - `/; s/$/`/'
         n="$(echo "$evidence" | wc -l)"
         [ "$n" -gt 8 ] && echo "  - … and $((n - 8)) more (git diff $SHORT_PREV $SHORT_REF)"
     fi
@@ -118,7 +125,7 @@ perms="$( { added_lines 'src/platform/android/app/src/main/AndroidManifest.xml' 
 [ -n "$perms" ] && item "Permissions and usage strings; Play permissions declaration; App Store privacy labels" "New or changed permission, component, usage string or background mode" "$perms"
 
 # 4. New data sent to Ravelry: a write request, an upload or a search.
-sends="$(added_lines "${SRC[@]}" "${SHIP[@]}" | grep -E 'HttpMethod\.(Post|Put|Delete|Patch)|\.(post|put|delete|patch)\(|submitForm|MultiPartFormDataContent|formData|uploadImage|/search|search[A-Z][A-Za-z]*\(' | grep -Ev '^(//|\*|import )')"
+sends="$(added_lines "${SRC[@]}" "${SHIP[@]}" | grep -E 'HttpMethod\.(Post|Put|Delete|Patch)|\.(post|put|delete|patch)\(|submitForm|MultiPartFormDataContent|formData|uploadImage|/search|search[A-Z][A-Za-z]*\(|post[A-Z][A-Za-z]*\(|submit[A-Za-z]*\(' | grep -Ev '^(//|\*|import )')"
 [ -n "$sends" ] && item "Data sent to Ravelry; Play Data safety; App Store privacy labels; privacy policy" "New or changed request that sends data (write, upload or search)" "$sends"
 
 # 5. Local storage and backup rules.

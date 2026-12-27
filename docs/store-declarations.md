@@ -40,15 +40,25 @@ clear a release's store-impact list.
 
 ### Network hosts
 
-All traffic goes from the device to Ravelry. There is no FiberSocial server and no analytics or
-tracking SDK. Hosts named in shipped code (tests excluded):
+There is no FiberSocial server and no analytics or tracking SDK. The app's own requests go to
+Ravelry. Hosts named in shipped code (tests excluded):
 
 | Host | Use | Source |
 |---|---|---|
-| `api.ravelry.com` | OAuth-authenticated JSON API | `net/` (`RavelryEndpoints`) |
-| `www.ravelry.com`, `ravelry.com` | login, web-session actions the API lacks (events, forum and message forms), Ravelry pages in the in-app web view | `net/RavelryWebTransport.kt`, `scrape/` |
-| `forums.ravelry.com`, `static.ravelry.com`, `*.ravelrycache.com` | images and static assets shown in posts and messages | `net/RavelryHttpClient.kt` (image host check) |
-| `torrey1028.github.io`, `github.com` | links to the policy pages and the source | `about/AboutScreen.kt`, `app/App.kt` |
+| `api.ravelry.com` | OAuth-authenticated JSON API | `net/RavelryJsonTransport.kt` |
+| `www.ravelry.com`, `ravelry.com` | login, web-session actions the API lacks (events, forum and message forms), Ravelry pages in the in-app web view | `net/RavelryWebTransport.kt`, `auth/RavelryOAuthClient.kt`, `scrape/` |
+| `torrey1028.github.io`, `github.com` | links to the policy pages and the source, opened in the browser | `feed/routes/SettingsRoutes.kt`, `app/App.kt` |
+| `www.google.com` (Android, JVM), `maps.apple.com` (iOS) | event directions link, opened in an outside maps app or browser; the event's address goes in the link | `events/EventDetail.android.kt`, `EventDetail.jvm.kt`, `EventDetail.ios.kt` |
+
+Images are the one load that is not tied to a fixed host. Post and message images load from
+whatever URL the post names (`AsyncImage(model = segment.image.url)` in `feed/PostBody.kt`),
+usually Ravelry's own image hosts. A poster can name any host, and that host then sees the
+device's IP address and user agent. The session cookie goes only to `ravelry.com` and its
+subdomains: `isRavelryHost` in `net/SessionCookieCache.kt`, used by the image request hook in
+`FiberSocialApplication.kt` (Android) and `MainViewController.kt` (iOS). **Check in Play
+Console** and **in App Store Connect** whether an image fetch from a host the poster chose
+counts as "sharing with third parties" in the Data safety and privacy answers. The code does
+not decide that.
 
 Encryption in transit: all hosts are `https`. iOS declares `ITSAppUsesNonExemptEncryption =
 false` (`Info.plist`): the app uses only the system's TLS. **Check in App Store Connect** that
@@ -129,9 +139,12 @@ Keychain login can outlive the app, and the policy says so).
 | In-app group chat | not shipped (epic #754 on a feature branch). When it ships, this row, the content-rating answers and the child-safety page need a full re-check | n/a | |
 
 Safeguards in the app: block a user (hides the conversations and stops that user's
-notifications; the list is local, Ravelry does not know), report a message (offers Ravelry's
-contact page or a pre-addressed email to the developer), and a "Report a child safety concern"
-entry in Settings, About. A Terms of Use gate is shown on first use. Source: `moderation/`,
+notifications; the list is local, Ravelry does not know), report a post
+(`feed/ReportPostDialog.kt`: sends Ravelry's own flag form with an optional comment, and offers
+Ravelry's contact page or a pre-addressed email to the developer as fallbacks), report a message
+(`messages/ReportMessageDialog.kt`: Ravelry's contact page or a pre-addressed email to the
+developer), and a "Report a child safety concern" entry in Settings, About. A Terms of Use gate
+is shown on first use. Source: `moderation/`, `feed/ReportPostDialog.kt`, `messages/`,
 `about/AboutScreen.kt`, `legal/child-safety-standards.html`.
 
 **Check in Play Console:** the user-generated-content declaration and the content rating answers
@@ -145,14 +158,22 @@ Content (Android `SyncNotifier.kt`; iOS `IosSyncNotifier.kt`):
 
 | Kind | Shows |
 |---|---|
-| Message | sender's Ravelry username and the subject, or a count when there are several |
+| Message | title: the sender's Ravelry username. Body: the first 140 characters of the message text when Ravelry gives a preview, otherwise the subject; "N new messages" when several are unread in one conversation |
 | Reply to the user's post | text built by `MyPostsNotificationContent` |
 | New posts in followed groups | text built by `GroupPostsNotificationContent`, grouped by count |
 | Event reminder | event title and the kind of reminder |
 
-The policy says a notification shows the sender's username and the subject, and that the
-phone's settings decide the lock-screen text. If a notification starts to show more (message
-text, for example), the policy "Direct messages" section changes first.
+Source for the message row: `MessageNotificationContent` and `previewOf` in
+`notifications/MessageNotifications.kt` (`PREVIEW_MAX_CHARS = 140`), used by `SyncNotifier.kt`
+(Android) and `IosSyncNotifier.kt` (iOS). Ravelry's inbox list often carries no body, so the
+preview is often empty and the subject shows; the code shows the preview whenever it is there.
+
+The privacy policy ("Direct messages") still says a notification shows the sender's username
+and the subject. That is narrower than the code. The owner decided (2026-12-27) to keep the
+preview and change the policy; the policy update is a separate change to `legal/`. Until it is
+published, the policy and this section disagree. The phone's settings decide the lock-screen
+text. If a notification starts to show more than this, the policy "Direct messages" section
+changes first.
 
 ### Privacy policy and child-safety claims
 
