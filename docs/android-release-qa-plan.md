@@ -2,7 +2,7 @@
 
 The full device test plan for an Android release candidate. It is longer than
 the quick pass in [`android-release-qa-checklist.md`](android-release-qa-checklist.md):
-that checklist is what to run before approving `promote`; this plan is the
+that checklist is what to run before going live (approving the `go-live` job); this plan is the
 exhaustive version, to run on a real device against the release-candidate APK
 (release-signed, shrunk) and to expand over time. Each release re-uses it.
 
@@ -372,9 +372,10 @@ reached the open testing track.
 
 ## Approving the release
 
-Approve the `android-release` promote only after the Play open-testing release
-has passed Play review and is live. A promote while it is still in review can
-fail at the edit commit.
+Approve the `android-release` go-live only after the Play open-testing release
+has passed Play review and is live. A go-live while it is still in review can
+fail at the edit commit. With Managed publishing on, the approval does not
+publish: the owner still clicks "Publish changes" in Play Console.
 
 ## Report format
 
