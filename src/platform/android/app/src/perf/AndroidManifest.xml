@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Lets `adb shell` profile the otherwise release-like perf build (Perfetto, simpleperf). -->
+        <profileable android:shell="true" />
+    </application>
+</manifest>

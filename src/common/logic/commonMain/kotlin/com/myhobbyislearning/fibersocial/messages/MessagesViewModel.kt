@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.messages
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 
 import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.debug.PerfLog
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
@@ -419,6 +420,7 @@ class MessagesViewModel(
         val started = ++fetchCount
         loadJob = scope.launch {
             AppLog.d("MessagesViewModel.load user=$currentUsername")
+            PerfLog.event("messages.load.start")
             val next = try {
                 val (live, updated) = fetchRound(freshCursors())
                 // A refresh reloads the Saved side too, once it has been opened.
@@ -443,6 +445,7 @@ class MessagesViewModel(
                 cursors = updated
                 savedPage?.let { savedCursor = it.second }
                 pagingBlocked = false
+                PerfLog.event("messages.load.end")
                 AppLog.d("MessagesViewModel loaded ${messages.size} messages")
                 loadedState()
             } catch (e: SessionExpiredException) {
@@ -758,6 +761,7 @@ class MessagesViewModel(
             return
         }
         AppLog.d("MessagesViewModel.openThread($rootId)")
+        PerfLog.event("messages.openThread.start")
         _openThread.value = OpenThreadState(
             thread = thread,
             loadingBodies = thread.messages.any { it.contentHtml.isNullOrBlank() },
@@ -1317,6 +1321,7 @@ class MessagesViewModel(
                     folderName = full.folderName ?: existing.folderName,
                 )
             }
+            PerfLog.event("messages.openThread.bodies-end ${fetched.size}")
             republish()
             // The open conversation may have been re-rooted by a refresh meanwhile, so it
             // is found by its ids and not by the root this backfill started with. It keeps

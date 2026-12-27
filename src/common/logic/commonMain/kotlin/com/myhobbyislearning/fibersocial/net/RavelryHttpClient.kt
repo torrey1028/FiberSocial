@@ -25,6 +25,7 @@ internal fun HttpClientConfig<*>.installRavelryDefaults() {
     install(ContentNegotiation) {
         json(Json { ignoreUnknownKeys = true })
     }
+    install(RequestTimingPlugin)
     install(HttpTimeout) {
         requestTimeoutMillis = 30_000
         connectTimeoutMillis = 10_000
