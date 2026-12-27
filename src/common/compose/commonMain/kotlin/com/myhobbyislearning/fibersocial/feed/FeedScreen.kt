@@ -906,7 +906,7 @@ fun FeedScreen(
         feedListState = feedListState,
         messagesListState = messagesListState,
         showUnreadOnly = showUnreadOnly,
-        onToggleUnreadOnly = { showUnreadOnly = !showUnreadOnly },
+        onShowUnreadOnlyChange = { showUnreadOnly = it },
         pinnedCollapsed = pinnedCollapsed,
         onTogglePinnedCollapsed = { pinnedCollapsed = !pinnedCollapsed },
         notificationSettings = notificationSettings,

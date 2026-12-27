@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.feed
 import com.myhobbyislearning.fibersocial.auth.AccountSelection
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.debug.PerfLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
+import kotlin.time.TimeSource
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
@@ -492,6 +494,8 @@ class FeedViewModel(
         scope.launch {
             if (generation != sessionGeneration) return@launch
             AppLog.d("FeedViewModel.load() starting")
+            val loadStart = TimeSource.Monotonic.markNow()
+            PerfLog.start("feed.load")
             _state.value = FeedState.Loading
             // Restoring here — as part of the initial fetch — is what keeps notification
             // deep links safe (issue #381): FeedScreen's deep-link effect only routes once
@@ -538,6 +542,7 @@ class FeedViewModel(
             }
             if (generation != sessionGeneration) return@launch
             _state.value = result
+            PerfLog.end("feed.load", loadStart)
             AppLog.d("FeedViewModel.load() -> ${_state.value::class.simpleName}")
         }
     }

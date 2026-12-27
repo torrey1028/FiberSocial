@@ -28,6 +28,15 @@ object AppLog {
     }
 
     /**
+     * Logs a performance timing line ([PerfLog]) in a debug build, or in a build that turned
+     * perf logging on ([DebugFlags.initPerfLogging]). A release build drops it. The line must
+     * not hold personal data, because a perf build is otherwise a release build.
+     */
+    fun perf(message: String) {
+        if (DebugFlags.perfLoggingEnabled) print(message)
+    }
+
+    /**
      * Logs a failure. [context] must not contain personal data. A release build prints the
      * exception class only. A debug build prints the message as well.
      */

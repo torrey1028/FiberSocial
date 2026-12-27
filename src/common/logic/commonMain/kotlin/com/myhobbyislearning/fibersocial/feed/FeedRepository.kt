@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.debug.PerfLog
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
@@ -340,7 +341,7 @@ class FeedRepository(
      *   whether a further page remains.
      */
     suspend fun getFeedItemsPage(group: Group, page: Int): FeedItemsPage = coroutineScope {
-        fetchTopicsPage(group, page)
+        PerfLog.timed("feed.page.$page") { fetchTopicsPage(group, page) }
     }
 
     /**
@@ -414,7 +415,7 @@ class FeedRepository(
     }
 
     private suspend fun CoroutineScope.fetchTopicsPage(group: Group, page: Int): FeedItemsPage {
-        val topicsPage = apiClient.getGroupTopics(group.forumId, page = page)
+        val topicsPage = PerfLog.timed("feed.page.$page.list") { apiClient.getGroupTopics(group.forumId, page = page) }
         val items = topicsPage.topics
             .map { topic ->
                 // The topic list omits the summary and starter, so fetch the detail per
@@ -428,6 +429,7 @@ class FeedRepository(
                 }
             }
             .awaitAll()
+            .also { PerfLog.event("feed.page.$page.details-done ${it.size}") }
             .sortedWith(
                 compareByDescending<FeedItem> { it.sticky }
                     .thenByDescending { it.lastPostAt?.toEpochMilliseconds() ?: Long.MIN_VALUE },

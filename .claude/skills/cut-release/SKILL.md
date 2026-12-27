@@ -18,7 +18,7 @@ scripts/release.sh --rc-ios 1.1.0   # on release/1.1: next v1.1.0-rc.N-ios, iOS 
 scripts/release.sh --live v1.1.0-rc.2   # any checkout: tag v1.1.0 on that candidate's commit, no rebuild
 ```
 
-Every candidate and the final need `release-notes/X.Y.Z.txt` (English, ≤ 500 characters; `release-notes/README.md`). An agent drafts it in a PR into `release/X.Y`, the owner edits it there. It is read from the commit that ships, so a change after a candidate means a new candidate.
+Every candidate and the final need `release-notes/X.Y.Z.txt` (English, ≤ 500 characters, one text for all stores: a headline paragraph, a few bullets, then "Also new" with more bullets, no line for expected behaviour; template in `release-notes/README.md`). An agent drafts it in a PR into `release/X.Y`, the owner edits it there. It is read from the commit that ships, so a change after a candidate means a new candidate.
 
 - Fix PRs for a release go to `release/X.Y` (the owner merges them), and each gets a forward-port PR into `main`. Never commit to a release branch yourself.
 - A candidate builds both platforms (`-rc.N`) or iOS only (`-rc.N-ios`), uploads to Play `beta` / TestFlight / a GitHub prerelease, and has no approval job. `verify-release-tag` requires the commit to be on `origin/release/X.Y`. `-rc.N` and `-rc.N-ios` share one number: `release.sh` picks the next one.
@@ -29,6 +29,12 @@ Every candidate and the final need `release-notes/X.Y.Z.txt` (English, ≤ 500 c
 - **One pending run per concurrency group.** Pushing several candidate tags within about 40 minutes (a macOS run takes about 37) can cancel a waiting run or make it fail the order check (a run that starts after a higher candidate tag exists is refused). Space the tags out, or push the next one after the earlier runs finish.
 - **A release branch must contain the release scripts and workflows** (`scripts/release*.sh`, `release-android.yml`, `release-ios.yml`, `.github/actions/verify-release-tag`): a tag push runs the workflows from the tagged commit. `release/1.0` (cut at v1.0.2) has the old files, so a candidate tag there starts no run and gives no message. Bring the files in with their own PR first, and forward-port later changes to them to every open release branch.
 
+## Store-impact check (before going live)
+
+A candidate is not promoted until its store-impact list is cleared. Each `build-rc` run writes the list to its job summary (`scripts/store_impact.sh auto <candidate tag>`: the diff since the last final tag, as a checklist pointing at sections of `docs/store-declarations.md`). To run it by hand: `scripts/store_impact.sh v1.0.2 HEAD`. It never fails, and its checks are text searches, so read the diff behind each item.
+
+For every item: compare the code with the section in `docs/store-declarations.md`, check the answer in Play Console / App Store Connect where the section says so, and check that `legal/` (privacy policy, child-safety page) still agrees. Fix a wrong page or answer first; a page change is a PR into `release/X.Y` and so a new candidate. Update `docs/store-declarations.md` (and its "last checked" line) when a fact changed. Only then tell the owner the candidate can be approved. The owner approves; you never approve the environment gates.
+
 ## Fast path: candidate, QA, go live
 
 From a clean `release/1.4`, up to date with `origin` and holding `release-notes/1.4.0.txt`:
@@ -37,7 +43,7 @@ From a clean `release/1.4`, up to date with `origin` and holding `release-notes/
 scripts/release.sh --rc 1.4.0          # tags v1.4.0-rc.1 and pushes it
 ```
 
-Each candidate tag triggers `release-android.yml` and `release-ios.yml`: tests, signed build, and a QA channel (Android: a `--prerelease` GitHub Release plus Play's open testing track `beta`; iOS: App Store Connect/TestFlight, where the QA internal group gets it by automatic distribution). Run manual QA (`docs/android-release-qa-checklist.md` / `docs/ios-device-checklist.md`) on the build. Then:
+Each candidate tag triggers `release-android.yml` and `release-ios.yml`: tests, signed build, and a QA channel (Android: a `--prerelease` GitHub Release plus Play's open testing track `beta`; iOS: App Store Connect/TestFlight, where the QA internal group gets it by automatic distribution). Run manual QA (`docs/android-release-qa-checklist.md` / `docs/ios-device-checklist.md`) on the build, and clear the store-impact list in the run summary (section above). Then:
 
 ```bash
 scripts/release.sh --live v1.4.0-rc.1  # tags v1.4.0 on that commit; builds nothing

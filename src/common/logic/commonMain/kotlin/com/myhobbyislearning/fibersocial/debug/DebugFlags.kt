@@ -40,6 +40,9 @@ object DebugFlags {
     private var debugBuild = false
     private var sessionCookieLogging = false
 
+    @Volatile
+    private var perfLogging = false
+
     /**
      * Records whether this is a debug binary. Call once at startup from the platform's own
      * debug signal — `BuildConfig.DEBUG` on Android, `Platform.isDebugBinary` on iOS — the
@@ -49,6 +52,19 @@ object DebugFlags {
         debugBuild = isDebug
         if (!isDebug) sessionCookieLogging = false
     }
+
+    /**
+     * Turns the performance timing lines on or off ([AppLog.perf]). Only the `perf` Android
+     * build type passes `true`. It changes nothing else: [debugToolsAvailable], the feature
+     * flags and the other log lines stay as in a release build.
+     */
+    fun initPerfLogging(enabled: Boolean) {
+        perfLogging = enabled
+    }
+
+    /** Whether [AppLog.perf] may print: a debug build, or a build that turned perf logging on. */
+    internal val perfLoggingEnabled: Boolean
+        get() = debugBuild || perfLogging
 
     /** Whether the debug panel should offer the session-cookie switch at all. */
     val debugToolsAvailable: Boolean
@@ -76,6 +92,7 @@ object DebugFlags {
     internal fun resetForTest() {
         debugBuild = false
         sessionCookieLogging = false
+        perfLogging = false
     }
 }
 

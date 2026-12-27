@@ -61,6 +61,9 @@ android {
         applicationId = "com.myhobbyislearning.fibersocial"
         versionCode = releaseTag?.second ?: 1
         versionName = releaseTag?.first ?: gitVersionName()
+        // True only in the `perf` build type below: turns the `perf ...` timing logs on in a build
+        // that is otherwise like release. Never set in debug or release.
+        buildConfigField("boolean", "PERF_BUILD", "false")
         buildConfigField("String", "RAVELRY_CLIENT_ID", "\"${localProps.getProperty("ravelry.client_id", "")}\"")
         buildConfigField("String", "RAVELRY_CLIENT_SECRET", "\"${localProps.getProperty("ravelry.client_secret", "")}\"")
     }
@@ -131,6 +134,25 @@ android {
             // signingConfig is set on this buildType automatically, no separate bundle{}
             // signing config needed.
             releaseSigningConfig?.let { signingConfig = it }
+        }
+        // A release-like build for measuring start-up and load times (docs/planning/performance.md).
+        // It must stay below `release { }`: `initWith` copies the values the release type has at
+        // that point, so above it the copy would hold AGP defaults and not be minified. The two
+        // R8 properties are also set here, so the copy cannot silently lose them. Like release:
+        // minified and resource-shrunk, not debuggable, `profileable` (src/perf manifest). Unlike
+        // release: signed with the debug key, installs as the `.debug` id, and turns on the
+        // `perf ...` timing lines (`DebugFlags.initPerfLogging`). It turns on nothing else: debug
+        // tools, feature flags and all other log lines stay as in release. Not published: no
+        // workflow builds it.
+        create("perf") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            applicationIdSuffix = ".debug"
+            isMinifyEnabled = true
+            isShrinkResources = true
+            versionNameSuffix = "-perf"
+            signingConfig = ciDebugSigningConfig ?: signingConfigs.getByName("debug")
+            buildConfigField("boolean", "PERF_BUILD", "true")
         }
     }
 

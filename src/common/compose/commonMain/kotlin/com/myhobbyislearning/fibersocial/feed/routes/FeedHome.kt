@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.feed.routes
 
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
@@ -18,11 +19,13 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import com.myhobbyislearning.fibersocial.messages.MessageActionSnackbars
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,11 +42,16 @@ import com.myhobbyislearning.fibersocial.feed.FeedTopBar
 import com.myhobbyislearning.fibersocial.feed.GroupDrawer
 import com.myhobbyislearning.fibersocial.feed.LastDestination
 import com.myhobbyislearning.fibersocial.feed.NoGroupsOnboarding
+import com.myhobbyislearning.fibersocial.feed.FEED_SHOW_UNREAD
 import com.myhobbyislearning.fibersocial.feed.UnreadFilterEmptyState
+import com.myhobbyislearning.fibersocial.feed.feedFilterSort
 import com.myhobbyislearning.fibersocial.feed.backGoesToDefault
 import com.myhobbyislearning.fibersocial.feed.filterBlocked
 import com.myhobbyislearning.fibersocial.feed.filterBlockedThreads
 import com.myhobbyislearning.fibersocial.feed.filterUnread
+import com.myhobbyislearning.fibersocial.ui.ChoiceGroup
+import com.myhobbyislearning.fibersocial.ui.FilterSortChips
+import com.myhobbyislearning.fibersocial.ui.FilterSortSheet
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
@@ -81,7 +89,7 @@ internal fun FeedHome(
     feedListState: LazyListState,
     messagesListState: LazyListState,
     showUnreadOnly: Boolean,
-    onToggleUnreadOnly: () -> Unit,
+    onShowUnreadOnlyChange: (Boolean) -> Unit,
     pinnedCollapsed: Boolean,
     onTogglePinnedCollapsed: () -> Unit,
     notificationSettings: NotificationSettings?,
@@ -229,26 +237,49 @@ internal fun FeedHome(
                 },
             )
         }
+        // The shared filter-and-sort sheet (#779). It replaces the old two-item dropdown;
+        // the unread flag is still FeedScreen's in-memory state, shared across groups.
+        val filterSort = feedFilterSort(showUnreadOnly)
+        var filterSheetOpen by remember { mutableStateOf(false) }
+        val applyFilterChoice = { _: ChoiceGroup, optionId: String ->
+            onShowUnreadOnlyChange(optionId == FEED_SHOW_UNREAD)
+        }
+        val filterAvailable = !showingMessages &&
+            !(loaded != null && groups.isEmpty() && !showingMyPosts)
+        // A sheet left open must not come back by itself when the filter returns.
+        LaunchedEffect(filterAvailable) { if (!filterAvailable) filterSheetOpen = false }
+        if (filterSheetOpen && filterAvailable) {
+            FilterSortSheet(
+                state = filterSort,
+                onSelect = applyFilterChoice,
+                onDismiss = { filterSheetOpen = false },
+            )
+        }
         Scaffold(
             snackbarHost = { SnackbarHost(messageSnackbars) },
             topBar = {
-                FeedTopBar(
-                    title = title,
-                    selectedGroup = chromeSelectedGroup,
-                    onOpenDrawer = {
-                        viewModel.feed.acknowledgeJoinError()
-                        scope.launch { drawerState.open() }
-                    },
-                    showUnreadOnly = showUnreadOnly,
-                    onToggleUnreadOnly = onToggleUnreadOnly,
-                    // The unread filter acts on the topic feed, which isn't what's on screen
-                    // while Messages is up — leaving it there would offer a control that
-                    // silently does nothing. Same while the no-groups onboarding is up:
-                    // there are no topics to filter yet, and the onboarding deliberately
-                    // wins over the filter's empty state below.
-                    showFilter = !showingMessages &&
-                        !(loaded != null && groups.isEmpty() && !showingMyPosts),
-                )
+                Column {
+                    FeedTopBar(
+                        title = title,
+                        selectedGroup = chromeSelectedGroup,
+                        onOpenDrawer = {
+                            viewModel.feed.acknowledgeJoinError()
+                            scope.launch { drawerState.open() }
+                        },
+                        filterSort = filterSort,
+                        onOpenFilterSheet = { filterSheetOpen = true },
+                        // The unread filter acts on the topic feed, which isn't what's on screen
+                        // while Messages is up — leaving it there would offer a control that
+                        // silently does nothing. Same while the no-groups onboarding is up:
+                        // there are no topics to filter yet, and the onboarding deliberately
+                        // wins over the filter's empty state below.
+                        showFilter = filterAvailable,
+                    )
+                    // An active choice is never hidden: its chip stays under the bar (#779).
+                    if (filterAvailable) {
+                        FilterSortChips(state = filterSort, onClear = applyFilterChoice)
+                    }
+                }
             },
             floatingActionButton = {
                 // Messages gets the FAB slot the feed's own FABs vacate here (issue #374):

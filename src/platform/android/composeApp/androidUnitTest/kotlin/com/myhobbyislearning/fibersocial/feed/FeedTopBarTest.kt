@@ -55,61 +55,36 @@ class FeedTopBarTest {
     }
 
     @Test
-    fun `the filter menu opens on tap and offers both options`() {
-        compose.setContent {
-            FeedTopBar(title = "KAL Hub", selectedGroup = group, onOpenDrawer = {}, showUnreadOnly = false)
-        }
-
-        compose.onNodeWithContentDescription("Filter: showing all topics. Tap to change.").performClick()
-        compose.onNodeWithText("All topics").assertIsDisplayed()
-        compose.onNodeWithText("Unread only").assertIsDisplayed()
-    }
-
-    @Test
-    fun `picking Unread only from the menu toggles the filter on`() {
-        var toggled = 0
+    fun `the filter button asks to open the sheet`() {
+        var opened = 0
         compose.setContent {
             FeedTopBar(
                 title = "KAL Hub",
                 selectedGroup = group,
                 onOpenDrawer = {},
-                showUnreadOnly = false,
-                onToggleUnreadOnly = { toggled++ },
+                filterSort = feedFilterSort(showUnreadOnly = false),
+                onOpenFilterSheet = { opened++ },
             )
         }
 
-        compose.onNodeWithContentDescription("Filter: showing all topics. Tap to change.").performClick()
-        compose.onNodeWithText("Unread only").performClick()
+        compose.onNodeWithContentDescription("Filter and sort. Tap to change.").performClick()
 
-        assertEquals(1, toggled)
+        assertEquals(1, opened)
     }
 
     @Test
-    fun `picking All topics while already showing all does not toggle`() {
-        var toggled = 0
+    fun `the icon's description names an active unread filter`() {
         compose.setContent {
             FeedTopBar(
                 title = "KAL Hub",
                 selectedGroup = group,
                 onOpenDrawer = {},
-                showUnreadOnly = false,
-                onToggleUnreadOnly = { toggled++ },
+                filterSort = feedFilterSort(showUnreadOnly = true),
             )
         }
 
-        compose.onNodeWithContentDescription("Filter: showing all topics. Tap to change.").performClick()
-        compose.onNodeWithText("All topics").performClick()
-
-        assertEquals(0, toggled)
-    }
-
-    @Test
-    fun `the icon's description reflects an active unread filter`() {
-        compose.setContent {
-            FeedTopBar(title = "KAL Hub", selectedGroup = group, onOpenDrawer = {}, showUnreadOnly = true)
-        }
-
-        compose.onNodeWithContentDescription("Filter: showing unread topics only. Tap to change.").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Filter and sort: Unread only. Tap to change.")
+            .assertIsDisplayed()
     }
 
     /**
@@ -128,7 +103,7 @@ class FeedTopBarTest {
         }
 
         compose.onNodeWithText("Messages").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Filter: showing all topics. Tap to change.")
+        compose.onNodeWithContentDescription("Filter and sort. Tap to change.")
             .assertDoesNotExist()
     }
 }
