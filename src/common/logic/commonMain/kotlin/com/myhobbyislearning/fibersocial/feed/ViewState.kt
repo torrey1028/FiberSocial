@@ -34,8 +34,7 @@ class KeyValueViewStateStore(private val store: KeyValueStore) : ViewStateStore,
     }
 
     override suspend fun clearAccountData() {
-        // The keys are not listed here: the list of screens grows with each screen. Keep the
-        // set of used keys in one place, so a sign-out and erase removes every one.
+        // Keep the set of used keys in one place, so a sign-out and erase removes every one.
         KNOWN_KEYS.forEach { store.remove(it) }
     }
 
@@ -46,6 +45,6 @@ class KeyValueViewStateStore(private val store: KeyValueStore) : ViewStateStore,
         const val FEED_SCREEN = "feed"
         const val SHOW_CHOICE = "show"
 
-        internal val KNOWN_KEYS = listOf("$FEED_SCREEN.$SHOW_CHOICE")
+        private val KNOWN_KEYS = listOf("$FEED_SCREEN.$SHOW_CHOICE")
     }
 }

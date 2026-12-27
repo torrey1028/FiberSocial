@@ -136,6 +136,7 @@ class FilterSortSheetTest {
         }
 
         compose.onNodeWithText("Newest activity").assertDoesNotExist()
+        compose.onNodeWithText("Unread only").assertDoesNotExist()
     }
 
     @Test
