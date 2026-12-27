@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.net
 import com.sun.net.httpserver.HttpServer
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -208,6 +209,39 @@ class RavelryOkHttpEngineTest {
             assertEquals(HttpStatusCode.Unauthorized, client.get("$base/401").status)
         }
         assertEquals(listOf("/500", "/401"), seen.map { it.path })
+    }
+
+    @Test
+    fun `a GET that times out waiting for an answer is not sent again`() = runBlocking {
+        val reads = AtomicInteger(0)
+        val socket = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+        servers += AutoCloseable { socket.close() }
+        val held = CopyOnWriteArrayList<Socket>()
+        servers += AutoCloseable { held.forEach { it.close() } }
+        Thread {
+            while (!socket.isClosed) {
+                val connection = try {
+                    socket.accept()
+                } catch (e: java.io.IOException) {
+                    return@Thread
+                }
+                held += connection
+                Thread {
+                    if (readHead(connection.getInputStream()) != null) reads.incrementAndGet()
+                }.apply { isDaemon = true }.start()
+            }
+        }.apply { isDaemon = true }.start()
+        val client = HttpClient(OkHttp) {
+            installRavelryEngine()
+            installRavelryDefaults()
+            install(HttpTimeout) { socketTimeoutMillis = 300 }
+        }
+        client.use {
+            val failure = runCatching { it.get("http://127.0.0.1:${socket.localPort}/slow") }
+                .exceptionOrNull()
+            assertTrue(failure is java.io.IOException, "expected an IOException but got $failure")
+        }
+        assertEquals(1, reads.get(), "a read timeout must not be retried")
     }
 
     private fun startStatusServer(seen: MutableList<Seen>): Int {

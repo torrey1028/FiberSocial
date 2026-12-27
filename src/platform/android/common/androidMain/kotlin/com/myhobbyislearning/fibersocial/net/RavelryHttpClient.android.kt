@@ -10,6 +10,7 @@ import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.http.HttpMethod
 import java.io.IOException
+import java.io.InterruptedIOException
 
 /**
  * The engine settings of the Android client, in one place so the app and its test build the
@@ -27,7 +28,8 @@ import java.io.IOException
  * connection that the server closed while idle. [HttpRequestRetry] gives that back for GET only:
  * one more try after an [IOException], never after a status code (the transports handle 401 and
  * 403) and never after a timeout (that would double the wait). POST, PUT and DELETE are never
- * sent again.
+ * sent again. This app assumes GET is idempotent (no GET changes state), and a retry happens
+ * only when the first attempt failed before a response arrived.
  */
 internal fun HttpClientConfig<OkHttpConfig>.installRavelryEngine() {
     engine {
@@ -47,7 +49,7 @@ internal fun HttpClientConfig<OkHttpConfig>.installRavelryEngine() {
 
 private fun IOException.isTimeout(): Boolean =
     this is HttpRequestTimeoutException || this is ConnectTimeoutException ||
-        this is SocketTimeoutException
+        this is SocketTimeoutException || this is InterruptedIOException
 
 actual fun ravelryHttpClient(): HttpClient = HttpClient(OkHttp) {
     installRavelryEngine()
