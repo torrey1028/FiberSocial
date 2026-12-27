@@ -6,8 +6,11 @@ import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -22,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 
@@ -31,6 +35,20 @@ class ChatViewModelTest {
         "</body></html>"
 
     private fun client(engine: MockEngine) = RavelryApiClient(HttpClient(engine), FakeFeedTokenStorage())
+
+    /**
+     * An engine that answers on the test scheduler. Without it MockEngine answers on its own
+     * threads, so two requests in flight reach the handler in any order and the shared `calls`
+     * counters of the tests below race.
+     */
+    private fun TestScope.engine(
+        handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
+    ) = MockEngine(
+        MockEngineConfig().apply {
+            dispatcher = UnconfinedTestDispatcher(testScheduler)
+            addHandler(handler)
+        },
+    )
 
     private fun MockRequestHandleScope.html(body: String, status: HttpStatusCode = HttpStatusCode.OK) =
         respond(body, status, headersOf(HttpHeaders.ContentType, ContentType.Text.Html.toString()))
@@ -127,7 +145,7 @@ class ChatViewModelTest {
     fun `a refresh keeps the lines on screen with the spinner`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
         var calls = 0
-        val vm = ChatViewModel(client(MockEngine { if (++calls > 1) gate.await(); html(page) }), this)
+        val vm = ChatViewModel(client(engine { if (++calls > 1) gate.await(); html(page) }), this)
         vm.load(25058)
         awaitChildren(coroutineContext[Job]!!)
         val first = assertIs<ChatState.Loaded>(vm.state.value)
@@ -148,7 +166,7 @@ class ChatViewModelTest {
             var held = false
             val vm = ChatViewModel(
                 client(
-                    MockEngine {
+                    engine {
                         if (held) retryGate.await()
                         if (fail) html("x", HttpStatusCode.NotFound) else html(page)
                     },
@@ -174,7 +192,7 @@ class ChatViewModelTest {
     fun `a refresh never shows the lines of another room`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
         var calls = 0
-        val vm = ChatViewModel(client(MockEngine { if (++calls > 1) gate.await(); html(page) }), this)
+        val vm = ChatViewModel(client(engine { if (++calls > 1) gate.await(); html(page) }), this)
         vm.load(25058)
         awaitChildren(coroutineContext[Job]!!)
         vm.load(7, refresh = true)
@@ -189,7 +207,7 @@ class ChatViewModelTest {
         val gate = CompletableDeferred<Unit>()
         var calls = 0
         val vm = ChatViewModel(
-            client(MockEngine { if (++calls == 1) { gate.await(); html(emptyRoom) } else html(page) }),
+            client(engine { if (++calls == 1) { gate.await(); html(emptyRoom) } else html(page) }),
             this,
         )
         vm.load(1)
@@ -202,7 +220,7 @@ class ChatViewModelTest {
     @Test
     fun `a reset drops the history and ignores a load still in flight`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
-        val vm = ChatViewModel(client(MockEngine { gate.await(); html(page) }), this)
+        val vm = ChatViewModel(client(engine { gate.await(); html(page) }), this)
         vm.load(25058)
         vm.resetSession()
         gate.complete(Unit)
