@@ -53,3 +53,10 @@ times.
 | `ipad-04-messages.png` | Messages — inbox list. The taller screen shows the last row, "re: testing" with torrey1028 (preview "FiberSocial v1.0.0 QA test message - please ignore (reply)"). |
 | `ipad-05-conversation.png` | Three-message conversation "Yarn swap". |
 | `ipad-06-profile.png` | FiberSocialTester's own profile, with its groups. |
+
+# Uploading to App Store Connect
+
+The `ios-*` and `ipad-*` files are uploaded by the `upload-screenshots.yml` workflow (run by hand
+from `main`, behind the `ios-release` approval, on the owner's go-ahead). It checks each file's
+pixel size (iPhone 1320×2868, iPad 2064×2752) before it uploads, so a replacement must keep
+those sizes. Each run changes the live listing.
