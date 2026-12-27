@@ -8,11 +8,29 @@ name: iOS Simulator Build
 #
 # Release configuration, because it is closest to the store build; it builds
 # unsigned for the simulator (CODE_SIGNING_ALLOWED=NO, no team, identity or
-# profile). arm64 only, universal device family as the project defines it.
+# profile). arm64 only (Apple silicon simulators), universal device family as
+# the project defines it.
+#
+# Refs from v1.0.0 on only. The shared actions under .github/actions/ are taken
+# from the checked-out ref, not from this workflow's commit, and select-xcode
+# does not exist before v1.0.0. Older refs fail at "Select Xcode 26".
+#
+# Version: a ref that is a vMAJOR.MINOR.PATCH tag gets that version
+# (MARKETING_VERSION) and the same packed build number as release-ios.yml. Any
+# other ref (branch, SHA) keeps the project's defaults (0.1.0, build 1).
+#
+# Gradle cache: read-only here. A dispatch started from main would otherwise
+# write the main-scoped cache with a build of an arbitrary ref.
 #
 # No secrets: the Ravelry credentials stay blank, as in PR builds. A build made
-# this way cannot log in (login fails with invalid_client), so screenshots of a
-# logged-in app need the credentials question settled first.
+# this way cannot log in (login fails with invalid_client).
+#   - Do not add the Ravelry credentials to this workflow. The artifact is
+#     downloadable by anyone on this public repo, so the secret would be
+#     published.
+#   - An unsigned build cannot write the Keychain (error -34018, see
+#     .github/actions/run-ios-xctests/action.yml). A logged-in simulator run
+#     needs ad hoc signing (CODE_SIGN_IDENTITY=-) and the keychain entitlement,
+#     as run-ios-xctests does, in whichever job takes the screenshots.
 
 on:
   workflow_dispatch:
@@ -40,6 +58,8 @@ jobs:
           ref: ${{ inputs.ref }}
           # full history so a tag or branch name resolves
           fetch-depth: 0
+          # later steps need no git credentials (only git rev-parse)
+          persist-credentials: false
 
       - name: Select Xcode 26
         uses: ./.github/actions/select-xcode
@@ -49,20 +69,63 @@ jobs:
         with:
           install-android-sdk: "true"
           cache-konan: "restore-only"
+          # the shared action is the one from the built ref and may predate its
+          # cache options, so Gradle is set up below with a read-only cache
+          setup-gradle: "false"
+
+      - name: Setup Gradle (read-only cache)
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: true
+
+      - name: Determine app version
+        id: version
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          # same packing as release-ios.yml; other refs keep the project defaults
+          if [[ "$INPUT_REF" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            major="${BASH_REMATCH[1]}"; minor="${BASH_REMATCH[2]}"; patch="${BASH_REMATCH[3]}"
+            echo "marketing_version=$major.$minor.$patch" >> "$GITHUB_OUTPUT"
+            echo "build_number=$((major * 1000000 + minor * 1000 + patch))" >> "$GITHUB_OUTPUT"
+          else
+            echo "marketing_version=" >> "$GITHUB_OUTPUT"
+            echo "build_number=" >> "$GITHUB_OUTPUT"
+          fi
 
       # The Xcode "Build ComposeApp framework" phase runs
       # embedAndSignAppleFrameworkForXcode, so no separate Gradle step.
       - name: Build for the iOS simulator
         working-directory: src/platform/ios
+        env:
+          MARKETING_VERSION: ${{ steps.version.outputs.marketing_version }}
+          CURRENT_PROJECT_VERSION: ${{ steps.version.outputs.build_number }}
         run: |
           set -o pipefail
+          overrides=()
+          if [ -n "$MARKETING_VERSION" ]; then
+            overrides+=("MARKETING_VERSION=$MARKETING_VERSION" "CURRENT_PROJECT_VERSION=$CURRENT_PROJECT_VERSION")
+          fi
+          # full log to a file (uploaded on failure); only the end goes to the step log
           xcodebuild -project FiberSocial.xcodeproj -scheme FiberSocial \
             -configuration Release -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/DerivedData \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
-            build 2>&1 | tail -80
+            "${overrides[@]}" \
+            build > "$RUNNER_TEMP/xcodebuild.log" 2>&1 \
+            || { tail -80 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+          tail -20 "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Upload the full build log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xcodebuild-log
+          path: ${{ runner.temp }}/xcodebuild.log
+          retention-days: 3
+          if-no-files-found: ignore
 
       - name: Zip the app
         id: zip
@@ -72,8 +135,8 @@ jobs:
           ls
           ditto -c -k --sequesterRsrc --keepParent FiberSocial.app "$RUNNER_TEMP/FiberSocial.app.zip"
           unzip -Z1 "$RUNNER_TEMP/FiberSocial.app.zip" | cut -d/ -f1 | sort -u
-          # only the ref and short SHA go into the artifact name; slashes are not allowed
-          name="FiberSocial-simulator-$(echo "$INPUT_REF" | tr '/' '-')-$(git rev-parse --short HEAD)"
+          # only the ref and short SHA go into the artifact name; characters upload-artifact rejects become -
+          name="FiberSocial-simulator-$(printf '%s' "$INPUT_REF" | tr -c 'A-Za-z0-9._-' '-')-$(git rev-parse --short HEAD)"
           echo "name=$name" >> "$GITHUB_OUTPUT"
         env:
           INPUT_REF: ${{ inputs.ref }}
