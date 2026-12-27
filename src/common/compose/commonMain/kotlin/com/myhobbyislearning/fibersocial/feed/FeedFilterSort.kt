@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.ui.ChoiceOption
 import com.myhobbyislearning.fibersocial.ui.FilterSortState
 import com.myhobbyislearning.fibersocial.ui.UiStrings
 
+internal const val FEED_SHOW_GROUP = "show"
 internal const val FEED_SHOW_ALL = "all"
 internal const val FEED_SHOW_UNREAD = "unread"
 
@@ -15,10 +16,11 @@ internal const val FEED_SHOW_UNREAD = "unread"
  */
 internal fun feedFilterSort(showUnreadOnly: Boolean) = FilterSortState(
     show = ChoiceGroup(
+        id = FEED_SHOW_GROUP,
         title = UiStrings.SHOW,
         options = listOf(
             ChoiceOption(FEED_SHOW_ALL, "All topics"),
-            ChoiceOption(FEED_SHOW_UNREAD, "Unread only"),
+            ChoiceOption(FEED_SHOW_UNREAD, UiStrings.UNREAD_ONLY),
         ),
         selectedId = if (showUnreadOnly) FEED_SHOW_UNREAD else FEED_SHOW_ALL,
         defaultId = FEED_SHOW_ALL,

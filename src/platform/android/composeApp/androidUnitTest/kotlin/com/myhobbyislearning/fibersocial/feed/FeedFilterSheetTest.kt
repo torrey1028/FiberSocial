@@ -1,12 +1,18 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
+import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,10 +49,19 @@ class FeedFilterSheetTest {
         scope.cancel()
     }
 
+    private var deepLink by mutableStateOf<DeepLink?>(null)
+
     private fun showFeed() {
         val model = FakeFeedScreenModel(navTestApiClient(topicsRead = true), scope)
         model.feed.load()
-        compose.setContent { FeedScreen(viewModel = model, onLogout = {}) }
+        compose.setContent {
+            FeedScreen(
+                viewModel = model,
+                onLogout = {},
+                deepLink = deepLink,
+                onDeepLinkConsumed = { deepLink = null },
+            )
+        }
         compose.awaitText("Topic 100")
     }
 
@@ -58,6 +73,8 @@ class FeedFilterSheetTest {
         compose.awaitText("Unread only")
         compose.onNodeWithText("Unread only").performClick()
 
+        // The feed has one section, so the sheet closes after the choice.
+        compose.awaitNoText("Show")
         compose.awaitNoText("Topic 100")
         compose.awaitText("No unread topics")
         compose.onNodeWithContentDescription("Clear Unread only").assertIsDisplayed()
@@ -71,11 +88,51 @@ class FeedFilterSheetTest {
         compose.onNodeWithContentDescription("Filter and sort. Tap to change.").performClick()
         compose.awaitText("Unread only")
         compose.onNodeWithText("Unread only").performClick()
+        // Tap the chip only once the sheet has closed: a path a person can take.
+        compose.awaitNoText("Show")
         compose.awaitNoText("Topic 100")
 
         compose.onNodeWithContentDescription("Clear Unread only").performClick()
 
         compose.awaitText("Topic 100")
         compose.awaitNoDescription("Clear Unread only")
+    }
+
+    private fun openGroupFromDrawer() {
+        compose.onNodeWithContentDescription("Select group").performClick()
+        compose.awaitText("KAL Hub")
+        compose.onAllNodesWithText("KAL Hub").onFirst().performClick()
+    }
+
+    @Test
+    fun `the chip row and the sheet entry are absent while Messages is up`() {
+        showFeed()
+        compose.onNodeWithContentDescription("Filter and sort. Tap to change.").performClick()
+        compose.awaitText("Unread only")
+        compose.onNodeWithText("Unread only").performClick()
+        compose.awaitNoText("Show")
+        compose.onNodeWithContentDescription("Clear Unread only").assertIsDisplayed()
+
+        deepLink = DeepLink.Messages
+        compose.awaitDescription("New message")
+
+        compose.onNodeWithContentDescription("Clear Unread only").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Filter and sort: Unread only. Tap to change.")
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun `a sheet left open when Messages opens does not come back with the feed`() {
+        showFeed()
+        compose.onNodeWithContentDescription("Filter and sort. Tap to change.").performClick()
+        compose.awaitText("Show")
+
+        deepLink = DeepLink.Messages
+        compose.awaitDescription("New message")
+        openGroupFromDrawer()
+        compose.awaitText("Topic 100")
+
+        compose.onNodeWithContentDescription("Filter and sort. Tap to change.").assertIsDisplayed()
+        compose.onNodeWithText("Show").assertDoesNotExist()
     }
 }

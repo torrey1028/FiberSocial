@@ -67,8 +67,16 @@ object UiStrings {
     const val UNREAD_MESSAGES = "Unread messages"
     const val ALL_CAUGHT_UP = "You're all caught up"
     const val FILTER_AND_SORT = "Filter and sort"
-    const val SORT = "Sort"
+    const val SORT = "Sort by"
     const val SHOW = "Show"
+
+    // Words of the shared filter-and-sort sheet; the My Posts, Messages and drawer steps
+    // (#779 steps 3, 4 and 6) reuse them.
+    const val UNREAD_ONLY = "Unread only"
+    const val NEWEST_ACTIVITY = "Newest activity"
+    const val NEWEST_STARTED = "Newest started"
+    const val OLDEST_STARTED = "Oldest started"
+    const val CLEAR = "Clear"
 
     /** Shown when nothing on the device can open a link (no browser, no mail app). */
     const val NO_APP_FOR_LINK_MESSAGE = "No app found to open this link"

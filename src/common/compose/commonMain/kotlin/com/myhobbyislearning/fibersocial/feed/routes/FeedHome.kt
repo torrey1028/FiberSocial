@@ -19,6 +19,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -245,6 +246,8 @@ internal fun FeedHome(
         }
         val filterAvailable = !showingMessages &&
             !(loaded != null && groups.isEmpty() && !showingMyPosts)
+        // A sheet left open must not come back by itself when the filter returns.
+        LaunchedEffect(filterAvailable) { if (!filterAvailable) filterSheetOpen = false }
         if (filterSheetOpen && filterAvailable) {
             FilterSortSheet(
                 state = filterSort,

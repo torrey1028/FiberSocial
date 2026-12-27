@@ -13,6 +13,8 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.settings.ThemeMode
 import java.io.File
 import javax.imageio.ImageIO
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,10 +32,15 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [33], qualifiers = "w360dp-h640dp-xhdpi")
 class FilterSortRenderTest {
 
+    // Without the variable the tests report skipped, and the rule below launches nothing.
+    @Before
+    fun renderDirIsSet() = assumeTrue(System.getenv("FIBERSOCIAL_RENDER_DIR") != null)
+
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val group = Group(id = GroupId(10), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42))
+    private val group =
+        Group(id = GroupId(10), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42))
 
     private fun render(name: String, mode: ThemeMode, content: @Composable () -> Unit) {
         val dir = System.getenv("FIBERSOCIAL_RENDER_DIR") ?: return
@@ -65,8 +72,11 @@ class FilterSortRenderTest {
     private val sheet = @Composable {
         val state = FilterSortState(
             sort = ChoiceGroup(
-                UiStrings.SORT,
-                listOf(ChoiceOption("a", "Newest activity"), ChoiceOption("s", "Newest started")),
+                "sort", UiStrings.SORT,
+                listOf(
+                    ChoiceOption("a", UiStrings.NEWEST_ACTIVITY),
+                    ChoiceOption("s", UiStrings.NEWEST_STARTED),
+                ),
                 selectedId = "a", defaultId = "a",
             ),
             show = feedFilterSort(showUnreadOnly = true).show,

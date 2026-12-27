@@ -1,12 +1,17 @@
 package com.myhobbyislearning.fibersocial.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -32,18 +37,23 @@ class FilterSortSheetTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun sortGroup(selected: String = "activity") = ChoiceGroup(
+        id = "sort",
         title = UiStrings.SORT,
         options = listOf(
-            ChoiceOption("activity", "Newest activity"),
-            ChoiceOption("started", "Newest started"),
+            ChoiceOption("activity", UiStrings.NEWEST_ACTIVITY),
+            ChoiceOption("started", UiStrings.NEWEST_STARTED),
         ),
         selectedId = selected,
         defaultId = "activity",
     )
 
     private fun showGroup(selected: String = "all") = ChoiceGroup(
+        id = "show",
         title = UiStrings.SHOW,
-        options = listOf(ChoiceOption("all", "All topics"), ChoiceOption("unread", "Unread only")),
+        options = listOf(
+            ChoiceOption("all", "All topics"),
+            ChoiceOption("unread", UiStrings.UNREAD_ONLY),
+        ),
         selectedId = selected,
         defaultId = "all",
     )
@@ -56,7 +66,7 @@ class FilterSortSheetTest {
             FilterSortSheet(FilterSortState(sortGroup(), showGroup()), { _, _ -> }, {})
         }
 
-        compose.onNodeWithText("Sort").assertIsDisplayed()
+        compose.onNodeWithText("Sort by").assertIsDisplayed()
         compose.onNodeWithText("Show").assertIsDisplayed()
         listOf("Newest activity", "Newest started", "All topics", "Unread only").forEach {
             compose.onNodeWithText(it).assertIsDisplayed()
@@ -68,13 +78,17 @@ class FilterSortSheetTest {
         compose.setContent { FilterSortSheet(FilterSortState(show = showGroup()), { _, _ -> }, {}) }
 
         compose.onNodeWithText("Show").assertIsDisplayed()
-        compose.onNodeWithText("Sort").assertDoesNotExist()
+        compose.onNodeWithText("Sort by").assertDoesNotExist()
     }
 
     @Test
     fun `only the selected choice of each group is selected`() {
         compose.setContent {
-            FilterSortSheet(FilterSortState(sortGroup("started"), showGroup("unread")), { _, _ -> }, {})
+            FilterSortSheet(
+                FilterSortState(sortGroup("started"), showGroup("unread")),
+                { _, _ -> },
+                {},
+            )
         }
 
         compose.onNodeWithText("Newest started").assertIsSelected()
@@ -89,7 +103,7 @@ class FilterSortSheetTest {
         compose.setContent {
             FilterSortSheet(
                 FilterSortState(sortGroup(), showGroup()),
-                { group, id -> picked += group.title to id },
+                { group, id -> picked += group.id to id },
                 {},
             )
         }
@@ -97,7 +111,7 @@ class FilterSortSheetTest {
         compose.onNodeWithText("Unread only").performClick()
         compose.onNodeWithText("Newest started").performClick()
 
-        assertEquals(listOf("Show" to "unread", "Sort" to "started"), picked)
+        assertEquals(listOf("show" to "unread", "sort" to "started"), picked)
     }
 
     @Test
@@ -128,15 +142,16 @@ class FilterSortSheetTest {
         compose.setContent {
             FilterSortChips(
                 FilterSortState(sortGroup("started"), showGroup("unread")),
-                { group, defaultId -> cleared += group.title to defaultId },
+                { group, defaultId -> cleared += group.id to defaultId },
             )
         }
 
         compose.onNodeWithContentDescription("Clear Unread only").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Clear Newest started").assertHeightIsAtLeast(48.dp)
+        // The chip itself is shorter; Material reserves a 48 dp touch target around it.
+        compose.onNodeWithContentDescription("Clear Newest started").assertTouchHeightIsEqualTo(48.dp)
         compose.onNodeWithContentDescription("Clear Unread only").performClick()
 
-        assertEquals(listOf("Show" to "all"), cleared)
+        assertEquals(listOf("show" to "all"), cleared)
     }
 
     @Test
@@ -152,8 +167,54 @@ class FilterSortSheetTest {
     }
 
     @Test
-    fun `a group rejects ids that are not among its options`() {
-        assertFailsWith<IllegalArgumentException> { sortGroup(selected = "nope") }
+    fun `a group rejects a default that is not among its options`() {
+        assertFailsWith<IllegalArgumentException> { sortGroup().copy(defaultId = "nope") }
         assertNull(sortGroup().activeOption)
+    }
+
+    @Test
+    fun `an unknown selected id falls back to the default`() {
+        val group = sortGroup(selected = "removed-in-a-later-release")
+
+        assertEquals("activity", group.currentId)
+        assertNull(group.activeOption)
+        compose.setContent {
+            FilterSortSheet(FilterSortState(sort = group), { _, _ -> }, {})
+        }
+        compose.onNodeWithText("Newest activity").assertIsSelected()
+        compose.onNodeWithText("Newest started").assertIsNotSelected()
+    }
+
+    @Test
+    fun `a sheet with one section closes after a choice and one with two stays open`() {
+        var dismissed = 0
+        var one by mutableStateOf(true)
+        compose.setContent {
+            val state = if (one) FilterSortState(show = showGroup()) else {
+                FilterSortState(sortGroup(), showGroup())
+            }
+            FilterSortSheet(state, { _, _ -> }, { dismissed++ })
+        }
+
+        compose.onNodeWithText("Unread only").performClick()
+        assertEquals(1, dismissed)
+
+        one = false
+        compose.waitForIdle()
+        compose.onNodeWithText("Unread only").performClick()
+        compose.onNodeWithText("Newest started").performClick()
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun `a chip is a button that clears and not a checkbox`() {
+        compose.setContent {
+            FilterSortChips(FilterSortState(show = showGroup("unread")), { _, _ -> })
+        }
+
+        val chip = compose.onNodeWithContentDescription("Clear Unread only")
+        chip.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        chip.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState))
+        chip.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
     }
 }
