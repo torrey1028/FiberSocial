@@ -23,7 +23,7 @@ here (the per-topic detail requests) and is not repeated here.
   and one page scrape per group for events). They run while the user starts to interact.
 - **The main thread stalls twice per start-up**, about 33 frames at 1.4 s and about 60 frames at
   4.7 s, every run. No code in `:common` moves decoding or parsing off the main thread.
-- No iOS timings yet (see the iOS section).
+- iOS: one wall-clock figure only, about 6 s cold start to the Messages list (see the iOS section).
 - Opening a topic (0.3 to 0.8 s, 1 request), opening Messages (0.2 s, 2 requests) and a hot start
   (about 70 ms, no reload) are fast.
 
@@ -68,24 +68,30 @@ name, group name, topic title or query string.
 
 ### iOS
 
-**No iOS timings were taken.** What was tried, and why it stopped:
+The only iOS numbers are wall-clock times on the iPhone 15 with the published v1.0.2 app, which is
+signed in as the owner's own account (read-only, with the owner's approval; no content, names or
+screenshots were kept). The release app prints no marks, so the time is measured from the
+tester's "Launched" line to its `wait-for` step finding the "Inbox" chip of the Messages screen
+(the app reopens where it was left). The clock is on the Linux host, so the figure includes the
+tester's own polling and ssh delay, probably one to two seconds. Treat it as an upper bound.
 
-- The iPhone 15 holds the published v1.0.2 app, signed in as the owner's own account, not
-  FiberSocialTester. Timing it needs the owner's session, so it was left alone until the owner
-  decides (no screenshots, names or content would be kept).
+| Scenario | Median | Range | Runs |
+|---|---|---|---|
+| Cold start (terminate, launch) to the Messages list shown | 6.0 s | 5.9 to 7.6 s | 5 |
+
+What was not possible:
+
 - A device build cannot be installed from the Linux host (no signing identity), so the
-  instrumented build cannot run on the phone.
-- The Mac simulator built the instrumented app (`build` step, about 6 min) and installed it, but
-  the sign-in failed in four runs: the tester's `type` and `type-secret` steps reached no field of
-  the Ravelry login page (a web view the element list does not show), and the page answered "Your
-  password is incorrect" with both fields empty. The simulator also has no `--console` step, so
-  its `perf` log lines cannot be read.
-- Follow-up options: a run on the iPhone after the owner's decision (wall-clock times of
-  `wait-for` steps only, as the release app prints no marks), or a tester step that can fill a web
+  instrumented build does not run on the phone, and no other scenario has timings (the account
+  differs from FiberSocialTester, so scenario content would also differ from Android).
+- The Mac simulator built and installed the instrumented app (about 6 min), but sign-in failed in
+  four runs: the tester's `type` and `type-secret` steps reached no field of the Ravelry login
+  page (a web view the element list does not show). The simulator also has no `--console` step.
+- Follow-up options: a TestFlight build of the perf marks, or a tester step that can fill a web
   view field.
 
 The iOS code paths are the same shared `:common` code (same requests, same fan-out), so the
-request counts and the stage order above apply. The time per stage on iOS is not known.
+request counts and the stage order above apply. The per-stage times on iOS are not known.
 
 ## Results: Android (OnePlus 9 Pro, perf build, Wi-Fi, 7 runs each)
 
