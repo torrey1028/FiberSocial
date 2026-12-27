@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 import zlib
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import store_listing as sl  # noqa: E402
@@ -196,6 +197,52 @@ class StageIosTest(unittest.TestCase):
             sl.stage_ios("iphone-69", self.dest, self.shots)
 
 
+class FakeClient:
+    def __init__(self, locs):
+        self.locs, self.calls = locs, []
+
+    def call(self, method, path, params=None, body=None):
+        self.calls.append((method, path, params, body))
+        if method == "GET":
+            return {"data": self.locs}
+        return {}
+
+
+class SetIosDescriptionTest(unittest.TestCase):
+    def locs(self, *locales):
+        return [{"id": f"id-{l}", "attributes": {"locale": l}} for l in locales]
+
+    def test_patches_only_description_of_en_us(self):
+        c = FakeClient(self.locs("de-DE", "en-US"))
+        got = sl.set_ios_description(c, "V1", "Hello")
+        self.assertEqual(got, "id-en-US")
+        self.assertEqual(c.calls[0][:2], ("GET", "/v1/appStoreVersions/V1/appStoreVersionLocalizations"))
+        method, path, _, body = c.calls[1]
+        self.assertEqual((method, path), ("PATCH", "/v1/appStoreVersionLocalizations/id-en-US"))
+        self.assertEqual(body, {"data": {"type": "appStoreVersionLocalizations", "id": "id-en-US",
+                                         "attributes": {"description": "Hello"}}})
+        self.assertEqual(len(c.calls), 2)
+
+    def test_no_or_two_localizations(self):
+        for locs in (self.locs("de-DE"), self.locs("en-US", "en-US")):
+            c = FakeClient(locs)
+            with self.assertRaises(sl.ListingError):
+                sl.set_ios_description(c, "V1", "Hello")
+            self.assertEqual([x[0] for x in c.calls], ["GET"])
+
+    def test_length_check_before_any_call(self):
+        for text in ("", "x" * (sl.DESCRIPTION_LIMIT + 1)):
+            c = FakeClient(self.locs("en-US"))
+            with self.assertRaises(sl.ListingError):
+                sl.set_ios_description(c, "V1", text)
+            self.assertEqual(c.calls, [])
+
+    def test_limit_boundary(self):
+        c = FakeClient(self.locs("en-US"))
+        sl.set_ios_description(c, "V1", "x" * sl.DESCRIPTION_LIMIT)
+        self.assertEqual(c.calls[1][3]["data"]["attributes"]["description"], "x" * sl.DESCRIPTION_LIMIT)
+
+
 @unittest.skipUnless(HAVE_PIL, "Pillow is not installed")
 class StageAndroidTest(unittest.TestCase):
     def setUp(self):
@@ -233,6 +280,21 @@ class StageAndroidTest(unittest.TestCase):
         self.shots_of(2, w=300, h=2412)
         with self.assertRaises(sl.ListingError):
             sl.stage_android(self.out, self.shots, self.fg)
+
+    def test_ratio_limit(self):
+        self.shots_of(2, w=1000, h=2301)  # 2.301 times
+        with self.assertRaises(sl.ListingError):
+            sl.stage_android(self.out, self.shots, self.fg)
+
+    def test_ratio_at_limit_accepted(self):
+        self.shots_of(2, w=1000, h=2300)
+        self.assertEqual(len(sl.stage_android(self.out, self.shots, self.fg)), 2)
+
+    def test_size_limit(self):
+        self.shots_of(2)
+        with mock.patch.object(sl, "PLAY_MAX_BYTES", 10):
+            with self.assertRaises(sl.ListingError):
+                sl.stage_android(self.out, self.shots, self.fg)
 
     def test_count_limits(self):
         self.shots_of(1)

@@ -9,6 +9,7 @@ upload starts.
   store_listing.py description {ios|android} OUT_DIR
   store_listing.py stage-ios {all|iphone-69|iphone-medium|ipad} DEST_DIR
   store_listing.py stage-android IMAGES_DIR
+  store_listing.py set-ios-description VERSION_ID   (calls App Store Connect; env ASC_KEY_PATH, ASC_KEY_ID, ASC_ISSUER_ID)
 
 Run from the repository root.
 """
@@ -48,6 +49,9 @@ IOS_SIZES = {
 # Google Play: each side 320 to 3840 px (support.google.com/googleplay/android-developer/answer/9866151).
 PLAY_MIN_SIDE = 320
 PLAY_MAX_SIDE = 3840
+# Play: "the maximum dimension can't be more than 2.3 times the minimum" (same page) and 8 MB per screenshot.
+PLAY_MAX_RATIO = 2.3
+PLAY_MAX_BYTES = 8 * 1024 * 1024
 FEATURE_GRAPHIC_SIZE = (1024, 500)
 
 
@@ -182,6 +186,11 @@ def stage_android(images_dir, shots=SHOTS, feature_graphic=FEATURE_GRAPHIC):
         if not (PLAY_MIN_SIDE <= min(w, h) and max(w, h) <= PLAY_MAX_SIDE):
             raise ListingError(
                 f"{name} is {w}x{h}, each side must be {PLAY_MIN_SIDE} to {PLAY_MAX_SIDE} px")
+        if max(w, h) > PLAY_MAX_RATIO * min(w, h):
+            raise ListingError(
+                f"{name} is {w}x{h}, the longer side may be at most {PLAY_MAX_RATIO} times the shorter")
+        if os.path.getsize(f) > PLAY_MAX_BYTES:
+            raise ListingError(f"{name} is over {PLAY_MAX_BYTES // (1024 * 1024)} MB")
         to_rgb(f, os.path.join(phone, name))
     (w, h), _ = png_size(feature_graphic)
     if (w, h) != FEATURE_GRAPHIC_SIZE:
@@ -190,6 +199,41 @@ def stage_android(images_dir, shots=SHOTS, feature_graphic=FEATURE_GRAPHIC):
             f"{FEATURE_GRAPHIC_SIZE[0]}x{FEATURE_GRAPHIC_SIZE[1]}")
     to_rgb(feature_graphic, os.path.join(images_dir, "featureGraphic.png"))
     return [os.path.basename(f) for f in files]
+
+
+def set_ios_description(client, version_id, description, locale="en-US"):
+    """Sets the description of one locale of an App Store version, and nothing else.
+
+    deliver cannot do this alone: with phased_release and reset_ratings left at
+    their default (false) its metadata upload deletes an existing phased release
+    and reset-ratings request (fastlane 2.243.0 deliver/lib/deliver/upload_metadata.rb).
+    A PATCH with only `description` in its attributes touches no other field.
+    """
+    if not description or len(description) > DESCRIPTION_LIMIT:
+        raise ListingError(f"The description must be 1 to {DESCRIPTION_LIMIT} characters")
+    path = f"/v1/appStoreVersions/{version_id}/appStoreVersionLocalizations"
+    found = client.call("GET", path, {"limit": "200"})["data"]
+    ids = [x["id"] for x in found if x["attributes"].get("locale") == locale]
+    if len(ids) != 1:
+        raise ListingError(f"Expected one {locale} localization on version {version_id}, found {len(ids)}")
+    client.call("PATCH", f"/v1/appStoreVersionLocalizations/{ids[0]}", body={
+        "data": {"type": "appStoreVersionLocalizations", "id": ids[0],
+                 "attributes": {"description": description}}})
+    return ids[0]
+
+
+def run_set_ios_description(version_id):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python -I drops the script directory
+    import asc_release as asc
+    with open(LISTING, encoding="utf-8") as f:
+        found = extract(f.read(), "ios")
+    client = asc.Client(None, token_factory=lambda: asc.make_token(
+        os.environ["ASC_KEY_PATH"], os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"]))
+    try:
+        set_ios_description(client, version_id, found["description"])
+    except asc.AscError as e:
+        raise ListingError(f"App Store Connect: {e}") from None
+    return len(found["description"])
 
 
 def write_description(store, out_dir):
@@ -218,6 +262,8 @@ def main(argv):
         elif len(argv) == 4 and argv[1] == "stage-ios":
             for name in stage_ios(argv[2], argv[3]):
                 print(name)
+        elif len(argv) == 3 and argv[1] == "set-ios-description":
+            print(f"description: {run_set_ios_description(argv[2])} characters")
         elif len(argv) == 3 and argv[1] == "stage-android":
             for name in stage_android(argv[2]):
                 print(name)

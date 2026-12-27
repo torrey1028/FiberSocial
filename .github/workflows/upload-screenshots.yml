@@ -1,7 +1,8 @@
 name: Update store listing
 
 # Uploads the store listing in docs/design/ to the stores (release overhaul A9, #790):
-#   - screenshots and the description of the App Store version (fastlane deliver),
+#   - screenshots of the App Store version (fastlane deliver, --skip_metadata) and its
+#     description (one PATCH through scripts/store_listing.py, see the iOS job),
 #   - screenshots, feature graphic and description of the Google Play listing (fastlane supply).
 # Release notes are NOT handled here: the release workflows set them from
 # release-notes/X.Y.Z.txt (release-ios.yml, release-android.yml).
@@ -122,14 +123,6 @@ jobs:
           rm -rf "$shots"
           python3 -I scripts/store_listing.py stage-ios "$SET" "$shots/en-US"
 
-      # Only description.txt is written: deliver sends the fields it finds as
-      # files and leaves the others alone (see the upload step).
-      - name: Read the description
-        if: inputs.part != 'screenshots'
-        run: |
-          rm -rf "$RUNNER_TEMP/deliver-cwd"
-          python3 -I scripts/store_listing.py description ios "$RUNNER_TEMP/deliver-cwd/metadata/en-US"
-
       # fastlane deliver reads the key from a JSON file with the key text in it.
       # The file lives in the job's temp dir, the key never reaches a log, and
       # the last step removes it.
@@ -182,12 +175,13 @@ jobs:
           except asc.AscError as e:
               print(f"::error::App Store Connect: {e}")
               sys.exit(1)
-          editable = []
+          editable, ids = [], {}
           for v in versions:
               attrs = v["attributes"]
               state = attrs.get("appVersionState") or attrs.get("appStoreState")
               if state in asc.EDITABLE_STATES:
                   editable.append(attrs["versionString"])
+                  ids[attrs["versionString"]] = v["id"]
           wanted = os.environ["APP_VERSION"]
           if not editable:
               print("::error::No iOS App Store version is editable in App Store Connect. "
@@ -201,7 +195,25 @@ jobs:
           print(f"Editable App Store version: {editable[0]}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"edited_version={editable[0]}\n")
+              out.write(f"edited_version_id={ids[editable[0]]}\n")
           PY
+
+      # The description is set with one PATCH on the en-US localization of the
+      # editable version, with `description` as the only attribute. deliver is
+      # not used for text: its metadata upload sends phased_release and
+      # reset_ratings too, and with both at their default (false) it DELETES an
+      # existing phased release and reset-ratings request of the version
+      # (fastlane 2.243.0, deliver/lib/deliver/upload_metadata.rb upload). So
+      # deliver runs only for screenshots, always with --skip_metadata.
+      - name: Set the description
+        if: inputs.part != 'screenshots'
+        env:
+          VERSION_ID: ${{ steps.version.outputs.edited_version_id }}
+          ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+        run: |
+          export ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          python3 -I scripts/store_listing.py set-ios-description "$VERSION_ID"
 
       # Pinned to the version the first upload run used (run 52165878526, #800).
       - name: Install fastlane
@@ -212,18 +224,13 @@ jobs:
           gem install fastlane -v 2.243.0 --no-document
           fastlane --version
 
-      # What deliver changes, by part (fastlane 2.243.0 source):
-      #   screenshots: --skip_metadata, so no text field is touched.
-      #   description: --skip_screenshots, and the metadata folder holds only
-      #     en-US/description.txt. deliver's load_from_filesystem reads a field
-      #     only when its file exists (deliver/lib/deliver/upload_metadata.rb)
-      #     and upload skips a field that is not set, so keywords, URLs,
-      #     What's New, promotional text, name and subtitle stay as they are.
-      #   Release notes are never uploaded here.
-      - name: Update the listing with fastlane deliver
+      # deliver runs for screenshots only, always with --skip_metadata, so it
+      # touches no text field, phased release or reset-ratings request (see the
+      # description step). Release notes are never uploaded here.
+      - name: Update the screenshots with fastlane deliver
+        if: inputs.part != 'description'
         env:
           APP_VERSION: ${{ inputs.app_version }}
-          PART: ${{ inputs.part }}
           OVERWRITE: ${{ inputs.overwrite }}
           FASTLANE_SKIP_UPDATE_CHECK: "1"
           FASTLANE_HIDE_CHANGELOG: "1"
@@ -241,21 +248,15 @@ jobs:
             --metadata_path "$RUNNER_TEMP/deliver-cwd/metadata"
             --skip_binary_upload
             --skip_app_version_update
+            --skip_metadata
+            --screenshots_path "$RUNNER_TEMP/screenshots"
             --submit_for_review false
             # With an API key, precheck fails on in-app purchases and would turn a good upload red.
             --run_precheck_before_submit false
             --force
           )
-          if [ "$PART" = "description" ]; then
-            args+=(--skip_screenshots)
-          else
-            args+=(--screenshots_path "$RUNNER_TEMP/screenshots")
-            if [ "$OVERWRITE" = "true" ]; then
-              args+=(--overwrite_screenshots)
-            fi
-          fi
-          if [ "$PART" = "screenshots" ]; then
-            args+=(--skip_metadata)
+          if [ "$OVERWRITE" = "true" ]; then
+            args+=(--overwrite_screenshots)
           fi
           fastlane deliver "${args[@]}"
 
@@ -286,7 +287,7 @@ jobs:
             fi
             if [ "$PART" != "screenshots" ]; then
               echo ""
-              echo "Description: $(wc -m < "$RUNNER_TEMP/deliver-cwd/metadata/en-US/description.txt" | tr -d ' ') characters, from docs/design/screenshots/store-listing.md. No other text field was sent."
+              echo "Description: from docs/design/screenshots/store-listing.md, set on the en-US localization with one PATCH. No other field was sent."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -379,7 +380,10 @@ jobs:
       #   description: only the files present in en-US/ are set on the listing
       #     (supply/lib/supply/uploader.rb upload_metadata), so title, video
       #     and, when no short description is recorded, the short description stay.
-      # supply opens the release on --track to look it up, even with no upload.
+      # supply looks up the production release even with changelogs skipped
+      # (supply/lib/supply/uploader.rb). The run therefore fails, safely and with
+      # nothing committed, when production has no release or more than one
+      # (for example during a staged rollout).
       - name: Update the listing with fastlane supply
         env:
           PART: ${{ inputs.part }}
