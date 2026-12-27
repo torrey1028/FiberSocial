@@ -20,29 +20,37 @@ FILE="release-notes/$VERSION.txt"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR/.."
 
+TMP="$(mktemp)"
+trap 'rm -f "$TMP"' EXIT
 if [ -n "$COMMIT" ]; then
-    if ! content="$(git show "$COMMIT:$FILE" 2>/dev/null)"; then
+    if ! git show "$COMMIT:$FILE" >"$TMP" 2>/dev/null; then
         echo "ERROR: $FILE is missing in commit $COMMIT. Add the release notes for $VERSION (see release-notes/README.md)." >&2
         exit 1
     fi
 elif [ -f "$FILE" ]; then
-    content="$(cat "$FILE")"
+    cp "$FILE" "$TMP"
 else
     echo "ERROR: $FILE is missing. Add the release notes for $VERSION (see release-notes/README.md)." >&2
     exit 1
 fi
 
-# Counts characters (code points), not bytes: Play's limit is in characters.
-printf '%s' "$content" | python3 -I -c '
+# Reads the raw bytes (a shell variable would drop NUL bytes). Counts
+# characters (code points), not bytes: Play's limit is in characters. A CRLF
+# line break counts as one line break, like LF.
+python3 -I -c '
 import re, sys
-text = sys.stdin.buffer.read().decode("utf-8")
 version = sys.argv[1]
-text = text.strip()
+raw = open(sys.argv[2], "rb").read()
+try:
+    text = raw.decode("utf-8")
+except UnicodeDecodeError as e:
+    sys.exit(f"ERROR: release-notes/{version}.txt is not valid UTF-8 (byte {e.start}). Save it as UTF-8.")
+text = text.replace("\r\n", "\n").strip()
 if not text:
     sys.exit(f"ERROR: release-notes/{version}.txt is empty.")
 if len(text) > 500:
     sys.exit(f"ERROR: release-notes/{version}.txt has {len(text)} characters; the limit is 500 (Google Play).")
 if re.search(r"[\x00-\x09\x0b-\x1f\x7f]", text):
-    sys.exit(f"ERROR: release-notes/{version}.txt has a control character. Use plain text with line breaks only.")
+    sys.exit(f"ERROR: release-notes/{version}.txt has a control character (a lone carriage return, a tab or a NUL byte count). Use plain text with line breaks only.")
 print(f"release-notes/{version}.txt: {len(text)} characters (limit 500)")
-' "$VERSION"
+' "$VERSION" "$TMP"

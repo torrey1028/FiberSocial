@@ -66,13 +66,15 @@ class PlayTest(unittest.TestCase):
         beta = {"name": "1.1.0 rc.1", "versionCodes": ["1010001"], "status": "completed",
                 "releaseNotes": [{"language": "en-US", "text": "old"}]}
         play = FakePlay({"beta": [beta], "production": [{"versionCodes": ["1000002"], "status": "completed"}]})
-        result = play_go_live.move_release(play, "pkg", 1010001, "New notes", "beta", "production", log=lambda *_: None)
+        result = play_go_live.move_release(play, "pkg", 1010001, "New notes", "beta", "production",
+                                           log=lambda *_: None, name="1.1.0")
         self.assertEqual(result, "moved")
         update = next(e for e in play.log if e[0] == "update")
         self.assertEqual(update[1], "production")
         release = update[2]["releases"][0]
         self.assertEqual(release["versionCodes"], ["1010001"])
         self.assertEqual(release["releaseNotes"], [{"language": "en-US", "text": "New notes"}])
+        self.assertEqual(release["name"], "1.1.0")  # the release version, not the candidate's name
         self.assertIn(("commit",), play.log)
         self.assertEqual(beta["releaseNotes"][0]["text"], "old")  # input not mutated
 
@@ -144,6 +146,46 @@ class AscTest(unittest.TestCase):
             self.run_go_live(fake)
         self.assertFalse([c for c in fake.calls if c[0] in ("POST", "PATCH")])
 
+    def test_other_state_error_names_state_and_next_step(self):
+        fake = FakeAsc(versions=[{"id": "v9", "attributes": {"appVersionState": "READY_FOR_REVIEW"}}])
+        with self.assertRaises(asc_release.AscError) as ctx:
+            self.run_go_live(fake)
+        self.assertIn("READY_FOR_REVIEW", str(ctx.exception))
+        self.assertIn("App Store Connect", str(ctx.exception))
+
+    def test_409_on_create_explains_what_to_do(self):
+        class Conflict(FakeAsc):
+            def __call__(self, method, url, token, body):
+                if method == "POST" and url.endswith("/v1/appStoreVersions"):
+                    raise asc_release.AscError("POST /v1/appStoreVersions -> HTTP 409: conflict")
+                return super().__call__(method, url, token, body)
+        with self.assertRaises(asc_release.AscError) as ctx:
+            self.run_go_live(Conflict())
+        self.assertIn("another", str(ctx.exception))
+        self.assertIn("Nothing was changed", str(ctx.exception))
+
+    def test_token_is_renewed_when_older_than_ten_minutes(self):
+        now = [0.0]
+        made = []
+
+        def factory():
+            made.append(now[0])
+            return f"token{len(made)}"
+        seen = []
+        client = asc_release.Client(None, transport=lambda m, u, t, b: seen.append(t) or {},
+                                    token_factory=factory, clock=lambda: now[0])
+        client.call("GET", "/a")
+        now[0] = 9 * 60
+        client.call("GET", "/a")
+        now[0] = 11 * 60  # past 10 minutes since the first token: a 25-minute wait never sends an expired one
+        client.call("GET", "/a")
+        now[0] = 20 * 60  # token2 is 9 minutes old: kept
+        client.call("GET", "/a")
+        now[0] = 22 * 60  # 11 minutes old: replaced
+        client.call("GET", "/a")
+        self.assertEqual(seen, ["token1", "token1", "token2", "token2", "token3"])
+        self.assertEqual(len(made), 3)
+
     def test_unprocessed_build_fails(self):
         with self.assertRaises(asc_release.AscError):
             self.run_go_live(FakeAsc(build_state="PROCESSING"))
@@ -211,25 +253,53 @@ class ScriptsTest(unittest.TestCase):
         self.notes("1.1.0", "bad\x07bell")
         self.assertNotEqual(self.sh("release_notes.sh", "1.1.0").returncode, 0)
 
+    def test_notes_crlf_nul_and_invalid_utf8(self):
+        path = os.path.join(self.work, "release-notes", "1.1.0.txt")
+        for data, ok, text in [
+            (b"line one\r\nline two\r\n", True, None),
+            (b"a lone\rcarriage", False, "control character"),
+            (b"nul\x00byte", False, "control character"),
+            (b"bad \xff\xfe bytes", False, "not valid UTF-8"),
+        ]:
+            with open(path, "wb") as f:
+                f.write(data)
+            r = self.sh("release_notes.sh", "1.1.0")
+            self.assertEqual(r.returncode == 0, ok, (data, r.stdout, r.stderr))
+            if text:
+                self.assertIn("ERROR:", r.stderr)
+                self.assertIn(text, r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+
     def test_rc_needs_notes_and_live_goes_on_the_candidate_commit(self):
         self.assertNotEqual(self.sh("release.sh", "--rc", "1.1.1").returncode, 0)  # no notes file
         self.assertEqual(self.sh("release.sh", "--rc", "1.1.0").returncode, 0)  # rc.1
-        sha1 = git(self.work, "rev-parse", "HEAD").stdout.strip()
         self.commit("fix")
         self.assertEqual(self.sh("release.sh", "--rc-ios", "1.1.0").returncode, 0)  # rc.2-ios
         self.commit("fix 2")
         self.assertEqual(self.sh("release.sh", "--rc", "1.1.0").returncode, 0)  # rc.3
         # Going live from the iOS-only candidate: Android ships the newest both-platform one below it.
-        plan = self.sh("release_golive.sh", "v1.1.0", git(self.work, "rev-parse", "v1.1.0-rc.2-ios^{commit}").stdout.strip())
+        # A newer both-platform candidate (rc.3) replaced rc.1 on Play beta: neither rc.1 nor
+        # the iOS-only rc.2-ios (which falls back to rc.1) may go live. Refused before any tag is pushed.
+        ios_sha = git(self.work, "rev-parse", "v1.1.0-rc.2-ios^{commit}").stdout.strip()
+        for refused in (self.sh("release_golive.sh", "v1.1.0", ios_sha), self.sh("release.sh", "--live", "v1.1.0-rc.1"),
+                        self.sh("release.sh", "--live", "v1.1.0-rc.2-ios")):
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("newer", refused.stderr)
+        self.assertNotIn("refs/tags/v1.1.0\n", self.origin_tags())
+        # The iOS-only candidate above the newest both-platform one is fine: Android ships rc.3.
+        self.commit("fix 3")
+        self.assertEqual(self.sh("release.sh", "--rc-ios", "1.1.0").returncode, 0)  # rc.4-ios
+        sha4 = git(self.work, "rev-parse", "HEAD").stdout.strip()
+        plan = self.sh("release_golive.sh", "v1.1.0", sha4)
         self.assertEqual(plan.returncode, 0, plan.stderr)
-        self.assertIn("android_candidate=v1.1.0-rc.1\n", plan.stdout)
-        self.assertIn("ios_candidate=v1.1.0-rc.2-ios\n", plan.stdout)
-        self.assertIn("android_build_number=1010001\n", plan.stdout)
-        self.assertIn("ios_build_number=1010002\n", plan.stdout)
-        live = self.sh("release.sh", "--live", "v1.1.0-rc.1")
+        self.assertIn("android_candidate=v1.1.0-rc.3\n", plan.stdout)
+        self.assertIn("ios_candidate=v1.1.0-rc.4-ios\n", plan.stdout)
+        self.assertIn("android_build_number=1010003\n", plan.stdout)
+        self.assertIn("ios_build_number=1010004\n", plan.stdout)
+        live = self.sh("release.sh", "--live", "v1.1.0-rc.4-ios")
         self.assertEqual(live.returncode, 0, live.stdout + live.stderr)
         self.assertIn("refs/tags/v1.1.0\n", self.origin_tags())
-        self.assertEqual(git(self.work, "rev-parse", "v1.1.0^{commit}").stdout.strip(), sha1)
+        self.assertEqual(git(self.work, "rev-parse", "v1.1.0^{commit}").stdout.strip(), sha4)
         # A second go-live, and a candidate after the final, are refused.
         self.assertNotEqual(self.sh("release.sh", "--live", "v1.1.0-rc.3").returncode, 0)
         self.commit("later")

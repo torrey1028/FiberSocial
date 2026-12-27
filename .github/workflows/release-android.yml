@@ -242,6 +242,9 @@ jobs:
     if: github.event_name == 'push' && !contains(github.ref_name, '-rc.')
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     outputs:
       marketing-version: ${{ steps.verify.outputs.marketing_version }}
       android-candidate: ${{ steps.verify.outputs.android_candidate }}
@@ -256,6 +259,21 @@ jobs:
         uses: ./.github/actions/verify-release-tag
         with:
           artifact: released version
+
+      # A candidate whose build-rc failed (tests, signing, upload) is refused
+      # here, before anyone is asked to approve. The candidate tag's run must
+      # have finished with success.
+      - name: Check the Android candidate's build finished
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_CANDIDATE: ${{ steps.verify.outputs.android_candidate }}
+        run: |
+          ok="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release-android.yml \
+            --branch "$ANDROID_CANDIDATE" --event push --status success --json databaseId --jq 'length')"
+          if [ "$ok" -lt 1 ]; then
+            echo "::error::No successful Release Android run found for $ANDROID_CANDIDATE. Its build-rc did not finish (or failed), so there is nothing tested to ship. Delete $GITHUB_REF_NAME and fix or recut the candidate."
+            exit 1
+          fi
 
       - name: Write go-live plan
         env:
@@ -318,6 +336,7 @@ jobs:
             --package com.myhobbyislearning.fibersocial \
             --version-code "$VERSION_CODE" \
             --notes-file "release-notes/$MARKETING_VERSION.txt" \
+            --name "$MARKETING_VERSION" \
             --source-track "$PLAY_TESTING_TRACK" \
             --target-track production
 

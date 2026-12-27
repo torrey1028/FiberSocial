@@ -65,8 +65,15 @@ class AscError(Exception):
 class Client:
     """Thin JSON client. `transport(method, url, token, body)` is replaceable in tests."""
 
-    def __init__(self, token, transport=None):
-        self.token = token
+    # A token lives 15 minutes (make_token). The TestFlight wait can run 25, so
+    # a factory-made token is replaced once it is older than this.
+    TOKEN_MAX_AGE_S = 10 * 60
+
+    def __init__(self, token, transport=None, token_factory=None, clock=time.monotonic):
+        self.token_factory = token_factory
+        self.clock = clock
+        self.token = token if token is not None else token_factory()
+        self.token_made_at = clock()
         self.transport = transport or self._http
 
     @staticmethod
@@ -85,6 +92,9 @@ class Client:
         url = API + path
         if params:
             url += "?" + urllib.parse.urlencode(params)
+        if self.token_factory and self.clock() - self.token_made_at > self.TOKEN_MAX_AGE_S:
+            self.token = self.token_factory()
+            self.token_made_at = self.clock()
         return self.transport(method, url, self.token, body)
 
 
@@ -125,7 +135,7 @@ def wait_for_valid_build(client, app_id, version, build_number, timeout_s, sleep
 
 def read_notes(path):
     with open(path, encoding="utf-8") as f:
-        notes = f.read().strip()
+        notes = f.read().replace("\r\n", "\n").strip()
     if not notes or len(notes) > 500:
         raise AscError(f"{path}: release notes must be 1 to 500 characters (got {len(notes)})")
     return notes
@@ -142,15 +152,28 @@ def go_live(client, bundle_id, version, build_number, notes, log=print):
         attrs = store_version["attributes"]
         state = attrs.get("appVersionState") or attrs.get("appStoreState")
         if state not in EDITABLE_STATES:
-            raise AscError(f"App Store version {version} exists in state {state}; it cannot take a new "
-                           f"build or text. Nothing was changed.")
+            raise AscError(f"App Store version {version} exists in state {state}, which this script does not "
+                           f"treat as editable (known editable states: {', '.join(sorted(EDITABLE_STATES))}). "
+                           f"Nothing was changed. In App Store Connect, open the version: if it can still take a "
+                           f"build, set the build and What's New there by hand; if it is in review or live, "
+                           f"cancel the submission or use the next version number.")
         log(f"App Store version {version} exists ({state}); updating it.")
     else:
-        store_version = client.call("POST", "/v1/appStoreVersions", body={"data": {
-            "type": "appStoreVersions",
-            "attributes": {"platform": "IOS", "versionString": version},
-            "relationships": {"app": {"data": {"type": "apps", "id": app_id}}},
-        }})["data"]
+        try:
+            store_version = client.call("POST", "/v1/appStoreVersions", body={"data": {
+                "type": "appStoreVersions",
+                "attributes": {"platform": "IOS", "versionString": version},
+                "relationships": {"app": {"data": {"type": "apps", "id": app_id}}},
+            }})["data"]
+        except AscError as e:
+            if "HTTP 409" not in str(e):
+                raise
+            raise AscError(
+                f"App Store Connect refused to create version {version} (HTTP 409). It usually means another "
+                f"App Store version of this app is still editable or waiting for review (for example an older "
+                f"one in Prepare for Submission). In App Store Connect, open the app's iOS versions, and "
+                f"either delete that version or finish it, then run the go-live job again. "
+                f"Nothing was changed. Apple's answer: {str(e)[:400]}") from None
         log(f"Created App Store version {version}.")
     version_id = store_version["id"]
 
@@ -199,8 +222,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         notes = read_notes(args.notes_file)
-        client = Client(make_token(os.environ["ASC_KEY_PATH"], os.environ["ASC_KEY_ID"],
-                                   os.environ["ASC_ISSUER_ID"]))
+        client = Client(None, token_factory=lambda: make_token(
+            os.environ["ASC_KEY_PATH"], os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"]))
         if args.command == "go-live":
             go_live(client, args.bundle_id, args.version, args.build_number, notes)
         else:

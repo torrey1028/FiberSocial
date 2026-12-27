@@ -14,7 +14,12 @@
 #     release tag besides the final tag itself;
 #   - a chosen vX.Y.Z-rc.N (both platforms) ships to Android and iOS;
 #   - a chosen vX.Y.Z-rc.N-ios (iOS only) ships to iOS, and Android ships the
-#     highest both-platform candidate vX.Y.Z-rc.M below N (it must exist).
+#     highest both-platform candidate vX.Y.Z-rc.M below N (it must exist);
+#   - Android's candidate must be the newest both-platform candidate of the
+#     version. Every Android candidate upload replaces the Play `beta` release,
+#     and go-live moves a release that is still on `beta`. Play's documentation
+#     does not say that a release can reference a bundle that left every track,
+#     so a replaced candidate is refused here, before anyone approves.
 #
 # Prints KEY=VALUE lines (safe to append to $GITHUB_OUTPUT):
 #   marketing_version, release_branch, chosen_candidate,
@@ -76,6 +81,18 @@ if [[ "$chosen" == *-ios ]]; then
 else
     android="$chosen"
     ios="$chosen"
+fi
+
+newest=0
+while read -r t; do
+    [ -n "$t" ] || continue
+    m="${t#v$marketing-rc.}"
+    if [[ "$m" =~ ^[0-9]+$ ]] && [ "$m" -gt "$newest" ]; then newest="$m"; fi
+done < <(git tag --list "v$marketing-rc.*")
+android_n="${android#v$marketing-rc.}"
+if [ "$android_n" -lt "$newest" ]; then
+    echo "ERROR: Android would ship $android, but v$marketing-rc.$newest (both platforms) is newer. Each Android candidate replaces the earlier one on the Play beta track, so only the newest both-platform candidate can go live on Android. Go live from v$marketing-rc.$newest, or from an iOS-only candidate above it, or cut a new candidate." >&2
+    exit 1
 fi
 
 bn() { bash scripts/release_version.sh "$1" | sed -n 's/^build_number=//p'; }

@@ -6,7 +6,7 @@ open testing track (`beta`) and goes to `production` with the release notes
 from release-notes/X.Y.Z.txt. No binary is uploaded: Play rejects an upload of
 a versionCode it has seen on any track.
 
-Usage: play_go_live.py --package ID --version-code N --notes-file FILE
+Usage: play_go_live.py --package ID --version-code N --notes-file FILE [--name X.Y.Z]
                        [--source-track beta] [--target-track production]
 Environment: PLAY_SERVICE_ACCOUNT_JSON (service account key, JSON text).
 
@@ -33,7 +33,7 @@ def find_release(releases, version_code):
     return None
 
 
-def move_release(service, package, version_code, notes, source_track, target_track, log=print):
+def move_release(service, package, version_code, notes, source_track, target_track, log=print, name=None):
     """Moves the release holding version_code. Returns "moved" or "already-live"."""
     edits = service.edits()
     edit_id = edits.insert(body={}, packageName=package).execute()["id"]
@@ -46,7 +46,7 @@ def move_release(service, package, version_code, notes, source_track, target_tra
         live = find_release(target, version_code)
         if live is not None and live.get("status") == "completed":
             # A re-run after a later step failed: nothing left to move.
-            log(f"versionCode {version_code} is already on {target_track}.")
+            log(f"versionCode {version_code} is already committed to {target_track}. With Managed publishing on, it may still wait for Publish changes in Play Console.")
             edits.delete(editId=edit_id, packageName=package).execute()
             return "already-live"
 
@@ -64,6 +64,9 @@ def move_release(service, package, version_code, notes, source_track, target_tra
         release = dict(release)
         release["status"] = "completed"
         release["releaseNotes"] = [{"language": NOTES_LANGUAGE, "text": notes}]
+        if name:
+            # The candidate's name is its candidate version; production shows the release version.
+            release["name"] = name
         # Replacing the whole production track is intended: this flow has no staged rollouts.
         edits.tracks().update(
             editId=edit_id, packageName=package, track=target_track,
@@ -87,12 +90,13 @@ def main(argv=None):
     parser.add_argument("--package", required=True)
     parser.add_argument("--version-code", required=True, type=int)
     parser.add_argument("--notes-file", required=True)
+    parser.add_argument("--name", help="release name on the target track (e.g. 1.1.0)")
     parser.add_argument("--source-track", default="beta")
     parser.add_argument("--target-track", default="production")
     args = parser.parse_args(argv)
 
     with open(args.notes_file, encoding="utf-8") as f:
-        notes = f.read().strip()
+        notes = f.read().replace("\r\n", "\n").strip()
     if not notes or len(notes) > 500:
         sys.exit(f"{args.notes_file}: release notes must be 1 to 500 characters (got {len(notes)}).")
 
@@ -105,7 +109,7 @@ def main(argv=None):
     )
     service = build("androidpublisher", "v3", credentials=credentials)
     move_release(service, args.package, args.version_code, notes,
-                 args.source_track, args.target_track)
+                 args.source_track, args.target_track, name=args.name)
 
 
 if __name__ == "__main__":
