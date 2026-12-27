@@ -3,17 +3,29 @@ package com.myhobbyislearning.fibersocial.chat
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
+import com.myhobbyislearning.fibersocial.net.WebFormOutcome
+import io.ktor.http.HttpStatusCode
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.Month
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 
 /**
  * The group chat domain. Ravelry has no JSON API for chat, so this reads the website
- * (`GET /chats/<chatId>`) with the session cookie.
+ * (`GET /chats/<chatId>`) and posts lines to it (`POST /chats/<chatId>/talk`) with the session
+ * cookie.
  * [com.myhobbyislearning.fibersocial.feed.RavelryApiClient] delegates here.
  *
  * Finding a group's chat id is not here: the group page is fetched once by
  * `EventsApi.getGroupPage`, which also reports the chat id.
  */
-internal class ChatApi(private val web: RavelryWebTransport) {
+internal class ChatApi(
+    private val web: RavelryWebTransport,
+    private val now: () -> Instant = { Clock.System.now() },
+) {
 
     /** Reads the chat log the page renders (the caller-facing contract is on the facade). */
     suspend fun history(chatId: Long): ChatHistory {
@@ -38,5 +50,51 @@ internal class ChatApi(private val web: RavelryWebTransport) {
             ?: throw ChatUnavailableException("The chat page has an unexpected format.")
         AppLog.d("chat history -> ${history.messages.size} lines")
         return history
+    }
+
+    /**
+     * Posts one line to the room (`POST /chats/<chatId>/talk`). The text goes only in the form
+     * body, next to `message_ts` and the session's `authenticity_token`. The line is not
+     * returned: the site pushes it back over the live socket, so a caller reads the history
+     * again to see it. Chat text is never logged.
+     *
+     * @throws com.myhobbyislearning.fibersocial.auth.SessionExpiredException on a login redirect or 401.
+     * @throws com.myhobbyislearning.fibersocial.auth.ForbiddenException on 403 (not session expiry).
+     * @throws ChatUnavailableException on 404 (the room is gone or off).
+     * @throws IllegalStateException on any other status that is not a 2xx.
+     */
+    suspend fun send(chatId: Long, text: String) {
+        val outcome = web.postWithAuthenticityToken(
+            RavelryEndpoints.chatTalk(chatId),
+            what = "Chat send to $chatId",
+        ) {
+            append("message", text)
+            append("message_ts", messageTimestamp(now()))
+        }
+        AppLog.d("chat send -> ${outcome.status}")
+        when {
+            outcome is WebFormOutcome.Ok -> Unit
+            outcome.status == HttpStatusCode.NotFound ->
+                throw ChatUnavailableException("The chat is not available right now.")
+            else -> error("Chat send returned ${outcome.status}")
+        }
+    }
+
+    internal companion object {
+        private val DAYS = DayOfWeek.entries.map { it.name.take(3).lowercase().replaceFirstChar(Char::uppercase) }
+        private val MONTHS = Month.entries.map { it.name.take(3).lowercase().replaceFirstChar(Char::uppercase) }
+
+        /**
+         * The `message_ts` the site's script sends: `0-` and a JavaScript date string, such as
+         * `0-Sat Dec 26 2026 21:55:57 GMT+0000 (Coordinated Universal Time)`. The `0` is the
+         * script's user id, which it never sets. The site only echoes the value back to match
+         * the sender's own line, so it is written in UTC.
+         */
+        fun messageTimestamp(at: Instant): String {
+            val t = at.toLocalDateTime(TimeZone.UTC)
+            fun two(n: Int) = n.toString().padStart(2, '0')
+            return "0-${DAYS[t.dayOfWeek.ordinal]} ${MONTHS[t.month.ordinal]} ${two(t.day)} ${t.year} " +
+                "${two(t.hour)}:${two(t.minute)}:${two(t.second)} GMT+0000 (Coordinated Universal Time)"
+        }
     }
 }

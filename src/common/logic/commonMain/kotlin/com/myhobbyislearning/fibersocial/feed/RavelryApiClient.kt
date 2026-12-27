@@ -259,8 +259,8 @@ class RavelryApiClient(
     suspend fun getGroupPage(groupPermalink: String): GroupPageInfo = events.getGroupPage(groupPermalink)
 
     /**
-     * Reads the log of a group's chat room from the chat page (`/chats/{chatId}`). Read-only:
-     * no live updates, no sending. [GroupPageInfo.chatId] gives the id.
+     * Reads the log of a group's chat room from the chat page (`/chats/{chatId}`). No live
+     * updates. [GroupPageInfo.chatId] gives the id.
      *
      * @return the room title and its lines, oldest first. Each line's time is the clock text
      *   the page shows (see [ChatMessage.timeText]).
@@ -273,6 +273,17 @@ class RavelryApiClient(
      *   as well.
      */
     suspend fun getChatHistory(chatId: Long): ChatHistory = chat.history(chatId)
+
+    /**
+     * Sends one line to a group's chat room (`POST /chats/{chatId}/talk`). The text goes in the
+     * form body only. Returns nothing: read the history again to see the line.
+     *
+     * @throws SessionExpiredException on a login redirect or 401.
+     * @throws ForbiddenException on 403 — valid session, no permission to talk here.
+     * @throws ChatUnavailableException on 404.
+     * @throws IllegalStateException on any other status that is not a 2xx.
+     */
+    suspend fun sendChatMessage(chatId: Long, text: String) = chat.send(chatId, text)
 
     /**
      * Returns the full details of an event, or null when [eventPermalink] doesn't
