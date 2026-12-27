@@ -1,0 +1,204 @@
+# Store declarations
+
+A snapshot of what FiberSocial declares to Google Play and the App Store, built from the code
+and `legal/`. Its purpose is the store-impact check: `scripts/store_impact.sh` lists the
+sections of this file to re-check when a release changes something that a declaration depends
+on (see "Release flow" below). The release flow does not promote a candidate until that list is
+cleared.
+
+**What this file can and cannot say.** It records what the repository shows. The answers in
+Play Console and App Store Connect are not in the repository. Anything marked **Check in Play
+Console** or **Check in App Store Connect** needs a person to open the console and compare. When
+you change a store answer, change the matching line here in the same release.
+
+Last checked against the code: v1.0.2 plus `main` of 2026-12-27. Update this line when you
+clear a release's store-impact list.
+
+## Release flow
+
+1. A candidate's `build-rc` job runs `scripts/store_impact.sh auto <candidate tag>` and puts the
+   checklist in the job summary. `auto` compares with the last final tag (the version that last
+   went live).
+2. Before the owner approves the `go-live` job, every item is cleared: the code and the answers
+   in the consoles agree, `legal/` agrees with both, and this file is up to date. A cleared item
+   with no change is fine; say so in the release issue.
+3. A change in a store answer is made in the console by the owner. This file records the
+   result.
+
+## Sections
+
+### Identity
+
+| Fact | Value | Source |
+|---|---|---|
+| Android application id | `com.myhobbyislearning.fibersocial` (debug builds add `.debug`) | `app/build.gradle.kts`, CLAUDE.md |
+| iOS bundle id | `com.myhobbyislearning.fibersocial` | `project.pbxproj`, CLAUDE.md |
+| Developer contact | published on the policy pages | `legal/privacy-policy.html` |
+| Privacy policy URL | `https://torrey1028.github.io/FiberSocial/` (the page deployed from `legal/`) | `docs/design/screenshots/store-listing.md`, `pages.yml` |
+| Account needed | an existing Ravelry account; the app has no sign-up | `legal/privacy-policy.html`, store listing text |
+| Affiliation statement | independent, unofficial; not affiliated with Ravelry | `legal/privacy-policy.html`, store listing text |
+
+### Network hosts
+
+All traffic goes from the device to Ravelry. There is no FiberSocial server and no analytics or
+tracking SDK. Hosts named in shipped code (tests excluded):
+
+| Host | Use | Source |
+|---|---|---|
+| `api.ravelry.com` | OAuth-authenticated JSON API | `net/` (`RavelryEndpoints`) |
+| `www.ravelry.com`, `ravelry.com` | login, web-session actions the API lacks (events, forum and message forms), Ravelry pages in the in-app web view | `net/RavelryWebTransport.kt`, `scrape/` |
+| `forums.ravelry.com`, `static.ravelry.com`, `*.ravelrycache.com` | images and static assets shown in posts and messages | `net/RavelryHttpClient.kt` (image host check) |
+| `torrey1028.github.io`, `github.com` | links to the policy pages and the source | `about/AboutScreen.kt`, `app/App.kt` |
+
+Encryption in transit: all hosts are `https`. iOS declares `ITSAppUsesNonExemptEncryption =
+false` (`Info.plist`): the app uses only the system's TLS. **Check in App Store Connect** that
+the export-compliance answer is the same.
+
+### Permissions and usage strings
+
+Android (`AndroidManifest.xml`):
+
+| Permission | Why | Play note |
+|---|---|---|
+| `INTERNET` | talk to Ravelry | none |
+| `POST_NOTIFICATIONS` | message, reply, group and event notifications | runtime prompt after login |
+| `SCHEDULE_EXACT_ALARM` | event reminders at the chosen time; falls back to an inexact alarm when not granted | chosen over `USE_EXACT_ALARM`, which needs a Play declaration (comment in the manifest). **Check in Play Console** that no exact-alarm declaration is pending |
+| `RECEIVE_BOOT_COMPLETED` | re-arm reminders and the notification check after a restart or app update | none |
+
+The app asks for no camera, microphone, location or contacts permission. Photos are chosen
+with the system photo picker, so the app reads only the file the user picks.
+
+iOS (`Info.plist`): `NSCameraUsageDescription` and `NSMicrophoneUsageDescription` exist only
+because Ravelry's own web pages inside the in-app web view can ask for them; both strings say
+FiberSocial itself never uses them. `UIBackgroundModes = fetch` and the
+`BGTaskSchedulerPermittedIdentifiers` entry `com.myhobbyislearning.fibersocial.refresh` back
+the opportunistic background refresh for new messages and events. The photo picker needs no
+usage string. **Check in App Store Connect** that the privacy answers and the usage strings
+say the same thing.
+
+### Data sent to Ravelry (Play Data safety, App Store privacy labels)
+
+Everything the user types or picks goes to Ravelry on the user's own account. The developer
+receives nothing automatically.
+
+| Data | Sent when | Where it goes |
+|---|---|---|
+| OAuth token, session cookie | login, every request | Ravelry only |
+| Forum replies, new topics, votes, event RSVPs | the user sends or taps | Ravelry |
+| Private messages (read, send, reply, archive, delete) | the user opens Messages or acts; an unread check runs in the background when message notifications are on | Ravelry |
+| Photos | the user attaches one; uploaded to the user's Ravelry account when picked | Ravelry |
+| Searches (groups, users) | the user searches | Ravelry |
+| Feedback report: text, app version and build, device model, OS version, optional screenshot | the user presses send, after the form fills in the details (editable) | Ravelry, as a topic in the FiberSocial App Support group; anyone who can read that forum can see it |
+| Feedback or concern by email | the user chooses it; sent from the user's own mail app | the developer |
+
+How the Data safety form should read, as far as the code shows (the form itself is **Check in
+Play Console**): data is collected and transmitted to Ravelry only, not to the developer and not
+to any other third party; messages, photos and posts are user-generated content that Ravelry
+stores; no analytics, no advertising id, no location. Sharing with Ravelry is the app's
+function and happens with the user's action. Deletion: the app holds no server copy; the user
+signs out to clear the device, and deletes content and account on Ravelry (the account deletion
+page opens in the in-app web view). App Store privacy labels: **Check in App Store Connect**
+against the same list; the policy says no tracking.
+
+### Data stored on the device and backups
+
+| Data | Where | In backup? | Source |
+|---|---|---|---|
+| OAuth token, session cookie | Android Keystore-encrypted store (`fibersocial_auth_ks`); iOS Keychain | no | `data_extraction_rules.xml`, `backup_rules.xml`, policy "Device backups" |
+| Account pointer, "asked for notification permission" flag | Android preferences (`account_settings`, `notification_permission`) | no | same |
+| Web view cookies | Android `app_webview/`; iOS web view storage | Android: no. iOS: can be in a backup until sign-out | policy "Device backups" |
+| Theme, group order, notification settings, muted topics, last screen, block list | ordinary preferences | yes, if the user's backup is on | policy "What's stored" |
+| Notification state: newest message number seen, topics and groups already checked, reminder times, event links and titles | local records | yes | policy "What's stored" |
+| Messages | memory only while the app runs | not saved | policy "Direct messages" |
+| Images | temporary image cache | not part of the claims | policy "Direct messages" |
+
+The Android manifest sets `dataExtractionRules` and `fullBackupContent`; both exclude the same
+files. A change to either file, or a new stored value, changes the policy sections named above.
+Deletion: sign-out clears the token and session; "sign out and erase settings" also clears that
+account's settings, local records and block list; uninstall removes local data (on iOS the
+Keychain login can outlive the app, and the policy says so).
+
+### User-to-user surfaces
+
+| Surface | What users can do | Where it is moderated | Source |
+|---|---|---|---|
+| Forum topics and replies in Ravelry groups | read, reply, start topics, vote, attach photos | Ravelry (its Community Guidelines) | `forum/` |
+| Private messages | read and send to other Ravelry users | Ravelry | `messages/` |
+| Events | read, RSVP, create | Ravelry | `events/` |
+| Project comments | read, comment | Ravelry | `projects/` |
+| In-app group chat | not shipped (epic #754 on a feature branch). When it ships, this row, the content-rating answers and the child-safety page need a full re-check | n/a | |
+
+Safeguards in the app: block a user (hides the conversations and stops that user's
+notifications; the list is local, Ravelry does not know), report a message (offers Ravelry's
+contact page or a pre-addressed email to the developer), and a "Report a child safety concern"
+entry in Settings, About. A Terms of Use gate is shown on first use. Source: `moderation/`,
+`about/AboutScreen.kt`, `legal/child-safety-standards.html`.
+
+**Check in Play Console:** the user-generated-content declaration and the content rating answers
+(the questionnaire asks about user interaction, shared user content and sharing of the user's
+information, among other things). **Check in App Store Connect:** the age rating answers and
+the Guideline 1.2 information (report, block, contact).
+
+### Notifications
+
+Content (Android `SyncNotifier.kt`; iOS `IosSyncNotifier.kt`):
+
+| Kind | Shows |
+|---|---|
+| Message | sender's Ravelry username and the subject, or a count when there are several |
+| Reply to the user's post | text built by `MyPostsNotificationContent` |
+| New posts in followed groups | text built by `GroupPostsNotificationContent`, grouped by count |
+| Event reminder | event title and the kind of reminder |
+
+The policy says a notification shows the sender's username and the subject, and that the
+phone's settings decide the lock-screen text. If a notification starts to show more (message
+text, for example), the policy "Direct messages" section changes first.
+
+### Privacy policy and child-safety claims
+
+`legal/privacy-policy.html` and `legal/child-safety-standards.html` are the pages the stores
+link to. The claims a store answer must agree with:
+
+- no FiberSocial server, no analytics or tracking SDK, no data shared with a third party other
+  than Ravelry;
+- messages are kept in memory only; the notification state is a number and a time;
+- tokens never move through a backup; preferences and the block list can;
+- no access to contacts, camera, microphone or location (the web view can ask on iOS);
+- feedback is posted publicly to a Ravelry group, with device details the user can edit;
+- not directed at children under 13; access needs a Ravelry account;
+- the child-safety page: zero tolerance for CSAE, reports to NCMEC and Ravelry, the in-app
+  and message report routes, the developer's contact address.
+
+The policy's effective date is on the page. **Check in Play Console** (Policy and programs: the
+privacy policy URL, the child-safety standards URL under "Child safety standards") and
+**check in App Store Connect** (App Privacy: the privacy policy URL) that both URLs still open
+the current pages.
+
+### Sign-in details for reviewers
+
+Both stores ask for access details because the app needs a Ravelry account. The credentials of
+the review account are not in this repository and never will be. They are entered in Play
+Console (App access) and App Store Connect (App Review Information, Sign-in required) by the
+owner. **Check in Play Console / App Store Connect** that the account still logs in, still
+belongs to the groups the screenshots show, and that the review notes still describe the
+current screens (for example the Messages entry and the Terms gate).
+
+The test accounts that appear in the screenshots are listed in `docs/design/screenshots/README.md`.
+
+### Screenshots in use
+
+Source files: `docs/design/screenshots/` (`README.md` there lists each file and how it was
+captured). Android phone set: `android-01` to `android-06`, captured from the published
+v1.0.2 build. iPhone, iPad and older sets: the other files, to be refreshed separately.
+Listing text (descriptions): `docs/design/screenshots/store-listing.md`. A screenshot that
+shows a feature or text the declarations do not cover (a new screen, a notification) is a
+reason to re-check the sections above. **Check in Play Console / App Store Connect** which
+files are actually uploaded; the repository only holds the sources.
+
+### Content rating inputs
+
+What the app lets a user do, for the rating questionnaires: read and post text in public
+forums; send and receive private messages; attach photos that other users see; view photos and
+text posted by other users; no purchases, no ads, no location sharing, no gambling, no
+violence content of its own. All content is Ravelry's. The rating answers themselves are
+**Check in Play Console / App Store Connect**.

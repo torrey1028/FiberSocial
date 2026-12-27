@@ -40,6 +40,8 @@ JVM_BASELINE=""
 # (the coverage-gate action skips the main baseline), so only the floors apply.
 # Detected when the branch is release/*, when its upstream is origin/release/* (a fix/<slug>
 # branch cut from a release branch), or when COVERAGE_BASE=release is set (explicit opt-in).
+# The upstream rule holds only until the first `git push -u` (it then points at the branch's own
+# origin/<branch>), so a release fix branch should export COVERAGE_BASE=release.
 # main and feature branches never match, so their ratchet is unchanged.
 ON_RELEASE_BRANCH=0
 case "$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)" in release/*) ON_RELEASE_BRANCH=1 ;; esac

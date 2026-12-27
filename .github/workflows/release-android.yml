@@ -75,6 +75,14 @@ jobs:
         with:
           artifact: built APK
 
+      # Store-impact check (A7): lists the store declarations this candidate may have
+      # made wrong (Play Data safety, App Store privacy labels, legal/ pages, ...), taken
+      # from the diff since the last final tag. It informs and never fails the job. The
+      # approver clears the list before the go-live job is approved.
+      - name: Store-impact check
+        if: github.event_name == 'push'
+        run: scripts/store_impact.sh auto "refs/tags/$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY" || true
+
       # Same fail-fast gate android-build.yml runs: a cross-module top-level
       # class collision compiles fine and only crashes at runtime (#155/#156) —
       # don't let one ship in a release candidate.
@@ -220,6 +228,7 @@ jobs:
             echo ""
             echo "- Install from the Play Console **$PLAY_TESTING_TRACK** open testing track (public opt-in testers; Play reviews each release before testers get it), or download the prerelease APK from the [GitHub Release]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME)."
             echo "- Run through [docs/android-release-qa-checklist.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/android-release-qa-checklist.md)."
+            echo "- Clear the store-impact list in this summary ([docs/store-declarations.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/store-declarations.md)) before going live."
             echo "- A candidate has no approval step. To go live from it after QA, run \`scripts/release.sh --live $GITHUB_REF_NAME\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -292,6 +301,7 @@ jobs:
             echo "- creates the GitHub release $GITHUB_REF_NAME from the assets of $ANDROID_CANDIDATE, marks it latest, and leaves the candidate prereleases as they are."
             echo ""
             echo "Approve only after QA of the candidate has passed (docs/android-release-qa-checklist.md) and its Play \`$PLAY_TESTING_TRACK\` release has passed review."
+            echo "Also clear the store-impact list in the summary of the candidate's build-rc run (docs/store-declarations.md): re-check the store declarations and the legal pages it names."
           } >> "$GITHUB_STEP_SUMMARY"
 
   go-live:

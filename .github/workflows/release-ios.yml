@@ -54,6 +54,14 @@ jobs:
         with:
           artifact: archived build
 
+      # Store-impact check (A7): lists the store declarations this candidate may have
+      # made wrong (Play Data safety, App Store privacy labels, legal/ pages, ...), taken
+      # from the diff since the last final tag. It informs and never fails the job. The
+      # approver clears the list before the go-live job is approved.
+      - name: Store-impact check
+        if: github.event_name == 'push'
+        run: scripts/store_impact.sh auto "refs/tags/$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY" || true
+
       # Same build number as Android's versionCode: both come from
       # scripts/release_version.sh (MAJOR*1_000_000 + MINOR*10_000 +
       # PATCH*100 + RC). The verify step above already derived it for a push.
@@ -285,6 +293,7 @@ jobs:
             echo ""
             echo "- Install via TestFlight — the QA internal group is configured in App Store Connect to auto-distribute every new build, so no manual step is needed to get it there."
             echo "- Run through [docs/ios-device-checklist.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/ios-device-checklist.md)."
+            echo "- Clear the store-impact list in this summary ([docs/store-declarations.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/store-declarations.md)) before going live."
             # A candidate (-rc.N, -rc.N-ios) has no approval step; a dispatch dry run (empty KIND) is not a candidate.
             if [ "$KIND" = rc ] || [ "$KIND" = rc-ios ]; then
               echo "- A candidate has no approval step. To go live from it after QA, run \`scripts/release.sh --live $GITHUB_REF_NAME\`."
@@ -345,6 +354,7 @@ jobs:
             echo "- does **not** submit for review, and sets no screenshots. You do both in App Store Connect."
             echo ""
             echo "Approve only after QA of the candidate has passed (docs/ios-device-checklist.md)."
+            echo "Also clear the store-impact list in the summary of the candidate's build-rc run (docs/store-declarations.md): re-check the App Store privacy labels, the age rating and the legal pages it names."
           } >> "$GITHUB_STEP_SUMMARY"
 
   go-live:
