@@ -53,10 +53,36 @@ private fun eventBox(vararg events: Triple<String, String, String>) = buildStrin
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EventsViewModelTest {
+
+    @Test
+    fun `known chat ids come from a loaded state and from the stale load of a failed refresh`() {
+        val ids = mapOf(group("knitters").id to 25058L)
+        val loaded = EventsState.Loaded(events = emptyList(), chatIds = ids)
+        assertEquals(ids, loaded.knownChatIds)
+        assertEquals(ids, EventsState.Error("x", stale = loaded).knownChatIds)
+        assertEquals(emptyMap(), EventsState.Error("x").knownChatIds)
+        assertEquals(emptyMap(), EventsState.Loading.knownChatIds)
+    }
     @Test
     fun `initial state is Loading`() = runTest(UnconfinedTestDispatcher()) {
         val vm = EventsViewModel(routingApiClient { eventBox() }, this)
         assertIs<EventsState.Loading>(vm.state.value)
+    }
+
+    @Test
+    fun `a group whose page shows a chat box gets its chat id`() = runTest(UnconfinedTestDispatcher()) {
+        val client = routingApiClient { path ->
+            if (path.contains("knitters")) {
+                eventBox() + com.myhobbyislearning.fibersocial.chat.GROUP_PAGE_CHAT_BOX_HTML
+            } else {
+                eventBox()
+            }
+        }
+        val vm = EventsViewModel(client, this)
+        vm.load(listOf(group("knitters"), group("spinners")))
+        awaitChildren(coroutineContext[Job]!!)
+        val loaded = assertIs<EventsState.Loaded>(vm.state.value)
+        assertEquals(mapOf(group("knitters").id to 25058L), loaded.chatIds)
     }
 
     @Test

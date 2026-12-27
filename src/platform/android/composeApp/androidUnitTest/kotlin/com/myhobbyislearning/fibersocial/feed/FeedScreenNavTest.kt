@@ -17,7 +17,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
+import com.myhobbyislearning.fibersocial.chat.ChatState
 import com.myhobbyislearning.fibersocial.events.EventDetailState
+import com.myhobbyislearning.fibersocial.events.EventsState
 import com.myhobbyislearning.fibersocial.events.NewEventState
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import kotlinx.coroutines.CoroutineScope
@@ -149,11 +151,12 @@ class FeedScreenNavTest {
      */
     private fun restoreIntoFreshModel(
         log: MutableList<String>,
+        groupHasChat: Boolean = false,
         open: (FakeFeedScreenModel) -> Unit,
     ): FakeFeedScreenModel {
-        val first = FakeFeedScreenModel(navTestApiClient(), scope)
+        val first = FakeFeedScreenModel(navTestApiClient(groupHasChat = { groupHasChat }), scope)
         first.feed.load()
-        val fresh = FakeFeedScreenModel(navTestApiClient(requestLog = log), scope)
+        val fresh = FakeFeedScreenModel(navTestApiClient(requestLog = log, groupHasChat = { groupHasChat }), scope)
         fresh.feed.load()
         var current by mutableStateOf(first)
         val restoration = StateRestorationTester(compose)
@@ -204,6 +207,20 @@ class FeedScreenNavTest {
             compose.awaitText("New event")
         }
         compose.awaitState { fresh.newEvent.state.value !is NewEventState.Loading }
+    }
+
+    @Test
+    fun `a restored chat loads into a fresh model`() {
+        val log = mutableListOf<String>()
+        val fresh = restoreIntoFreshModel(log, groupHasChat = true) { first ->
+            compose.awaitState { first.events.state.value is EventsState.Loaded }
+            compose.awaitDescription("Group chat")
+            compose.onNodeWithContentDescription("Group chat").performClick()
+            compose.awaitText("Hello knitters")
+        }
+        compose.awaitText("Hello knitters")
+        compose.awaitState { fresh.chat.state.value is ChatState.Loaded }
+        assertEquals(1, log.count { it.startsWith("GET /chats/") })
     }
 
     @Test

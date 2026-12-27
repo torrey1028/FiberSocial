@@ -22,6 +22,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import com.myhobbyislearning.fibersocial.app.ForegroundActivations
 import com.myhobbyislearning.fibersocial.auth.ravelryAccountDeletionUrl
+import com.myhobbyislearning.fibersocial.chat.ChatState
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugPanel
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
@@ -31,6 +32,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.routes.AboutRoute
 import com.myhobbyislearning.fibersocial.feed.routes.BlockedUsersRoute
+import com.myhobbyislearning.fibersocial.feed.routes.ChatRoute
 import com.myhobbyislearning.fibersocial.feed.routes.DeleteAccountRoute
 import com.myhobbyislearning.fibersocial.feed.routes.EventRoute
 import com.myhobbyislearning.fibersocial.feed.routes.EventsRoute
@@ -246,7 +248,7 @@ fun FeedScreen(
     // above is a drawer destination of the home, not a pushed screen, so it stays a flag.
     val stack = rememberScreenStack()
     // Process death restores the stack but not the view models: a restored Topic,
-    // EventDetail or NewEvent meets a fresh model in Loading with no load behind it, and
+    // EventDetail, NewEvent or Chat meets a fresh model in Loading with no load behind it, and
     // a restored ReplyMessage meets a closed thread. The stack is read once, at first
     // composition: a normal open starts empty, so it never loads here (the click handler
     // loads), and a rotation finds its models already loaded, so the guards skip it.
@@ -260,6 +262,9 @@ fun FeedScreen(
         }
         restoredScreens.filterIsInstance<Screen.NewEvent>().lastOrNull()?.let {
             if (viewModel.newEvent.state.value is NewEventState.Loading) viewModel.newEvent.loadForm(it.group.id)
+        }
+        restoredScreens.filterIsInstance<Screen.Chat>().lastOrNull()?.let {
+            if (viewModel.chat.state.value is ChatState.Loading) viewModel.chat.load(it.chatId)
         }
         // The thread the reply belongs to is gone and cannot be shown again from the root
         // id alone, so the reply screen is dropped and the user lands on the Messages list.
@@ -789,7 +794,7 @@ fun FeedScreen(
             // Low-layer screens are drawn further down. Listing them keeps the `when`
             // exhaustive: a new high-layer Screen without a branch is a compile error.
             is Screen.Topic, Screen.GroupSearch, Screen.NewTopic, is Screen.EventDetail,
-            is Screen.NewEvent, is Screen.Events,
+            is Screen.NewEvent, is Screen.Events, is Screen.Chat,
             -> Unit
         }
         return
@@ -877,6 +882,15 @@ fun FeedScreen(
             )
             return
         }
+        is Screen.Chat -> {
+            ChatRoute(
+                viewModel = viewModel,
+                group = topScreen.group,
+                chatId = topScreen.chatId,
+                onBack = { stack.remove(topScreen) },
+            )
+            return
+        }
         else -> Unit
     }
 
@@ -917,6 +931,11 @@ fun FeedScreen(
         onOpenTopic = { openTopic(it) },
         onOpenGroupSearch = { stack.push(Screen.GroupSearch) },
         onOpenGroupEvents = { group -> stack.push(Screen.Events(group)) },
+        onOpenGroupChat = { group, chatId ->
+            // Fresh Loading state for the room: no lines of an earlier visit flash first.
+            viewModel.chat.load(chatId)
+            stack.push(Screen.Chat(group, chatId))
+        },
         onOpenSettings = { stack.push(Screen.Settings) },
         onSendFeedback = {
             // Reset on open as well as on close (the ImageAttachmentViewModel

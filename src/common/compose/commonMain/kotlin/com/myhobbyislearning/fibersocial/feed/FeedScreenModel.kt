@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.chat.ChatViewModel
 import com.myhobbyislearning.fibersocial.events.EventDetailViewModel
 import com.myhobbyislearning.fibersocial.events.EventsViewModel
 import com.myhobbyislearning.fibersocial.events.NewEventViewModel
@@ -32,6 +33,7 @@ interface FeedScreenModel {
     val eventDetail: EventDetailViewModel
     val newEvent: NewEventViewModel
     val messages: MessagesViewModel
+    val chat: ChatViewModel
 
     /**
      * The app-lifetime scope that the persistence view models launch their writes in. It is the

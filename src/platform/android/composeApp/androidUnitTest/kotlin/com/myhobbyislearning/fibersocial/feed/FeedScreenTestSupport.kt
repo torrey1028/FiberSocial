@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.chat.ChatViewModel
 import com.myhobbyislearning.fibersocial.events.EventDetailViewModel
 import com.myhobbyislearning.fibersocial.events.EventsViewModel
 import com.myhobbyislearning.fibersocial.events.NewEventViewModel
@@ -71,6 +72,7 @@ class FakeFeedScreenModel(
     override val eventDetail = EventDetailViewModel(api, scope)
     override val newEvent = NewEventViewModel(api, scope)
     override val messages = MessagesViewModel(api, scope)
+    override val chat = ChatViewModel(api, scope)
     override val persistenceScope: CoroutineScope = scope
 
     override fun attachNewTopicImage(uri: String) = Unit
@@ -80,6 +82,26 @@ class FakeFeedScreenModel(
     override fun debugForceSessionExpiry() = Unit
     override fun debugForceFeedError() = Unit
 }
+
+/** The chat id of the KAL Hub test room. */
+const val NAV_CHAT_ID = 4242L
+
+/** The chat box of the group page: the link carries [NAV_CHAT_ID]. */
+const val NAV_CHAT_BOX_HTML =
+    """<div class="box" id="chat"><div class="box_title">chat room</div><div class="box_contents">""" +
+        """<a href="https://www.ravelry.com/chats/$NAV_CHAT_ID">chat room is empty</a></div></div>"""
+
+/** The chat page of the KAL Hub room: a title, a join notice and one line. */
+const val NAV_CHAT_PAGE_HTML =
+    """<html><body><div class="chat__title" id="chat_title">KAL Hub Chat</div>""" +
+        """<div id="talk_messages">""" +
+        """<div class="chat_message" id="chat_message_1"><div class="status_message entry_message">""" +
+        """<strong>sam</strong> has joined the chat</div></div>""" +
+        """<div class="chat_message" id="chat_message_2"><div class="message">""" +
+        """<span class="message_title"><div class="name">sam</div></span>""" +
+        """<div class="time"> 4:55 PM</div>""" +
+        """<div class="message_body markdown"><p>Hello knitters</p></div></div></div>""" +
+        """</div></body></html>"""
 
 // The ISO `sent_at` values below are deliberately unparseable (not the Ravelry wire format);
 // the navigation tests do not depend on message times.
@@ -135,6 +157,10 @@ fun navTestApiClient(
     groupPageHold: () -> CompletableDeferred<Unit>? = { null },
     // While it returns true, the signed-in user's memberships also list Moss Club.
     mossClubMember: () -> Boolean = { false },
+    // While it returns true, the KAL Hub page shows a chat box (the chat id is [NAV_CHAT_ID]).
+    groupHasChat: () -> Boolean = { false },
+    // The status of the chat page request. Read per request.
+    chatPageStatus: () -> HttpStatusCode = { HttpStatusCode.OK },
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
@@ -164,6 +190,14 @@ fun navTestApiClient(
             return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
         }
         val get = request.method == HttpMethod.Get
+        if (get && path == "/chats/$NAV_CHAT_ID") {
+            val status = chatPageStatus()
+            return@MockEngine respond(
+                content = if (status == HttpStatusCode.OK) NAV_CHAT_PAGE_HTML else "no",
+                status = status,
+                headers = headersOf("Content-Type", ContentType.Text.Html.toString()),
+            )
+        }
         val body = when {
             // Keyed on method and path, never on arrival order.
             request.method == HttpMethod.Post && path.endsWith("/topics/create.json") ->
@@ -194,7 +228,8 @@ fun navTestApiClient(
                     """<div class="what"><a href="https://www.ravelry.com/events/spring-meetup">Spring meetup</a></div>""" +
                     """<div class="when">July  8, 2099 @ 5:30 PM</div>""" +
                     """<div class="who"><a href="https://www.ravelry.com/events/spring-meetup/people">2 people</a></div>""" +
-                    """</div></div></div></body></html>"""
+                    """</div></div></div>""" +
+                    (if (groupHasChat()) NAV_CHAT_BOX_HTML else "") + """</body></html>"""
             path.contains("/groups/search") ->
                 if (request.url.parameters["query"] == "moss club") {
                     """{"groups":[{"id":12,"name":"Moss Club","permalink":"moss-club","forum_id":44}]}"""
