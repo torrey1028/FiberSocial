@@ -923,6 +923,50 @@ class MessagesViewModelTest {
             )
         }
 
+    /** A failed backfill keeps the spinner while another backfill still owns missing bodies. */
+    @Test
+    fun `a failed backfill keeps the spinner while another backfill owns missing bodies`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            var rootListed = false
+            val client = suspendableRoutingApiClient(
+                dispatcher = UnconfinedTestDispatcher(testScheduler),
+            ) { url ->
+                val id = messageIdIn(url)
+                when {
+                    id == 1L -> error("body of message 1 exploded")
+                    id != null -> {
+                        gate.await()
+                        """{"message": ${messageJson(id = id, parentId = id - 1, contentHtml = "<p>Body $id</p>")}}"""
+                    }
+                    else -> listJson(
+                        listOfNotNull(
+                            if (rootListed) messageJson(id = 1, contentHtml = null) else null,
+                            messageJson(id = 2, parentId = 1, contentHtml = null),
+                            messageJson(id = 3, parentId = 2, contentHtml = null),
+                        ),
+                    )
+                }
+            }
+            val vm = MessagesViewModel(client, this)
+            vm.load(Username("yarnie"))
+            awaitChildren(coroutineContext[Job]!!)
+            val parentJob = coroutineContext[Job]!!
+            // The first backfill owns the bodies of 2 and 3 and waits at the gate.
+            vm.openThread(rootId = 2)
+            rootListed = true
+            // The refresh adds message 1: a second backfill fetches it, and it fails.
+            vm.refresh()
+            withRealTimeout { vm.state.first { it is MessagesState.Loaded && !it.refreshing } }
+            withRealTimeout { vm.openThread.first { it?.bodyError != null } }
+
+            assertEquals(true, vm.openThread.value?.loadingBodies)
+
+            gate.complete(Unit)
+            withRealTimeout { awaitChildren(parentJob) }
+            assertEquals(false, vm.openThread.value?.loadingBodies)
+        }
+
     /** Round 1, item 6: a refresh that brings every body clears the notice that bodies failed. */
     @Test
     fun `a refresh that brings all bodies clears the body error`() =
