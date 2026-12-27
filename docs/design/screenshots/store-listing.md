@@ -64,6 +64,6 @@ FiberSocial talks directly to Ravelry using your own account. There's no FiberSo
 
 FiberSocial is an independent, unofficial app. It is not created by, operated by, affiliated with, or endorsed by Ravelry. You'll need an existing Ravelry account to sign in.
 
-### Keywords (limit 100)
+### Keywords (limit 100 bytes)
 
 Not recorded yet — copy from the store console.
