@@ -1,0 +1,26 @@
+# Release notes
+
+One plain-text file per version: `release-notes/X.Y.Z.txt` (for example `release-notes/1.1.0.txt`).
+The same text feeds every place users or testers read what changed.
+
+## Rules
+
+- **English, plain text, 500 characters at most.** 500 is Google Play's limit for release notes. The count is characters, not bytes. Line breaks are allowed. No other control characters, no Markdown (the stores show it as typed).
+- **One file per version `X.Y.Z`**, not per candidate. Every candidate (`vX.Y.Z-rc.N`, `vX.Y.Z-rc.N-ios`) and the final `vX.Y.Z` of that version use the same file.
+- **Write what a user sees**, not what the code changed. Start with the most useful change.
+- **A candidate needs the file**, so testers see the notes. A missing, empty or too long file fails the tag's run before any build, and `scripts/release.sh` refuses to tag without it.
+- **Who writes it:** an agent drafts it in a PR into the release branch `release/X.Y`; the owner edits it there. Do not write notes for a version that has no release branch yet.
+- **The notes of a release are the file on the commit that ships.** Going live never rebuilds, and the final tag sits on a candidate's commit. A note change after a candidate was cut needs a commit on the release branch and a new candidate; the candidate to ship is then the new one.
+
+## Where the text goes
+
+| Place | When | Field |
+|---|---|---|
+| GitHub prerelease body | candidate (`vX.Y.Z-rc.N`) | release body |
+| Google Play open testing (`beta`) | candidate (`vX.Y.Z-rc.N`) | "What's new", `en-US` |
+| TestFlight | any candidate (`-rc.N`, `-rc.N-ios`) | "What to Test", `en-US` (best effort: a failure does not fail the candidate) |
+| Google Play `production` | go-live (`vX.Y.Z`) | "What's new", `en-US` |
+| App Store Connect version `X.Y.Z` | go-live | "What's New in This Version", `en-US` |
+| GitHub release `vX.Y.Z` | go-live | release body |
+
+Check a file with `scripts/release_notes.sh X.Y.Z`.

@@ -1,13 +1,13 @@
 ---
 name: cut-release
-description: Cut a signed public FiberSocial release by tagging main, and understand the versionCode packing scheme plus its dev-build "downgrade" trap. Use when asked to "cut a release", "tag a release", "publish a new version", or when a dev build won't install over a tagged one.
+description: Cut a FiberSocial release branch, candidates and the go-live tag, and understand the versionCode packing scheme plus its dev-build "downgrade" trap. Use when asked to "cut a release", "tag a release", "publish a new version", or when a dev build won't install over a tagged one.
 ---
 
 # Cut a release
 
 > **Maintainer-only.** Cutting a release needs push rights for tags, the signing keys, store accounts and CI secrets that only the maintainer holds. Contributors: don't run this; open a PR and the maintainer releases.
 
-Releases are **manual tags**, not per-commit. A version is stabilised on a `release/X.Y` branch and tested as **candidates** (`vX.Y.Z-rc.N`); a final `vX.Y.Z` tag on `main` is still the way to go live until the go-live step (A4) lands. Push the tag — CI builds a signed **release candidate** on each platform, runs the automated test suites against it, and pushes it to a QA testing channel. Neither goes live yet (issue #265) — a human still has to run manual QA and approve a GitHub Environment gate before it's actually released. See root `CLAUDE.md`'s "Versioning & cutting a release" for the full RC → QA → promote flow.
+Releases are **manual tags**, not per-commit. A version is stabilised on a `release/X.Y` branch and tested as **candidates** (`vX.Y.Z-rc.N`). Push a candidate tag — CI builds a signed build on each platform, runs the automated test suites against it, and pushes it to a QA testing channel. A candidate never goes live (issue #265). After manual QA the owner **goes live from one chosen candidate** with `scripts/release.sh --live vX.Y.Z-rc.N`, which tags the final `vX.Y.Z` on that candidate's commit; the final builds nothing and waits for a GitHub Environment approval. See root `CLAUDE.md`'s "Versioning & cutting a release" for the full flow.
 
 ## Release branches and candidates
 
@@ -15,40 +15,45 @@ Releases are **manual tags**, not per-commit. A version is stabilised on a `rele
 scripts/release.sh --branch 1.1     # on main: cut release/1.1 (owner says X.Y is feature-complete)
 scripts/release.sh --rc 1.1.0       # on release/1.1: tag the next v1.1.0-rc.N, both platforms
 scripts/release.sh --rc-ios 1.1.0   # on release/1.1: next v1.1.0-rc.N-ios, iOS only (Apple-feedback fixes)
+scripts/release.sh --live v1.1.0-rc.2   # any checkout: tag v1.1.0 on that candidate's commit, no rebuild
 ```
+
+Every candidate and the final need `release-notes/X.Y.Z.txt` (English, ≤ 500 characters; `release-notes/README.md`). An agent drafts it in a PR into `release/X.Y`, the owner edits it there. It is read from the commit that ships, so a change after a candidate means a new candidate.
 
 - Fix PRs for a release go to `release/X.Y` (the owner merges them), and each gets a forward-port PR into `main`. Never commit to a release branch yourself.
 - A candidate builds both platforms (`-rc.N`) or iOS only (`-rc.N-ios`), uploads to Play `beta` / TestFlight / a GitHub prerelease, and has no approval job. `verify-release-tag` requires the commit to be on `origin/release/X.Y`. `-rc.N` and `-rc.N-ios` share one number: `release.sh` picks the next one.
 - Build number = `MAJOR*1_000_000 + MINOR*10_000 + PATCH*100 + RC` (Android `versionCode`, iOS `CFBundleVersion`); `versionName` stays `X.Y.Z`. MINOR, PATCH, RC ≤ 99; nothing at or below 1.0.2. `scripts/release_version.sh <tag>` prints the derivation; run it to check a tag.
-- A final tag is refused if the version already has candidates, and a candidate is refused if the final `vX.Y.Z` already exists or its number is at or below an earlier candidate's. Going live from a candidate comes with A4.
-- **A4 replaces BOTH interim final-tag rules** ("final only on `origin/main`" and "final refused when candidates exist"): the go-live final goes on the candidate's commit on the release branch, a version with candidates by definition. Until A4 merges, a version with candidates cannot go live (it stays on Play `beta` / TestFlight). A go-live final must never rebuild: its number (e.g. 1000300) is below its candidates' (1000301+). A4 must also decide which tag `git describe` resolves when a final and a candidate share a commit.
-- **One release tag per commit.** `release.sh` refuses to tag a commit that already has a `v*` release tag (`git describe` must resolve to the tag that started the run). A retry of an iOS-only candidate needs a new commit.
-- **One pending run per concurrency group.** Pushing several candidate tags within about 40 minutes (a macOS run takes about 37) can cancel a waiting run. Space the tags out, or push the next one after the earlier runs finish.
+- **Going live.** The final `vX.Y.Z` goes on the commit of exactly one candidate on `release/X.Y` (`release.sh --live` does it and refuses anything else; a final on `main` is refused). It never rebuilds: its own number (e.g. 1010000) is below its candidates'. A chosen `-rc.N` ships to both platforms. A chosen `-rc.N-ios` ships to iOS, and Android ships the newest both-platform candidate below it. Per platform: Android moves the candidate's release from Play `beta` to `production` (with Managed publishing on, the owner then clicks "Publish changes" in Play Console) and creates the GitHub release `--latest`; iOS creates the App Store version with the candidate's build and the notes, and the owner submits it by hand (screenshots are not automated). Both behind the `android-release` / `ios-release` approval. A candidate is refused once the final exists.
+- **One candidate tag per commit** (the go-live final is the one exception: it shares its commit with its candidate). `release.sh` refuses to tag a commit that already has a `v*` release tag, annotated or lightweight, local or on origin (`git describe` must resolve to the tag that started the run). A retry of an iOS-only candidate needs a new commit. A release branch cut at an already-tagged commit needs a new commit before its first candidate.
+- **One pending run per concurrency group.** Pushing several candidate tags within about 40 minutes (a macOS run takes about 37) can cancel a waiting run or make it fail the order check (a run that starts after a higher candidate tag exists is refused). Space the tags out, or push the next one after the earlier runs finish.
 - **A release branch must contain the release scripts and workflows** (`scripts/release*.sh`, `release-android.yml`, `release-ios.yml`, `.github/actions/verify-release-tag`): a tag push runs the workflows from the tagged commit. `release/1.0` (cut at v1.0.2) has the old files, so a candidate tag there starts no run and gives no message. Bring the files in with their own PR first, and forward-port later changes to them to every open release branch.
 
-## Fast path (final tag on main, until go-live lands)
+## Fast path: candidate, QA, go live
 
-From the repo root (`git rev-parse --show-toplevel` — your checkout or worktree), on a clean `main` up to date with `origin/main`:
+From a clean `release/1.4`, up to date with `origin` and holding `release-notes/1.4.0.txt`:
 
 ```bash
-scripts/release.sh 1.4.0      # the leading "v" is optional; "v1.4.0" also works
+scripts/release.sh --rc 1.4.0          # tags v1.4.0-rc.1 and pushes it
 ```
 
-That tags the current commit `v1.4.0`, pushes the tag, and prints the run URLs. Pushing a `v*.*.*` tag triggers `.github/workflows/release-android.yml` and `.github/workflows/release-ios.yml` independently. Each runs its automated tests, builds the signed release candidate, and publishes it somewhere installable for QA (Android: a `--prerelease` GitHub Release + Play's open testing track (`beta`, set in `release-android.yml`); iOS: App Store Connect/TestFlight, the QA internal group gets it by automatic distribution). Going fully live needs a reviewer to run manual QA (`docs/android-release-qa-checklist.md` / `docs/ios-device-checklist.md`) and then approve the `android-release` / `ios-release` GitHub Environment on that run's `promote` job — only then is the tested Android release moved to the Play `production` track and the GitHub Release flipped from prerelease to `--latest`. iOS's `promote` job still can't submit to the App Store automatically (Apple review isn't API-triggerable); that step stays manual in App Store Connect even after approval.
+Each candidate tag triggers `release-android.yml` and `release-ios.yml`: tests, signed build, and a QA channel (Android: a `--prerelease` GitHub Release plus Play's open testing track `beta`; iOS: App Store Connect/TestFlight, where the QA internal group gets it by automatic distribution). Run manual QA (`docs/android-release-qa-checklist.md` / `docs/ios-device-checklist.md`) on the build. Then:
 
-### Preconditions `scripts/release.sh` enforces (it aborts otherwise)
+```bash
+scripts/release.sh --live v1.4.0-rc.1  # tags v1.4.0 on that commit; builds nothing
+```
 
-- Current branch **is** `main` (not a worktree branch).
-- Working tree is **clean** (`git status --porcelain` empty).
-- Local `HEAD` **equals** `origin/main` (it runs `git fetch origin main` first).
-- Version fits the packing scheme (`scripts/release_version.sh`): `major <= 2099`, `minor <= 99`, `patch <= 99`, and above 1.0.2.
-- Tag `v<version>` does **not** already exist locally **or** on `origin` (checks `refs/tags/` on both).
+The final tag runs a `plan` job (checks the tag) and a `go-live` job per platform, paused on the `android-release` / `ios-release` approval. Approving them moves the Android release to Play `production` (then the owner's "Publish changes" click if Managed publishing is on) and publishes the GitHub release `--latest`, and prepares the App Store version with the candidate's build. iOS App Store submission stays a manual step.
 
-**GOTCHA:** the release tag is cut from `main` directly — this is the one sanctioned exception to "never push to main" (you push a *tag*, not a commit). All *code* still lands on main via PRs first. See the **fibersocial-git-workflow** skill.
+### Preconditions
+
+- `--branch`, `--rc`, `--rc-ios`: clean working tree, on the right branch (`main` for `--branch`, `release/X.Y` for the others), `HEAD` equal to `origin`'s branch, version fits the packing scheme and is above 1.0.2, the commit carries no release tag yet. A candidate also needs `release-notes/X.Y.Z.txt`.
+- `--live`: the candidate tag exists on origin, its commit is on `origin/release/X.Y` and carries only that candidate tag, `release-notes/X.Y.Z.txt` is valid on it, and `vX.Y.Z` does not exist yet. It needs no particular checkout.
+
+**GOTCHA:** pushing a *tag* is the one sanctioned exception to "never push to main"; the tag's commit already went through a PR into a release branch. All *code* lands via PRs first. See the **fibersocial-git-workflow** skill.
 
 ## versionCode packing
 
-`src/platform/android/app/build.gradle.kts` derives the version **only when HEAD sits exactly on a `vX.Y.Z` or `vX.Y.Z-rc.N` tag** (`git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*'`), by calling `scripts/release_version.sh`:
+`src/platform/android/app/build.gradle.kts` derives the version **only when HEAD sits exactly on a `vX.Y.Z` or `vX.Y.Z-rc.N` tag** (a final never builds, so in practice a candidate) (`git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*'`), by calling `scripts/release_version.sh`:
 
 ```
 versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + RC     (RC = 0 for a final tag)
@@ -88,8 +93,8 @@ CI supplies all of this from repo secrets (`RELEASE_KEYSTORE_BASE64` + password/
 https://github.com/torrey1028/FiberSocial/releases/latest/download/app-release.apk
 ```
 
-GitHub resolves `releases/latest` to whichever release was most recently marked `--latest`. **This updates only when the Android `promote` job runs** — not on the initial tag push (which publishes a `--prerelease`, not `--latest`) and not on ordinary pushes to `main`. Whatever tag was most recently tagged, QA'd, and approved becomes the "latest" download.
+GitHub resolves `releases/latest` to whichever release was most recently marked `--latest`. **This updates only when the Android `go-live` job runs** — not on a candidate push (a `--prerelease`) and not on ordinary pushes to `main`. The final's release carries the chosen candidate's APK and AAB.
 
 ## After tagging
 
-`scripts/release.sh` pushes the tag and then hands off to CI — it does **not** wait for the build, and the build does **not** go live on its own. Hand the printed run URLs to the user, along with a reminder that this only builds a release candidate: someone still needs to run manual QA against it and approve the `android-release`/`ios-release` environment gate on each run's `promote` job before it's actually released. Do not merge, approve those environment gates, or manually publish anything yourself.
+`scripts/release.sh` pushes the tag and then hands off to CI — it does **not** wait for the build. After a candidate tag, hand the printed run URLs to the user: it only builds a candidate, and the owner decides whether to go live. After `--live`, remind the user that the `go-live` jobs wait for the `android-release` / `ios-release` approval, that Play needs the "Publish changes" click (Managed publishing) and that the App Store submission is manual. Do not merge, approve those environment gates, or manually publish anything yourself.

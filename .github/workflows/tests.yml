@@ -101,7 +101,7 @@ jobs:
         uses: ./.github/actions/setup-android-build
 
       - name: Test the coverage scripts
-        run: python3 -m unittest scripts/test_compare_coverage.py scripts/test_coverage_summary.py
+        run: python3 -m unittest scripts/test_compare_coverage.py scripts/test_coverage_summary.py scripts/test_release_go_live.py
 
       - name: Run JVM tests and generate coverage report
         working-directory: src/platform/android
