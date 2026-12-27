@@ -2,6 +2,9 @@ package com.myhobbyislearning.fibersocial.auth
 
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -60,6 +63,7 @@ class KeyValueTokenStorageTest {
         private val inner = FakeKeyValueStore()
         var reads = 0
         var busyReads = 0
+        var failRemove = false
 
         override suspend fun getString(key: String): String? {
             reads++
@@ -72,7 +76,10 @@ class KeyValueTokenStorageTest {
 
         override suspend fun putString(key: String, value: String) = inner.putString(key, value)
 
-        override suspend fun remove(key: String) = inner.remove(key)
+        override suspend fun remove(key: String) {
+            if (failRemove) error("remove failed")
+            inner.remove(key)
+        }
     }
 
     private val token = AuthToken("access", "refresh", 1000L)
@@ -161,17 +168,72 @@ class KeyValueTokenStorageTest {
 
     @Test
     fun `clear empties the holder even when the store removal fails`() = runTest {
-        val failing = object : KeyValueStore {
-            private val inner = FakeKeyValueStore()
-            override suspend fun getString(key: String) = inner.getString(key)
-            override suspend fun putString(key: String, value: String) = inner.putString(key, value)
-            override suspend fun remove(key: String) = error("remove failed")
-        }
-        val storage = KeyValueTokenStorage(failing, TokenHolder())
+        val store = CountingStore()
+        val storage = KeyValueTokenStorage(store, TokenHolder())
         storage.save(token)
+        store.failRemove = true
         assertFailsWith<IllegalStateException> { storage.clear() }
-        // The holder is empty, so this reads the store, which still holds the token.
+        // The holder is empty, so this load must read the store, which still holds the token.
         assertEquals(token, storage.load())
+        assertEquals(1, store.reads)
+    }
+
+    @Test
+    fun `a read that finishes after a save cannot put the old token back`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val reading = CompletableDeferred<Unit>()
+        val inner = FakeKeyValueStore()
+        val oldToken = AuthToken("old", "old-r", 1L)
+        KeyValueTokenStorage(inner, TokenHolder()).save(oldToken)
+        val slow = object : KeyValueStore {
+            override suspend fun getString(key: String): String? {
+                val value = inner.getString(key)
+                reading.complete(Unit)
+                gate.await()
+                return value
+            }
+
+            override suspend fun putString(key: String, value: String) = inner.putString(key, value)
+
+            override suspend fun remove(key: String) = inner.remove(key)
+        }
+        val storage = KeyValueTokenStorage(slow, TokenHolder())
+        val load = async(start = CoroutineStart.UNDISPATCHED) { storage.load() }
+        reading.await()
+        val newer = AuthToken("new", "new-r", 2L)
+        val save = async(start = CoroutineStart.UNDISPATCHED) { storage.save(newer) }
+        gate.complete(Unit)
+        load.await()
+        save.await()
+        assertEquals(newer, storage.load())
+    }
+
+    @Test
+    fun `a read that finishes after a clear cannot put the old token back`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val reading = CompletableDeferred<Unit>()
+        val inner = FakeKeyValueStore()
+        KeyValueTokenStorage(inner, TokenHolder()).save(token)
+        val slow = object : KeyValueStore {
+            override suspend fun getString(key: String): String? {
+                val value = inner.getString(key)
+                reading.complete(Unit)
+                gate.await()
+                return value
+            }
+
+            override suspend fun putString(key: String, value: String) = inner.putString(key, value)
+
+            override suspend fun remove(key: String) = inner.remove(key)
+        }
+        val storage = KeyValueTokenStorage(slow, TokenHolder())
+        val load = async(start = CoroutineStart.UNDISPATCHED) { storage.load() }
+        reading.await()
+        val clear = async(start = CoroutineStart.UNDISPATCHED) { storage.clear() }
+        gate.complete(Unit)
+        load.await()
+        clear.await()
+        assertNull(storage.load())
     }
 
     @Test

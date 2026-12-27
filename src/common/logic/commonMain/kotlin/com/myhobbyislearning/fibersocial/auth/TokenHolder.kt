@@ -18,7 +18,8 @@ import kotlinx.coroutines.sync.withLock
  * - [save] refills the holder after the store write succeeded. [clear] empties it even when
  *   the store write fails, so a signed-out token is never served.
  * - One lock orders reads and writes, so a slow read cannot refill the holder with a token
- *   that a [save] or [clear] replaced meanwhile.
+ *   that a [save] or [clear] replaced meanwhile. The lock is held across the store read, so a
+ *   slow Keystore read delays a [save] or [clear] (it suspends, it does not block a thread).
  */
 class TokenHolder {
     private val lock = Mutex()
