@@ -87,6 +87,9 @@ internal object RavelryEndpoints {
     /** The chat page: its HTML holds the room's log. [chatId] is the number in the group page's chat link. */
     fun chatPage(chatId: Long) = "$RAVELRY_WWW_URL/chats/$chatId"
 
+    /** The chat send endpoint: a form POST whose body carries the line (never the query). */
+    fun chatTalk(chatId: Long) = "$RAVELRY_WWW_URL/chats/$chatId/talk"
+
     fun forumPostPage(postId: Long) = "$RAVELRY_WWW_URL/forum_posts/$postId"
     fun forumPostPrepareFlag(postId: Long) = "$RAVELRY_WWW_URL/forum_posts/$postId/prepare_flag"
 

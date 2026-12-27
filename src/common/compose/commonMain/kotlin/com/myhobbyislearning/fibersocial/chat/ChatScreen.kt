@@ -4,22 +4,37 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.PostBody
@@ -33,11 +48,15 @@ import com.myhobbyislearning.fibersocial.ui.LoadingBox
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
 
 /**
- * The chat screen: the history of one group chat room, newest line at the bottom. Read-only:
- * no input, no live updates.
+ * The chat screen: the history of one group chat room, newest line at the bottom, and below it
+ * (only when the history is loaded) the box to send a line. No live updates.
  *
  * @param fallbackTitle The title shown until the page's own chat title is known (or when it has none).
  * @param onRefresh Pull-to-refresh and Retry both call it.
+ * @param draft The text in the input box.
+ * @param sendState Whether a line is being sent, or the last send failed (the text stays in the box).
+ * @param onDraftChange Called with the new text on every edit.
+ * @param onSend Called by the Send button and by the keyboard's Send action.
  */
 @Composable
 fun ChatScreen(
@@ -45,6 +64,10 @@ fun ChatScreen(
     fallbackTitle: String,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    draft: String = "",
+    sendState: ChatSendState = ChatSendState.Idle,
+    onDraftChange: (String) -> Unit = {},
+    onSend: () -> Unit = {},
 ) {
     val title = (state as? ChatState.Loaded)?.history?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
     BackScaffold(title = title, onBack = onBack, singleLineTitle = true) { padding ->
@@ -59,24 +82,88 @@ fun ChatScreen(
                 ErrorState(message = state.message, onRetry = onRefresh)
             }
 
-            is ChatState.Loaded -> PullToRefreshBox(
-                refreshing = state.refreshing,
-                onRefresh = onRefresh,
-                modifier = Modifier.padding(padding),
+            is ChatState.Loaded -> Column(
+                // Scaffold's default insets already include the keyboard, so its padding is
+                // consumed here: imePadding() alone would add the keyboard height twice.
+                Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
             ) {
-                val messages = state.history.messages
-                if (messages.isEmpty()) {
-                    // Scrollable, so pull-to-refresh still engages on the empty room.
-                    EmptyStateColumn {
-                        Text(
-                            "No messages in this chat yet.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 24.dp),
-                        )
-                    }
+                PullToRefreshBox(
+                    refreshing = state.refreshing,
+                    onRefresh = onRefresh,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    ChatHistoryContent(state.history.messages)
+                }
+                ChatInput(draft, sendState, onDraftChange, onSend)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatHistoryContent(messages: List<ChatMessage>) {
+    if (messages.isEmpty()) {
+        // Scrollable, so pull-to-refresh still engages on the empty room.
+        EmptyStateColumn {
+            Text(
+                "No messages in this chat yet.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+        }
+    } else {
+        ChatLog(messages)
+    }
+}
+
+/**
+ * The input row: a text box and the Send button. The button is off while the text is blank
+ * or a send is in flight. A failed send shows its message under the box and keeps the text.
+ */
+@Composable
+private fun ChatInput(
+    draft: String,
+    sendState: ChatSendState,
+    onDraftChange: (String) -> Unit,
+    onSend: () -> Unit,
+) {
+    val sending = sendState is ChatSendState.Sending
+    val canSend = draft.isNotBlank() && !sending
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (sendState is ChatSendState.Failed) {
+            Text(
+                sendState.message,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(bottom = 4.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("ChatSendError"),
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = onDraftChange,
+                modifier = Modifier.weight(1f).testTag("ChatInput"),
+                label = { Text("Message") },
+                maxLines = 4,
+                isError = sendState is ChatSendState.Failed,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+            )
+            IconButton(
+                onClick = onSend,
+                enabled = canSend,
+                modifier = Modifier.testTag("ChatSendButton"),
+            ) {
+                if (sending) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp).semantics { contentDescription = "Sending" },
+                        strokeWidth = 2.dp,
+                    )
                 } else {
-                    ChatLog(messages)
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message")
                 }
             }
         }
