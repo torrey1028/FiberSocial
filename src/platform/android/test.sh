@@ -23,7 +23,13 @@ fi
 # the absolute floor is still checked then.
 BASELINE_DIR="$ANDROID_DIR/build/coverage-baseline"
 LATEST=""
-if command -v gh >/dev/null 2>&1; then
+# On a release branch the baseline is skipped: a PR into release/* is floor-only in CI
+# (the coverage-gate action skips the main baseline), so only the floors apply.
+ON_RELEASE_BRANCH=0
+case "$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)" in release/*) ON_RELEASE_BRANCH=1 ;; esac
+if [ "$ON_RELEASE_BRANCH" -eq 1 ]; then
+    echo "On a release/* branch: skipping the main coverage baseline, only the absolute floor is checked."
+elif command -v gh >/dev/null 2>&1; then
     LATEST=$(gh run list --repo "$REPO" --branch main --event push --workflow android-build.yml --status success \
         --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null || true)
     if [ -n "$LATEST" ] && [ "$(cat "$BASELINE_DIR/run-id" 2>/dev/null)" != "$LATEST" ]; then
@@ -44,7 +50,7 @@ SCRIPT_ERROR=0
 run_compare() {
     local label="$1" report="$2" baseline=""
     [ -f "$BASELINE_DIR/$label/report.xml" ] && baseline="$BASELINE_DIR/$label/report.xml"
-    if [ -z "$baseline" ]; then
+    if [ -z "$baseline" ] && [ "$ON_RELEASE_BRANCH" -ne 1 ]; then
         echo "WARNING: no $label coverage baseline available. Only the absolute floor is checked." >&2
     fi
     local rc=0
@@ -72,6 +78,6 @@ if [ "$SCRIPT_ERROR" -ne 0 ]; then
 fi
 if [ "$REGRESSED" -ne 0 ]; then
     echo ""
-    echo "Coverage regressed vs the main baseline, or fell below the absolute floor — CI will fail this too." >&2
+    echo "Coverage regressed vs the main baseline, or fell below the absolute floor. CI checks the same, except a PR into release/* (floor only)." >&2
     exit 1
 fi

@@ -105,7 +105,8 @@ you regressed anything.
    real cause is almost always that the branch is **behind the main-derived baseline**
    (it pulls in other uncovered code the baseline lacks), or the diff isn't actually
    comment-only. Fix by merging `origin/main` in (see fibersocial-git-workflow), not by
-   adding a test.
+   adding a test (PRs into `main` or a feature branch only; a `release/*` PR has no
+   ratchet and never takes `main`).
 
 2. **Dead synthetic Kotlin bridge constructors.** A class/data-class with a
    default-valued ctor param compiles a second `<init>` defaults-bridge that's only

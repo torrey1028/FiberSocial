@@ -188,7 +188,9 @@ jobs:
           MARKETING_VERSION: ${{ steps.verify.outputs.marketing_version }}
         run: |
           mkdir -p "$RUNNER_TEMP/whatsnew"
-          cp "release-notes/$MARKETING_VERSION.txt" "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
+          # Same normalisation as scripts/release_notes.sh: CRLF to LF, outer whitespace trimmed.
+          python3 -I -c 'import sys; t = open(sys.argv[1], encoding="utf-8", newline="").read().replace("\r\n", "\n").strip(); open(sys.argv[2], "w", encoding="utf-8", newline="").write(t + "\n")' \
+            "release-notes/$MARKETING_VERSION.txt" "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
 
       # The only upload this versionCode ever gets: Play rejects re-uploading
       # a bundle whose versionCode it's already seen on any track, so the
@@ -269,7 +271,8 @@ jobs:
           ANDROID_CANDIDATE: ${{ steps.verify.outputs.android_candidate }}
         run: |
           ok="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release-android.yml \
-            --branch "$ANDROID_CANDIDATE" --event push --status success --json databaseId --jq 'length')"
+            --branch "$ANDROID_CANDIDATE" --commit "$(git rev-list -n 1 "refs/tags/$ANDROID_CANDIDATE")" \
+            --event push --status success --json databaseId --jq 'length')"
           if [ "$ok" -lt 1 ]; then
             echo "::error::No successful Release Android run found for $ANDROID_CANDIDATE. Its build-rc did not finish (or failed), so there is nothing tested to ship. Delete $GITHUB_REF_NAME and fix or recut the candidate."
             exit 1

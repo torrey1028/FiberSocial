@@ -36,7 +36,13 @@ fi
 # absolute coverage floor is still checked then.
 BASELINE_DIR="$COMMON_DIR/logic/build/coverage-baseline"
 JVM_BASELINE=""
-if command -v gh >/dev/null 2>&1; then
+# On a release branch the baseline is skipped: a PR into release/* is floor-only in CI
+# (the coverage-gate action skips the main baseline), so only the floors apply.
+ON_RELEASE_BRANCH=0
+case "$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)" in release/*) ON_RELEASE_BRANCH=1 ;; esac
+if [ "$ON_RELEASE_BRANCH" -eq 1 ]; then
+    echo "On a release/* branch: skipping the main coverage baseline, only the absolute floor is checked."
+elif command -v gh >/dev/null 2>&1; then
     LATEST=$(gh run list --repo "$REPO" --branch main --event push --workflow tests.yml --status success \
         --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null || true)
     if [ -n "$LATEST" ]; then
@@ -52,7 +58,7 @@ if command -v gh >/dev/null 2>&1; then
         fi
     fi
 fi
-if [ -z "$JVM_BASELINE" ]; then
+if [ -z "$JVM_BASELINE" ] && [ "$ON_RELEASE_BRANCH" -ne 1 ]; then
     echo "WARNING: no JVM coverage baseline available (gh missing/offline or no main run yet)." >&2
     echo "         Only the absolute coverage floor is checked." >&2
 fi
@@ -82,6 +88,6 @@ if [ "$SCRIPT_ERROR" -ne 0 ]; then
 fi
 if [ "$REGRESSED" -ne 0 ]; then
     echo ""
-    echo "Coverage regressed vs the main baseline, or fell below the absolute floor — CI will fail this too." >&2
+    echo "Coverage regressed vs the main baseline, or fell below the absolute floor. CI checks the same, except a PR into release/* (floor only)." >&2
     exit 1
 fi
