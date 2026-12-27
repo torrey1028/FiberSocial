@@ -290,6 +290,7 @@ class ChatViewModel internal constructor(
                     when (event) {
                         ChatLiveEvent.Open -> {
                             _liveStatus.value = ChatLiveStatus.Live
+                            AppLog.d("chat live socket open (reconnect=$reconnect)")
                             if (reconnect) refetchHistory(chatId, generation, expiryToken)
                         }
                         is ChatLiveEvent.Line -> {
@@ -325,6 +326,7 @@ class ChatViewModel internal constructor(
             AppLog.d("chat live frame had no line (type ${frame.messageType})")
             return
         }
+        AppLog.d("chat live line ${line.id} (${line.kind}), already shown=${line.id in liveLines}")
         liveLines[line.id] = line
         val current = _state.value
         if (current is ChatState.Loaded && current.history.chatId == chatId) {
