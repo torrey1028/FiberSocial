@@ -56,8 +56,83 @@ Everything in "How chat works" comes from reading the JS. The section "Capture r
 - This is the **web-protocol path**, not the JSON API. A `ChatApi` would sit in a new `chat/` package behind the `RavelryApiClient` facade; paths go in `RavelryEndpoints` (website entries are full URLs); the HTTP calls use `RavelryWebTransport` (session cookie). See skill `add-ravelry-endpoint`.
 - The one plain-text flattener rule (skill `feed-rendering`) applies: chat HTML goes through the existing post parser/flattener. No second flattener.
 - The project has Ktor 3.6.3 but **no `ktor-client-websockets` dependency**. A WebSocket needs it added, with an engine that supports WebSockets on both targets (OkHttp/CIO on Android, Darwin on iOS). The WebSocket handshake also has to carry the session cookie if the server needs it. `RavelryWebTransport.sessionCookie()` reads the cookie from `TokenStorage` and the transport sets it as a header (no cookie jar), so adding it to a handshake is a known mechanism; the open question is only whether the server checks it.
-- **Engine decision (own step, chat-4a).** The shared client is `HttpClient(Android)` (`RavelryHttpClient.android.kt:6`), and Ktor's Android engine has no WebSocket support. Before the live-updates step, decide: swap the shared engine (touches every call) or add a second client for the socket. This is its own decision and PR, not a mid-PR surprise.
+- **Engine decision (own step, chat-4a): decided, see "Engine decision (chat-4a)" below.** Android moves to OkHttp, iOS keeps Darwin, the socket uses a client derived from the shared one. The shared client was `HttpClient(Android)` (`RavelryHttpClient.android.kt:6`), and Ktor's Android engine has no WebSocket support.
 - iOS parity: same shared Kotlin code if the WebSocket plugin works on Darwin (to be proven in the live-updates step).
+
+## Engine decision (chat-4a)
+
+Status: decided for chat-4, with two things chat-4 must still prove (below). No app code in this step. Date: 2026-12-26.
+
+**Recommendation.**
+- **Android: swap the shared engine from `Android` to `OkHttp`** (`ktor-client-okhttp`). One `HttpClient` stays the only client; it is not duplicated for the socket.
+- **iOS: keep `Darwin`.** It already supports WebSockets, so iOS needs no engine change.
+- **JVM tests: keep `CIO`.** It supports WebSockets, so a fake-server test can run on the JVM.
+- Add `ktor-client-websockets` (3.6.3) to `:common:logic` `commonMain` and install `WebSockets` on the **socket client only** (see "One client or two" below).
+
+### 1. Which engines support WebSockets (evidence)
+
+| Engine | WebSockets | Source |
+| --- | --- | --- |
+| Android (now on Android) | **No** | Ktor engine table: https://ktor.io/docs/client-engines.html ("Limitations > HTTP/2 and WebSockets": Android ✖ for HTTP/2 and WebSockets). |
+| OkHttp | Yes | same table. |
+| CIO | Yes | same table. |
+| Darwin | Yes | same table; Ktor's `DarwinClientEngine` lists `WebSocketCapability` and `DarwinSession` opens a socket with `session.webSocketTaskWithRequest(nativeRequest)` (source, tag 3.3.0). |
+
+Custom request headers and the subprotocol:
+- The Ktor WebSockets page (https://ktor.io/docs/client-websockets.html) says nothing about request headers or subprotocols. The API is in the source: `HttpClient.webSocket(...)` and `webSocketSession(...)` take a `request: HttpRequestBuilder.() -> Unit` block (`builders.kt`, tag 3.3.0), so `header(HttpHeaders.Cookie, ...)`, `header(HttpHeaders.UserAgent, ...)` and `header(HttpHeaders.SecWebSocketProtocol, "ws+meta.nchan")` are ordinary request headers. There is no separate subprotocol parameter.
+- **OkHttp:** `convertToOkHttpRequest` copies every request header with `forEachHeader(::addHeader)` (`OkHttpEngine.kt`, tag 3.3.0), and `executeWebSocketRequest` builds the socket from that request. So the Cookie, User-Agent and `Sec-WebSocket-Protocol` headers reach the handshake. Read from source only; not run.
+- **CIO:** not read, because it is not a shipped engine for this app.
+- **Darwin: not proven.** Ktor passes the headers into an `NSURLRequest` and calls `webSocketTaskWithRequest`. Whether Apple's `NSURLSession` sends a `Sec-WebSocket-Protocol` header that is set on the request (Apple's API has a separate `webSocketTask(with:protocols:)`), and whether it leaves a hand-set `Cookie` header alone, is **not checked**: Apple's pages need JavaScript and no iOS device or simulator was used. Ktor's `didOpen(protocol:)` reads the negotiated protocol back from the task, which shows Ktor knows the protocol only through Apple's API. This is the main risk (see "What chat-4 must still prove").
+- The `ws+meta.nchan` subprotocol matters: without it the server sends no message ids (see "How chat works").
+
+Ping: the `pingInterval` setting of the `WebSockets` plugin is **not applicable to OkHttp**; the Ktor page says to set it on the engine (`preconfigured = OkHttpClient.Builder().pingInterval(...)`). Because the engine is shared, a `preconfigured` ping interval applies to the whole shared client, not only to the socket. Whether Nchan needs client pings is not checked (the site's client sends none that we saw).
+
+### 2. Swap the shared engine, or a second client for the socket
+
+What the app relies on from the HTTP client (source read in this repo):
+- `installRavelryDefaults()` (`RavelryHttpClient.kt`): `UserAgent`, `ContentNegotiation` (JSON), `HttpTimeout` (request 30 s, connect 10 s, socket 30 s). These plugins are engine independent.
+- Redirects: no code sets `followRedirects`; the Ktor plugin default (follow) applies. `RavelryWebTransport.scrapeHtml` relies on a followed redirect landing on a login path (`response.request.url`), and `postWebForm` relies on Ktor **not** following a POST redirect. These rules live in Ktor's `HttpRedirect` plugin, above the engine, **but only because Ktor's OkHttp default config calls `followRedirects(false)` and `followSslRedirects(false)`** (confirmed in the 3.6.3 bytecode, `OkHttpConfig.config$lambda$0`, by the round 1 review). If OkHttp followed redirects itself, `postWebForm` would never see the 302 to `/login` and `isLoginRedirect` → `SessionExpiredException` would turn into a 200 login page classified as `Ok`. So no `engine { }` block, `preconfigured` builder or `config { }` may set `followRedirects(true)` or `followSslRedirects(true)`. `RedirectCookieTest` pins the cross-host cookie rule on a `MockEngine`.
+- Cookies: no `HttpCookies` plugin and no cookie jar. The session cookie is a per-request header (`header(HttpHeaders.Cookie, sessionCookie())`). OkHttp has no cookie jar unless one is configured, and Ktor's engine does not add one, so this does not change. **Not run:** this is read from the code and the OkHttp source, with no side-by-side request.
+- No engine configuration (`engine { }`) exists in the repo today.
+
+| | A. Swap Android to OkHttp, one client | B. Keep `Android`, a second client (OkHttp or CIO) for the socket only |
+| --- | --- | --- |
+| Behaviour change | All Android HTTP moves from `HttpURLConnection` to OkHttp: HTTP/2, a different connection pool and timeout mapping (`socketTimeoutMillis` becomes OkHttp read and write timeout), different TLS and proxy handling. OkHttp's default `retryOnConnectionFailure(true)` (set by Ktor's OkHttp default config, 3.6.3 bytecode) retries a request on a stale pooled connection, which could post a chat message twice; whether the current `Android` engine (`HttpURLConnection`) retries the same way was **not checked**. Risk: regressions in untouched calls. | None for existing calls. |
+| Size | `ktor-client-okhttp-jvm` 3.6.3 is 68 KB, replacing `ktor-client-android-jvm` 3.6.3 at 29 KB (jar sizes in the local Gradle cache; the APK effect after R8 was not measured). **OkHttp is in the app, but at another version**: `:app` depends on `coil-network-okhttp` 3.7.0, which depends on `okhttp` 4.12.1 (`coil-network-okhttp-android-3.7.0.pom`), while `ktor-client-okhttp-jvm` 3.6.3 requires `okhttp` 5.5.1 (`ktor-client-okhttp-jvm-3.6.3.module`; both from the local Gradle cache metadata, read by the round 1 review). Gradle resolves to the higher version, so the swap **moves the whole app's OkHttp from 4.12.1 to 5.5.1**, including Coil's image loading (`FiberSocialApplication.kt`, `RavelrySessionCookieInterceptor`). The size effect of that bump was not measured. | Same two OkHttp versions arise as soon as `ktor-client-okhttp` is on the classpath, so B has the same bump for Coil; plus the 68 KB glue next to the 29 KB one (B keeps `Android`). |
+| Code | One client, one config. `actual` for Android changes by one line. | Two clients to configure, two sets of timeouts, `expect` needs a second factory or a different function. |
+| Tests | `MockEngine` tests are engine independent and unaffected. Tests build either a `MockEngine` client or, in `RavelryHttpClientTest`, `ravelryHttpClient()` on the JVM, which is `CIO`; **no test runs the Android engine `actual`**, so the swap has no automated cover for real OkHttp traffic (grep of `HttpClient(` and `ravelryHttpClient()`). The real client is built in `AuthAndroidViewModel`, `FeedAndroidViewModel` and the background sync (`NotificationSyncExecution`), so login, feed and notifications are the paths to check by hand. | Unaffected. |
+
+**Choice: A, with the socket on a derived client.** The shared client does not get the `WebSockets` plugin globally. Ktor's `HttpClient.config { install(WebSockets) }` makes a second client that shares the engine, so there is one engine and no second connection pool, and it can carry its own `HttpTimeout`. The derived client keeps the parent's `manageEngine` flag (3.6.3 bytecode), so closing it closes the shared OkHttp engine and every later Ravelry call would fail. **Never close the socket client**: `ChatLiveClient` cancels only its own session and coroutine and leaves the client to GC. Reasons:
+1. The engine swap is the only way to have WebSockets on Android with a Ktor engine; option B keeps two HTTP stacks on Android for the same host.
+2. The size cost is the 68 KB glue plus the OkHttp 4.12.1 → 5.5.1 bump for the whole app (not measured). It is not the glue alone.
+3. The behaviour risk of A is real but small and can be measured by the existing suites: the redirect and cookie rules live above the engine.
+4. Timeouts: the Ktor `HttpTimeout` source says the **request timeout is not applied to WebSocket requests** (`supportsRequestTimeout`, `HttpTimeout.kt`, tag 3.3.0). The 30 s **socket** timeout maps to the OkHttp read timeout. Whether OkHttp applies that read timeout after the upgrade (a quiet room would then drop the socket every 30 s) is **not checked**. The socket client therefore sets its own `socketTimeoutMillis` (infinite or longer than the server's idle period; the Nchan idle period is not known) and chat-4 tests it with a quiet fake server.
+
+If chat-4 finds a regression from A in an unrelated call that it cannot fix cheaply, the fallback is B with OkHttp for the socket only. The `ChatLiveClient` interface hides this.
+
+### 3. Design for chat-4 (no implementation here)
+
+- **Where.** `ChatLiveClient` in `chat/` takes the socket `HttpClient` (derived from the shared one) and `RavelryWebTransport`. It never calls `close()` on that client (it shares the engine, see section 2); screen close cancels the session only. Common code only; the platform differences stay in the engine choice.
+- **Cookie and User-Agent.** The handshake is `GET` with `header(HttpHeaders.Cookie, transport.sessionCookie())` read per connect (so a re-login is picked up), the same `RAVELRY_USER_AGENT` (the `UserAgent` plugin sits on the shared config and is inherited by `config {}`), and `header(HttpHeaders.SecWebSocketProtocol, "ws+meta.nchan")`. Whether the server checks the cookie at all is still open (capture item 5); sending it is harmless and matches the browser, but if the server accepts a request with no cookie, a cookie-less handshake is preferred (nothing to leak into a log).
+- **URL.** `wss://websocket2.ravelry.com/nchan/sub?id=chat<chatId>`; for a reconnect add `last_event_id=<id>` the way the site's wrapper does (`addLastMsgIdToQueryString`). Whether Nchan replays from `last_event_id` is not checked (capture item 6); until it is, the repository, on reconnect, refetches the page history (`GET /chats/<chatId>`) and merges by `chatMessageId`, which makes the socket gap-safe whether or not replay works.
+- **Frames.** Text frames. Strip the header with the same rule as the site: regex `^id: (.*)\n(content-type: (.*)\n)?\n` (multiline, as in `WSWrapper`), keep the id (`<seconds>:<tag>`) as `lastEventId` and the seconds as the line time, parse the rest as the JSON `{timestamp, chatMessageId, message, options}` with `options` a JSON **string**. Treat an unparsable frame as "skip and log the shape", never as a crash. Fixture: `ChatLiveFixture.kt`.
+- **Reconnect.** Random 5000 to 9999 ms like the site, only while the chat screen is open, stop on screen close; no reconnect after `SessionExpiredException`/close code that means auth failure (the handshake status decides: 401/403 vs 5xx).
+- **Logging.** Handshake URL via `describeUrlForLog`, cookie never logged (`describeSessionCookie`), chat text never logged in release builds (CLAUDE.md, Logging).
+- **Tests.** Frame parser and header strip: pure unit tests on fixtures. Session behaviour (reconnect, merge, close): a fake `ChatLiveClient` interface in `commonTest`, because `MockEngine` does not implement WebSockets (not checked in 3.6.3; the repo's tests would need a fake server on CIO, which does support WebSockets, in `:common:jvmTest`).
+
+### 4. What chat-4 must still prove
+
+1. **Darwin handshake** (the main doubt): on an iOS simulator or device, with a test server that logs the handshake headers, that `Sec-WebSocket-Protocol: ws+meta.nchan` is sent and negotiated, and that the hand-set `Cookie` header and the `User-Agent` header (from the inherited `UserAgent` plugin) arrive. If Darwin cannot send the subprotocol through the request header, the fallback is a small `expect/actual` using `NSURLSessionWebSocketTask` with `protocols`, only for iOS. A JVM spike cannot settle this; it was not run, because no Darwin target can run on this machine and the order forbids connecting to Ravelry's socket from a script.
+2. **Quiet-socket timeout** on OkHttp (read timeout after the upgrade) and on Darwin (`timeoutIntervalForRequest` of the session is 60 s by default for `NSURLSession`; Ktor's Darwin `TimeoutUtils.kt` maps the plugin values; not read).
+3. **Capture items 5 and 6** (handshake without cookie; `last_event_id` replay): needs a tool that can open the socket and set the URL. Until then the repository refetches history on reconnect.
+4. **Behaviour after the engine swap**: the existing `:common` JVM tests run on `MockEngine` or `CIO`, never OkHttp, so a green suite proves nothing about the swap. chat-4 adds one JVM test that builds `HttpClient(OkHttp) { installRavelryDefaults() }` against a local server: a 302 to `/login` on a POST is not followed, and the hand-set `Cookie` header arrives. On a debug build, check by hand: login, feed and notifications; redirects (login redirect detection) and the 30 s timeouts; **image loading through Coil on OkHttp 5** (a gated image with the session cookie via `RavelrySessionCookieInterceptor`, and a redirect to the CDN), including whether Coil 3.7.0 is supported on OkHttp 5 at runtime (not checked); and that a chat send does not double-post on a dropped connection (`retryOnConnectionFailure`; the current Android engine's behaviour is unchecked).
+5. **R8 and APK**: measure the release APK size before and after the swap (this note has jar sizes only). The resolved OkHttp version is known from the metadata (5.5.1 wins over Coil's 4.12.1); confirm it in the Gradle dependency tree.
+
+Sources read for this section (checked 2026-12-26):
+- https://ktor.io/docs/client-engines.html (engine table)
+- https://ktor.io/docs/client-websockets.html (plugin config; says OkHttp ping interval goes in the engine)
+- The round 1 review confirmed in the 3.6.3 bytecode: `HttpClient.config {}` (shared engine, `manageEngine`), `forEachHeader` in `convertToOkHttpRequest`, `clientCache`, `supportsRequestTimeout`, and the OkHttp default config (`followRedirects(false)`, `retryOnConnectionFailure(true)`). The remaining 3.3.0-only claims are the Darwin ones.
+- Ktor source at tag 3.3.0 (not 3.6.3; the project uses 3.6.3, so the files may differ): `ktor-client-core` `plugins/websocket/builders.kt`, `plugins/HttpTimeout.kt`, `ktor-client-okhttp` `OkHttpEngine.kt`, `ktor-client-darwin` `DarwinClientEngine.kt` and `internal/DarwinSession.kt`.
 
 ## Proposed design
 
