@@ -51,6 +51,6 @@ if not text:
 if len(text) > 500:
     sys.exit(f"ERROR: release-notes/{version}.txt has {len(text)} characters; the limit is 500 (Google Play).")
 if re.search(r"[\x00-\x09\x0b-\x1f\x7f]", text):
-    sys.exit(f"ERROR: release-notes/{version}.txt has a control character (a lone carriage return, a tab or a NUL byte count). Use plain text with line breaks only.")
+    sys.exit(f"ERROR: release-notes/{version}.txt has a control character (a tab, a NUL byte or a carriage return not followed by a line feed). Use plain text with line breaks only.")
 print(f"release-notes/{version}.txt: {len(text)} characters (limit 500)")
 ' "$VERSION" "$TMP"

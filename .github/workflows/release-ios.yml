@@ -323,7 +323,8 @@ jobs:
           IOS_CANDIDATE: ${{ steps.verify.outputs.ios_candidate }}
         run: |
           ok="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release-ios.yml \
-            --branch "$IOS_CANDIDATE" --event push --status success --json databaseId --jq 'length')"
+            --branch "$IOS_CANDIDATE" --commit "$(git rev-list -n 1 "refs/tags/$IOS_CANDIDATE")" \
+            --event push --status success --json databaseId --jq 'length')"
           if [ "$ok" -lt 1 ]; then
             echo "::error::No successful Release iOS run found for $IOS_CANDIDATE. Its build-rc did not finish (or failed), so there is nothing tested to ship. Delete $GITHUB_REF_NAME and fix or recut the candidate."
             exit 1
