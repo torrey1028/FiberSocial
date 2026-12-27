@@ -53,6 +53,16 @@ private fun eventBox(vararg events: Triple<String, String, String>) = buildStrin
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EventsViewModelTest {
+
+    @Test
+    fun `known chat ids come from a loaded state and from the stale load of a failed refresh`() {
+        val ids = mapOf(group("knitters").id to 25058L)
+        val loaded = EventsState.Loaded(events = emptyList(), chatIds = ids)
+        assertEquals(ids, loaded.knownChatIds)
+        assertEquals(ids, EventsState.Error("x", stale = loaded).knownChatIds)
+        assertEquals(emptyMap(), EventsState.Error("x").knownChatIds)
+        assertEquals(emptyMap(), EventsState.Loading.knownChatIds)
+    }
     @Test
     fun `initial state is Loading`() = runTest(UnconfinedTestDispatcher()) {
         val vm = EventsViewModel(routingApiClient { eventBox() }, this)

@@ -1,7 +1,10 @@
 package com.myhobbyislearning.fibersocial.chat
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -10,6 +13,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performClick
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.profile.LocalProfileOpener
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,6 +66,34 @@ class ChatScreenTest {
         // Exactly the page's text: not converted to the device zone and with no date added.
         compose.onNodeWithText("4:55 PM").assertIsDisplayed()
         compose.onNodeWithText("Hello knitters").assertIsDisplayed()
+    }
+
+    @Test
+    fun `without a profile opener a line is one item with author time and text`() {
+        show(loaded(line(1, "sam", "4:55 PM", "<p>Hello knitters</p>")))
+        compose.onNode(hasText("@sam") and hasText("4:55 PM") and hasText("Hello knitters")).assertExists()
+    }
+
+    @Test
+    fun `with a profile opener the author is its own item and opens the profile`() {
+        val opened = mutableListOf<Username>()
+        compose.setContent {
+            CompositionLocalProvider(LocalProfileOpener provides { opened += it }) {
+                ChatScreen(
+                    state = loaded(line(1, "sam", "4:55 PM", "<p>Hello knitters</p>")),
+                    fallbackTitle = "KAL Hub chat",
+                    onBack = {},
+                    onRefresh = {},
+                )
+            }
+        }
+        // The author is a button (a clickable node is its own TalkBack item); the time and
+        // the text are the second item.
+        compose.onNodeWithText("@sam").assertHasClickAction()
+        compose.onNode(hasText("4:55 PM") and hasText("Hello knitters")).assertExists()
+        compose.onNode(hasText("@sam") and hasText("Hello knitters")).assertDoesNotExist()
+        compose.onNodeWithText("@sam").performClick()
+        compose.runOnIdle { assertEquals(listOf(Username("sam")), opened) }
     }
 
     @Test

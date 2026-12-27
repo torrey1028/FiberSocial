@@ -22,6 +22,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import com.myhobbyislearning.fibersocial.app.ForegroundActivations
 import com.myhobbyislearning.fibersocial.auth.ravelryAccountDeletionUrl
+import com.myhobbyislearning.fibersocial.chat.ChatState
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugPanel
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
@@ -247,7 +248,7 @@ fun FeedScreen(
     // above is a drawer destination of the home, not a pushed screen, so it stays a flag.
     val stack = rememberScreenStack()
     // Process death restores the stack but not the view models: a restored Topic,
-    // EventDetail or NewEvent meets a fresh model in Loading with no load behind it, and
+    // EventDetail, NewEvent or Chat meets a fresh model in Loading with no load behind it, and
     // a restored ReplyMessage meets a closed thread. The stack is read once, at first
     // composition: a normal open starts empty, so it never loads here (the click handler
     // loads), and a rotation finds its models already loaded, so the guards skip it.
@@ -261,6 +262,9 @@ fun FeedScreen(
         }
         restoredScreens.filterIsInstance<Screen.NewEvent>().lastOrNull()?.let {
             if (viewModel.newEvent.state.value is NewEventState.Loading) viewModel.newEvent.loadForm(it.group.id)
+        }
+        restoredScreens.filterIsInstance<Screen.Chat>().lastOrNull()?.let {
+            if (viewModel.chat.state.value is ChatState.Loading) viewModel.chat.load(it.chatId)
         }
         // The thread the reply belongs to is gone and cannot be shown again from the root
         // id alone, so the reply screen is dropped and the user lands on the Messages list.

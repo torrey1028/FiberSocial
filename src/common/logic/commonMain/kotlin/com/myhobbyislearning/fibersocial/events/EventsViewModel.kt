@@ -58,6 +58,17 @@ sealed class EventsState {
 }
 
 /**
+ * The chat ids of the last events load that finished: those of [EventsState.Loaded], or of
+ * the load a failed refresh was showing. Empty while the first load runs or after a failed first load.
+ */
+val EventsState.knownChatIds: Map<GroupId, Long>
+    get() = when (this) {
+        is EventsState.Loaded -> chatIds
+        is EventsState.Error -> stale?.chatIds ?: emptyMap()
+        EventsState.Loading -> emptyMap()
+    }
+
+/**
  * Platform-agnostic ViewModel that drives the events screen.
  *
  * Aggregates the "upcoming events" boxes of the given groups (scraped in parallel via

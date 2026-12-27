@@ -181,6 +181,7 @@ class ChatViewModelTest {
         assertIs<ChatState.Loading>(vm.state.value)
         gate.complete(Unit)
         awaitChildren(coroutineContext[Job]!!)
+        assertEquals(7L, assertIs<ChatState.Loaded>(vm.state.value).history.chatId)
     }
 
     @Test

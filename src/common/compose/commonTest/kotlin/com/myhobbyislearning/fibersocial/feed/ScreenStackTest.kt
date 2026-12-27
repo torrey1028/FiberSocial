@@ -138,6 +138,7 @@ class ScreenStackTest {
             Screen.EventDetail("spring-meetup"),
             Screen.NewEvent(group),
             Screen.Events(group.copy(badgeUrl = null, shortDescription = "d")),
+            Screen.Chat(group, 25058),
         )
         assertEquals(all, roundTrip(ScreenStack(all)).entries)
     }

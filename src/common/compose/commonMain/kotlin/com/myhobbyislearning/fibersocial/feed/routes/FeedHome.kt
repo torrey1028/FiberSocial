@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.myhobbyislearning.fibersocial.events.EventsState
+import com.myhobbyislearning.fibersocial.events.knownChatIds
 import com.myhobbyislearning.fibersocial.feed.BackToDefaultDestination
 import com.myhobbyislearning.fibersocial.feed.CloseDrawerOnBack
 import com.myhobbyislearning.fibersocial.feed.FeedErrorState
@@ -120,9 +121,9 @@ internal fun FeedHome(
     }
 
     // The selected group's chat room, from the same group-page scrape as the event counts.
-    // Null when the group shows no chat box (or the scrape has not finished): no entry then.
-    val selectedChatId: Long? = (eventsState as? EventsState.Loaded)
-        ?.chatIds?.get(loaded?.selectedGroup?.id)
+    // Null when the group shows no chat box (or the first scrape has not finished): no entry then.
+    // A failed refresh keeps the ids of the load it was refreshing.
+    val selectedChatId: Long? = eventsState.knownChatIds[loaded?.selectedGroup?.id]
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()

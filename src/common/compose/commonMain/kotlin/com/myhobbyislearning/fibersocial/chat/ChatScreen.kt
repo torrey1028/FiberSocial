@@ -18,6 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.PostBody
 import com.myhobbyislearning.fibersocial.feed.html.PostBlock
@@ -28,9 +31,6 @@ import com.myhobbyislearning.fibersocial.ui.EmptyStateColumn
 import com.myhobbyislearning.fibersocial.ui.ErrorState
 import com.myhobbyislearning.fibersocial.ui.LoadingBox
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 
 /**
  * The chat screen: the history of one group chat room, newest line at the bottom. Read-only:
@@ -105,7 +105,12 @@ private fun ChatLog(messages: List<ChatMessage>) {
     }
 }
 
-/** One member's line. TalkBack reads it as one item: author, time, then the text. */
+/**
+ * One member's line. Without a profile opener TalkBack reads it as one item: author, time,
+ * then the text. In the app the author is a button that opens the profile ([UsernameLink]),
+ * and a clickable node is its own TalkBack item, so it reads as two: the author link, then
+ * the time and text.
+ */
 @Composable
 private fun ChatLine(message: ChatMessage) {
     Column(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
