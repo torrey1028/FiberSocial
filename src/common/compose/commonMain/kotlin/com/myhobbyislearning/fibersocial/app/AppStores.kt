@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.feed.KeyValueGroupLastViewedStore
 import com.myhobbyislearning.fibersocial.feed.KeyValueGroupOrderStore
 import com.myhobbyislearning.fibersocial.feed.KeyValueLastDestinationStore
+import com.myhobbyislearning.fibersocial.feed.KeyValueViewStateStore
 import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
 import com.myhobbyislearning.fibersocial.notifications.ForegroundSyncThrottle
 import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
@@ -71,6 +72,7 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
     fun newLastDestination() = KeyValueLastDestinationStore(accountSettings.keyed(StoreNames.LAST_DESTINATION))
     fun newGroupOrder() = KeyValueGroupOrderStore(accountSettings.keyed(StoreNames.GROUP_ORDER))
     fun newGroupLastViewed() = KeyValueGroupLastViewedStore(accountSettings.keyed(StoreNames.GROUP_LAST_VIEWED))
+    fun newViewState() = KeyValueViewStateStore(accountSettings.keyed(StoreNames.VIEW_STATE))
 
     /**
      * The reminders listed in the notification state before the settings were kept for each
@@ -92,6 +94,7 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
         newLastDestination(),
         newGroupOrder(),
         newGroupLastViewed(),
+        newViewState(),
         newForegroundSyncThrottle(),
     )
 

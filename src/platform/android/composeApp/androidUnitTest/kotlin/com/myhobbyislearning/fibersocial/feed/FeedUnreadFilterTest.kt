@@ -53,4 +53,12 @@ class FeedUnreadFilterTest {
 
         assertEquals(listOf(unreadSticky, unreadTopic), result)
     }
+
+    @Test
+    fun `only the saved unread id means unread only and an unknown or missing id means all`() {
+        assertEquals(true, feedShowsUnreadOnly(FEED_SHOW_UNREAD))
+        assertEquals(false, feedShowsUnreadOnly(FEED_SHOW_ALL))
+        assertEquals(false, feedShowsUnreadOnly(null))
+        assertEquals(false, feedShowsUnreadOnly("started_by_me_from_a_later_release"))
+    }
 }

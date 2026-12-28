@@ -105,6 +105,8 @@ sealed class JoinState {
  *   relaunch reopens where the user was instead of the first group. Defaulted to `null`
  *   (no persistence, today's behaviour) — the Messages leg of the restore lives in
  *   `FeedScreen`, which shares the same store.
+ * @param viewStateStore Persisted filter-and-sort choices of the signed-in account (issue #779).
+ *   Defaulted to `null` (nothing saved, today's behaviour). See [showChoice].
  * @param onUserKnown Called with the signed-in user right after the user is fetched and before
  *   any feed state with that user is published. The hosts select the account of the blocked-users
  *   store here, so the first frame of the feed is already filtered. The second argument is
@@ -119,6 +121,7 @@ class FeedViewModel(
     private val groupOrderStore: GroupOrderStore,
     private val groupLastViewedStore: GroupLastViewedStore,
     private val lastDestinationStore: LastDestinationStore? = null,
+    private val viewStateStore: ViewStateStore? = null,
     private val onUserKnown: suspend (RavelryUser, Long) -> Unit = { _, _ -> },
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : SessionScoped {
@@ -130,6 +133,24 @@ class FeedViewModel(
 
     /** @see SessionExpirySignal.flow */
     val sessionExpired: Flow<Unit> = sessionExpirySignal.flow
+
+    private val _showChoice = MutableStateFlow<String?>(null)
+
+    /**
+     * The id of the feed's saved "Show" choice, or null when none was saved (or no account is
+     * known yet). One choice for every group. The ids belong to the screen: an id that no
+     * option has counts as the default there, so a stored id from another release is harmless.
+     * Filled from the store once the account is known, and cleared by [reset].
+     */
+    val showChoice: StateFlow<String?> = _showChoice.asStateFlow()
+
+    // True once the user picked a Show choice in this session. The load of the saved choice,
+    // which can finish later, must not replace it.
+    private var showChoiceSet = false
+
+    // True once the saved choices of this session's account were read. [announceUser] can run
+    // more than once in a session, but the saved choices are read once.
+    private var viewStateLoaded = false
 
     private val _joinState = MutableStateFlow<JoinState>(JoinState.Idle)
 
@@ -215,6 +236,39 @@ class FeedViewModel(
         val generation = sessionGeneration
         scope.launch {
             if (generation == sessionGeneration) store.save(destination)
+        }
+    }
+
+    /**
+     * Sets the feed's Show choice to [optionId] and saves it for the signed-in account. The UI
+     * changes at once. The save runs in [scope], and a reset before it runs drops it.
+     */
+    fun setShowChoice(optionId: String) {
+        showChoiceSet = true
+        _showChoice.value = optionId
+        val store = viewStateStore ?: return
+        val generation = sessionGeneration
+        scope.launch {
+            if (generation == sessionGeneration) {
+                store.save(KeyValueViewStateStore.FEED_SCREEN, KeyValueViewStateStore.SHOW_CHOICE, optionId)
+            }
+        }
+    }
+
+    // Reads the saved choices of the account that just became known (account stores are selected).
+    private suspend fun loadViewState(generation: Int) {
+        val store = viewStateStore ?: return
+        if (viewStateLoaded) return
+        viewStateLoaded = true
+        val saved = store.load(KeyValueViewStateStore.FEED_SCREEN, KeyValueViewStateStore.SHOW_CHOICE)
+        if (generation != sessionGeneration) return
+        if (showChoiceSet) {
+            // The user chose before the account was known: that write was dropped, keep it now.
+            _showChoice.value?.let {
+                store.save(KeyValueViewStateStore.FEED_SCREEN, KeyValueViewStateStore.SHOW_CHOICE, it)
+            }
+        } else {
+            _showChoice.value = saved
         }
     }
 
@@ -447,6 +501,9 @@ class FeedViewModel(
         accountKnown = false
         forumsViewedDuringRefresh = emptySet()
         lastDestinationRestored = false
+        _showChoice.value = null
+        showChoiceSet = false
+        viewStateLoaded = false
     }
 
     /**
@@ -474,6 +531,7 @@ class FeedViewModel(
         // The caches were filled (or left empty) before the account was selected.
         if (!accountKnown) groupLastViewed = null
         accountKnown = true
+        loadViewState(generation)
     }
 
     private suspend fun prefetchUser(generation: Int) {

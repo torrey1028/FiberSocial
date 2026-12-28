@@ -182,14 +182,15 @@ fun FeedScreen(
     // group, so a list state owned down inside MessagesScreen would reset scroll (and
     // re-trigger paging from the top) on every visit.
     val messagesListState = rememberLazyListState()
-    // "Unread only" filter (issue #210): a purely client-side toggle over the already-
-    // loaded feed. Unlike feedListState above, this is intentionally NOT scoped per
-    // group — it's a standing preference the user sets once and expects to carry across
-    // group switches, not a per-group default that resets to "show all" each time.
-    var showUnreadOnly by remember { mutableStateOf(false) }
+    // "Unread only" filter (issue #210, saved per account by #779): a purely client-side filter
+    // over the already-loaded feed. It lives in the view model, which saves it. Unlike
+    // feedListState above, it is intentionally NOT scoped per group: it is a standing
+    // preference the user sets once and expects to carry across group switches.
+    val savedShowChoice by viewModel.feed.showChoice.collectAsState()
+    val showUnreadOnly = feedShowsUnreadOnly(savedShowChoice)
     // Collapsed state of the pinned-topics section. Hoisted here (not owned by FeedList)
     // for the same reason as feedListState: FeedList is removed from composition while a
-    // topic is open, so state owned by it would reset on return. Like showUnreadOnly it
+    // topic is open, so state owned by it would reset on return. Like the unread filter it
     // deliberately carries across group switches — folding the pinned section away is a
     // standing "I don't need these" preference, not a per-group choice.
     var pinnedCollapsed by remember { mutableStateOf(false) }
@@ -906,7 +907,7 @@ fun FeedScreen(
         feedListState = feedListState,
         messagesListState = messagesListState,
         showUnreadOnly = showUnreadOnly,
-        onShowUnreadOnlyChange = { showUnreadOnly = it },
+        onShowUnreadOnlyChange = { viewModel.feed.setShowChoice(if (it) FEED_SHOW_UNREAD else FEED_SHOW_ALL) },
         pinnedCollapsed = pinnedCollapsed,
         onTogglePinnedCollapsed = { pinnedCollapsed = !pinnedCollapsed },
         notificationSettings = notificationSettings,
