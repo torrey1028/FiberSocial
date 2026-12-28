@@ -1,5 +1,7 @@
 # Android release QA test plan
 
+> Every feature or bug-fix PR adds or updates its check here, in the same PR.
+
 The full device test plan for an Android release candidate. It is longer than
 the quick pass in [`android-release-qa-checklist.md`](android-release-qa-checklist.md):
 that checklist is what to run before going live (approving the `go-live` job); this plan is the
@@ -54,6 +56,19 @@ Later releases decide which of these stay.
   pinned topics kept out of My Posts (#735), Material 3 pull-to-refresh (#703),
   WebView hardening (#663), sent-message styling after rotation (#527), saved
   back stack across recreation (#647).
+
+### v1.1.0 additions (changes since v1.0.2)
+
+- Filter-and-sort sheet and chip row on the group feed (#789); the "Show" choice
+  saved per account (#799). Covered by F11 and A4b.
+- Message previews keep blocks apart and skip quotes when there is a reply
+  (#797); also used by the "New messages" notification. Covered by M9 and N2.
+- Login token kept in memory (#798); decoding and parsing moved off the main
+  thread (#803). No visible change. Covered by X10.
+- Message body spinner stays on while another backfill runs (#778). Covered by M2.
+- Upgrade from the store's first version: GitHub v0.3.3 is the same build as the
+  App Store's "1.0.0" (#392/#700). Covered by U1 and U3 here, and by the iOS device
+  checklist.
 
 ## Finding labels
 
@@ -191,6 +206,8 @@ run is "not run" with the reason, never a pass.
   signs the user out once, the text "Please sign in again to turn on Messages."
   (or a clear sign-in prompt); after signing in, the same account is selected
   and Messages works.
+  Check all of it: the notice shows exactly once, signing in again works with the
+  same account, and the notice does not return (U3).
 - U2 State after upgrade: every setting from U0 survives (group order including
   the default group, notification toggles, theme override, subscribed-group
   bell, read markers, reminders). Any lost setting is a finding (label by impact).
@@ -269,6 +286,8 @@ restore that if the owner wants it.
 - M1 Messages list loads, unread state right, pull-to-refresh (#714).
 - M2 Open a conversation: it opens at the newest message (#714); the last
   message is not hidden by the reply button (#530).
+  While bodies load the spinner stays on; after a failed load and a retry it goes
+  off once all bodies are there (#778).
 - M3 Reply to torrey1028; the sent message styles as sent, also after rotation
   (#527); the body of the sent reply shows (#716).
 - M4 New message to torrey1028 from the composer and from torrey1028's profile
@@ -282,11 +301,18 @@ restore that if the owner wants it.
   mute: mute a test-group topic; no reply notification arrives for it; the
   mute survives a relaunch; Unmute restores notifications.
 
+- M9 Message previews (#797): in the list, a multi-paragraph message shows its
+  parts separated by a space, not run together; a reply that quotes an earlier
+  message shows only the reply's text; a message that is only a quote shows the
+  quote. Feed previews still show their quotes.
+
 ### N — Notifications and background sync
 
 - N1 Notification permission flow after login (#680); denied → app still
   usable, settings explain it.
 - N2 Each notification setting toggle takes effect (including "New messages").
+  The "New messages" notification text for a reply that opens with a quote shows
+  the reply's own text (#797).
 - N3 Subscribed-group bell: turn on for the test group; the first sync seeds
   only (no backlog); after a new post in the test group (a post by yourself may
   not be enough if the app suppresses own posts — note what happens), the next
@@ -298,6 +324,13 @@ restore that if the owner wants it.
   Android version; it fires at the time; tap opens the event.
 - N6 Force a background sync (see "Device capabilities a run needs") or wait
   one cadence; no duplicate notifications across syncs; nothing notifies after sign-out.
+- F11 Filter and sort (#789, #799): the filter icon opens a sheet with "Show"
+  (All topics / Unread only) and no "Sort by". "Unread only" closes the sheet,
+  hides read topics, shows a chip, and tints the icon (its description names the
+  choice). The chip clears it. The choice applies to every group. Force-stop and
+  relaunch: still set. Switch account: the other account has its own choice;
+  switching back restores the first. Plain sign-out and back in as the same
+  account: kept. Sign out with erase: back to "All topics".
 
 ### E — Events, profiles, projects, other screens
 
@@ -348,6 +381,10 @@ restore that if the owner wants it.
   states and retry; no duplicate posts/messages after a retry.
 - X8 Cold-start time and scroll jank: note anything obviously slow
   (suggestion-level unless severe).
+- X10 Speed changes (#798, #803): feed, topic, Messages list and conversation, My
+  Posts, events and a profile load with text, quotes, images and links as before;
+  edit one of your own posts and send one reply: both work. Cold start: note
+  anything slower than the previous release.
 - X9 Exploratory: 20+ minutes using the app like a user would; record anything
   odd.
 

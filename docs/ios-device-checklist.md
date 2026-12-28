@@ -1,5 +1,7 @@
 # iOS physical-device verification checklist (#119)
 
+> Every feature or bug-fix PR adds or updates its check here, in the same PR.
+
 The simulator can't exercise everything. Run these on a real iPhone once, after
 installing via Xcode or TestFlight. Items marked ✅(sim) already passed on the
 simulator during #118/#119 and just need a device re-run; 📱 items are
@@ -9,6 +11,19 @@ device-only.
 - [ ] Build to device from Xcode (needs a development team selected — see
       "TestFlight & signing" in `src/platform/ios/README.md`)
 - [ ] Log in with Ravelry; browse feed/topics/events ✅(sim)
+
+- [ ] 📱 **Upgrade test (mandatory, #392/#700):** the App Store's first version
+      ("1.0.0") is the same build as GitHub v0.3.3. On a device with that build
+      installed from the store or TestFlight (or a v0.3.3 build), sign in to Ravelry,
+      then update to the release candidate over it. Never delete the app in between:
+      that makes it a fresh install and the test proves nothing. Pass = the app signs
+      you out exactly once and shows the notice "Please sign in again to turn on
+      Messages."; sign in again works and the same account is selected; force-quit
+      and launch twice more, and there is no second sign-out and no notice. Also
+      check that group order, theme and notification settings survived the update.
+      Fail: crash on launch, still signed in without Messages scope (the Messages
+      screen says "Your sign-in predates FiberSocial's permission to read your Ravelry
+      messages. Sign out and back in to fix it."), or a second sign-out
 
 ## Events & notifications (the Android live-test matrix)
 - [ ] Notification permission prompt appears after login; Allow ✅(sim)
@@ -46,6 +61,24 @@ device-only.
 - [ ] 📱 A new private message produces a "New messages" notification after the next
       foreground sync (or background refresh); tapping it opens that conversation
 - [ ] Settings → "New messages" switch: off stops those notifications, on restores them
+
+## Feed filter and speed
+
+- [ ] Filter and sort (#789): on a group's feed the filter icon opens a sheet with a
+      "Show" section (All topics / Unread only). "Unread only" closes the sheet, hides
+      read topics and shows a chip under the top bar. Tapping the chip restores all
+      topics. With VoiceOver, the icon names the active choice and the chip reads as
+      a button
+- [ ] Saved choice (#799): "Unread only" survives a force-quit and relaunch. A second
+      account starts at its own choice; switching back restores the first. Sign out
+      with "erase settings", then sign in: back to "All topics"
+- [ ] Message previews (#797): a Messages list row with several paragraphs shows them
+      separated by a space; a reply that quotes an earlier message shows its own
+      text, and a message that is only a quote still shows the quote. The "New
+      messages" notification shows the same text
+- [ ] Smoke test for the speed changes (#798, #803; no visible change expected): feed,
+      a topic, the Messages list and a conversation, and My Posts load as before.
+      Edit one of your posts and send one reply: both work
 
 ## Composers & uploads
 - [ ] Attach image from your projects ✅(sim)

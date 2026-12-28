@@ -1,5 +1,7 @@
 # Android release-candidate QA checklist
 
+> Every feature or bug-fix PR adds or updates its check here, in the same PR.
+
 Run this against the release-candidate build (the Play Console open testing track,
 or the prerelease APK attached to the tag's GitHub Release) before approving
 going live with `scripts/release.sh --live <candidate tag>`, and before approving
@@ -23,6 +25,22 @@ is the quick pass.
 - [ ] Feed loads and scrolls; post previews render (images, embedded content)
 - [ ] Open a topic; posts render fully, reply composer works
 - [ ] Groups list and a group's events/forum load
+- [ ] Filter and sort (#789): on a group's feed, the filter icon in the top bar opens
+      a bottom sheet with a "Show" section (All topics / Unread only) and no "Sort by"
+      section. Choose "Unread only": the sheet closes, read topics disappear, an
+      "Unread only" chip shows under the top bar, and the icon is tinted. Tap the chip:
+      all topics are back and the chip is gone
+- [ ] Saved choice (#799): choose "Unread only", force-stop and reopen the app: the
+      choice and chip are still set, and it applies to every group. Switch to a second
+      account: it starts at "All topics" (or its own saved choice), and switching back
+      restores the first account's choice. Plain sign-out then sign back in as the
+      same account: the choice is still set. Sign out with "erase settings" and sign
+      in again: back to "All topics"
+- [ ] Smoke test for the speed changes (#798 login token kept in memory, #803 parsing off
+      the main thread; no visible change expected): the feed, a topic, the Messages
+      list and a conversation, and My Posts all load with their text, quotes, images and
+      links as before. Edit one of your own posts and send one reply: both save and
+      show
 
 ## Messages
 - [ ] Conversation list loads and shows unread state correctly
@@ -31,6 +49,14 @@ is the quick pass.
 - [ ] Messages is on in release builds: the drawer has a "Messages" entry, with an
       unread dot while the inbox holds anything unread
 - [ ] Opening a conversation lands on the newest message
+- [ ] Message previews (#797): in the Messages list, a message made of several
+      paragraphs or blocks shows its parts separated by a space, not run together. A
+      reply that quotes an earlier message shows the reply's own text, not the quote. A
+      message that is only a quote still shows the quote
+- [ ] The "New messages" notification text for a reply that opens with a quote shows
+      the reply's own text (#797)
+- [ ] A conversation's body spinner stays on while bodies are still loading, and goes
+      off when they have loaded, also after one load fails and you retry (#778)
 - [ ] Send message from a user's profile opens the composer addressed to that user
 - [ ] A new private message produces a "New messages" notification, and tapping it
       opens that conversation (message deep link)
@@ -68,7 +94,9 @@ build, so no automated job runs against minified code.
       migration wipes the old file and silently signs the user out. One exception
       is expected once (#392/#700): the app may show the notice "Please sign in again
       to turn on Messages." That prompt must appear at most once. After signing in,
-      it must not come back. If the Messages screen instead shows "Your sign-in
+      it must not come back: force-stop and launch twice more, and there is no second
+      sign-out. After the notice, signing in again works and the same account is
+      selected. If the Messages screen instead shows "Your sign-in
       predates FiberSocial's permission to read your Ravelry messages. Sign out and
       back in to fix it.", that is a failure: report it.
 - [ ] After that upgrade, stored data written by the old build reads back:
