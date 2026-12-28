@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -247,5 +248,53 @@ class ChatBlockedScreenTest {
         }
         compose.onNodeWithText("No messages in this chat yet.").assertIsDisplayed()
         compose.onAllNodesWithTag("ChatLog").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a block and a new line in one run raise the chip while scrolled up`() {
+        var blocked by mutableStateOf(emptySet<Username>())
+        var shown by mutableStateOf(mixedLines())
+        compose.setContent {
+            ChatScreen(
+                state = loaded(shown),
+                fallbackTitle = "x",
+                onBack = {},
+                onRefresh = {},
+                blockedUsernames = blocked,
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("ChatLog").performScrollToIndex(0)
+        compose.waitForIdle()
+        Snapshot.withMutableSnapshot {
+            blocked = bo
+            shown = shown + line(61)
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("ChatNewMessages").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a block and a new line in one run follow to the new line at the bottom`() {
+        var blocked by mutableStateOf(emptySet<Username>())
+        var shown by mutableStateOf(mixedLines())
+        compose.setContent {
+            ChatScreen(
+                state = loaded(shown),
+                fallbackTitle = "x",
+                onBack = {},
+                onRefresh = {},
+                blockedUsernames = blocked,
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Line number 60").assertIsDisplayed()
+        Snapshot.withMutableSnapshot {
+            blocked = bo
+            shown = shown + line(61)
+        }
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("ChatNewMessages").assertCountEquals(0)
+        compose.onNodeWithText("Line number 61").assertIsDisplayed()
     }
 }

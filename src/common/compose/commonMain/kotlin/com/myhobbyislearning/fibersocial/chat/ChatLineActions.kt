@@ -37,7 +37,8 @@ internal const val CHAT_LINE_ACTIONS_LABEL = "Report or block"
  *
  * @property groupName The group's name, for the developer email.
  * @property currentUsername The signed-in user. Their own lines have no menu. When it is null
- *   (not known yet) every member line has the menu, so that Report stays reachable.
+ *   (not known yet) every member line has the menu, so that Report stays reachable, but Block
+ *   (and "Also block this user") is left out, because a line could be the user's own.
  * @property onBlock Blocks the user. Called after the user confirmed the block dialog, or ticked
  *   "Also block this user" and chose a report route.
  */
@@ -65,6 +66,7 @@ internal fun ReportChatLineDialog(
     chatId: Long,
     onBlock: (Username) -> Unit,
     onDismiss: () -> Unit,
+    canBlock: Boolean = true,
 ) {
     val linkOpener = rememberLinkOpener()
     var alsoBlock by rememberSaveable(line.id) { mutableStateOf(false) }
@@ -93,13 +95,15 @@ internal fun ReportChatLineDialog(
                     label = UiStrings.REPORT_TO_DEVELOPER,
                     onClick = { report(reportChatLineEmailUri(groupName, chatId, line)) },
                 )
-                HorizontalDivider()
-                BlockSenderOption(
-                    sender = author,
-                    checked = alsoBlock,
-                    onCheckedChange = { alsoBlock = it },
-                    label = ALSO_BLOCK_USER_LABEL,
-                )
+                if (canBlock) {
+                    HorizontalDivider()
+                    BlockSenderOption(
+                        sender = author,
+                        checked = alsoBlock,
+                        onCheckedChange = { alsoBlock = it },
+                        label = ALSO_BLOCK_USER_LABEL,
+                    )
+                }
             }
         },
         confirmButton = {},

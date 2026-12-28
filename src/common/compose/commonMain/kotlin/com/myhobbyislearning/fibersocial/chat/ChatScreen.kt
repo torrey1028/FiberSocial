@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.chat
 
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -73,8 +73,8 @@ import com.myhobbyislearning.fibersocial.ui.BackScaffold
 import com.myhobbyislearning.fibersocial.ui.EmptyStateColumn
 import com.myhobbyislearning.fibersocial.ui.ErrorState
 import com.myhobbyislearning.fibersocial.ui.LoadingBox
-import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 import kotlinx.coroutines.launch
 
 /**
@@ -326,9 +326,18 @@ private fun ChatInput(
  * so a burst of lines never reads as "scrolled up". A line that only grows a collapsed run of
  * join notices does not raise the chip.
  *
- * The chip needs a new line: the newest line's id has changed since the run before. A change of
- * the block list ([blockedUsernames]) adds or removes rows without a new line, so it resets the
- * bookkeeping and never raises the chip (nor does it move the list).
+ * The chip needs a new line: the newest line's id has grown since the run before. A change of
+ * the block list ([blockedUsernames]) adds or removes rows without a new line, so it never raises
+ * the chip and does not move a list that is scrolled up; at the bottom the list follows. A new
+ * line that arrives in the same run as a block change still counts.
+ *
+ * Report and block from a line: the menu is anchored in the line's item, but the dialogs belong
+ * to the log, outside the [LazyColumn]. An item that scrolls out of the composed window is
+ * disposed, and a dialog inside it would close with it. The target (line id and which dialog)
+ * is saved state of the log, keyed by the line id, so a dialog survives a rotation and is never
+ * reopened by scrolling back. The follow scroll does not pause while a dialog is open: it moves
+ * the list behind the dialog, and the dialog does not depend on the list. If the target line
+ * leaves the log (its author got blocked), the dialog closes.
  */
 @Composable
 private fun ChatLog(
@@ -348,29 +357,47 @@ private fun ChatLog(
     var followPending by remember { mutableStateOf(false) }
     var seenBlocked by remember { mutableStateOf(blockedUsernames) }
     var seenNewestId by remember { mutableStateOf<Long?>(null) }
+    var atEnd by remember { mutableStateOf(true) }
+    var targetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // The dialog is saved as its ordinal: an enum is not a type every platform can save.
+    var targetDialogOrdinal by rememberSaveable { mutableIntStateOf(0) }
+    val targetDialog = LineDialog.entries[targetDialogOrdinal]
     val newest = messages.lastOrNull()
     LaunchedEffect(newest?.id, rows.size, sentCount, blockedUsernames) {
         if (rows.isEmpty()) return@LaunchedEffect
         // The layout may or may not include the new rows by now, so the end is judged against
         // the row count of the previous run, not against the layout's own item count.
         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-        val atBottom = wasAtBottom(shownRows, lastVisible, followPending)
+        // A block change can shrink the layout before this run, so the last visible index no
+        // longer fits the row count of the run before: the end flag, kept from the layout of
+        // rows already processed, is used then.
+        val blockChanged = seenBlocked != blockedUsernames
+        val atBottom = if (blockChanged) {
+            atEnd || followPending
+        } else {
+            wasAtBottom(shownRows, lastVisible, followPending)
+        }
         val previousRows = shownRows
         shownRows = rows.size
         val own = followedSends != sentCount
         followedSends = sentCount
-        val blockChanged = seenBlocked != blockedUsernames
+        val toggled = (seenBlocked + blockedUsernames) - (seenBlocked intersect blockedUsernames)
         seenBlocked = blockedUsernames
-        val isNewLine = newest?.id != seenNewestId
-        seenNewestId = newest?.id
+        // New means the newest id grew (ids increase), so a block that removes the newest line
+        // is not a new line. An unblock that brings the newest line back is not one either: when
+        // the block list changed, a newest line by a user whose block was toggled is not new.
+        val isNewLine = newest != null && (seenNewestId == null || newest.id > seenNewestId!!) &&
+            !(blockChanged && toggled.containsUsername(newest.authorUsername))
+        seenNewestId = maxOf(seenNewestId ?: Long.MIN_VALUE, newest?.id ?: Long.MIN_VALUE)
         when {
             !opened -> {
                 opened = true
                 listState.scrollToItem(rows.lastIndex)
             }
-            // A block or unblock changes the rows with no new line: nothing to announce, and the
-            // list stays where it is. A chip that a real new line raised before stays.
-            blockChanged && !own -> Unit
+            // A block or unblock changes the rows with no new line: nothing to announce, and a
+            // list scrolled up stays where it is. A chip that a real new line raised before stays.
+            // At the bottom the follow below runs, so the list keeps the end explicitly.
+            blockChanged && !own && !isNewLine && !atBottom -> Unit
             atBottom || own -> {
                 unseen = false
                 followPending = true
@@ -386,6 +413,13 @@ private fun ChatLog(
         }
     }
     // A drag by the user ends any follow, and arriving at the end by hand clears the chip.
+    // A target whose line is gone from the log (blocked) is forgotten, so it cannot come back.
+    LaunchedEffect(targetId, messages) {
+        if (targetId != null && messages.none { it.id == targetId }) {
+            targetId = null
+            targetDialogOrdinal = LineDialog.None.ordinal
+        }
+    }
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect {
             if (it is DragInteraction.Start) followPending = false
@@ -393,6 +427,12 @@ private fun ChatLog(
     }
     LaunchedEffect(listState) {
         snapshotFlow { listState.canScrollForward }.collect { if (!it) unseen = false }
+    }
+    // Whether the end is on screen, as of the last layout that holds exactly the rows already
+    // processed by the effect above (a layout with other rows is a change not yet processed).
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.canScrollForward to listState.layoutInfo.totalItemsCount }
+            .collect { (forward, total) -> if (total == shownRows) atEnd = !forward }
     }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -403,9 +443,43 @@ private fun ChatLog(
         ) {
             items(rows, key = { it.key }) { row ->
                 when (row) {
-                    is ChatRow.Line -> ChatLine(row.message, chatId, lineActions)
+                    is ChatRow.Line -> ChatLine(row.message, lineActions) { dialog ->
+                        targetId = row.message.id
+                        targetDialogOrdinal = dialog.ordinal
+                    }
                     is ChatRow.Notice -> NoticeLine(row)
                 }
+            }
+        }
+        val target = targetId?.let { id -> messages.firstOrNull { it.id == id } }
+        val targetAuthor = target?.authorUsername
+        if (lineActions != null && target != null && targetAuthor != null && targetDialog != LineDialog.None) {
+            val close = {
+                targetId = null
+                targetDialogOrdinal = LineDialog.None.ordinal
+            }
+            when (targetDialog) {
+                LineDialog.Report -> ReportChatLineDialog(
+                    line = target,
+                    author = targetAuthor,
+                    groupName = lineActions.groupName,
+                    chatId = chatId,
+                    onBlock = lineActions.onBlock,
+                    onDismiss = close,
+                    canBlock = lineActions.currentUsername != null,
+                )
+                LineDialog.Block -> {
+                    val linkOpener = rememberLinkOpener()
+                    BlockUserConfirmDialog(
+                        username = targetAuthor,
+                        onConfirm = { notifyDeveloper ->
+                            lineActions.onBlock(targetAuthor)
+                            if (notifyDeveloper) linkOpener.openSafely(blockUserEmailUri(targetAuthor))
+                        },
+                        onDismiss = close,
+                    )
+                }
+                LineDialog.None -> Unit
             }
         }
         if (unseen) {
@@ -438,33 +512,40 @@ private fun ChatLog(
 internal fun wasAtBottom(shownRows: Int, lastVisible: Int, followPending: Boolean): Boolean =
     shownRows == 0 || lastVisible >= shownRows - 1 || followPending
 
+/** Which dialog of a chat line is open: kept by the log, outside the list items. */
+private enum class LineDialog { None, Report, Block }
+
 /**
  * One member's line. Without a profile opener TalkBack reads it as one item: author, time,
  * then the text. In the app the author is a button that opens the profile ([UsernameLink]),
  * and a clickable node is its own TalkBack item, so it reads as two: the author link, then
  * the time and text.
  *
- * With [lineActions] a long press opens a menu with Report and "Block @name". The same menu
- * opens from the custom accessibility action [CHAT_LINE_ACTIONS_LABEL], so it does not need a
- * long press. There is no menu on the user's own lines, on a line with no author name, or
- * without [lineActions].
+ * With [lineActions] a long press on the line (the name included) opens a menu with Report and
+ * "Block @name" (no Block while the signed-in name is unknown). The same menu opens from the
+ * custom accessibility action [CHAT_LINE_ACTIONS_LABEL], and TalkBack also gets the platform
+ * long-press action. There is no menu on the user's own lines, on a line with no author name,
+ * or without [lineActions]. A choice calls [onOpenDialog]: the dialogs are not drawn here (see
+ * [ChatLog]).
  */
 @Composable
-private fun ChatLine(message: ChatMessage, chatId: Long, lineActions: ChatLineActions?) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun ChatLine(message: ChatMessage, lineActions: ChatLineActions?, onOpenDialog: (LineDialog) -> Unit) {
     val author = message.authorUsername
     val actionable = lineActions != null && author != null &&
         !sameUsername(author, lineActions.currentUsername)
     var menuOpen by remember { mutableStateOf(false) }
-    // Saveable, so an open dialog survives a rotation.
-    var reportOpen by rememberSaveable { mutableStateOf(false) }
-    var blockOpen by rememberSaveable { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.fillMaxWidth()
                 .testTag("ChatLine-${message.id}")
                 .then(
                     if (actionable) {
-                        Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { menuOpen = true }) }
+                        Modifier.combinedClickable(
+                            onLongClickLabel = CHAT_LINE_ACTIONS_LABEL,
+                            onLongClick = { menuOpen = true },
+                            onClick = {},
+                        )
                     } else {
                         Modifier
                     },
@@ -487,6 +568,8 @@ private fun ChatLine(message: ChatMessage, chatId: Long, lineActions: ChatLineAc
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1,
                         minTouchHeight = 48.dp,
+                        onLongClick = if (actionable) ({ menuOpen = true }) else null,
+                        onLongClickLabel = CHAT_LINE_ACTIONS_LABEL,
                     )
                 }
                 // The time exactly as the page shows it: no date, no zone conversion.
@@ -508,38 +591,20 @@ private fun ChatLine(message: ChatMessage, chatId: Long, lineActions: ChatLineAc
                     modifier = Modifier.testTag("ChatLineReport"),
                     onClick = {
                         menuOpen = false
-                        reportOpen = true
+                        onOpenDialog(LineDialog.Report)
                     },
                 )
-                DropdownMenuItem(
-                    text = { Text("Block @$author") },
-                    modifier = Modifier.testTag("ChatLineBlock"),
-                    onClick = {
-                        menuOpen = false
-                        blockOpen = true
-                    },
-                )
-            }
-            if (reportOpen) {
-                ReportChatLineDialog(
-                    line = message,
-                    author = author,
-                    groupName = lineActions.groupName,
-                    chatId = chatId,
-                    onBlock = lineActions.onBlock,
-                    onDismiss = { reportOpen = false },
-                )
-            }
-            if (blockOpen) {
-                val linkOpener = rememberLinkOpener()
-                BlockUserConfirmDialog(
-                    username = author,
-                    onConfirm = { notifyDeveloper ->
-                        lineActions.onBlock(author)
-                        if (notifyDeveloper) linkOpener.openSafely(blockUserEmailUri(author))
-                    },
-                    onDismiss = { blockOpen = false },
-                )
+                // Blocking while the signed-in name is unknown could hide the user's own lines.
+                if (lineActions.currentUsername != null) {
+                    DropdownMenuItem(
+                        text = { Text("Block @$author") },
+                        modifier = Modifier.testTag("ChatLineBlock"),
+                        onClick = {
+                            menuOpen = false
+                            onOpenDialog(LineDialog.Block)
+                        },
+                    )
+                }
             }
         }
     }

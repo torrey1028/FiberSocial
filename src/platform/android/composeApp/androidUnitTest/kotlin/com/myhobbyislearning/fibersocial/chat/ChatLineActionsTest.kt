@@ -2,6 +2,9 @@ package com.myhobbyislearning.fibersocial.chat
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
@@ -12,9 +15,11 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
@@ -220,5 +225,100 @@ class ChatLineActionsTest {
 
         assertTrue(blocked.isEmpty())
         compose.onAllNodesWithTag("ConfirmBlockUser").assertCountEquals(0)
+    }
+
+    private var shown by mutableStateOf(emptyList<ChatMessage>())
+
+    /** A room whose lines the test can grow, with `bo` as the author of every line. */
+    private fun showGrowing(count: Long) {
+        shown = (1L..count).map { line(it, "bo") }
+        compose.setContent {
+            CompositionLocalProvider(LocalUriHandler provides object : UriHandler {
+                override fun openUri(uri: String) {
+                    opened += uri
+                }
+            }) {
+                ChatScreen(
+                    state = ChatState.Loaded(ChatHistory(25058, "Knit Chat", shown)),
+                    fallbackTitle = "x",
+                    onBack = {},
+                    onRefresh = {},
+                    lineActions = ChatLineActions("Knit & Purl", Username("me")) { blocked += it },
+                )
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun `the report dialog stays open when its line scrolls out of the list`() {
+        showGrowing(20)
+        longPress(20)
+        compose.onNodeWithTag("ChatLineReport").performClick()
+        compose.onNodeWithTag("ReportChatLineDialog").assertIsDisplayed()
+
+        shown = shown + (21L..60L).map { line(it, "bo") }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("ReportChatLineDialog").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the block confirm stays open when its line scrolls out of the list`() {
+        showGrowing(20)
+        longPress(20)
+        compose.onNodeWithTag("ChatLineBlock").performClick()
+        compose.onNodeWithTag("ConfirmBlockUser").assertIsDisplayed()
+
+        shown = shown + (21L..60L).map { line(it, "bo") }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("ConfirmBlockUser").assertIsDisplayed()
+        compose.onNodeWithTag("ConfirmBlockUser").performClick()
+        assertEquals(listOf(Username("bo")), blocked)
+    }
+
+    @Test
+    fun `scrolling back to a line does not reopen a closed dialog`() {
+        showGrowing(20)
+        longPress(20)
+        compose.onNodeWithTag("ChatLineReport").performClick()
+        compose.onNodeWithText(UiStrings.CANCEL).performClick()
+        shown = shown + (21L..60L).map { line(it, "bo") }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("ChatLog").performScrollToIndex(19)
+        compose.waitForIdle()
+
+        compose.onAllNodesWithTag("ReportChatLineDialog").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a long press on the author name opens the menu`() {
+        show(line(1, "sam"))
+        compose.onNodeWithText("@sam").performTouchInput { longClick() }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("ChatLineReport").assertIsDisplayed()
+    }
+
+    @Test
+    fun `without the signed in name Report is offered and Block is not`() {
+        show(line(1, "sam"), me = null)
+        longPress(1)
+
+        compose.onNodeWithTag("ChatLineReport").assertIsDisplayed()
+        compose.onAllNodesWithTag("ChatLineBlock").assertCountEquals(0)
+        compose.onNodeWithTag("ChatLineReport").performClick()
+        compose.onAllNodesWithText("Also block this user").assertCountEquals(0)
+    }
+
+    @Test
+    fun `the block confirm names chat lines`() {
+        show(line(1, "sam"))
+        longPress(1)
+        compose.onNodeWithTag("ChatLineBlock").performClick()
+
+        compose.onNodeWithText("chat lines", substring = true).assertIsDisplayed()
     }
 }
