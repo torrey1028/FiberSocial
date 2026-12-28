@@ -79,6 +79,17 @@ device-only.
       account starts at its own choice; switching back restores the first. Sign out
       with "erase settings", then sign in: back to "All topics"
 
+## Two phones (needs two accounts)
+The iPhone is account B (testAccount12345); the Android phone is account A. Full steps
+are in section T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
+- [ ] 📱 A message sent from the Android phone arrives with an unread dot and a
+      "New messages" notification (T1)
+- [ ] 📱 A reply in a test-group topic shows after refresh, with its unread count and
+      notification (T2)
+- [ ] 📱 Block the other account (long-press a post): its posts and conversation
+      vanish here only; Settings → Blocked users lists it; Unblock brings them back
+      (T4)
+
 ## Composers & uploads
 - [ ] Attach image from your projects ✅(sim)
 - [ ] Device photo upload: attach → Upload from device → pick a *camera* photo

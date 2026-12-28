@@ -66,6 +66,16 @@ is the quick pass.
       Turning the setting
       off hides the bell again.
 
+## Two phones (needs two accounts)
+Details, steps and who can run each are in section T of
+[`android-release-qa-plan.md`](android-release-qa-plan.md).
+- [ ] A message sent from the other phone arrives with an unread dot and a
+      "New messages" notification (T1)
+- [ ] A reply in a test-group topic shows on the other phone, with its unread count
+      and notification (T2)
+- [ ] Blocking the other account hides its posts and messages here only; unblocking
+      brings them back (T4, T5)
+
 ## R8 / minified build
 The release build is minified (R8) and resource-shrunk. CI only tests the debug
 build, so no automated job runs against minified code.

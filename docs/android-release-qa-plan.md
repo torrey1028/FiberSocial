@@ -382,6 +382,49 @@ restore that if the owner wants it.
 - X9 Exploratory: 20+ minutes using the app like a user would; record anything
   odd.
 
+### T — Two phones (two accounts)
+
+Needs both test phones, each signed in to its own test account: the OnePlus
+(Android) as A (FiberSocialTester) and the iPhone 15 as B (testAccount12345).
+Both accounts are members of the test group. Run each check in both directions
+(A sends, B receives; then B sends, A receives) when one phone runs the
+candidate and the other the matching iOS build. "Agent" = an agent can run it
+today with the phone tools; "Person" = needs a human, with the reason.
+
+- T1 Private message: A sends B a message from the composer. B: within one
+  foreground sync the Messages list shows it at the top with an unread dot, the
+  drawer "Messages" entry has its unread dot, and the "New messages" notification
+  shows the message text. B opens the conversation: the dot and the drawer dot
+  clear on both A's and B's side after B reads it (A sees no new unread state).
+  Agent: send, list, dots and Android notification (`dumpsys notification`). Person:
+  reading the iPhone notification shade and tapping the iPhone notification.
+- T2 Topic reply: A replies in a test-group topic. B: after pull-to-refresh the
+  reply shows in the right place, the topic's unread count rises by one on the
+  feed card, and the "New replies" notification (if B follows the topic) shows
+  and opens that topic. B then opens the topic: the count clears. Agent: reply,
+  refresh, counts, Android notification. Person: iPhone notification shade.
+- T3 New topic: A starts a topic in the test group. B: after refresh it appears
+  on the group feed with an unread mark; with "New posts in subscribed groups"
+  on and the bell set, the next sync posts "New posts in <group>" and tapping it
+  selects the group. Agent: Android side. Person: iPhone notification shade.
+- T4 Block (local only, no Ravelry call): on A, long-press or use the overflow
+  menu on one of B's posts and choose Block (or Block on B's profile). A: B's
+  posts leave the feed and topic replies, and B's conversation leaves the
+  Messages list; Settings → Blocked users lists B. B: nothing changes on B's
+  phone (the block is only on A). On A, Unblock from the Blocked users screen:
+  B's posts, replies and conversation come back. Agent: on Android. Person: on
+  the iPhone, a long-press needs a human (the phone tools cannot hold a touch).
+- T5 Block and message: with B blocked on A, B sends A a message. A: the message
+  stays hidden and gives no visible unread dot. Note whether a notification still
+  arrives (record what happens). Unblock: the conversation and its message come
+  back. Agent: Android. Person: reading and judging the iPhone notification shade.
+- T6 Report: on A, "Report post" on one of B's test-group posts and "Report
+  message" on one of B's messages: each opens its report dialog with the
+  Ravelry-on-the-web and "Report to app developer" choices. Choose only the
+  Ravelry web option and stop at the browser; never send the developer report
+  (it is public, see E6). Agent: Android up to the dialog. Person: the iPhone
+  long-press, and judging the browser page.
+
 ### P — Play open-testing build (owner-run)
 
 Run by the owner on a phone with Play access, after the release candidate has
