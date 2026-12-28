@@ -144,6 +144,44 @@ class ChatLineActionsTest {
     }
 
     @Test
+    fun `a member line has no click action so a tap does nothing and TalkBack offers none`() {
+        show(line(1, "sam"))
+        val config = compose.onNodeWithTag("ChatLine-1").fetchSemanticsNode().config
+
+        assertTrue(SemanticsActions.OnClick !in config)
+    }
+
+    @Test
+    fun `a member line has a long press action that opens the menu`() {
+        show(line(1, "sam"))
+        val action = compose.onNodeWithTag("ChatLine-1").fetchSemanticsNode()
+            .config[SemanticsActions.OnLongClick]
+        assertEquals("Report or block", action.label)
+
+        compose.runOnUiThread { action.action?.invoke() }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("ChatLineReport").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an own line has no long press action`() {
+        show(line(1, "me"))
+        val config = compose.onNodeWithTag("ChatLine-1").fetchSemanticsNode().config
+
+        assertTrue(SemanticsActions.OnLongClick !in config)
+    }
+
+    @Test
+    fun `a long press on the author name still opens the menu`() {
+        show(line(1, "sam"))
+        compose.onNodeWithText("@sam", useUnmergedTree = true).performTouchInput { longClick() }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("ChatLineReport").assertIsDisplayed()
+    }
+
+    @Test
     fun `the own lines have no accessibility action`() {
         show(line(1, "me"))
         val config = compose.onNodeWithTag("ChatLine-1").fetchSemanticsNode().config

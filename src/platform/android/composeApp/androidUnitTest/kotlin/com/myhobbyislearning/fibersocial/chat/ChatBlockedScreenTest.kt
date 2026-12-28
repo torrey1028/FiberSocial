@@ -236,6 +236,32 @@ class ChatBlockedScreenTest {
     }
 
     @Test
+    fun `a scroll up before the follow settles is kept when a block comes later`() {
+        var shown by mutableStateOf(mixedLines())
+        var blocked by mutableStateOf(emptySet<Username>())
+        compose.setContent {
+            ChatScreen(
+                state = loaded(shown),
+                fallbackTitle = "x",
+                onBack = {},
+                onRefresh = {},
+                blockedUsernames = blocked,
+            )
+        }
+        compose.waitForIdle()
+        // At the bottom a line arrives and the user scrolls up before the layout is idle.
+        compose.mainClock.autoAdvance = false
+        shown = shown + line(61)
+        compose.onNodeWithTag("ChatLog").performScrollToIndex(0)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText("Line number 1").assertIsDisplayed()
+        blocked = bo
+        compose.waitForIdle()
+        compose.onNodeWithText("Line number 1").assertIsDisplayed()
+    }
+
+    @Test
     fun `a room where every line is blocked shows the empty text`() {
         compose.setContent {
             ChatScreen(

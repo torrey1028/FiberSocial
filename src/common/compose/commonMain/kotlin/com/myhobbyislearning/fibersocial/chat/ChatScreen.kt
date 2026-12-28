@@ -1,7 +1,6 @@
 package com.myhobbyislearning.fibersocial.chat
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -412,7 +413,6 @@ private fun ChatLog(
             else -> unseen = true
         }
     }
-    // A drag by the user ends any follow, and arriving at the end by hand clears the chip.
     // A target whose line is gone from the log (blocked) is forgotten, so it cannot come back.
     LaunchedEffect(targetId, messages) {
         if (targetId != null && messages.none { it.id == targetId }) {
@@ -420,6 +420,7 @@ private fun ChatLog(
             targetDialogOrdinal = LineDialog.None.ordinal
         }
     }
+    // A drag by the user ends any follow, and arriving at the end by hand clears the chip.
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect {
             if (it is DragInteraction.Start) followPending = false
@@ -431,8 +432,11 @@ private fun ChatLog(
     // Whether the end is on screen, as of the last layout that holds exactly the rows already
     // processed by the effect above (a layout with other rows is a change not yet processed).
     LaunchedEffect(listState) {
-        snapshotFlow { listState.canScrollForward to listState.layoutInfo.totalItemsCount }
-            .collect { (forward, total) -> if (total == shownRows) atEnd = !forward }
+        // shownRows is read inside the flow: a layout seen while it lagged is judged again
+        // when it catches up, so the flag cannot stay stale.
+        snapshotFlow {
+            Triple(listState.canScrollForward, listState.layoutInfo.totalItemsCount, shownRows)
+        }.collect { (forward, total, rows) -> if (total == rows) atEnd = !forward }
     }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -529,7 +533,6 @@ private enum class LineDialog { None, Report, Block }
  * [ChatLog]).
  */
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
 private fun ChatLine(message: ChatMessage, lineActions: ChatLineActions?, onOpenDialog: (LineDialog) -> Unit) {
     val author = message.authorUsername
     val actionable = lineActions != null && author != null &&
@@ -541,17 +544,19 @@ private fun ChatLine(message: ChatMessage, lineActions: ChatLineActions?, onOpen
                 .testTag("ChatLine-${message.id}")
                 .then(
                     if (actionable) {
-                        Modifier.combinedClickable(
-                            onLongClickLabel = CHAT_LINE_ACTIONS_LABEL,
-                            onLongClick = { menuOpen = true },
-                            onClick = {},
-                        )
+                        Modifier.pointerInput(Unit) {
+                            detectTapGestures(onLongPress = { menuOpen = true })
+                        }
                     } else {
                         Modifier
                     },
                 )
                 .semantics(mergeDescendants = true) {
                     if (actionable) {
+                        onLongClick(CHAT_LINE_ACTIONS_LABEL) {
+                            menuOpen = true
+                            true
+                        }
                         customActions = listOf(
                             CustomAccessibilityAction(CHAT_LINE_ACTIONS_LABEL) {
                                 menuOpen = true
