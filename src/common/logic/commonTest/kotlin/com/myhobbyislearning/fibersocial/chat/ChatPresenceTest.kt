@@ -291,6 +291,38 @@ class ChatPresenceViewModelTest {
         }
 
     @Test
+    fun `the poll sends every id the site gave`() = runTest(UnconfinedTestDispatcher()) {
+        // The screen hides a blocked user's name, but the view model never sees the block list:
+        // what goes back as compare is exactly the ids of the last answer.
+        val served = Served(mutableListOf(), mutableListOf())
+        val gate = CompletableDeferred<Unit>()
+        val two = "R.chat.setActiveUsers([1000002,1000003]);\n" +
+            "Element.update(\"chat_users\", \"<ul><li><a href=\\\"https://www.ravelry.com/people/sam\\\">sam</a></li>" +
+            "<li><a href=\\\"https://www.ravelry.com/people/bo\\\">bo</a></li></ul>\");"
+        val live = ScriptedLiveClient().apply {
+            sessions += {
+                emit(ChatLiveEvent.Open)
+                emit(joinFrame(17076900))
+                gate.await()
+                emit(joinFrame(17076901))
+                awaitCancellation()
+            }
+        }
+        val model = vm(api(served = served, usersBody = two), live)
+        model.load(25058)
+        model.startLive(25058)
+        advanceTimeBy(settle)
+        runCurrent()
+        assertEquals(listOf(1000002L, 1000003L), model.presence.value?.userIds)
+        assertEquals(listOf(Username("sam"), Username("bo")), model.presence.value?.users)
+        gate.complete(Unit)
+        advanceTimeBy(settle)
+        runCurrent()
+        assertEquals("compare=1000002,1000003", served.queries.last())
+        model.stopLive()
+    }
+
+    @Test
     fun `a frame that is no join does not read who is here`() = runTest(UnconfinedTestDispatcher()) {
         val served = Served(mutableListOf(), mutableListOf())
         val live = ScriptedLiveClient().apply {

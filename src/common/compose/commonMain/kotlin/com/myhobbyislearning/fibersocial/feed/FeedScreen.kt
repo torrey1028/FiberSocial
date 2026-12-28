@@ -888,6 +888,7 @@ fun FeedScreen(
                 group = topScreen.group,
                 chatId = topScreen.chatId,
                 onBack = { stack.remove(topScreen) },
+                blockedUsersStore = blockedUsersStore,
             )
             return
         }

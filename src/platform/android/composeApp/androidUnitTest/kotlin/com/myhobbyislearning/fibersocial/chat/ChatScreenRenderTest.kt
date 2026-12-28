@@ -180,4 +180,40 @@ class ChatScreenRenderTest {
         }
         snapshot(dir, "chat-presence-here-now-sheet.png")
     }
+
+    private fun renderBlocked(name: String, blocked: Set<Username>) {
+        val dir = System.getenv("FIBERSOCIAL_RENDER_DIR") ?: return
+        val state = ChatState.Loaded(
+            ChatHistory(
+                chatId = 1,
+                title = "Test Group chat",
+                messages = listOf(
+                    line(1, "testuser1", "4:55 PM", "<p>Hello knitters</p>"),
+                    joined(2),
+                    line(3, "testuser2", "4:57 PM", "<p>Anyone casting on tonight?</p>"),
+                    line(4, "testuser1", "4:58 PM", "<p>Yes, a hat</p>"),
+                    joined(5),
+                ),
+            ),
+        )
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.myhobbyislearning.fibersocial.profile.LocalProfileOpener provides {},
+            ) {
+                ChatScreen(
+                    state = state,
+                    fallbackTitle = "KAL Hub chat",
+                    onBack = {},
+                    onRefresh = {},
+                    presence = ChatPresence(listOf(Username("testuser1"), Username("testuser2")), listOf(1, 2)),
+                    blockedUsernames = blocked,
+                )
+            }
+        }
+        snapshot(dir, "chat-block-$name.png")
+    }
+
+    @Test fun `render room before block`() = renderBlocked("before", emptySet())
+
+    @Test fun `render room after block`() = renderBlocked("after", setOf(Username("testuser2")))
 }

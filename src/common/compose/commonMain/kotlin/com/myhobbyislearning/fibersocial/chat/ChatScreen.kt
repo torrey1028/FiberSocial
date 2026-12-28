@@ -57,6 +57,7 @@ import com.myhobbyislearning.fibersocial.feed.PostBody
 import com.myhobbyislearning.fibersocial.feed.html.PostBlock
 import com.myhobbyislearning.fibersocial.feed.html.toPlainText
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.moderation.containsUsername
 import com.myhobbyislearning.fibersocial.profile.UsernameLink
 import com.myhobbyislearning.fibersocial.ui.BackScaffold
 import com.myhobbyislearning.fibersocial.ui.EmptyStateColumn
@@ -81,6 +82,10 @@ import kotlinx.coroutines.launch
  *   is not empty, and opens the list of names.
  * @param sentCount How many sends of the user have succeeded. When it grows the log scrolls to the
  *   end, even when it was scrolled up. A tap on Send that fails does not count.
+ * @param blockedUsernames The user's block list. The lines and notices of these users are left
+ *   out of the log (before the rows are built), and their names are left out of the shown "here
+ *   now" names and count. [presence] itself is not changed: its ids go back to the site as they
+ *   came. A change of the set applies at once, with no read of the room.
  */
 @Composable
 fun ChatScreen(
@@ -95,6 +100,7 @@ fun ChatScreen(
     liveStatus: ChatLiveStatus = ChatLiveStatus.Off,
     presence: ChatPresence? = null,
     sentCount: Int = 0,
+    blockedUsernames: Set<Username> = emptySet(),
 ) {
     val title = (state as? ChatState.Loaded)?.history?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
     BackScaffold(title = title, onBack = onBack, singleLineTitle = true) { padding ->
@@ -119,19 +125,42 @@ fun ChatScreen(
                     ChatLiveStatus.Refused -> LiveNotice(ChatViewModel.CHAT_LIVE_REFUSED_MESSAGE, "ChatLiveRefused")
                     ChatLiveStatus.Off, ChatLiveStatus.Connecting, ChatLiveStatus.Live -> Unit
                 }
-                presence?.takeIf { it.users.isNotEmpty() }?.let { HereNow(it.users) }
+                val shownUsers = remember(presence, blockedUsernames) {
+                    filterBlockedPresenceUsers(presence?.users.orEmpty(), blockedUsernames)
+                }
+                if (shownUsers.isNotEmpty()) HereNow(shownUsers)
                 PullToRefreshBox(
                     refreshing = state.refreshing,
                     onRefresh = onRefresh,
                     modifier = Modifier.weight(1f),
                 ) {
-                    ChatHistoryContent(state.history.messages, sentCount)
+                    val shownMessages = remember(state.history.messages, blockedUsernames) {
+                        filterBlockedChatMessages(state.history.messages, blockedUsernames)
+                    }
+                    ChatHistoryContent(shownMessages, sentCount)
                 }
                 ChatInput(draft, sendState, onDraftChange, onSend)
             }
         }
     }
 }
+
+/**
+ * Purely client-side block filter for a chat room, like `filterBlockedPosts`: removes every line
+ * and every join or leave notice whose author is on the block list, compared case-insensitively
+ * by [containsUsername]. It runs before [groupChatRows], so a run of notices is counted without
+ * the blocked user's notices. A line with no author name is never removed. No placeholder is left.
+ */
+internal fun filterBlockedChatMessages(
+    messages: List<ChatMessage>,
+    blockedUsernames: Set<Username>,
+): List<ChatMessage> =
+    if (blockedUsernames.isEmpty()) messages
+    else messages.filterNot { blockedUsernames.containsUsername(it.authorUsername) }
+
+/** The names "here now" shows: [users] without the blocked ones. The site's own list is not touched. */
+internal fun filterBlockedPresenceUsers(users: List<Username>, blockedUsernames: Set<Username>): List<Username> =
+    if (blockedUsernames.isEmpty()) users else users.filterNot { blockedUsernames.containsUsername(it) }
 
 /** A thin, non-blocking notice: the lines stay readable and the input stays usable. */
 @Composable
