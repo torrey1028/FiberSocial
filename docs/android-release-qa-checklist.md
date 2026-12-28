@@ -146,6 +146,9 @@ build, so no automated job runs against minified code.
         reminders"), the line does not show
 - [ ] A photo upload works (pick a photo, post it, it shows in the post)
 - [ ] Editing one of your existing posts works and saves the change
+- [ ] Edit a post: the field fills the screen between the top bar and the keyboard;
+      selecting text puts the Copy toolbar below the top bar; Back closes the editor
+      and keeps the reply draft and the scroll position
 - [ ] Logcat (`adb logcat`) shows no `ClassNotFoundException`,
       `NoSuchMethodException` or `SerializationException`. Exception names are kept
       readable in release logs, so a miss shows up by name.
