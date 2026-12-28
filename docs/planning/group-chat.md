@@ -186,7 +186,7 @@ No new capture was made. Everything below comes from the site script (`ravelry_2
 - **Data model.** `ChatRoom(id, groupId)`, `ChatMessage(id, timestamp, authorUsername, avatarUrl?, body: PostDocument, kind: Message|Presence)`. Body parsing reuses the post parser.
 - **Layers.** `ChatApi` (history fetch, send, users) + `ChatLiveClient` (Nchan WebSocket) + `ChatRepository` (merges history and live frames, dedupes by `chatMessageId`) + `ChatViewModel`.
 - **Refresh.** Live only while the chat screen is open, using the same WebSocket as the site. When the screen closes, close the socket. Reconnect with the same 5 to 10 s random delay. No background polling.
-- **Notifications.** None in the first version (see questions).
+- **Notifications.** Chat ships in v1.1.0 with chat-7 notifications and with moderation (owner decisions, 2026-12-27/28). See "Notifications design (chat-7)" and "Moderation design" below.
 - **Privacy.** Chat text is user content. Never log it in release builds; use `AppLog.d` only for debug, and `AppLog.error` with no text. The handshake URL goes through `describeUrlForLog` and any cookie header through `describeSessionCookie` (CLAUDE.md, Logging; issue #395).
 - **Rate.** The site pushes; the only polling is the 60 s user-list call. Sending has no known limit (not checked); we should not send faster than the user types.
 
@@ -199,7 +199,7 @@ No new capture was made. Everything below comes from the site script (`ravelry_2
 
 ## Before building: questions for the owner
 
-1. Notifications for chat lines, or none? Anything while the app is closed needs a background connection or polling; this is costly and may be disallowed by the Ravelry terms. Suggest: none in v1.
+1. ~~Notifications for chat lines, or none?~~ Answered (2026-12-28): yes, chat-7 ships in v1.1.0, with moderation. The design is in "Notifications design (chat-7)"; it has its own open decisions.
 2. Read-only first, or read and send together?
 3. OK to depend on the website's private WebSocket host (`websocket2.ravelry.com`)?
 4. Should we ask Ravelry (support or the API group) whether they accept third-party chat clients?
@@ -241,6 +241,117 @@ Source: a headless Chromium run, logged in as the test account, on the test grou
 
 Note for chat-3 callers: `ChatUnavailableException` is not a `RavelryException` (that class is sealed). Catch it next to `RavelryException` when loading history.
 
+## Moderation design
+
+Status: design only, 2026-12-28. No new capture, no Ravelry request. Sources: the code on `feat/group-chat`, the merged chat-6 PR (#807, 476be5cd), the chat-1 fixtures and the sections above. Both stores expect report and block for user content (Apple guideline 1.2, Play's user-generated-content policy); the app already has both for posts and messages (#409, #410, #748, #750).
+
+### 1. Block
+
+**What exists (code).**
+- `BlockedUsersStore` (`moderation/BlockedUsersStore.kt`) is a local list of usernames, one list per account. Ravelry has no block API, so the list is only on the device. `blockedUsernames` is a `StateFlow`, so a block hides content at once (Apple asks for that, see the KDoc).
+- The one compare rule is `Set<Username>.containsUsername` (`BlockedUsersStore.kt:84`): case-insensitive, and a null name is never blocked.
+- Filtering happens in the screen layer, not in the view models: `filterBlocked` (feed cards, `FeedList.kt:67`), `filterBlockedPosts` (topic replies, `TopicDetailScreen.kt:553`), `filterBlockedThreads` (conversations, `FeedScreen.kt:971`). Each route collects the flow with `collectBlockedUsernames(store)` (`routes/RouteSupport.kt:20`). Each filter removes the item: no "hidden" placeholder.
+- The background sync reads the list too and drops a blocked author's notifications (`GroupPostNotifications.kt:193`, `NotificationSyncRunner.kt:350`).
+
+**What chat has today.** `FeedScreen` has `blockedUsersStore`, but the `ChatRoute` call (`FeedScreen.kt:886`) does not pass it, and `ChatViewModel` is built with `(apiClient, scope)` only (`app/FeedScreenModels.kt:115`). So the list is available one level above the chat route and nothing in chat uses it.
+
+**Design.**
+- Follow the existing rule: filter in the route, not in `ChatViewModel`. `ChatRoute` takes `blockedUsersStore`, collects it with `collectBlockedUsernames`, and `ChatScreen` filters before it builds its rows.
+- A new `filterBlockedChatMessages(messages, blocked)` next to the other filters removes every `ChatMessage` whose `authorUsername` is blocked. It runs **before** `groupChatRows` (#807), so a run of join notices is counted without the blocked user's notices, and a blocked user's line between two runs does not split them.
+- **Member lines:** removed. **Join and leave notices:** removed too. The parser sets `authorUsername` for a notice (the `<strong>` name, `ChatMessage.kt` KDoc, `ChatPageFixture.kt:35-69`), so the same filter covers them. **"N here now" and its sheet (#807):** the blocked names are removed from the shown names and from the shown count. `ChatPresence.userIds`, which goes back as `compare=` on the 60 s `/users` poll (`ChatViewModel.kt:475`), is never filtered: it must stay the server's own list. This is a choice, not a store rule (inference: Apple asks for the blocked user's *content* to go; a name in a presence list is not clearly content). It keeps the screen consistent: no name of a blocked user shows anywhere in the room. The owner can veto it in review.
+- **Look of a hidden line:** gone, with no "hidden line" row. This is what the feed, the topic and the messages do; a placeholder would show that the blocked user is talking.
+- **Not hidden:** a line of another member that names the blocked user (`@name` in the text). The forum does the same. A line with no name in its markup (`authorUsername` null) is never hidden.
+- **Scroll and chip (#807):** a new line of a blocked user must not raise the "New messages" chip and must not move the list. The chip logic counts rows after the filter.
+- **Names.** The fixtures show the username in `div.name` and in the notice's `<strong>` (the capture tool redacted the account's *username* in both places, `ChatPageFixture.kt`). So the chat name and the store's name are the same kind of value. A display name in place of the username was not seen; if a later capture shows one, the filter needs the username from the profile link instead.
+- **Block from chat.** The author of a line is a `UsernameLink` to the profile (#807), and the profile has Block/Unblock (`profile/UserProfileScreen.kt`, #410). That is a working path today. Step chat-8b adds a direct "Block @name" action on the line (see Report), so the user does not have to leave the room.
+
+### 2. Report
+
+**Does the site offer report, flag or delete for a chat line? Not in what we captured.**
+- **Markup (proven for what was captured).** A history line is `div.chat_message > div.message` with `span.message_title > div.name`, `div.time` and `div.message_body.markdown` (`ChatPageFixture.kt:35-69`). A live line has the same markup (`ChatLiveFixture.kt`, the `message` field of `CHAT_NCHAN_FRAME`). Neither has a link, a button or an `onclick`. The only actions on the page are "Send message" (`onclick="R.chat.talk(25058, ...)"`, `ChatPageFixture.kt:76`) and the profile links of `#chat_users`.
+- **Script (proven for `R.chat` in `ravelry_2612240949.js`).** The requests the chat script makes are `GET /chats/<id>/users`, `GET /chats/<id>/leave_onunload`, `POST /chats/<id>/talk` (chat-6 re-read, "What chat-6 found", item 1) and `GET /chats/<id>/chat_users` ("How chat works"). No flag, report, delete or moderate request is in it.
+- **Not proven.** The capture is the test account's own line, seen by an ordinary member. A group moderator or admin, or a line of another member, may render more controls, and a moderator-only script may exist outside `R.chat` (the page's inline scripts were read only for `R.chat.initialize`). **Needs a capture:** the test group's chat page, logged in as the group's admin or a moderator, with at least one line from another account in the log; record each `div.chat_message` markup and every request or `onclick` that a line control calls. Do not press any control.
+
+**What the app can offer (no site action needed).** The same three routes as the private-message report (`messages/ReportMessageDialog.kt`), which has no Ravelry form either:
+1. **"Report to Ravelry on the web":** Ravelry's public "report a violation of the community guidelines" contact form (`RAVELRY_REPORT_VIOLATION_URL`, `moderation/ReportFallbacks.kt:18`). It works signed out and needs no scrape.
+2. **"Report to app developer":** a pre-addressed email draft, as `reportMessageEmailUri` (`moderation/DeveloperContact.kt:67`). A new `reportChatLineEmailUri` holds the group name, the chat page link (`https://www.ravelry.com/chats/<chatId>`), the line id, the author and the clock time as shown. Like the message draft, it leaves the line's text out; the user adds what they want. The user sends it themselves (the About screen's "nothing is sent to the developer" stays true).
+3. **"Also block this user":** the same check box as `ALSO_BLOCK_SENDER_LABEL` in the message dialog, using the local block list.
+- A report to the group's moderators (for example a private message to them) is possible later but needs the moderator list, which the app does not read. Not proposed for v1.1.0.
+
+**What the stores need at minimum** (from the guideline wording as the project used it for #409/#410 and `docs/store-declarations.md` on `main`; the store pages were not read again in this step, so read them again before submission):
+- **Apple 1.2** (apps with user-generated content): a way to filter objectionable material, a way to report offensive content with a timely response, a way to block abusive users, and published contact information.
+- **Play user-generated-content policy:** an in-app way to report objectionable content and users, a way to block users, and terms the user accepts (the app has the Terms of Use gate).
+- **Apple 1.2, "filtering objectionable material":** met by the local block plus Ravelry's own moderation, the same as for posts and messages.
+- **Inference:** the three routes above plus the block meet the same bar the app already passes for private messages, which also have no Ravelry report form. The gap is the same as for messages: the developer cannot remove a line, only forward a report and offer the block. The "timely response" duty falls on the developer's inbox.
+- `docs/store-declarations.md` (on `main`, not yet on this branch) has the row "In-app group chat: not shipped ... When it ships, this row, the content-rating answers and the child-safety page need a full re-check". That re-check is step chat-8c.
+
+### 3. Own lines
+
+- **Delete own line: not offered, as far as captured.** The own line in the capture has no control (`ChatPageFixture.kt:35-69`), and `R.chat` has no delete request (above). So the app cannot offer delete, and the "send" box should not suggest that a line can be taken back.
+- **Not proven** for moderators and admins (same capture as in Report). If a capture shows a delete for moderators only, it is a moderator feature, not a store requirement; a later step.
+- **Inference:** chat lines are permanent for an ordinary member. The send confirmation needs no new text, but the step chat-8b help text for Report says that the app cannot remove a line.
+
+## Notifications design (chat-7)
+
+Status: design only, 2026-12-28. Facts come from the code and the sections above; every live behaviour that is not proven is marked.
+
+### 4. The core problem: a source that posts nothing
+
+A chat page GET can post a "has joined the chat" line ("What chat-6 found", item 1: the read after the socket closed and 60 s passed posted one; the reads while the user was in the room did not). A background poll of the chat page would post a join line into the room on every poll. The candidates:
+
+| Source | Posts a line? | What it gives | Cost | Evidence |
+| --- | --- | --- | --- | --- |
+| Chat page `GET /chats/<id>` | **Yes**, when the server does not count the reader as in the room | full history (text, names, clock times) | 1 HTML page per room per poll | chat-6, item 1 (iOS screenshots; inference from them, no log) |
+| Socket subscribe, plain | **Unproven** ("What chat-6 found", "Unproven: whether a socket subscribe can also post a join line") | nothing in the background: a plain subscribe replays nothing (capture item 6) | 1 TLS + WebSocket handshake per room | capture item 6 |
+| Socket subscribe with `last_event_id` | **Unproven** (same) | the lines after the id, with text, **if** Nchan replays (unproven, pre-release check (b)); the buffer length is not known | 1 handshake + a few seconds open per room per poll | chat-6 risk list; `RavelryEndpoints.chatSocket` |
+| `GET /chats/<id>/users?compare=` | **No line** seen: the site calls it every 60 s while a user is in the room. Whether a call from *outside* the room adds the user back (and so posts a join line later) is **not known** | presence only (ids, names); no lines | small script answer | capture item 4, `ChatLiveFixture.kt` (`CHAT_USERS_RESPONSE`) |
+| `GET /chats/<id>/chat_users` | not known (never captured) | presence only ("who is here" dialog) | small | "How chat works" |
+| `GET /chats/<id>/leave_onunload` (never called by the app) | writes a leave (by its name; inference) | nothing | small | "How chat works" |
+| **Group page chat box** `div#chat` on `GET /groups/<permalink>` | **No line, by inference**: it is the group page, not a `/chats/` page, and the background sync's new-event leg has read group pages for every sync since before chat existed in the app. Not proven by a watched room | the room state text (seen only: "chat room is empty") and **"last message: about 5 hours ago"** (relative, coarse) | **0 extra requests** for a group whose page the new-event leg already reads (`NotificationSyncRunner.kt:176-186`, the `newGroupEventsEnabled` leg: `getGroupEvents` → `EventsApi.getGroupPage`; today only `.events` is kept, so chat-7d keeps the `GroupPageInfo`; with `newGroupEventsEnabled` off the leg does not run and the page costs 1 request, `RavelryEndpoints.groupPage`), else 1 HTML page per room per poll | `GROUP_PAGE_CHAT_BOX_HTML`, `ChatPageFixture.kt:11-26`; `GroupPageInfo` today keeps only `chatId` |
+| Ravelry JSON API | n/a | no chat endpoint | n/a | "What we looked at" |
+
+No other chat endpoint is in `R.chat`. Mentions or line text are only in the chat page (posts a line) and the socket (unproven both ways). The chat box gives activity, not content.
+
+### 5. Platform limits (code, plus platform facts not re-read here)
+
+- **Android.** `EventSyncWorker.schedulePeriodic` (`app/.../notifications/EventSyncWorker.kt:106-120`) enqueues one `PeriodicWorkRequest` with a `CONNECTED` network constraint, every 1, 6 or 24 hours from `PollCadence.pollIntervalHours()` (`NotificationState.kt:97`; default "A few times a day" = 6 h). WorkManager's minimum period is 15 minutes and Doze can defer a run (platform facts, not re-read in this step). One sync = `runNotificationSync` (`NotificationSyncExecution.kt:63`) with a fresh HTTP client that it closes at the end, so no socket outlives a sync.
+- **iOS.** `BGAppRefreshTaskRequest` with `earliestBeginDate` = the same cadence hours (`composeApp/iosMain/.../NotificationSync.kt:188-189`). It is a floor; the OS decides when, from usage. A foreground activation syncs too, at most once per 15 minutes (`ForegroundSyncThrottle.kt`, `DEFAULT_FOREGROUND_SYNC_INTERVAL`). The run time of a refresh task is short (Apple says about 30 s; not re-read here).
+- **A socket in the background.** iOS: no. The app is suspended; there is no background mode for a third-party socket of this kind, and the app has no push server ("there is no FiberSocial server in between", `legal/privacy-policy.html`, "How the app talks to Ravelry"). Android: only from a foreground service, which needs a visible, persistent notification, a `FOREGROUND_SERVICE` permission with a service type in the manifest (none today), and a foreground-service declaration in Play Console. Which service type Play accepts for a chat socket was **not checked** (candidates: `remoteMessaging`, `specialUse`; read Play's foreground-service page before choosing).
+- **Server push** (FCM/APNs) needs a server that holds the user's Ravelry session. That breaks the privacy policy's "no FiberSocial server" statement. Ruled out.
+
+### 6. Options
+
+| | A. Chat activity from the group page box (recommended) | B. Catch-up over the socket in the background sync | C. Android foreground service while a room is followed |
+| --- | --- | --- | --- |
+| What the user gets | "New messages in <group> chat" for a room the user follows, no names and no text, at most once per room per sync, at the sync cadence (Android hourly at best with the current choices; iOS when the OS runs it). Tap opens the chat screen. | The lines missed since the last sync, with text: a mention ("@you"), or every line, for a followed room. Same cadence as A. | Lines in real time with text, while the room is followed. Android only. |
+| Requests per hour (hourly cadence, 1 room) | 0 extra if new-event notifications read that group's page; else 1 group page GET | 1 socket handshake + a few seconds open (+ 1 handshake each reconnect) | 1 socket open all the time + `/users` every 60 s (60 per hour) if it must keep the user "in the room" |
+| Battery | none beyond the existing sync | small: a short socket per room per sync | high: a socket and a 60 s timer all day; a persistent notification |
+| Store policy | no new permission; a privacy line (item 7) | no new permission; line text in a notification needs a privacy paragraph and a store-declarations row | foreground-service type and Play declaration (type not checked); a persistent notification; iOS cannot match |
+| iOS / Android parity | same on both | same on both (if replay works; the Darwin socket is already in use) | none |
+| Risk of join lines | none by inference (group page, not `/chats/`); live check 1 below | **high if a subscribe posts a join line**: one join line per room per sync, seen by the whole room. Useless if Nchan does not replay | high: a join line on every reconnect (network change, Doze), and the user shows in "here now" all day while not reading, which misleads the room |
+| Main weakness | coarse: no content, no mentions; "about N hours" is approximate; join lines may count as "last message" (unknown, check 2) | two unproven server behaviours | Android only, battery, policy, false presence |
+
+**Recommendation: A for v1.1.0.** It is the only design that has the same behaviour on both platforms, needs no unproven socket behaviour, posts nothing by the best evidence we have, and costs nothing beyond the existing sync for most groups. It gives the user "something happened in a room I follow" with the same delay as the other notification kinds. B is the upgrade path for mentions, and is built only if the live checks show a subscribe never posts a join line and Nchan replays after `last_event_id`. C is not recommended.
+
+**How A decides "new".** The sync parses "last message: <text> ago" into an approximate time (`now - <text>`; the wording ladder is Rails-like "less than a minute", "N minutes", "about N hours", "N days": inference from one sample, check 3). It notifies when that time is later than the last activity it recorded for the room by more than the text's own resolution, and later than the user's last visit to that room (recorded when the chat screen closes), so the user's own lines and visits do not notify.
+
+**A can miss activity, not only be late.** The text is coarse, and the steps get wide: "about N hours" and "N days" are whole steps. Example: a line sent 20 minutes after the last recorded one still reads "about 5 hours ago" (the same text as before), so the time does not pass the "later than the recorded time by more than the text's resolution" test, and no notification is sent. A busy room can therefore stay silent for hours. The boundary cases (the same text twice, a step change, a text that gets older while no line is new, the text going from "N days" to "less than a minute") are to be covered by the chat-7b tests, using the check 3 samples. The first sync after a follow records a baseline and posts nothing (the same "re-seeds silently" rule as the other kinds, `NotificationSettings` KDoc in `NotificationState.kt`).
+
+**Live checks before building A** (owner's 3-way test; a browser on the group page is enough, no extra tooling):
+1. Reload the group page from one account while a second account watches the room: does a join line appear? (Expected: no.)
+2. After a join line only (no member line), does the group page's "last message" change? If yes, A must not count it, and A cannot tell the two apart from the box alone (then A needs a "joins only" caveat in the notification text, or B).
+3. Record the chat box text with users in the room, and "last message" at several ages (under a minute, minutes, about an hour, hours, a day or more).
+
+**Live checks before B** (in addition): pre-release checks (a) and (b) of "What chat-6 found", done as a background-style subscribe: subscribe with `last_event_id` after 10+ minutes away with no page read, record whether a join line appears and whether the missed lines are replayed; and what the server answers to an id it no longer has.
+
+### 7. Settings and privacy
+
+- **Settings.** A new per-kind switch `chatActivityEnabled` in `NotificationSettings`, a defaulted field (default on) that, like `groupPostsEnabled` (`NotificationState.kt:144`, default on), is only a master switch: it notifies about nothing by itself. The real opt-in is **per room**: a new `FollowedChatsStore` (like `SubscribedGroupsStore`, `NotificationState.kt:237`, starts empty), set by a bell on the chat screen's top bar. Per-room opt-in is recommended because a busy room would otherwise notify every sync. Owner decision: per-room opt-in (recommended) or all rooms of the user's groups.
+- **Block list.** A shows no author, so the block list cannot filter it: a room whose only new lines come from a blocked user still notifies. State this in the settings help text, or accept it. B must drop lines of blocked authors before it notifies (as `GroupPostNotifications.kt:193` does).
+- **Privacy, A.** The notification holds the group name only, no user content. The sync reads a page it already reads. New local data: per followed room, the chat id, the last activity time seen and the last visit time. Needed: one sentence in the privacy policy ("If chat notifications are on, the app reads the chat box on your group's page in the background and stores, per room you follow, when it last saw activity"), and rows in `docs/store-declarations.md` (Notifications table, and "What's stored"). Inference: no Data safety or App privacy change, because nothing leaves the device and no new host is contacted.
+- **Privacy, B.** Line text in a notification is new user content on the lock screen. The owner's 2026-12-27 decision covers message previews in message notifications; whether chat text may show the same way is a **new owner decision**. If yes: a privacy paragraph like the one for messages (the phone's settings decide the lock screen) and a store-declarations row.
+- The chat feature itself (not only its notifications) needs the store-declarations re-check named in Report: the "In-app group chat" row, the content-rating answers (users interact and share content) and the child-safety page.
+
 ## Proposed step PRs into `feat/group-chat`
 
 - **chat-1. Capture and fixtures** (docs + test fixtures only): the items above; update this note with facts.
@@ -249,7 +360,21 @@ Note for chat-3 callers: `ChatUnavailableException` is not a `RavelryException` 
 - **chat-3. Chat screen, history only**: group-screen entry shown when the group has chat, list UI, loading and error states, Android and iOS.
 - **chat-4a. Engine decision** (see Fit with the app), then **chat-4. Live updates**: add the WebSocket dependency, `ChatLiveClient`, merge and dedupe, reconnect, close on leave. iOS check.
 - **chat-5. Sending**: `ChatApi.send`, input field, own-line echo via `message_ts`, errors.
-- **chat-6. Presence and polish**: who is here, join/leave lines, paused/scroll behaviour, accessibility.
-- **chat-7. Notifications** (only if the owner says yes).
+- **chat-6. Presence and polish**: who is here, join/leave lines, paused/scroll behaviour, accessibility (#807).
+
+Moderation (before chat-7; both stores expect it, see "Moderation design"):
+- **chat-8a. Block in chat.** `ChatRoute` takes `blockedUsersStore`; `filterBlockedChatMessages` removes a blocked author's lines and notices before `groupChatRows`; the "here now" shown names and shown count drop blocked names (`ChatPresence.userIds` and the `compare=` poll are not filtered); a blocked user's line raises no chip. Common tests for the filter and the rows. Builds on #807 (merged). **Owner:** may veto hiding blocked names from "here now" (default: hide).
+- **chat-8b. Line actions and report.** A long-press menu on a member's line: "Report" (dialog with "Report to Ravelry on the web", "Report to app developer" with a new `reportChatLineEmailUri`, and "Also block this user") and "Block @name" (the existing confirm dialog). Not on the user's own lines or on notices. Tests for the mailto builder; Compose tests for the menu. **Owner:** confirm the draft's fields (no line text, as for messages).
+- **Release gate.** Chat must not ship in v1.1.0 without chat-8a (block) and chat-8b (report routes, and block from the line). chat-8c (the store-console answers for content rating and UGC) is an owner gate before go-live.
+- **chat-8c. Store and policy re-check (docs).** After `main` is merged into `feat/group-chat` (`docs/store-declarations.md` exists only on `main`, and `legal/` on `main` is newer): `docs/store-declarations.md` ("In-app group chat" row, safeguards, content rating notes), the privacy policy (chat: what the app reads and sends, that lines cannot be deleted, local block list) and `legal/child-safety-standards.html`. **Owner:** the content-rating and UGC answers in Play Console and App Store Connect.
+- **Capture (any time, not a gate for 8a/8b):** the chat page as the group's admin or a moderator with another account's line in it, for moderator-only controls (see "Report").
+
+Notifications (chat-7, design A, see "Notifications design (chat-7)"):
+- **chat-7a. Live checks (owner's 3-way test).** Checks 1 to 3 of "Live checks before building A". Gate for chat-7b. **Owner:** runs them; then confirms A (recommended) or asks for B.
+- **chat-7b. Chat box parser.** `GroupPageInfo` gains the chat box's state text and "last message" text; a pure parser from text to an approximate age, with fixtures from the check 3 capture. No UI, no notification.
+- **chat-7c. Follow a room.** `FollowedChatsStore` (per account, cleared with the account data), the bell on the chat screen, the `chatActivityEnabled` switch in Settings, and recording the last visit per room. **Owner:** per-room opt-in (recommended) or all rooms.
+- **chat-7d. Notification leg.** A chat leg in `NotificationSyncRunner` that reuses the group pages of the event leg (today the event leg throws the page away: `NotificationSyncRunner.kt:176-186` calls `getGroupEvents`, which returns only `.events`; so chat-7d switches that leg to `getGroupPage` and keeps the `GroupPageInfo`; and it reads the page of a followed room's group only when the event leg did not), the "new" rule from section 6, the notifier on Android and iOS, and the deep link to the chat screen. MockEngine tests for the leg.
+- **chat-7e. Privacy and declarations (docs).** The privacy sentence and the store-declarations rows of section 7, A. Can merge with chat-8c if both are open at once.
+- **chat-7f (later, only if the B checks pass).** Mention or line notifications over a short background socket with `last_event_id`. **Owner:** whether chat text may show in a notification.
 
 Each step is one PR, reviewed through GitHub into `feat/group-chat`.
