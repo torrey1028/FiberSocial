@@ -18,6 +18,9 @@ device-only.
       token after an account change: sign out, sign in as the other test account, and
       open Messages and My Posts: they show the new account's data. Then force a token
       refresh (or wait for one): requests still work `[agent]`
+- [ ] Edit a post: the field fills the screen between the top bar and the keyboard;
+      selecting text puts the Copy toolbar below the top bar; Back closes the editor
+      and keeps the reply draft and the scroll position
 
 - [ ] 📱 **Upgrade test (mandatory, #392/#700):** the App Store's first version
       ("1.0.0") is the same build as GitHub v0.3.3. On a device with that build

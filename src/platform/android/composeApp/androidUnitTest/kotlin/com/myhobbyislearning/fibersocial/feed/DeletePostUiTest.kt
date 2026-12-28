@@ -93,25 +93,25 @@ class DeletePostUiTest {
     }
 
     @Test
-    fun `tapping edit opens the docked edit bar prefilled with the post body`() {
+    fun `tapping edit opens the full-screen editor prefilled with the post body`() {
         renderThread(ownPost.copy(editable = true, body = "original text"))
-        // Before: the reply composer is shown, not the edit bar.
+        // Before: the reply composer is shown, not the editor.
         compose.onNodeWithText("Write a reply…").assertIsDisplayed()
 
         compose.onNodeWithContentDescription("Edit post").performClick()
 
-        // After: the bottom bar becomes the edit bar with save/cancel controls and the
-        // body pre-filled. The post body also renders "original text" in the thread now,
-        // so match the editable field specifically.
+        // After: the editor replaces the thread, with a back arrow and save, and the body
+        // pre-filled.
         compose.onNodeWithContentDescription("Save edit").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Cancel edit").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed()
         compose.onNode(hasText("original text") and hasSetTextAction()).assertIsDisplayed()
+        compose.onNodeWithText("Write a reply…").assertDoesNotExist()
     }
 
     @Test
-    fun `a pull-to-refresh mid-edit does not close the edit bar`() {
-        // Regression: a refresh must keep the open post in editingPost's lookup, or the edit
-        // bar is silently swapped back out for the reply composer mid-edit. A refresh keeps
+    fun `a pull-to-refresh mid-edit does not close the editor`() {
+        // Regression: a refresh must keep the open post in editingPost's lookup, or the editor
+        // is silently swapped back out for the reply composer mid-edit. A refresh keeps
         // the loaded posts in the state with `refreshing` set.
         val editable = listOf(ownPost.copy(editable = true, body = "original text"))
         var postsState by mutableStateOf<TopicDetailState>(TopicDetailState.Loaded(editable))
@@ -135,10 +135,10 @@ class DeletePostUiTest {
     }
 
     @Test
-    fun `cancel closes the edit bar back to the reply composer`() {
+    fun `back closes the editor back to the reply composer`() {
         renderThread(ownPost.copy(editable = true, body = "original text"))
         compose.onNodeWithContentDescription("Edit post").performClick()
-        compose.onNodeWithContentDescription("Cancel edit").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Write a reply…").assertIsDisplayed()
     }
 
@@ -156,7 +156,7 @@ class DeletePostUiTest {
             )
         }
         compose.onNodeWithContentDescription("Edit post").performClick()
-        // The edit bar replaces the reply composer, so it holds the only text field.
+        // The editor replaces the thread, so it holds the only text field.
         compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextClearance()
         compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("edited text")
         compose.onNodeWithContentDescription("Save edit").performClick()
