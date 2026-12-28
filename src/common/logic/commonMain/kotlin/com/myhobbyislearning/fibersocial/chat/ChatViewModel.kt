@@ -9,11 +9,13 @@ import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
@@ -97,7 +99,9 @@ enum class ChatLiveStatus {
  *   "has joined the chat" line that the whole room sees** (see `docs/planning/group-chat.md`,
  *   "What chat-6 found"), so a return reads nothing and the socket resumes from the last frame
  *   id (`last_event_id`). Whether the server replays the lines of the gap is not proven; the
- *   user can pull to refresh. On: the old behaviour, a read on every reconnect.
+ *   user can pull to refresh. On: the old behaviour, a read on every reconnect. While the socket
+ *   is live the model asks the site's users call every [PRESENCE_HEARTBEAT_MILLIS], as the site's
+ *   page does, because that call may be what keeps the user in the room. It posts no line.
  */
 class ChatViewModel internal constructor(
     private val apiClient: RavelryApiClient,
@@ -149,6 +153,12 @@ class ChatViewModel internal constructor(
 
     private val _presence = MutableStateFlow<ChatPresence?>(null)
     private var presenceJob: Job? = null
+    private var heartbeatJob: Job? = null
+
+    private val _sentCount = MutableStateFlow(0)
+
+    /** How many sends have succeeded. The screen scrolls to the end when it grows. */
+    val sentCount: StateFlow<Int> = _sentCount.asStateFlow()
 
     /**
      * Who is in the room: from the page when it is read, and from the site's users call after a
@@ -196,7 +206,12 @@ class ChatViewModel internal constructor(
             _sendState.value = ChatSendState.Idle
             _draft.value = ""
         }
-        if (!refresh) _presence.value = null
+        if (!refresh) {
+            _presence.value = null
+            // A room opened fresh starts its socket "now": the page read has the lines.
+            resumeEventId = null
+            resumeEventRoom = null
+        }
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
         val load = ++loadCounter
@@ -289,6 +304,7 @@ class ChatViewModel internal constructor(
             if (generation != sessionGeneration || send != sendGeneration) return@launch
             _sendState.value = result
             if (sent) {
+                _sentCount.value++
                 // Keep what the user typed since the tap: only the sent text is cleared.
                 if (_draft.value.trim() == text) _draft.value = ""
                 load(chatId, refresh = true)
@@ -321,6 +337,8 @@ class ChatViewModel internal constructor(
         liveJob = null
         presenceJob?.cancel()
         presenceJob = null
+        heartbeatJob?.cancel()
+        heartbeatJob = null
         liveLines.clear()
         stoppedLiveChatId = liveChatId
         liveChatId = null
@@ -334,18 +352,25 @@ class ChatViewModel internal constructor(
         val expiryToken = sessionExpirySignal.token()
         while (true) {
             // Every connect after the first one may have missed lines: read the page again.
-            val reconnect = refetchOnReconnect && (refetchOnOpen || attempts++ > 0)
+            val notFirst = refetchOnOpen || attempts > 0
+            attempts++
+            val reconnect = refetchOnReconnect && notFirst
             // A socket that asks for the gap by id: count what arrives right after it opens, so a
             // debug log shows whether the server replays. Counts only, never text or names.
             val resuming = lastEventId != null
+            var opened = false
             var framesSinceOpen = 0
             var replayWindow: Job? = null
+            var heartbeat: Job? = null
             try {
                 liveClient.connect(chatId, lastEventId).collect { event ->
                     when (event) {
                         ChatLiveEvent.Open -> {
+                            opened = true
                             _liveStatus.value = ChatLiveStatus.Live
                             failures = 0
+                            heartbeat?.cancel()
+                            heartbeat = startHeartbeat(chatId, generation, expiryToken)
                             if (resuming) {
                                 replayWindow = scope.launch {
                                     delay(REPLAY_WINDOW_MILLIS)
@@ -357,6 +382,8 @@ class ChatViewModel internal constructor(
                             }
                             AppLog.d("chat live socket open (reconnect=$reconnect)")
                             if (reconnect) refetchHistory(chatId, generation, expiryToken)
+                            // Back after a gap, or resumed by id: the list is as old as the gap.
+                            if (notFirst || resuming) refreshPresence(chatId, generation, expiryToken, 0L)
                         }
                         is ChatLiveEvent.Line -> {
                             framesSinceOpen++
@@ -365,7 +392,7 @@ class ChatViewModel internal constructor(
                             resumeEventRoom = chatId
                             applyLiveFrame(chatId, event.frame)
                             if (event.frame.messageType == PRESENCE_MESSAGE_TYPE) {
-                                refreshPresence(chatId, generation, expiryToken)
+                                refreshPresence(chatId, generation, expiryToken, PRESENCE_SETTLE_MILLIS)
                             }
                         }
                     }
@@ -387,6 +414,15 @@ class ChatViewModel internal constructor(
                 AppLog.error("chat live socket failed", e)
             } finally {
                 replayWindow?.cancel()
+                heartbeat?.cancel()
+            }
+            if (resuming && !opened) {
+                // A handshake that sent an id failed before it opened: the id may be what the
+                // server refuses. Try again without it, or the room could never resume.
+                AppLog.d("chat resume id dropped after a failed handshake")
+                lastEventId = null
+                resumeEventId = null
+                resumeEventRoom = null
             }
             _liveStatus.value = ChatLiveStatus.Paused
             failures++
@@ -399,21 +435,51 @@ class ChatViewModel internal constructor(
 
     /**
      * Reads who is in the room after a join or leave frame, as the site's script does. A newer
-     * call replaces one still running. A failure is not shown: the list stays as it was.
+     * call replaces one still running. It first waits [settleMillis] with nothing sent, so a run
+     * of frames (such as a replay of missed lines) sends one request: each new call cancels the
+     * wait of the one before. A failure is not shown: the list stays as it was.
      */
-    private fun refreshPresence(chatId: Long, generation: Int, expiryToken: SessionExpirySignal.Token) {
+    private fun refreshPresence(
+        chatId: Long,
+        generation: Int,
+        expiryToken: SessionExpirySignal.Token,
+        settleMillis: Long,
+    ) {
         presenceJob?.cancel()
         presenceJob = scope.launch {
-            try {
-                val fresh = apiClient.getChatUsers(chatId, _presence.value?.userIds.orEmpty())
-                if (generation == sessionGeneration && liveChatId == chatId) _presence.value = fresh
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SessionExpiredException) {
-                if (generation == sessionGeneration) sessionExpirySignal.signal(expiryToken)
-            } catch (e: Exception) {
-                AppLog.error("chat users failed", e)
+            if (settleMillis > 0) delay(settleMillis)
+            readPresence(chatId, generation, expiryToken)
+        }
+    }
+
+    /**
+     * The site's page asks the users call every 60 s while it is open, and that may be what keeps
+     * the user in the room. While the socket is live the same is done here, so a send after a
+     * quiet stretch does not read as a new arrival. It ends with the socket ([stopLive] or a
+     * failure) and posts no line.
+     */
+    private fun startHeartbeat(chatId: Long, generation: Int, expiryToken: SessionExpirySignal.Token): Job {
+        heartbeatJob?.cancel()
+        val job = scope.launch {
+            while (true) {
+                delay(PRESENCE_HEARTBEAT_MILLIS)
+                readPresence(chatId, generation, expiryToken)
             }
+        }
+        heartbeatJob = job
+        return job
+    }
+
+    private suspend fun readPresence(chatId: Long, generation: Int, expiryToken: SessionExpirySignal.Token) {
+        try {
+            val fresh = apiClient.getChatUsers(chatId, _presence.value?.userIds.orEmpty())
+            if (generation == sessionGeneration && liveChatId == chatId) _presence.value = fresh
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SessionExpiredException) {
+            if (generation == sessionGeneration) sessionExpirySignal.signal(expiryToken)
+        } catch (e: Exception) {
+            AppLog.error("chat users failed", e)
         }
     }
 
@@ -497,17 +563,39 @@ class ChatViewModel internal constructor(
     }
 
     companion object {
+        /**
+         * A model whose live socket never opens and never fails (it waits until stopped), so a host
+         * test that opens the chat screen sees no socket retries and no page read after failures.
+         * For tests only: the app uses the public constructor.
+         */
+        fun withIdleLiveClient(apiClient: RavelryApiClient, scope: CoroutineScope): ChatViewModel =
+            ChatViewModel(
+                apiClient,
+                scope,
+                object : ChatLiveClient {
+                    override fun connect(chatId: Long, lastEventId: String?): Flow<ChatLiveEvent> =
+                        flow { awaitCancellation() }
+                },
+                { Random.nextLong(RECONNECT_MIN_MILLIS, RECONNECT_MAX_MILLIS) },
+            )
+
         /** The site's reconnect delay is a random 5000 to 9999 ms. */
         private const val RECONNECT_MIN_MILLIS = 5_000L
         private const val RECONNECT_MAX_MILLIS = 10_000L
 
-        /** Failures in a row (no socket opened between them) after which the waits grow. */
         /** How long after a resumed socket opens the debug log counts the frames that arrived. */
         private const val REPLAY_WINDOW_MILLIS = 2_000L
 
         /** The `messageType` of a frame that announces a join or a leave. */
         private const val PRESENCE_MESSAGE_TYPE = 1
 
+        /** How long after the last join or leave frame the users call is sent (one call per burst). */
+        private const val PRESENCE_SETTLE_MILLIS = 500L
+
+        /** The site's page asks the users call this often while it is open. */
+        private const val PRESENCE_HEARTBEAT_MILLIS = 60_000L
+
+        /** Failures in a row (no socket opened between them) after which the waits grow. */
         private const val FAILURES_BEFORE_BACKOFF = 5
         private const val BACKOFF_MAX_SHIFT = 3
         private const val BACKOFF_MAX_MILLIS = 60_000L

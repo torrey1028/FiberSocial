@@ -21,6 +21,7 @@ internal fun ChatRoute(
     val draft by viewModel.chat.draft.collectAsState()
     val liveStatus by viewModel.chat.liveStatus.collectAsState()
     val presence by viewModel.chat.presence.collectAsState()
+    val sentCount by viewModel.chat.sentCount.collectAsState()
     // Live only while this screen is open and the app is in the foreground: the socket is
     // closed when the route leaves composition and when the app stops (home, lock), and opened
     // again on start. The socket resumes from the last frame it saw; it does not read the page
@@ -32,6 +33,7 @@ internal fun ChatRoute(
     ChatScreen(
         liveStatus = liveStatus,
         presence = presence,
+        sentCount = sentCount,
         state = chatState,
         fallbackTitle = "${group.name} chat",
         onBack = onBack,

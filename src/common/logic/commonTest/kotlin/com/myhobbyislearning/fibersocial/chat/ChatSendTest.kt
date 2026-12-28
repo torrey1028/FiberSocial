@@ -180,6 +180,8 @@ class ChatSendTest {
             vm.send(7)
             awaitChildren(coroutineContext[Job]!!)
             assertEquals("hello", sent.single().form["message"])
+            // A send that went through is counted: the screen follows it to the end.
+            assertEquals(1, vm.sentCount.value)
             assertEquals("", vm.draft.value)
             assertIs<ChatSendState.Idle>(vm.sendState.value)
             // The reload ran: the lines are on screen and not refreshing.
@@ -231,6 +233,8 @@ class ChatSendTest {
         vm.send(7)
         awaitChildren(coroutineContext[Job]!!)
         assertEquals("hello", vm.draft.value)
+        // A failed send is not counted: the screen must not follow the next line of someone else.
+        assertEquals(0, vm.sentCount.value)
         assertEquals(
             ChatViewModel.CHAT_SEND_FAILED_MESSAGE,
             assertIs<ChatSendState.Failed>(vm.sendState.value).message,
@@ -281,6 +285,7 @@ class ChatSendTest {
         awaitChildren(coroutineContext[Job]!!)
         assertEquals(Unit, vm.sessionExpired.awaitSignal())
         assertEquals("keep me", vm.draft.value)
+        assertEquals(0, vm.sentCount.value)
         assertIs<ChatSendState.Idle>(vm.sendState.value)
     }
 

@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -17,6 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -88,12 +90,81 @@ class ChatPresenceParsingTest {
     }
 
     @Test
-    fun `a users answer with a broken html string keeps the ids and lists nobody`() {
-        val presence = assertIs<ChatPresence>(
+    fun `a users answer with a broken html string is not read`() {
+        // The ids are fine, but the list cannot be read: a caller keeps the list it has.
+        assertNull(
             ChatPageParser.parseUsersResponse("R.chat.setActiveUsers([7, x, 8]);\nElement.update(\"chat_users\", \"\\q\");"),
         )
+    }
+
+    @Test
+    fun `a users answer with ids and no html part lists nobody`() {
+        val presence = assertIs<ChatPresence>(ChatPageParser.parseUsersResponse("R.chat.setActiveUsers([7, 8]);"))
         assertEquals(listOf(7L, 8L), presence.userIds)
         assertEquals(emptyList(), presence.users)
+    }
+
+    private fun liveLine(html: String) = ChatPageParser.parseLiveLine(ChatLiveFrame("1798322000:0", 1, html, 0))
+
+    @Test
+    fun `a live fragment with no chat message line gives nothing`() {
+        assertNull(liveLine("<p>nothing here</p>"))
+    }
+
+    @Test
+    fun `a line whose id has no message prefix or no number gives nothing`() {
+        assertNull(liveLine("<div class=\"chat_message\" id=\"other_5\"><div class=\"message\"></div></div>"))
+        assertNull(liveLine("<div class=\"chat_message\" id=\"chat_message_x\"><div class=\"message\"></div></div>"))
+    }
+
+    @Test
+    fun `a line with neither a status nor a message block gives nothing`() {
+        assertNull(liveLine("<div class=\"chat_message\" id=\"chat_message_5\"><span>x</span></div>"))
+    }
+
+    @Test
+    fun `a member line with no name time or body is still a line`() {
+        val line = assertIs<ChatMessage>(
+            liveLine("<div class=\"chat_message\" id=\"chat_message_5\"><div class=\"message\"></div></div>"),
+        )
+        assertNull(line.authorUsername)
+        assertEquals("", line.timeText)
+        assertEquals(ChatMessageKind.Message, line.kind)
+    }
+
+    @Test
+    fun `a notice with no strong name has no author`() {
+        val line = assertIs<ChatMessage>(
+            liveLine("<div class=\"chat_message\" id=\"chat_message_6\"><div class=\"status_message\">gone</div></div>"),
+        )
+        assertEquals(ChatMessageKind.Presence, line.kind)
+        assertNull(line.authorUsername)
+    }
+
+    @Test
+    fun `a blank name is no author`() {
+        val line = assertIs<ChatMessage>(
+            liveLine(
+                "<div class=\"chat_message\" id=\"chat_message_7\"><div class=\"message\">" +
+                    "<div class=\"name\">  </div></div></div>",
+            ),
+        )
+        assertNull(line.authorUsername)
+    }
+
+    @Test
+    fun `a users answer with only the html part and a blank link is read`() {
+        val script = "Element.update(\"chat_users\", \"\\u003Cul\\u003E\\u003Cli\\u003E\\u003Ca href=\\\"/p\\\"\\u003E \\u003C/a\\u003E" +
+            "\\u003C/li\\u003E\\u003C/ul\\u003E\");"
+        val presence = assertIs<ChatPresence>(ChatPageParser.parseUsersResponse(script))
+        assertEquals(emptyList(), presence.userIds)
+        assertEquals(emptyList(), presence.users)
+    }
+
+    @Test
+    fun `a page with a title that is blank has no title`() {
+        val page = "<html><body><div id=\"chat_title\">  </div>$CHAT_PAGE_HISTORY_HTML</body></html>"
+        assertNull(assertIs<ChatHistory>(ChatPageParser.parseHistory(1, page)).title)
     }
 
     @Test
@@ -144,7 +215,12 @@ class ChatPresenceViewModelTest {
 
     private class Served(val paths: MutableList<String>, val queries: MutableList<String>)
 
-    private fun TestScope.api(usersStatus: HttpStatusCode = HttpStatusCode.OK, served: Served): RavelryApiClient {
+    private fun TestScope.api(
+        usersStatus: HttpStatusCode = HttpStatusCode.OK,
+        served: Served,
+        usersBody: String = CHAT_USERS_RESPONSE,
+        usersGate: CompletableDeferred<Unit>? = null,
+    ): RavelryApiClient {
         val engine = MockEngine(
             MockEngineConfig().apply {
                 dispatcher = UnconfinedTestDispatcher(testScheduler)
@@ -153,7 +229,8 @@ class ChatPresenceViewModelTest {
                     served.queries += request.url.encodedQuery
                     val html = headersOf(HttpHeaders.ContentType, ContentType.Text.Html.toString())
                     if (request.url.encodedPath.endsWith("/users")) {
-                        respond(CHAT_USERS_RESPONSE, usersStatus, html)
+                        usersGate?.await()
+                        respond(usersBody, usersStatus, html)
                     } else {
                         respond(pageHtml, HttpStatusCode.OK, html)
                     }
@@ -167,6 +244,10 @@ class ChatPresenceViewModelTest {
         ChatViewModel(api, this, live, { 7_000 })
 
     private fun Served.pageReads() = paths.count { !it.endsWith("/users") }
+
+    private fun Served.usersCalls() = paths.count { it.endsWith("/users") }
+
+    private val settle = 500L
 
     @Test
     fun `the page gives the first list of who is here`() = runTest(UnconfinedTestDispatcher()) {
@@ -195,11 +276,13 @@ class ChatPresenceViewModelTest {
             val model = vm(api(served = served), live)
             model.load(25058)
             model.startLive(25058)
+            advanceTimeBy(settle)
             runCurrent()
             assertEquals(listOf(1000002L), model.presence.value?.userIds)
             assertEquals(listOf("compare="), served.queries.drop(1))
             // The second frame sends the ids the first answer gave.
             gate.complete(Unit)
+            advanceTimeBy(settle)
             runCurrent()
             assertEquals(listOf("compare=", "compare=1000002"), served.queries.drop(1))
             // The page was read once, for the load. A users call posts no line and is not a page read.
@@ -230,11 +313,268 @@ class ChatPresenceViewModelTest {
         val model = vm(api(HttpStatusCode.InternalServerError, served), live)
         model.load(25058)
         model.startLive(25058)
+        advanceTimeBy(settle)
         runCurrent()
         assertEquals(listOf(Username("[REDACTED]")), model.presence.value?.users)
         assertEquals(2, served.paths.size)
         model.stopLive()
     }
+
+    @Test
+    fun `three join frames in a burst send one users request`() = runTest(UnconfinedTestDispatcher()) {
+        val served = Served(mutableListOf(), mutableListOf())
+        val live = ScriptedLiveClient().apply {
+            sessions += {
+                emit(ChatLiveEvent.Open)
+                emit(joinFrame(17076900))
+                emit(joinFrame(17076901))
+                emit(joinFrame(17076902))
+                awaitCancellation()
+            }
+        }
+        val model = vm(api(served = served), live)
+        model.load(25058)
+        model.startLive(25058)
+        runCurrent()
+        // Nothing is sent while frames may still come.
+        assertEquals(0, served.usersCalls())
+        advanceTimeBy(settle - 1)
+        assertEquals(0, served.usersCalls())
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(1, served.usersCalls())
+        model.stopLive()
+    }
+
+    @Test
+    fun `frames far apart each send their own users request`() = runTest(UnconfinedTestDispatcher()) {
+        val served = Served(mutableListOf(), mutableListOf())
+        val gate = CompletableDeferred<Unit>()
+        val live = ScriptedLiveClient().apply {
+            sessions += {
+                emit(ChatLiveEvent.Open)
+                emit(joinFrame(17076900))
+                gate.await()
+                emit(joinFrame(17076901))
+                awaitCancellation()
+            }
+        }
+        val model = vm(api(served = served), live)
+        model.load(25058)
+        model.startLive(25058)
+        advanceTimeBy(settle)
+        runCurrent()
+        assertEquals(1, served.usersCalls())
+        gate.complete(Unit)
+        advanceTimeBy(settle)
+        runCurrent()
+        assertEquals(2, served.usersCalls())
+        model.stopLive()
+    }
+
+    @Test
+    fun `a socket that opens again reads who is here once`() = runTest(UnconfinedTestDispatcher()) {
+        val served = Served(mutableListOf(), mutableListOf())
+        val live = ScriptedLiveClient().apply {
+            sessions += { emit(ChatLiveEvent.Open); emit(ChatLiveEvent.Line(ChatLiveFrame("100:0", 17076900, liveHtml(17076900), 0))); awaitCancellation() }
+            sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+        }
+        val model = vm(api(served = served), live)
+        model.load(25058)
+        model.startLive(25058)
+        runCurrent()
+        // The first open of a fresh screen has the list from the page.
+        assertEquals(0, served.usersCalls())
+        model.stopLive()
+        model.startLive(25058)
+        runCurrent()
+        // A return resumed by id: the list is as old as the gap, so it is read once, at once.
+        assertEquals(1, served.usersCalls())
+        assertEquals(listOf(1000002L), model.presence.value?.userIds)
+        assertEquals(1, served.pageReads())
+        model.stopLive()
+    }
+
+    @Test
+    fun `a return with no frame seen before still reads who is here`() = runTest(UnconfinedTestDispatcher()) {
+        val served = Served(mutableListOf(), mutableListOf())
+        val live = ScriptedLiveClient().apply {
+            sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+            sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+        }
+        val model = vm(api(served = served), live)
+        model.load(25058)
+        model.startLive(25058)
+        runCurrent()
+        model.stopLive()
+        model.startLive(25058)
+        runCurrent()
+        assertEquals(1, served.usersCalls())
+        model.stopLive()
+    }
+
+    @Test
+    fun `while the socket is live who is here is asked every minute and no line is posted`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val served = Served(mutableListOf(), mutableListOf())
+            val live = ScriptedLiveClient().apply { sessions += { emit(ChatLiveEvent.Open); awaitCancellation() } }
+            val model = vm(api(served = served), live)
+            model.load(25058)
+            model.startLive(25058)
+            runCurrent()
+            advanceTimeBy(59_999)
+            runCurrent()
+            assertEquals(0, served.usersCalls())
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals(1, served.usersCalls())
+            advanceTimeBy(60_000)
+            runCurrent()
+            assertEquals(2, served.usersCalls())
+            // Only the users call: the page is not read again, so no join line can be posted.
+            assertEquals(1, served.pageReads())
+            assertEquals(listOf(1000002L), model.presence.value?.userIds)
+            model.stopLive()
+        }
+
+    @Test
+    fun `the heartbeat stops with the screen`() = runTest(UnconfinedTestDispatcher()) {
+        val served = Served(mutableListOf(), mutableListOf())
+        val live = ScriptedLiveClient().apply { sessions += { emit(ChatLiveEvent.Open); awaitCancellation() } }
+        val model = vm(api(served = served), live)
+        model.load(25058)
+        model.startLive(25058)
+        runCurrent()
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(1, served.usersCalls())
+        model.stopLive()
+        advanceTimeBy(300_000)
+        runCurrent()
+        assertEquals(1, served.usersCalls())
+    }
+
+    @Test
+    fun `the heartbeat stops when the socket drops and starts again when it opens`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val served = Served(mutableListOf(), mutableListOf())
+            val live = ScriptedLiveClient().apply {
+                sessions += { emit(ChatLiveEvent.Open); throw IllegalStateException("down") }
+                sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+            }
+            val model = vm(api(served = served), live)
+            model.load(25058)
+            model.startLive(25058)
+            runCurrent()
+            // The first socket is already down: its heartbeat is gone.
+            assertEquals(ChatLiveStatus.Paused, model.liveStatus.value)
+            advanceTimeBy(6_999)
+            runCurrent()
+            assertEquals(0, served.usersCalls())
+            // The second socket opens at 7 s (one call, a resume check) and beats 60 s later.
+            advanceTimeBy(1)
+            runCurrent()
+            val afterOpen = served.usersCalls()
+            advanceTimeBy(59_999)
+            runCurrent()
+            assertEquals(afterOpen, served.usersCalls())
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals(afterOpen + 1, served.usersCalls())
+            model.stopLive()
+        }
+
+    @Test
+    fun `a users answer that cannot be read keeps the list`() = runTest(UnconfinedTestDispatcher()) {
+        val served = Served(mutableListOf(), mutableListOf())
+        val live = ScriptedLiveClient().apply {
+            sessions += { emit(ChatLiveEvent.Open); emit(joinFrame(17076900)); awaitCancellation() }
+        }
+        val broken = "R.chat.setActiveUsers([7]);\nElement.update(\"chat_users\", \"\\q\");"
+        val model = vm(api(served = served, usersBody = broken), live)
+        model.load(25058)
+        model.startLive(25058)
+        advanceTimeBy(settle)
+        runCurrent()
+        assertEquals(1, served.usersCalls())
+        assertEquals(listOf(Username("[REDACTED]")), model.presence.value?.users)
+        model.stopLive()
+    }
+
+    @Test
+    fun `an expired session on the users call follows the re-login path`() = runTest(UnconfinedTestDispatcher()) {
+        val served = Served(mutableListOf(), mutableListOf())
+        val live = ScriptedLiveClient().apply {
+            sessions += { emit(ChatLiveEvent.Open); emit(joinFrame(17076900)); awaitCancellation() }
+        }
+        val model = vm(api(HttpStatusCode.Unauthorized, served), live)
+        model.load(25058)
+        model.startLive(25058)
+        advanceTimeBy(settle)
+        runCurrent()
+        model.sessionExpired.awaitSignal()
+        assertTrue(served.usersCalls() >= 1)
+        model.stopLive()
+    }
+
+    @Test
+    fun `an answer that arrives after a reset is dropped`() = runTest(UnconfinedTestDispatcher()) {
+        val served = Served(mutableListOf(), mutableListOf())
+        val gate = CompletableDeferred<Unit>()
+        val live = ScriptedLiveClient().apply {
+            sessions += { emit(ChatLiveEvent.Open); emit(joinFrame(17076900)); awaitCancellation() }
+        }
+        val model = vm(api(served = served, usersGate = gate), live)
+        model.load(25058)
+        model.startLive(25058)
+        advanceTimeBy(settle)
+        runCurrent()
+        assertEquals(1, served.usersCalls())
+        // A new login while the call is out.
+        model.resetSession()
+        gate.complete(Unit)
+        runCurrent()
+        assertNull(model.presence.value)
+    }
+
+    @Test
+    fun `an answer for a room that is no longer open is dropped`() = runTest(UnconfinedTestDispatcher()) {
+        val served = Served(mutableListOf(), mutableListOf())
+        val gate = CompletableDeferred<Unit>()
+        val live = ScriptedLiveClient().apply {
+            sessions += { emit(ChatLiveEvent.Open); emit(joinFrame(17076900)); awaitCancellation() }
+        }
+        val model = vm(api(served = served, usersGate = gate), live)
+        model.load(25058)
+        model.startLive(25058)
+        advanceTimeBy(settle)
+        runCurrent()
+        assertEquals(1, served.usersCalls())
+        // The screen moves to another room while the call is out.
+        model.startLive(99)
+        gate.complete(Unit)
+        runCurrent()
+        // The page's list stays (it has no ids); the answer for room 25058 was not applied.
+        assertEquals(emptyList(), model.presence.value?.userIds)
+        model.stopLive()
+    }
+
+    @Test
+    fun `a model with an idle live client never opens a socket and never fails`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val served = Served(mutableListOf(), mutableListOf())
+            val model = ChatViewModel.withIdleLiveClient(api(served = served), this)
+            model.load(25058)
+            model.startLive(25058)
+            runCurrent()
+            // Waits for ever: no retry after any time, so no second page read after five failures.
+            advanceTimeBy(600_000)
+            runCurrent()
+            assertEquals(ChatLiveStatus.Connecting, model.liveStatus.value)
+            assertEquals(1, served.pageReads())
+            model.stopLive()
+            assertEquals(ChatLiveStatus.Off, model.liveStatus.value)
+        }
 
     @Test
     fun `the list is dropped on a reset and when another room loads`() = runTest(UnconfinedTestDispatcher()) {

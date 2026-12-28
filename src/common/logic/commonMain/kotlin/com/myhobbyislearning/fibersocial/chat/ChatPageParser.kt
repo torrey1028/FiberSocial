@@ -50,20 +50,24 @@ internal object ChatPageParser {
      * Parses the answer of `GET /chats/<id>/users`: a script that calls
      * `R.chat.setActiveUsers([<ids>]);` and then `Element.update("chat_users", "<html>");`. The
      * HTML is a JavaScript string literal, which is also a valid JSON string, so it is decoded
-     * as one. Returns null when the script has neither part (the format changed).
+     * as one. Returns null when the script has neither part (the format changed), or when the
+     * HTML part is there but cannot be read: a caller then keeps the list it has, instead of
+     * showing the room as empty.
      */
     fun parseUsersResponse(script: String): ChatPresence? {
         val idsMatch = USER_IDS_REGEX.find(script)
         val htmlMatch = USERS_HTML_REGEX.find(script)
         if (idsMatch == null && htmlMatch == null) return null
         val ids = idsMatch?.groupValues?.get(1).orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }
-        val html = htmlMatch?.let {
+        val html = if (htmlMatch == null) {
+            ""
+        } else {
             try {
-                Json.parseToJsonElement(it.groupValues[1]).jsonPrimitive.contentOrNull
+                Json.parseToJsonElement(htmlMatch.groupValues[1]).jsonPrimitive.contentOrNull
             } catch (e: IllegalArgumentException) {
                 null
-            }
-        }.orEmpty()
+            } ?: return null
+        }
         return ChatPresence(parseUserList(Ksoup.parse(html).body()), ids)
     }
 

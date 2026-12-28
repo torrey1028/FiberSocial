@@ -1,29 +1,15 @@
 package com.myhobbyislearning.fibersocial.chat
 
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.semantics.heading
-import com.myhobbyislearning.fibersocial.feed.models.Username
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,19 +20,32 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
@@ -57,12 +56,14 @@ import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.PostBody
 import com.myhobbyislearning.fibersocial.feed.html.PostBlock
 import com.myhobbyislearning.fibersocial.feed.html.toPlainText
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.profile.UsernameLink
 import com.myhobbyislearning.fibersocial.ui.BackScaffold
 import com.myhobbyislearning.fibersocial.ui.EmptyStateColumn
 import com.myhobbyislearning.fibersocial.ui.ErrorState
 import com.myhobbyislearning.fibersocial.ui.LoadingBox
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
+import kotlinx.coroutines.launch
 
 /**
  * The chat screen: the history of one group chat room, newest line at the bottom, and below it
@@ -78,6 +79,8 @@ import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
  *   [ChatLiveStatus.Refused] a notice shows above the lines, which stay as they were.
  * @param presence Who is in the room, or null when unknown. A count shows above the lines when it
  *   is not empty, and opens the list of names.
+ * @param sentCount How many sends of the user have succeeded. When it grows the log scrolls to the
+ *   end, even when it was scrolled up. A tap on Send that fails does not count.
  */
 @Composable
 fun ChatScreen(
@@ -91,9 +94,8 @@ fun ChatScreen(
     onSend: () -> Unit = {},
     liveStatus: ChatLiveStatus = ChatLiveStatus.Off,
     presence: ChatPresence? = null,
+    sentCount: Int = 0,
 ) {
-    // The log scrolls to the end after the user's own send, even when it was scrolled up.
-    var sendCount by remember { mutableIntStateOf(0) }
     val title = (state as? ChatState.Loaded)?.history?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
     BackScaffold(title = title, onBack = onBack, singleLineTitle = true) { padding ->
         when (state) {
@@ -123,12 +125,9 @@ fun ChatScreen(
                     onRefresh = onRefresh,
                     modifier = Modifier.weight(1f),
                 ) {
-                    ChatHistoryContent(state.history.messages, sendCount)
+                    ChatHistoryContent(state.history.messages, sentCount)
                 }
-                ChatInput(draft, sendState, onDraftChange) {
-                    sendCount++
-                    onSend()
-                }
+                ChatInput(draft, sendState, onDraftChange, onSend)
             }
         }
     }
@@ -149,7 +148,7 @@ private fun LiveNotice(message: String, tag: String) {
 }
 
 @Composable
-private fun ChatHistoryContent(messages: List<ChatMessage>, sendCount: Int) {
+private fun ChatHistoryContent(messages: List<ChatMessage>, sentCount: Int) {
     if (messages.isEmpty()) {
         // Scrollable, so pull-to-refresh still engages on the empty room.
         EmptyStateColumn {
@@ -161,7 +160,7 @@ private fun ChatHistoryContent(messages: List<ChatMessage>, sendCount: Int) {
             )
         }
     } else {
-        ChatLog(messages, sendCount)
+        ChatLog(messages, sentCount)
     }
 }
 
@@ -269,31 +268,36 @@ private fun ChatInput(
 }
 
 /**
- * The log. It opens at the newest line. When rows are added: at the bottom (or just after the
- * user sent a line) the list follows them; scrolled up it stays where it is and a "New messages"
- * chip appears, which jumps to the end. Whether the list was at the bottom is judged by the
- * last visible row against the row count of the run before, because the layout may already
- * hold the new rows when this effect runs.
+ * The log. It opens at the newest line. When rows are added: at the bottom (or when the user's
+ * own send has just succeeded) the list follows them; scrolled up it stays where it is and a
+ * "New messages" chip appears, which jumps to the end. Whether the list was at the bottom is
+ * judged by the last visible row against the row count of the run before, because the layout
+ * may already hold the new rows when this effect runs. A follow animation that the next line
+ * cancels is still a follow: [followPending] stays set until an animation ends or the user drags,
+ * so a burst of lines never reads as "scrolled up". A line that only grows a collapsed run of
+ * join notices does not raise the chip.
  */
 @Composable
-private fun ChatLog(messages: List<ChatMessage>, sendCount: Int) {
+private fun ChatLog(messages: List<ChatMessage>, sentCount: Int) {
     val rows = remember(messages) { groupChatRows(messages) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var unseen by remember { mutableStateOf(false) }
     var opened by remember { mutableStateOf(false) }
-    var followedSend by remember { mutableIntStateOf(sendCount) }
+    var followedSends by remember { mutableIntStateOf(sentCount) }
     var shownRows by remember { mutableIntStateOf(0) }
-    val newest = messages.lastOrNull()?.id
-    LaunchedEffect(newest, rows.size) {
+    var followPending by remember { mutableStateOf(false) }
+    val newest = messages.lastOrNull()
+    LaunchedEffect(newest?.id, rows.size, sentCount) {
         if (rows.isEmpty()) return@LaunchedEffect
         // The layout may or may not include the new rows by now, so the end is judged against
         // the row count of the previous run, not against the layout's own item count.
         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-        val atBottom = shownRows == 0 || lastVisible >= shownRows - 1
+        val atBottom = shownRows == 0 || lastVisible >= shownRows - 1 || followPending
+        val previousRows = shownRows
         shownRows = rows.size
-        val own = followedSend != sendCount
-        followedSend = sendCount
+        val own = followedSends != sentCount
+        followedSends = sentCount
         when {
             !opened -> {
                 opened = true
@@ -301,12 +305,22 @@ private fun ChatLog(messages: List<ChatMessage>, sendCount: Int) {
             }
             atBottom || own -> {
                 unseen = false
+                followPending = true
                 listState.animateScrollToItem(rows.lastIndex)
+                // Not reached when the next line cancels this run: the flag then carries over.
+                followPending = false
             }
+            // A repeated join that only grows the run on screen is not news.
+            rows.size == previousRows && newest?.kind == ChatMessageKind.Presence -> Unit
             else -> unseen = true
         }
     }
-    // Back at the end by hand: nothing is new any more.
+    // A drag by the user ends any follow, and arriving at the end by hand clears the chip.
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start) followPending = false
+        }
+    }
     LaunchedEffect(listState) {
         snapshotFlow { listState.canScrollForward }.collect { if (!it) unseen = false }
     }
@@ -358,9 +372,9 @@ private fun ChatLine(message: ChatMessage) {
             message.authorUsername?.let { author ->
                 UsernameLink(
                     username = author,
-                    modifier = Modifier.heightIn(min = 48.dp),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
+                    minTouchHeight = 48.dp,
                 )
             }
             // The time exactly as the page shows it: no date, no zone conversion.

@@ -5,10 +5,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -16,10 +18,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.profile.LocalProfileOpener
+import kotlin.math.abs
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -126,6 +131,9 @@ class ChatPresenceScreenTest {
 
     private fun many(n: Int) = (1L..n).map { line(it) }
 
+    /** How many sends have succeeded: the test raises it where the view model would. */
+    private var sent by mutableStateOf(0)
+
     /** Shows the screen with lines the test can grow; the draft and send handler are real. */
     private fun showGrowing(initial: Int, onSend: () -> Unit = {}): (Int) -> Unit {
         var count by mutableStateOf(initial)
@@ -137,10 +145,21 @@ class ChatPresenceScreenTest {
                 onRefresh = {},
                 draft = "hi",
                 onSend = onSend,
+                sentCount = sent,
             )
         }
         compose.waitForIdle()
         return { count = it; compose.waitForIdle() }
+    }
+
+    /** Shows the screen with a message list the test can replace. */
+    private fun showList(initial: List<ChatMessage>): (List<ChatMessage>) -> Unit {
+        var shown by mutableStateOf(initial)
+        compose.setContent {
+            ChatScreen(state = loaded(shown), fallbackTitle = "x", onBack = {}, onRefresh = {})
+        }
+        compose.waitForIdle()
+        return { shown = it; compose.waitForIdle() }
     }
 
     @Test
@@ -181,16 +200,109 @@ class ChatPresenceScreenTest {
     }
 
     @Test
-    fun `after the user sends a line the list follows it even when scrolled up`() {
-        var sent = 0
-        val grow = showGrowing(60, onSend = { sent++ })
+    fun `after a send that succeeded the list follows it even when scrolled up`() {
+        var taps = 0
+        val grow = showGrowing(60, onSend = { taps++ })
         compose.onNodeWithTag("ChatLog").performScrollToIndex(0)
         compose.waitForIdle()
         compose.onNodeWithTag("ChatSendButton").performClick()
+        // The view model counts the send when it went through, then the own line arrives.
+        sent = 1
         grow(61)
         compose.onNodeWithText("Line number 61").assertIsDisplayed()
         compose.onAllNodesWithTag("ChatNewMessages").assertCountEquals(0)
-        compose.runOnIdle { kotlin.test.assertEquals(1, sent) }
+        compose.runOnIdle { kotlin.test.assertEquals(1, taps) }
+    }
+
+    @Test
+    fun `a send that failed does not make the next line of someone else jump the list`() {
+        var taps = 0
+        val grow = showGrowing(60, onSend = { taps++ })
+        compose.onNodeWithTag("ChatLog").performScrollToIndex(0)
+        compose.waitForIdle()
+        // The tap happened but the send failed: the count did not change.
+        compose.onNodeWithTag("ChatSendButton").performClick()
+        grow(61)
+        compose.onNodeWithText("Line number 1").assertIsDisplayed()
+        compose.onNodeWithTag("ChatNewMessages").assertIsDisplayed()
+        compose.runOnIdle { kotlin.test.assertEquals(1, taps) }
+    }
+
+    @Test
+    fun `a burst of lines while at the bottom ends at the bottom with no chip`() {
+        var count by mutableStateOf(60)
+        compose.setContent {
+            ChatScreen(state = loaded(many(count)), fallbackTitle = "x", onBack = {}, onRefresh = {})
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        // Each line arrives while the follow animation of the one before has not got far, so the
+        // next run finds the list above the bottom although the user never scrolled.
+        for (n in 61..63) {
+            count = n
+            compose.mainClock.advanceTimeBy(48)
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText("Line number 63").assertIsDisplayed()
+        compose.onAllNodesWithTag("ChatNewMessages").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a repeated join that only grows the run on screen raises no chip`() {
+        val grow = showList(many(60) + joined(100))
+        compose.onNodeWithTag("ChatLog").performScrollToIndex(0)
+        compose.waitForIdle()
+        grow(many(60) + joined(100) + joined(101))
+        compose.onAllNodesWithTag("ChatNewMessages").assertCountEquals(0)
+        compose.onNodeWithText("Line number 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a join by someone else is a new row and raises the chip`() {
+        val grow = showList(many(60) + joined(100))
+        compose.onNodeWithTag("ChatLog").performScrollToIndex(0)
+        compose.waitForIdle()
+        grow(many(60) + joined(100) + joined(101, "bo"))
+        compose.onNodeWithTag("ChatNewMessages").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the author name and the time share one line`() {
+        compose.setContent {
+            CompositionLocalProvider(LocalProfileOpener provides {}) {
+                ChatScreen(state = loaded(listOf(line(1))), fallbackTitle = "x", onBack = {}, onRefresh = {})
+            }
+        }
+        val name = glyphCenterY("@sam")
+        val time = glyphCenterY("4:55 PM")
+        // Within 3 dp: both texts are centred in the 48 dp row, whatever their sizes.
+        val tolerance = with(compose.density) { 3.dp.toPx() }
+        assertTrue(abs(name - time) <= tolerance, "name at $name px and time at $time px")
+        // The name is on the left of the time, not above it.
+        val nameBox = compose.onNodeWithText("@sam", useUnmergedTree = true).getBoundsInRoot()
+        val timeBox = compose.onNodeWithText("4:55 PM", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue(timeBox.left >= nameBox.right, "time starts at ${timeBox.left}, name ends at ${nameBox.right}")
+    }
+
+    @Test
+    fun `a plain text author gets no extra height`() {
+        compose.setContent {
+            ChatScreen(state = loaded(listOf(line(1))), fallbackTitle = "x", onBack = {}, onRefresh = {})
+        }
+        // No profile opener: nothing to tap, so no 48 dp box around the name.
+        val box = compose.onNodeWithText("@sam").getBoundsInRoot()
+        assertTrue(box.bottom - box.top < 48.dp, "name box is ${box.bottom - box.top} tall")
+    }
+
+    /** The vertical middle (in px, root coordinates) of the first line of glyphs of a text. */
+    private fun glyphCenterY(text: String): Float {
+        val node = compose.onNodeWithText(text, useUnmergedTree = true)
+        val results = mutableListOf<TextLayoutResult>()
+        node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(results)
+        val layout = results.single()
+        val top = node.fetchSemanticsNode().boundsInRoot.top
+        return top + (layout.getLineTop(0) + layout.getLineBottom(0)) / 2f
     }
 
     @Test
