@@ -328,6 +328,11 @@ the report goes to the developer (see E6).
   sheet. The posts and messages of that member are hidden as well (T4). Settings → Blocked
   users lists the name; Unblock brings the lines back without leaving the room. `[agent]`
 - G6 "Here now": the count opens a sheet with the names; each name opens a profile. `[agent]`
+- G7 Line times: set the phone to a zone other than the Ravelry account's and open the test
+  group's chat room. A live line (send "FiberSocial QA - please ignore" in the test group's chat
+  only) shows its time in the phone's zone. History lines show the clock time the website shows
+  (account zone, no date), so they can differ from live lines by the zone offset. Report the
+  phone's zone and both times. `[agent]`
 
 ### M — Messages
 

@@ -2,6 +2,9 @@ package com.myhobbyislearning.fibersocial.chat
 
 import com.myhobbyislearning.fibersocial.feed.html.PostDocument
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 
 /** What a line in a chat log is. */
 enum class ChatMessageKind {
@@ -22,8 +25,9 @@ enum class ChatMessageKind {
  *   the selector is not known and the parser reads none.
  * @property timeText The time as the page shows it, for example "4:55 PM". It is a clock time
  *   only: no date, and its zone is not known (the account's time-zone setting is the likely
- *   source). Show it as text. Do not convert it or add a date to it. Empty for a
- *   presence notice, which shows no time.
+ *   source, as on the website). Do not convert it or add a date to it. Show it only when
+ *   [sentAtEpochSeconds] is null (see [displayTime]). Empty for a presence notice, which shows
+ *   no time.
  * @property sentAtEpochSeconds The real send time when a source with a full time exists (the
  *   id of a live frame is Unix seconds). Null for lines read from the page history.
  * @property body The line, parsed with the shared post parser. For a [ChatMessageKind.Presence]
@@ -141,4 +145,22 @@ internal fun mergeChatMessages(base: List<ChatMessage>, extra: Collection<ChatMe
     }
     val added = extraById.values.filter { it.id !in known }
     return if (added.isEmpty()) filled else (filled + added).sortedBy { it.id }
+}
+
+/**
+ * The time to show beside the line. A live line has its real send time
+ * ([sentAtEpochSeconds]), shown as a 12-hour clock time in [zone] (the device zone), because the
+ * page's [timeText] is in the Ravelry account's zone. A line read from the page history has no
+ * instant and no known zone, so it keeps the page's clock time as text, the same as the website
+ * shows it, with no conversion and no date. Empty when there is nothing to show.
+ */
+fun ChatMessage.displayTime(zone: TimeZone): String {
+    val seconds = sentAtEpochSeconds ?: return timeText
+    val at = Instant.fromEpochSeconds(seconds).toLocalDateTime(zone)
+    val hour12 = when (val h = at.hour % 12) {
+        0 -> 12
+        else -> h
+    }
+    val amPm = if (at.hour < 12) "AM" else "PM"
+    return "$hour12:${at.minute.toString().padStart(2, '0')} $amPm"
 }

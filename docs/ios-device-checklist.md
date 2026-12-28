@@ -116,6 +116,9 @@ Chat notifications are not built yet.
       `[person: VoiceOver judgement]`
 - [ ] 📱 Two phones: a line from the Android phone shows within a few seconds; "here now"
       follows who is in the room (T7, T8) `[agent]`
+- [ ] Line times (G7): with the iPhone in a zone other than the Ravelry account's, a line that
+      arrives while the room is open shows its time in the iPhone's zone. A line from the room's
+      history shows the clock time the Ravelry website shows (account zone, no date) `[agent]`
 
 ## Composers & uploads
 - [ ] Attach image from your projects ✅(sim)

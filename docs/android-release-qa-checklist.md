@@ -83,6 +83,11 @@ Details are in sections G and T of
       brings it back (G5) `[agent]`
 - [ ] Two phones: a line from the other account shows within a few seconds; "here now" follows
       who is in the room (T7, T8) `[agent]`
+- [ ] Line times: with the phone in a zone that is not the Ravelry account's zone, a
+      line that arrives while the room is open shows its time in the phone's zone. A
+      line read from the room's history shows the clock time the Ravelry website shows
+      (the account's zone, no date), so history and live lines can differ by the zone
+      offset (G7) `[agent]`
 
 ## Notifications
 - [ ] New-post/reply notification arrives and tapping it opens the right topic
