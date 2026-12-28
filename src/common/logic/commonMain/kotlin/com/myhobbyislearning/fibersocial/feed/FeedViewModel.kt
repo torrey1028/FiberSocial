@@ -280,8 +280,8 @@ class FeedViewModel(
      * was on screen before the first of them. A failed load sends the user back the same way a
      * failed [selectMyPosts] does (to the feed shown before). A successful load also saves My
      * Posts as the last destination, because a change made while My Posts' first page loads
-     * cancels the switch that would have saved it. A choice that changes nothing reloads nothing. The save runs in [scope], and a reset
-     * before it runs drops it.
+     * cancels the switch that would have saved it. A choice that changes nothing reloads
+     * nothing. The save runs in [scope], and a reset before it runs drops it.
      */
     fun setMyPostsSortChoice(optionId: String) {
         val previousChoice = _myPostsSortChoice.value
@@ -331,10 +331,7 @@ class FeedViewModel(
             switchFallback = null
             switchFallbackSort = null
             if (result === fallback) {
-                // The list on screen still has the old order, so the choice goes back too.
-                _myPostsSortChoice.value = fallbackSort.choice
-                val back = fallbackSort.choice
-                if (back != null) saveMyPostsSort(back) else removeMyPostsSort()
+                restoreMyPostsSortChoice(fallbackSort)
             } else {
                 val shown = destinationOf(fallback) ?: LastDestination.MyPosts
                 if (shown != LastDestination.MyPosts) {
@@ -343,6 +340,13 @@ class FeedViewModel(
             }
             _state.value = result
         }
+    }
+
+    /** The list on screen still has the old order, so the choice and its saved value go back. */
+    private fun restoreMyPostsSortChoice(saved: SavedSortChoice) {
+        _myPostsSortChoice.value = saved.choice
+        val back = saved.choice
+        if (back != null) saveMyPostsSort(back) else removeMyPostsSort()
     }
 
     private fun removeMyPostsSort() {
@@ -1126,8 +1130,11 @@ class FeedViewModel(
                 fallback
             }
             if (generation != sessionGeneration) return@launch
+            val savedSort = switchFallbackSort
             switchFallback = null
             switchFallbackSort = null
+            // A sort change that this switch cancelled never restores its own choice.
+            if (result === fallback && savedSort != null) restoreMyPostsSortChoice(savedSort)
             if (result !== fallback) persistLastDestinationIfUnchanged(written, target)
             _state.value = result
         }

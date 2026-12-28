@@ -49,6 +49,9 @@ class MyPostsSortTest {
         val requests = mutableListOf<Url>()
         var failing = false
 
+        /** When set, a group topic list request fails. */
+        var groupFailing = false
+
         /** When set, the request for page 2 waits for it. */
         var pageTwoGate: CompletableDeferred<Unit>? = null
 
@@ -66,7 +69,10 @@ class MyPostsSortTest {
                     path.contains("memberships") -> MEMBERSHIPS_HTML
                     path.contains("/groups/search") -> GROUPS_JSON
                     path.contains("filtered_topics") -> filtered(url)
-                    path.contains("/forums/") -> topicsJson(100L)
+                    path.contains("/forums/") -> {
+                        check(!groupFailing) { "The group request failed" }
+                        topicsJson(100L)
+                    }
                     path.contains("/topics/") -> detail(path.split("/topics/")[1].removeSuffix(".json").toLong())
                     else -> error("Unexpected: $path")
                 }
@@ -374,6 +380,33 @@ class MyPostsSortTest {
             server.failing = true
             vm.setMyPostsSortChoice("started_oldest")
             server.failing = false
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(listOf(1L, 2L, 3L), vm.ids())
+            assertNull(vm.myPostsSortChoice.value)
+            assertNull(device.viewState.load("myposts", "sort"))
+            vm.loadMore()
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals("replied", server.sorts.last())
+            assertEquals("2", server.pages.last())
+        }
+
+    @Test
+    fun `a group switch that fails during a sort reload restores the choice of the list`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val server = Server(pinToTestScheduler())
+            val vm = viewModel(device, server)
+            openMyPosts(vm)
+            val group = vm.loaded().groups.first()
+            val gate = CompletableDeferred<Unit>()
+            server.filteredGate = gate
+
+            vm.setMyPostsSortChoice("started")
+            server.filteredGate = null
+            server.groupFailing = true
+            vm.selectGroup(group)
             gate.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
 
