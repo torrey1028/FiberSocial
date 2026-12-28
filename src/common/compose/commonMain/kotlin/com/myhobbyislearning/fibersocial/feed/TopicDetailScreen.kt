@@ -79,6 +79,7 @@ import com.myhobbyislearning.fibersocial.moderation.BlockUserConfirmDialog
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
 import com.myhobbyislearning.fibersocial.ui.AppBackHandler
 import com.myhobbyislearning.fibersocial.ui.AuthorRow
+import com.myhobbyislearning.fibersocial.ui.BackScaffold
 import com.myhobbyislearning.fibersocial.ui.DeleteConfirmDialog
 import com.myhobbyislearning.fibersocial.ui.ErrorText
 import com.myhobbyislearning.fibersocial.ui.LoadMoreEffect
@@ -218,15 +219,14 @@ fun TopicDetailScreen(
     // finishing the activity (issue #38).
     AppBackHandler(onBack = handleBack)
 
-    // The post currently being edited, if any. Drives the bottom edit bar (below) instead
-    // of a modal dialog so the text field and its confirm/cancel controls sit directly
-    // above the keyboard rather than being covered by it. Saveable as an ID so the bar
-    // (and its draft) survives rotation; resolving through the loaded posts also
-    // auto-dismisses it if the post vanishes. A refresh keeps the loaded state (see above),
-    // so it doesn't yank the open edit bar off screen.
+    // The post currently being edited, if any. Drives the full-screen editor (below)
+    // instead of a modal dialog. Saveable as an ID so the editor (and its draft) survives
+    // rotation; resolving through the loaded posts also auto-dismisses it if the post
+    // vanishes. A refresh keeps the loaded state (see above), so it doesn't yank the open
+    // editor off screen.
     var editingPostId by rememberSaveable { mutableStateOf<Long?>(null) }
-    // Hoisted: the bottomBar swaps ReplyComposer out for the EditBar, and a branch
-    // swap disposes composition state (rememberSaveable does not restore across
+    // Hoisted: the editor replaces the whole thread (and its ReplyComposer), and leaving
+    // the composition disposes its state (rememberSaveable does not restore across
     // leave/re-enter) — an in-progress reply draft must survive a quick edit.
     var replyDraft by rememberSaveable { mutableStateOf("") }
     val editingPost = (postsState as? TopicDetailState.Loaded)
@@ -241,6 +241,25 @@ fun TopicDetailScreen(
         if (replyState is ReplyState.Sent && replyState.offscreen) {
             snackbarScope.launch { snackbarHostState.showSnackbar(REPLY_OFFSCREEN_MESSAGE) }
         }
+    }
+
+    // Editing takes the whole screen (below the top bar, above the keyboard) instead of a
+    // bar docked at the bottom. The thread is left out of the composition, so its reply
+    // field is not reachable while editing. Its scroll position (listState) and the reply
+    // draft are hoisted above, so both come back when the edit closes. The editor registers
+    // its own back handler, so Back closes the edit first.
+    val editing = editingPost
+    if (editing != null) {
+        EditPostScreen(
+            post = editing,
+            editState = editState,
+            onSave = { newBody -> onEditPost(editing, newBody) },
+            onClose = {
+                onEditErrorShown()
+                editingPostId = null
+            },
+        )
+        return
     }
 
     Scaffold(
@@ -285,30 +304,17 @@ fun TopicDetailScreen(
             )
         },
         bottomBar = {
-            val editing = editingPost
-            if (editing != null) {
-                EditBar(
-                    post = editing,
-                    editState = editState,
-                    onSave = { newBody -> onEditPost(editing, newBody) },
-                    onClose = {
-                        onEditErrorShown()
-                        editingPostId = null
-                    },
-                )
-            } else {
-                ReplyComposer(
-                    text = replyDraft,
-                    onTextChange = { replyDraft = it },
-                    replyState = replyState,
-                    onSend = onSendReply,
-                    onSent = onReplySent,
-                    attachment = attachment,
-                    onImagePicked = onImagePicked,
-                    onAttachmentInserted = onAttachmentInserted,
-                    onPickFromProjects = onPickFromProjects,
-                )
-            }
+            ReplyComposer(
+                text = replyDraft,
+                onTextChange = { replyDraft = it },
+                replyState = replyState,
+                onSend = onSendReply,
+                onSent = onReplySent,
+                attachment = attachment,
+                onImagePicked = onImagePicked,
+                onAttachmentInserted = onAttachmentInserted,
+                onPickFromProjects = onPickFromProjects,
+            )
         },
     ) { padding ->
         LaunchedEffect(listState) {
@@ -645,13 +651,15 @@ internal fun ReplyItem(
 }
 
 /**
- * Edit bar that replaces the reply composer in the bottom bar while a post is being
- * edited, so its text field and confirm/cancel controls stay above the keyboard.
- * Auto-closes once the save for this post succeeds; on failure it stays open with the
- * edited text preserved and an inline error.
+ * Full-screen editor for one of the user's own posts, shown in place of the topic while a
+ * post is being edited. A top bar (below the status bar) carries back and save, and the text field
+ * fills the rest of the screen above the keyboard, so a long post is readable and the
+ * selection toolbar has room below the status bar. This is the layout of
+ * [NewTopicScreen]. Auto-closes once the save for this post succeeds; on failure it stays
+ * open with the edited text preserved and an inline error.
  */
 @Composable
-private fun EditBar(
+private fun EditPostScreen(
     post: Post,
     editState: EditState,
     onSave: (String) -> Unit,
@@ -663,9 +671,9 @@ private fun EditBar(
     val focusRequester = remember { FocusRequester() }
 
     // Close only when this post's save completes (Saving -> Idle). An Error keeps
-    // the bar open. Keyed by post: leftover true from post A's in-flight save would
-    // otherwise instantly close post B's freshly-opened bar (and A's later completion
-    // would close whatever bar is open).
+    // the screen open. Keyed by post: leftover true from post A's in-flight save would
+    // otherwise instantly close post B's freshly-opened screen (and A's later completion
+    // would close whatever screen is open).
     val wasSaving = remember(post.id) { mutableStateOf(false) }
     LaunchedEffect(saving, error) {
         if (wasSaving.value && !saving && !error) onClose()
@@ -673,54 +681,60 @@ private fun EditBar(
     }
     LaunchedEffect(post.id) { runCatching { focusRequester.requestFocus() } }
 
-    Surface(tonalElevation = 3.dp) {
-        // imePadding: the bar requests focus on open, so the keyboard rises
-        // immediately — without this the bar sits behind the very keyboard it
-        // exists to stay above.
+    BackScaffold(
+        title = "Edit post",
+        onBack = onClose,
+        backEnabled = !saving,
+        actions = {
+            if (saving) {
+                SendingSpinner()
+            } else {
+                IconButton(
+                    onClick = { onSave(text) },
+                    // Also gated on the global Saving state: the ViewModel runs one
+                    // edit at a time and would silently drop a second post's save.
+                    enabled = text.isNotBlank() && text.trim() != post.body.trim() &&
+                        editState !is EditState.Saving,
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = "Save edit")
+                }
+            }
+        },
+    ) { padding ->
+        // imePadding after the scaffold padding, as on the new-topic screen: the field
+        // shrinks above the keyboard instead of the whole screen being pushed up.
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
+                .padding(padding)
                 .imePadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             if (error) {
                 ErrorText(
                     text = (editState as? EditState.Error)?.message
                         ?.ifBlank { "Couldn't save your edit. Try again." }
                         ?: "Couldn't save your edit. Try again.",
-                    modifier = Modifier.padding(bottom = 4.dp),
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
-            Row(verticalAlignment = Alignment.Bottom) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("Editing") },
-                    enabled = !saving,
-                    modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                    maxLines = 4,
-                )
-                Spacer(Modifier.width(4.dp))
-                if (saving) {
-                    SendingSpinner()
-                } else {
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Default.Close, contentDescription = "Cancel edit")
-                    }
-                    IconButton(
-                        onClick = { onSave(text) },
-                        // Also gated on the global Saving state: the ViewModel runs one
-                        // edit at a time and would silently drop a second post's save.
-                        enabled = text.isNotBlank() && text.trim() != post.body.trim() &&
-                            editState !is EditState.Saving,
-                    ) {
-                        Icon(Icons.Default.Check, contentDescription = "Save edit")
-                    }
-                }
-            }
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text("Editing") },
+                enabled = !saving,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .focusRequester(focusRequester)
+                    .testTag(EDIT_FIELD_TAG),
+            )
         }
     }
 }
+
+/** Test tag of the text field on the edit screen. */
+internal const val EDIT_FIELD_TAG = "EditPostField"
 
 /** One-shot modal for a failed post operation; shows the real failure reason. */
 @Composable
@@ -826,7 +840,7 @@ internal fun ReplyComposer(
     onSend: (String) -> Unit,
     onSent: () -> Unit,
     // Hoisted by the screen so the draft survives the composer being swapped out
-    // for the edit bar (a bottomBar branch swap disposes composition state).
+    // for the editor (swapping the thread out disposes composition state).
     text: String,
     onTextChange: (String) -> Unit,
     attachment: ImageAttachmentState = ImageAttachmentState.Idle,
