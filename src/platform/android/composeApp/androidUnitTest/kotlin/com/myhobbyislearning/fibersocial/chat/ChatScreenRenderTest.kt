@@ -124,13 +124,17 @@ class ChatScreenRenderTest {
             ),
         )
         compose.setContent {
-            ChatScreen(
-                state = state,
-                fallbackTitle = "KAL Hub chat",
-                onBack = {},
-                onRefresh = {},
-                presence = ChatPresence(listOf(Username("testuser1"), Username("testuser2")), emptyList()),
-            )
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.myhobbyislearning.fibersocial.profile.LocalProfileOpener provides {},
+            ) {
+                ChatScreen(
+                    state = state,
+                    fallbackTitle = "KAL Hub chat",
+                    onBack = {},
+                    onRefresh = {},
+                    presence = ChatPresence(listOf(Username("testuser1"), Username("testuser2")), emptyList()),
+                )
+            }
         }
         compose.waitForIdle()
         snapshot(dir, "chat-presence-here-now.png")
@@ -141,18 +145,22 @@ class ChatScreenRenderTest {
         val dir = System.getenv("FIBERSOCIAL_RENDER_DIR") ?: return
         var count by androidx.compose.runtime.mutableStateOf(40)
         compose.setContent {
-            ChatScreen(
-                state = ChatState.Loaded(
-                    ChatHistory(
-                        chatId = 1,
-                        title = "Test Group chat",
-                        messages = (1L..count).map { line(it, "testuser1", "4:55 PM", "<p>Line number $it</p>") },
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.myhobbyislearning.fibersocial.profile.LocalProfileOpener provides {},
+            ) {
+                ChatScreen(
+                    state = ChatState.Loaded(
+                        ChatHistory(
+                            chatId = 1,
+                            title = "Test Group chat",
+                            messages = (1L..count).map { line(it, "testuser1", "4:55 PM", "<p>Line number $it</p>") },
+                        ),
                     ),
-                ),
-                fallbackTitle = "KAL Hub chat",
-                onBack = {},
-                onRefresh = {},
-            )
+                    fallbackTitle = "KAL Hub chat",
+                    onBack = {},
+                    onRefresh = {},
+                )
+            }
         }
         compose.waitForIdle()
         compose.onNodeWithTag("ChatLog").performScrollToIndex(0)

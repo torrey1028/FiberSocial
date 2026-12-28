@@ -293,7 +293,7 @@ private fun ChatLog(messages: List<ChatMessage>, sentCount: Int) {
         // The layout may or may not include the new rows by now, so the end is judged against
         // the row count of the previous run, not against the layout's own item count.
         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-        val atBottom = shownRows == 0 || lastVisible >= shownRows - 1 || followPending
+        val atBottom = wasAtBottom(shownRows, lastVisible, followPending)
         val previousRows = shownRows
         shownRows = rows.size
         val own = followedSends != sentCount
@@ -358,6 +358,15 @@ private fun ChatLog(messages: List<ChatMessage>, sentCount: Int) {
         }
     }
 }
+
+/**
+ * Whether the list was at the bottom before the rows changed: nothing was shown yet, the last
+ * visible row was the last row of the run before ([shownRows] rows), or a follow animation is
+ * still running ([followPending], a follow that the next line cancelled before it ended). A
+ * burst of lines then never reads as "scrolled up".
+ */
+internal fun wasAtBottom(shownRows: Int, lastVisible: Int, followPending: Boolean): Boolean =
+    shownRows == 0 || lastVisible >= shownRows - 1 || followPending
 
 /**
  * One member's line. Without a profile opener TalkBack reads it as one item: author, time,

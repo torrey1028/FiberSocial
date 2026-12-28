@@ -240,12 +240,22 @@ class ChatPresenceScreenTest {
         // next run finds the list above the bottom although the user never scrolled.
         for (n in 61..63) {
             count = n
-            compose.mainClock.advanceTimeBy(48)
+            compose.mainClock.advanceTimeByFrame()
         }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         compose.onNodeWithText("Line number 63").assertIsDisplayed()
         compose.onAllNodesWithTag("ChatNewMessages").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a follow that the next line cancelled still counts as at the bottom`() {
+        // 61 rows were shown, the follow to row 60 was cancelled when row 61 came, so the last
+        // visible row is still 59: only the pending follow tells this from a user who scrolled up.
+        assertTrue(wasAtBottom(shownRows = 62, lastVisible = 59, followPending = true))
+        assertTrue(!wasAtBottom(shownRows = 62, lastVisible = 59, followPending = false))
+        assertTrue(wasAtBottom(shownRows = 62, lastVisible = 61, followPending = false))
+        assertTrue(wasAtBottom(shownRows = 0, lastVisible = 0, followPending = false))
     }
 
     @Test
