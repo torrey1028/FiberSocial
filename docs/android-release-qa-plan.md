@@ -68,6 +68,9 @@ Later releases decide which of these stay.
 - Login token kept in memory (#798); decoding and parsing moved off the main
   thread (#803). No visible change. Covered by F1, F4, F5, F6 and M1.
 - Message body spinner stays on while another backfill runs (#778). Covered by M2.
+- Group chat (epic #754): read a group's chat room, send a line, report and block a
+  member's line. Covered by G1 to G6 and T7 to T9. Chat notifications (chat-7) are not
+  built yet and have no checks.
 - Upgrade from the store's first version: GitHub v0.3.3 is the same build as the
   App Store's "1.0.0" (#392/#700). Covered by U1 and U3 here, and by the iOS device
   checklist.
@@ -295,6 +298,37 @@ restore that if the owner wants it.
   switching back restores the first. Plain sign-out and back in as the same
   account: kept. Sign out with erase: back to "All topics". `[agent]`
 
+### G — Group chat (only on a build that has chat)
+
+Needs a test group whose page has a chat room (the chat button shows on the group's feed), with
+at least one line from another account in its log. Never press Report's email route to the end:
+the report goes to the developer (see E6).
+
+- G1 Open the chat from the chat button on the group feed: the room shows its recent lines,
+  oldest at the top and newest at the bottom, with the author, the time and the text of each line,
+  and the group's join and leave notices as small centred text. A group with no chat has no
+  button. Rotate (Android) or relaunch from the same screen: the room comes back. `[agent]`
+- G2 Send a line from the box at the bottom: the line shows in the room with the account's own
+  name and the box clears. With the network cut, the send fails with a message and the typed text
+  stays in the box; retry after the network is back sends once. `[agent]` (the cut: on the iPhone
+  `[person: the iPhone network toggle]`)
+- G3 Line menu: long-press another member's line, then its author name, then a link inside its
+  text (post a line with a link from the other account first). Each opens a menu with "Report" and
+  "Block @name". A plain tap on the link still opens the link, and a plain tap on the author name
+  still opens that member's profile. A long press on the account's own line, on a join or leave
+  notice shows no menu. `[agent]` (long-press: `swipe X Y X Y MS`)
+- G4 Report: "Report" opens "Report chat line" with a text that says the app cannot remove a
+  line, "Report to Ravelry on the web" and "Report to app developer", and "Also block this user".
+  Ravelry's website choice opens its contact page (stop there). The developer choice opens a
+  mail draft with the group, chat link, line ID, author and time, and no text of the line (do
+  not send it). With "Also block this user" ticked, the author's lines leave the room. `[agent]` up to the browser and the draft;
+  `[person: judging the browser page and the mail draft]`
+- G5 Block: "Block @name" asks to confirm; after Confirm the member's lines and notices leave the
+  room, the room shows no "New messages" chip for it, and the name is gone from the "here now"
+  sheet. The posts and messages of that member are hidden as well (T4). Settings → Blocked
+  users lists the name; Unblock brings the lines back without leaving the room. `[agent]`
+- G6 "Here now": the count opens a sheet with the names; each name opens a profile. `[agent]`
+
 ### M — Messages
 
 - M1 Messages list loads, unread state right, pull-to-refresh (#714). Previews
@@ -443,6 +477,16 @@ judgement and judging a browser page need a person.
   message" from a conversation, rotate (Android) or press Home and `am kill` the app,
   come back: the dialog is still open with its target, not empty or closed.
   `[agent]`
+- T7 Chat line, both ways: A sends a line in the test group's chat room. B has the room open:
+  the line shows within a few seconds with no refresh, and does not raise a "New messages" chip when B
+  is at the bottom (it does when B has scrolled up). Then B sends a line and A sees it the same way.
+  `[agent]`
+- T8 Chat presence: B opens the room: A's "here now" count rises by one within about a minute and
+  the sheet lists B; B leaves the room: the count drops again. A join notice shows in the log.
+  `[agent]`
+- T9 Chat block: A blocks B from a line in the room (G5). B sends a line: it does not show on A (no
+  chip), and B's phone is unchanged. A unblocks in Settings → Blocked users: B's earlier lines
+  show again. `[agent]`
 
 ### P — Play open-testing build (owner-run)
 
