@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.messages
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 
 import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.debug.PerfLog
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
@@ -419,6 +420,7 @@ class MessagesViewModel(
         val started = ++fetchCount
         loadJob = scope.launch {
             AppLog.d("MessagesViewModel.load user=$currentUsername")
+            PerfLog.event("messages.load.start")
             val next = try {
                 val (live, updated) = fetchRound(freshCursors())
                 // A refresh reloads the Saved side too, once it has been opened.
@@ -443,6 +445,7 @@ class MessagesViewModel(
                 cursors = updated
                 savedPage?.let { savedCursor = it.second }
                 pagingBlocked = false
+                PerfLog.event("messages.load.end")
                 AppLog.d("MessagesViewModel loaded ${messages.size} messages")
                 loadedState()
             } catch (e: SessionExpiredException) {
@@ -498,8 +501,11 @@ class MessagesViewModel(
         val carried = fresh.map { message ->
             val before = oldById[message.id] ?: return@map message
             val body = before.contentHtml?.takeIf { it.isNotBlank() }
+            // The body of the older copy comes with its own parsed document.
+            val keepBefore = message.contentHtml.isNullOrBlank() && body != null
             message.copy(
-                contentHtml = if (message.contentHtml.isNullOrBlank() && body != null) body else message.contentHtml,
+                contentHtml = if (keepBefore) body else message.contentHtml,
+                parsedBody = if (keepBefore) before.parsedBody else message.parsedBody,
                 readMessage = message.readMessage || before.readMessage,
             )
         }
@@ -758,6 +764,7 @@ class MessagesViewModel(
             return
         }
         AppLog.d("MessagesViewModel.openThread($rootId)")
+        PerfLog.event("messages.openThread.start")
         _openThread.value = OpenThreadState(
             thread = thread,
             loadingBodies = thread.messages.any { it.contentHtml.isNullOrBlank() },
@@ -1314,24 +1321,22 @@ class MessagesViewModel(
                 val full = fetched[existing.id] ?: return@map existing
                 existing.copy(
                     contentHtml = full.contentHtml ?: existing.contentHtml,
+                    // The document goes with the text it was parsed from.
+                    parsedBody = if (full.contentHtml != null) full.parsedBody else existing.parsedBody,
                     folderName = full.folderName ?: existing.folderName,
                 )
             }
+            PerfLog.event("messages.openThread.bodies-end ${fetched.size}")
             republish()
             // The open conversation may have been re-rooted by a refresh meanwhile, so it
             // is found by its ids and not by the root this backfill started with. It keeps
-            // loading while bodies fetched by another backfill are still missing.
-            updateOpenHolding(fetchIds) { current ->
-                current.copy(
-                    loadingBodies = current.thread.messages.any { it.contentHtml.isNullOrBlank() },
-                    bodyError = null,
-                )
-            }
+            // loading while bodies fetched by another backfill are still missing: the
+            // `finally` below settles the spinner.
+            updateOpenHolding(fetchIds) { it.copy(bodyError = null) }
             AppLog.d("backfilled ${fetched.size} message body/bodies in thread $rootId")
         } catch (e: SessionExpiredException) {
             AppLog.d("MessagesViewModel body backfill session expired")
             sessionExpirySignal.signal(expiry)
-            updateOpenHolding(fetchIds) { it.copy(loadingBodies = false) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1339,10 +1344,19 @@ class MessagesViewModel(
             // partially-blank conversation, never a dead screen.
             AppLog.error("MessagesViewModel body backfill failed", e)
             updateOpenHolding(fetchIds) {
-                it.copy(loadingBodies = false, bodyError = e.message ?: "Couldn't load messages")
+                it.copy(bodyError = e.message ?: "Couldn't load messages")
             }
         } finally {
             fetchingBodyIds -= fetchIds
+            // Success, failure and cancellation all end here. The spinner stays on only
+            // while another backfill still fetches a body this conversation lacks.
+            updateOpenHolding(fetchIds) { current ->
+                current.copy(
+                    loadingBodies = current.thread.messages.any {
+                        it.contentHtml.isNullOrBlank() && it.id in fetchingBodyIds
+                    },
+                )
+            }
         }
     }
 

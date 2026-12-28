@@ -1,8 +1,12 @@
 # Android release QA test plan
 
+> Every PR that changes what the app does (feat, fix, perf, refactor, chore…) reviews these checks: it adds a new check, or names and updates the existing check that covers the change.
+>
+> Marks: `[agent]` = an agent can run it with the phone tools (adb/`uiautomator`/`dumpsys` on the OnePlus; `swipe X Y X Y MS` is a long-press on the iPhone, simulator and OnePlus; read notifications by opening the shade and using `elements`/`ui`). `[person: reason]` = needs a human, with the reason. Only these need a person: the iPhone network toggle, VoiceOver judgement, judging a browser page, and the reasons named on the check.
+
 The full device test plan for an Android release candidate. It is longer than
 the quick pass in [`android-release-qa-checklist.md`](android-release-qa-checklist.md):
-that checklist is what to run before approving `promote`; this plan is the
+that checklist is what to run before going live (approving the `go-live` job); this plan is the
 exhaustive version, to run on a real device against the release-candidate APK
 (release-signed, shrunk) and to expand over time. Each release re-uses it.
 
@@ -54,6 +58,19 @@ Later releases decide which of these stay.
   pinned topics kept out of My Posts (#735), Material 3 pull-to-refresh (#703),
   WebView hardening (#663), sent-message styling after rotation (#527), saved
   back stack across recreation (#647).
+
+### v1.1.0 additions (changes since v1.0.2)
+
+- Filter-and-sort sheet and chip row on the group feed (#789); the "Show" choice
+  saved per account (#799). Covered by F11 and A4b.
+- Message previews keep blocks apart and skip quotes when there is a reply
+  (#797); also used by the "New messages" notification. Covered by M1 and N4.
+- Login token kept in memory (#798); decoding and parsing moved off the main
+  thread (#803). No visible change. Covered by F1, F4, F5, F6 and M1.
+- Message body spinner stays on while another backfill runs (#778). Covered by M2.
+- Upgrade from the store's first version: GitHub v0.3.3 is the same build as the
+  App Store's "1.0.0" (#392/#700). Covered by U1 and U3 here, and by the iOS device
+  checklist.
 
 ## Finding labels
 
@@ -165,7 +182,7 @@ at the end.
 - At least one upcoming event, and a moderator role in the test group (E1–E3,
   N5 firing).
 - A second account, or a person, to post in the test group and message the
-  tester (N3, N4, M6, M7).
+  tester (N3, N4, M6, M7). Section T has the two test phones and who runs each check.
 - A test photo (E7).
 
 Without these, list the test as "not run" with the missing item as the reason.
@@ -187,10 +204,12 @@ run is "not run" with the reason, never a pass.
   composer if it keeps drafts. Note every setting value you changed.
   Force-stop.
 - U1 In-place upgrade: `adb install -r` the release candidate over it (no `-d`,
-  no uninstall). Must succeed. Launch. Expected: no crash; where the release
-  signs the user out once, the text "Please sign in again to turn on Messages."
-  (or a clear sign-in prompt); after signing in, the same account is selected
-  and Messages works.
+  no uninstall). Must succeed. Launch. Expected: no crash; the app signs out
+  exactly once, with the text "Please sign in again to turn on Messages." (a plain
+  login screen without that notice is a fail); after signing in, the same account is selected
+  and Messages works. `[agent]`
+  Check all of it: the notice shows exactly once, signing in again works with the
+  same account, and the notice does not return (U3).
 - U2 State after upgrade: every setting from U0 survives (group order including
   the default group, notification toggles, theme override, subscribed-group
   bell, read markers, reminders). Any lost setting is a finding (label by impact).
@@ -239,7 +258,11 @@ restore that if the owner wants it.
 ### F — Feed, groups, topics
 
 - F1 Feed loads, scrolls through several pages (load-more), pull-to-refresh
-  (#703) works and shows its indicator.
+  (#703) works and shows its indicator. After the speed changes (#798, #803) text,
+  quotes, images and links render as before here and in F4, F5 and M1. #798 keeps
+  the token in memory: sign out, sign in as the other test account, and open
+  Messages and My Posts: they show the new account's data; after a token refresh
+  requests still work. `[agent]`
 - F2 Post previews: images (https only, #626), emoji, quotes, links, long posts
   truncated; no raw markup.
 - F3 Switch groups from the drawer; group letters/icons; last destination is
@@ -248,10 +271,11 @@ restore that if the owner wants it.
 - F5 Open a topic: all posts render, images load, links open (LinkAnnotation,
   #694; WebPageScreen), jump-to-unread / read markers, mark-read updates
   counts.
-- F6 Reply in a test-group topic; reply appears in the right place (#606); back
+- F6 Reply in a test-group topic (and edit one of your own posts, #803); reply appears in the right place (#606); back
   while sending is ignored (#564; rapid-Back timing must run in one
   uninterrupted `adb` sequence and never return Home in between);
-  discard-draft confirmation (#671).
+  discard-draft confirmation (#671). The edit saves, and the post shows the new text
+  after a reload. `[agent]`
 - F7 New topic in the test group; draft discard dialog; post appears in the
   feed; delete it at the end.
 - F8 Group search: search, load more (#611), open a group preview, join/leave
@@ -263,12 +287,25 @@ restore that if the owner wants it.
   composer open over a thread), rotate, toggle dark mode, and kill the process
   in the background (`am kill` after Home); the back stack and screen come back
   (#647).
+- F11 Filter and sort (#789, #799): the filter icon opens a sheet with "Show"
+  (All topics / Unread only) and no "Sort by". "Unread only" closes the sheet,
+  hides read topics, shows a chip, and tints the icon (its description names the
+  choice). The chip clears it. The choice applies to every group. Force-stop and
+  relaunch: still set. Switch account: the other account has its own choice;
+  switching back restores the first. Plain sign-out and back in as the same
+  account: kept. Sign out with erase: back to "All topics". `[agent]`
 
 ### M — Messages
 
-- M1 Messages list loads, unread state right, pull-to-refresh (#714).
+- M1 Messages list loads, unread state right, pull-to-refresh (#714). Previews
+  (#797): a multi-paragraph message shows its parts separated by a space; a reply
+  that quotes an earlier message shows only the reply's text; a message that is
+  only a quote shows the quote. Feed previews still show their quotes. `[agent]`
 - M2 Open a conversation: it opens at the newest message (#714); the last
   message is not hidden by the reply button (#530).
+  While bodies load the spinner stays on; after a failed load and a retry it goes
+  off once all bodies are there (#778). `[agent]` (cut the app's network for the
+  failed load; on the iPhone that needs `[person: the iPhone network toggle]`)
 - M3 Reply to torrey1028; the sent message styles as sent, also after rotation
   (#527); the body of the sent reply shows (#716).
 - M4 New message to torrey1028 from the composer and from torrey1028's profile
@@ -293,7 +330,8 @@ restore that if the owner wants it.
   sync notifies "New posts in <group>", tap selects the group. Off hides the
   bell.
 - N4 Reply/new-post notification tap opens the right topic; message
-  notification opens the thread.
+  notification opens the thread. A message notification for a reply that opens
+  with a quote shows the reply's own text (#797). `[agent]`
 - N5 Event reminder: set one; exact-alarm permission handling (#713) on this
   Android version; it fires at the time; tap opens the event.
 - N6 Force a background sync (see "Device capabilities a run needs") or wait
@@ -351,6 +389,61 @@ restore that if the owner wants it.
 - X9 Exploratory: 20+ minutes using the app like a user would; record anything
   odd.
 
+### T — Two phones (two accounts)
+
+Needs both test phones, each signed in to its own test account: the OnePlus
+(Android) as A (FiberSocialTester) and the iPhone 15 as B (testAccount12345).
+Both accounts are members of the test group. Run each check in both directions
+(A sends, B receives; then B sends, A receives) when one phone runs the
+candidate and the other the matching iOS build. Each check is marked `[agent]` or
+`[person: reason]`, as in the note at the top: only the iPhone network toggle, VoiceOver
+judgement and judging a browser page need a person.
+
+- T1 Private message: A sends B a message from the composer. B: within one
+  foreground sync the Messages list shows it at the top with an unread dot, the
+  drawer "Messages" entry has its unread dot, and the "New messages" notification
+  shows the message text. B opens the conversation: the dot and the drawer dot
+  clear on B's side after B reads it; A shows no unread state.
+  `[agent]`: send, list, dots, the notification on either phone (Android:
+  `dumpsys notification`; iPhone: open the shade with a swipe, read it with
+  `elements`/`ui`) and tapping it.
+- T2 Topic reply: A replies in a test-group topic. B: after pull-to-refresh the
+  reply shows in the right place, the topic's unread count rises by one on the
+  feed card, and the "Replies to your topics" notification ("New replies in topics
+  you've posted in") shows and opens that topic. Setup: B has posted in that topic
+  and has the setting on; without both, no notification is expected. B then opens
+  the topic: the count clears. `[agent]`
+- T3 New topic: A starts a topic in the test group. B: after refresh it appears
+  on the group feed with an unread mark; with "New posts in subscribed groups"
+  on and the bell set, the next sync posts "New posts in <group>" and tapping it
+  selects the group. `[agent]`
+- T4 Block (local only, no Ravelry call): on A, open the "More post options"
+  overflow menu on one of B's posts, choose "Block user" and confirm (or Block on
+  B's profile; a post has no long-press). A: B's
+  posts leave the feed and topic replies, and B's conversation leaves the
+  Messages list; Settings → Blocked users lists B. B: nothing changes on B's
+  phone (the block is only on A). On A, Unblock from the Blocked users screen:
+  B's posts, replies and conversation come back. `[agent]` on both phones (a
+  long-press, where a check needs one, is `swipe X Y X Y MS`; only the Messages
+  list row has one, for the thread menu).
+- T5 Block and message: with B blocked on A, B sends A a message. Expected on A
+  (blocked senders are filtered from the notification planner and from the Messages
+  list): no "New messages" notification for it, and the conversation is not in the
+  list, so there is no row dot. The drawer "Messages" dot does show while B's message
+  is unread (a known gap, see #814; not a fail for this release). After Unblock, the conversation and its
+  message come back in the list with the unread dot. The unblock does not replay a
+  notification for a message that was skipped while blocked; a notification arrives
+  only for a message sent after the unblock. `[agent]`
+- T6 Report: on A, "Report post" on one of B's test-group posts and "Report
+  message" on one of B's messages: each opens its report dialog with the
+  Ravelry-on-the-web and "Report to app developer" choices. Choose only the
+  Ravelry web option and stop at the browser; never send the developer report
+  (it is public, see E6). `[agent]` up to the dialog; `[person: judging the browser
+  page]` after the Ravelry web option opens it. Restored dialog (#753): open "Report
+  message" from a conversation, rotate (Android) or press Home and `am kill` the app,
+  come back: the dialog is still open with its target, not empty or closed.
+  `[agent]`
+
 ### P — Play open-testing build (owner-run)
 
 Run by the owner on a phone with Play access, after the release candidate has
@@ -372,9 +465,10 @@ reached the open testing track.
 
 ## Approving the release
 
-Approve the `android-release` promote only after the Play open-testing release
-has passed Play review and is live. A promote while it is still in review can
-fail at the edit commit.
+Approve the `android-release` go-live only after the Play open-testing release
+has passed Play review and is live. A go-live while it is still in review can
+fail at the edit commit. With Managed publishing on, the approval does not
+publish: the owner still clicks "Publish changes" in Play Console.
 
 ## Report format
 

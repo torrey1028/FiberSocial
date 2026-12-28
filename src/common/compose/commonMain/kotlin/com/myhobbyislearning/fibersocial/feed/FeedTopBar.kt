@@ -3,17 +3,13 @@ package com.myhobbyislearning.fibersocial.feed
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -22,10 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -42,6 +34,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.composeapp.resources.Res
 import com.myhobbyislearning.fibersocial.composeapp.resources.app_logo_content_description
 import com.myhobbyislearning.fibersocial.ui.AppIcons
+import com.myhobbyislearning.fibersocial.ui.FilterSortState
 import com.myhobbyislearning.fibersocial.ui.GroupBadge
 import com.myhobbyislearning.fibersocial.ui.appLogoResource
 import org.jetbrains.compose.resources.painterResource
@@ -91,10 +84,12 @@ private fun Modifier.horizontalEdgeFade(
  * name scrolls sideways with an edge fade when it's too long to fit), and the FiberSocial
  * logo pinned to the far right. The navigation icon opens the group drawer.
  *
- * A topic filter menu (issue #210) sits between the title and the logo — a client-side
- * filter over the already-loaded feed (including sticky/pinned topics — sticky is just a
- * sort-order flag on [com.myhobbyislearning.fibersocial.feed.models.FeedItem], not a separate list,
- * so the same predicate covers both), so flipping it needs no network call.
+ * A filter-and-sort button (issues #210, #779) sits between the title and the logo. It opens
+ * the shared sheet ([onOpenFilterSheet]); [filterSort] only tints the icon and words its
+ * description. The unread filter itself is client-side over the already-loaded feed
+ * (including sticky/pinned topics — sticky is just a sort-order flag on
+ * [com.myhobbyislearning.fibersocial.feed.models.FeedItem], not a separate list, so the same
+ * predicate covers both), so flipping it needs no network call.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,8 +97,8 @@ internal fun FeedTopBar(
     title: String,
     selectedGroup: Group?,
     onOpenDrawer: () -> Unit,
-    showUnreadOnly: Boolean = false,
-    onToggleUnreadOnly: () -> Unit = {},
+    filterSort: FilterSortState = FilterSortState(),
+    onOpenFilterSheet: () -> Unit = {},
     // Hidden on destinations that aren't the topic feed (currently Messages, #369), where the
     // filter would have nothing to act on. Defaults to true so the feed keeps its behaviour.
     showFilter: Boolean = true,
@@ -141,49 +136,19 @@ internal fun FeedTopBar(
             }
         },
         actions = {
-            // Topic filter menu (#210): a dropdown rather than a bare toggle, since a
-            // plain icon tint alone didn't clearly communicate what tapping it would do.
-            // The icon itself still tints to the theme's primary color while a filter is
-            // active, so the state is visible without opening the menu.
-            var filterMenuExpanded by remember { mutableStateOf(false) }
-            if (showFilter) Box {
-                IconButton(onClick = { filterMenuExpanded = true }) {
-                    Icon(
-                        imageVector = AppIcons.FilterList,
-                        tint = if (showUnreadOnly) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            LocalContentColor.current
-                        },
-                        contentDescription = if (showUnreadOnly) {
-                            "Filter: showing unread topics only. Tap to change."
-                        } else {
-                            "Filter: showing all topics. Tap to change."
-                        },
-                    )
-                }
-                DropdownMenu(expanded = filterMenuExpanded, onDismissRequest = { filterMenuExpanded = false }) {
-                    DropdownMenuItem(
-                        text = { Text("All topics") },
-                        leadingIcon = if (!showUnreadOnly) {
-                            { Icon(Icons.Default.Check, contentDescription = null) }
-                        } else null,
-                        onClick = {
-                            filterMenuExpanded = false
-                            if (showUnreadOnly) onToggleUnreadOnly()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Unread only") },
-                        leadingIcon = if (showUnreadOnly) {
-                            { Icon(Icons.Default.Check, contentDescription = null) }
-                        } else null,
-                        onClick = {
-                            filterMenuExpanded = false
-                            if (!showUnreadOnly) onToggleUnreadOnly()
-                        },
-                    )
-                }
+            // The filter icon opens the shared filter-and-sort sheet (#779). It tints to the
+            // theme's primary color while a choice is active, and its description names the
+            // active choices, so the state shows without opening the sheet.
+            if (showFilter) IconButton(onClick = onOpenFilterSheet) {
+                Icon(
+                    imageVector = AppIcons.FilterList,
+                    tint = if (filterSort.isActive) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        LocalContentColor.current
+                    },
+                    contentDescription = filterSort.description,
+                )
             }
             // FiberSocial logo pinned to the far right of the bar (#207).
             Image(

@@ -162,6 +162,9 @@ fun navTestApiClient(
     groupHasChat: () -> Boolean = { false },
     // The status of the chat page request. Read per request.
     chatPageStatus: () -> HttpStatusCode = { HttpStatusCode.OK },
+    // When true, the topic detail carries a read marker past its only post, so the topic has no
+    // unread posts. By default it has none, which makes the one post unread.
+    topicsRead: Boolean = false,
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
@@ -246,7 +249,9 @@ fun navTestApiClient(
             path.contains("/forums/") ->
                 """{"topics":[{"id":100,"title":"Topic 100"}]}"""
             path.contains("/topics/") ->
-                """{"topic":{"id":100,"title":"Topic 100","forum_posts_count":1,"created_by_user":{"username":"yarnie"}}}"""
+                """{"topic":{"id":100,"title":"Topic 100","forum_posts_count":1,""" +
+                    (if (topicsRead) """"last_read":1,""" else "") +
+                    """"created_by_user":{"username":"yarnie"}}}"""
             else -> "{}"
         }
         respond(

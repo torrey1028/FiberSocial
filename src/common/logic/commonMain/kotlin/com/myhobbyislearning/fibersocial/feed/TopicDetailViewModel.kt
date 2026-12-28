@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.feed
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 
 import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.debug.PerfLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.models.Post
@@ -276,10 +277,12 @@ class TopicDetailViewModel(
         _state.value = stale?.copy(isLoadingMore = false, refreshing = true) ?: TopicDetailState.Loading
         scope.launch {
             AppLog.d("TopicDetailViewModel.load(topicId=$topicId)")
+            PerfLog.event("topic.load.start")
             try {
                 val firstPage = apiClient.getTopicPosts(topicId, page = 1)
                 if (generation != topicGeneration) return@launch
                 loadedPage = firstPage.page
+                PerfLog.event("topic.load.end")
                 AppLog.d("TopicDetailViewModel loaded ${firstPage.posts.size} posts (hasMore=${firstPage.hasMore})")
                 // The read marker is NOT advanced here (issue #206): "read" means the
                 // furthest post actually shown to the user, not merely the first page the
@@ -615,7 +618,7 @@ class TopicDetailViewModel(
             onInFlight = { _editState.value = EditState.Saving(post.id) },
             operation = { apiClient.editPost(post.id, trimmed) },
             onSuccess = { updated ->
-                updatePost(post.id) { it.copy(body = updated.body, bodyHtml = updated.bodyHtml) }
+                updatePost(post.id) { it.copy(body = updated.body, bodyHtml = updated.bodyHtml, parsedBody = updated.parsedBody) }
                 _editState.value = EditState.Idle
             },
             onSessionExpired = { _editState.value = EditState.Idle },

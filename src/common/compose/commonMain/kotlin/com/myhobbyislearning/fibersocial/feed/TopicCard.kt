@@ -20,7 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.myhobbyislearning.fibersocial.feed.html.parseSummaryDocument
+import com.myhobbyislearning.fibersocial.feed.html.summaryDocument
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.ui.Avatar
 
@@ -102,7 +102,7 @@ fun TopicCard(
             // summary show just the title + meta.
             if (item.hasSummary) {
                 Spacer(modifier = Modifier.height(8.dp))
-                val document = remember(item) { item.parseSummaryDocument() }
+                val document = remember(item) { item.summaryDocument() }
                 // Non-interactive so taps on the summary open the topic (the whole card is
                 // the tap target) instead of a link/image swallowing them (issue #216).
                 PostBody(document = document, interactive = false)

@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
@@ -407,6 +408,23 @@ class RavelryApiClientTest {
         assertEquals("replied", capturedUrl?.parameters?.get("sort"))
         assertEquals("3", capturedUrl?.parameters?.get("page"))
         assertEquals("50", capturedUrl?.parameters?.get("page_size"))
+    }
+
+    @Test
+    fun `getMyTopics sends the sort parameter of each choice`() = runTest {
+        // started is "time since the topic was started": bare is newest first, started_ is oldest.
+        val expected = mapOf(
+            MyPostsSort.LAST_ACTIVITY to "replied",
+            MyPostsSort.STARTED_NEWEST to "started",
+            MyPostsSort.STARTED_OLDEST to "started_",
+        )
+        expected.forEach { (sort, param) ->
+            var capturedUrl: io.ktor.http.Url? = null
+            val client = routingApiClientCapturing(onRequest = { capturedUrl = it }) { topicsJson(100L) }
+            client.getMyTopics(sort = sort)
+            assertEquals(param, capturedUrl?.parameters?.get("sort"), "sort for $sort")
+            assertEquals("posting", capturedUrl?.parameters?.get("status"))
+        }
     }
 
     @Test
@@ -2942,6 +2960,22 @@ class RavelryApiClientTest {
         assertEquals("/people/<user>/groups/memberships", redactedPath("/people/yarnie/groups/memberships"))
         assertEquals("/projects/<user>/12345.json", redactedPath("/projects/yarnie/12345.json"))
         assertEquals("/groups/search.json", redactedPath("/groups/search.json"))
+    }
+
+    @Test
+    fun `redactedPath hides a group permalink and keeps the fixed group paths`() {
+        assertEquals("/groups/<group>", redactedPath("/groups/knit-along-club"))
+        assertEquals("/groups/<group>/join", redactedPath("/groups/knit-along-club/join"))
+        assertEquals("/groups/browse/activity/<group>", redactedPath("/groups/browse/activity/knit-along-club"))
+        assertEquals("/groups/search.json", redactedPath("/groups/search.json"))
+    }
+
+    @Test
+    fun `redactedPath hides an event permalink and keeps saved and new`() {
+        assertEquals("/events/<event>", redactedPath("/events/spring-retreat"))
+        assertEquals("/events/<event>/people", redactedPath("/events/spring-retreat/people"))
+        assertEquals("/events/saved", redactedPath("/events/saved"))
+        assertEquals("/events/new", redactedPath("/events/new"))
     }
 
     @Test

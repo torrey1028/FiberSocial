@@ -5,6 +5,8 @@ import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.pinToTestScheduler
+import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -13,6 +15,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -207,6 +210,11 @@ private class ScriptedLiveClient : ChatLiveClient {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatPresenceViewModelTest {
+    @AfterTest
+    fun restoreParsing() {
+        restoreParseDispatcher()
+    }
+
 
     private val pageHtml = "<html><body>$CHAT_PAGE_HISTORY_HTML$CHAT_PAGE_INPUT_HTML$CHAT_PAGE_SIDEBAR_HTML</body></html>"
 
@@ -223,7 +231,7 @@ class ChatPresenceViewModelTest {
     ): RavelryApiClient {
         val engine = MockEngine(
             MockEngineConfig().apply {
-                dispatcher = UnconfinedTestDispatcher(testScheduler)
+                dispatcher = pinToTestScheduler()
                 addHandler { request ->
                     served.paths += request.url.encodedPath
                     served.queries += request.url.encodedQuery

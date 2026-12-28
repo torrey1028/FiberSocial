@@ -123,7 +123,8 @@ checks only the floor. Two things look like regressions but aren't:
 
 - A comment/KDoc-only diff can print a bogus "regressed" method (line numbers shift),
   but it can't change the totals. If a comment-only PR fails the gate, your branch is
-  most likely behind `main` — merge or rebase `main`.
+  most likely behind `main` — merge or rebase `main` (PRs into `main` or a feature
+  branch only; a `release/*` PR has no ratchet and never takes `main`).
 - A few generated default-argument constructors are never executed and are
   uncovered in the baseline too. If a method is uncovered on `main` as well,
   it's pre-existing, not yours.

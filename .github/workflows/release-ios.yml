@@ -1,14 +1,21 @@
 name: Release iOS
 
-# See the twin file release-android.yml: this used to be the `ios-release`
-# job inside release.yml, uploading straight to App Store Connect on every
-# tag push with no automated tests and no QA gate. It's now split into a
-# build-rc job (test, archive, upload) and a promote job gated on manual QA
-# sign-off (#265). QA testers get each build via the Internal Testing
-# group's App Store Connect "Automatic distribution" — no CI step needed.
+# See the twin file release-android.yml. A candidate tag (vX.Y.Z-rc.N or
+# vX.Y.Z-rc.N-ios) runs the build-rc job: tests, archive, upload to App Store
+# Connect. QA testers get each build via the Internal Testing group's App Store
+# Connect "Automatic distribution". A final tag (vX.Y.Z) builds nothing: it
+# goes live from the candidate on its commit. The `plan` job checks the tag, then
+# the `go-live` job waits for the ios-release environment approval (#265) and
+# creates the App Store version with that candidate's build and its notes.
+# Submitting for review stays a manual step in App Store Connect.
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    # vX.Y.Z (final: go live), vX.Y.Z-rc.N (candidate, both platforms) and
+    # vX.Y.Z-rc.N-ios (iOS-only candidate: Android has no matching trigger).
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+-ios"
   # Lets the signing/upload pipeline be dry-run tested without cutting a real
   # version tag.
   workflow_dispatch:
@@ -19,6 +26,8 @@ permissions:
 
 jobs:
   build-rc:
+    # A final tag never builds (see the go-live job). Dispatch dry runs do.
+    if: github.event_name == 'workflow_dispatch' || contains(github.ref_name, '-rc.')
     runs-on: macos-15
     # The last good run took 37 min; the simulator watchdog can add 12 min.
     timeout-minutes: 90
@@ -38,33 +47,39 @@ jobs:
       # Same check the Android job runs, adjusted for workflow_dispatch: a
       # dry-run has no tag to validate against, so it skips straight to the
       # sentinel version below instead.
-      - name: Verify tag is on main and resolves unambiguously
+      - name: Verify tag is on the right branch and resolves unambiguously
+        id: verify
         if: github.event_name == 'push'
         uses: ./.github/actions/verify-release-tag
         with:
           artifact: archived build
 
-      # Mirrors app/build.gradle.kts's versionCode packing (MAJOR*1_000_000 +
-      # MINOR*1_000 + PATCH) so both platforms' release-over-release build
-      # numbers stay in the same scheme. workflow_dispatch dry runs get a
-      # sentinel marketing version that can never collide with a real
-      # vMAJOR.MINOR.PATCH tag: scripts/release.sh explicitly rejects 0.0.0
-      # (it's the one version that can never be a real release), with the
-      # run number as the build number so repeated dry runs still satisfy
-      # TestFlight's strictly-increasing build-number-per-version rule.
+      # Store-impact check (A7): lists the store declarations this candidate may have
+      # made wrong (Play Data safety, App Store privacy labels, legal/ pages, ...), taken
+      # from the diff since the last final tag. It informs and never fails the job. The
+      # approver clears the list before the go-live job is approved.
+      - name: Store-impact check
+        if: github.event_name == 'push'
+        run: scripts/store_impact.sh auto "refs/tags/$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY" || true
+
+      # Same build number as Android's versionCode: both come from
+      # scripts/release_version.sh (MAJOR*1_000_000 + MINOR*10_000 +
+      # PATCH*100 + RC). The verify step above already derived it for a push.
+      # workflow_dispatch dry runs get a sentinel marketing version that can
+      # never collide with a real tag: the script rejects 0.0.0 (it is below
+      # v1.0.2's build number), with the run number as the build number so
+      # repeated dry runs still satisfy TestFlight's rule that a build number
+      # is not reused within a version.
       - name: Determine release version
         id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          VERIFIED_MARKETING: ${{ steps.verify.outputs.marketing_version }}
+          VERIFIED_BUILD: ${{ steps.verify.outputs.build_number }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            if [[ ! "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-              echo "::error::Tag '$GITHUB_REF_NAME' doesn't match vMAJOR.MINOR.PATCH"
-              exit 1
-            fi
-            major="${BASH_REMATCH[1]}"
-            minor="${BASH_REMATCH[2]}"
-            patch="${BASH_REMATCH[3]}"
-            echo "marketing_version=$major.$minor.$patch" >> "$GITHUB_OUTPUT"
-            echo "build_number=$((major * 1000000 + minor * 1000 + patch))" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT_NAME" = "push" ]; then
+            echo "marketing_version=$VERIFIED_MARKETING" >> "$GITHUB_OUTPUT"
+            echo "build_number=$VERIFIED_BUILD" >> "$GITHUB_OUTPUT"
           else
             echo "marketing_version=0.0.0" >> "$GITHUB_OUTPUT"
             echo "build_number=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
@@ -240,10 +255,30 @@ jobs:
             -authenticationKeyID "$IOS_ASC_KEY_ID" \
             -authenticationKeyIssuerID "$IOS_ASC_ISSUER_ID"
 
-      # The `ios-release` environment (configured with required reviewers in
-      # Settings > Environments) is what actually pauses the `promote` job
-      # below — this summary just tells the approving reviewer what to check
-      # before they click Approve.
+      # "What to Test" in TestFlight comes from release-notes/X.Y.Z.txt. The build
+      # has to finish processing in App Store Connect first, so the script waits
+      # for it. A failure here does not fail the candidate: the build is uploaded.
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        if: github.event_name == 'push'
+        with:
+          python-version: "3.x"
+
+      - name: Set TestFlight What to Test
+        if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+          ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          MARKETING_VERSION: ${{ steps.version.outputs.marketing_version }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
+        run: |
+          python3 -m pip install --quiet "pyjwt[crypto]==2.10.1"
+          python3 -I scripts/asc_release.py testflight-notes \
+            --bundle-id com.myhobbyislearning.fibersocial \
+            --version "$MARKETING_VERSION" --build-number "$BUILD_NUMBER" \
+            --notes-file "release-notes/$MARKETING_VERSION.txt"
+
       - name: Write QA summary
         env:
           # Same reasoning as "Write Config.local.xcconfig": route through env
@@ -251,42 +286,128 @@ jobs:
           # metacharacters can't inject commands into this step.
           BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
           MARKETING_VERSION: ${{ steps.version.outputs.marketing_version }}
+          KIND: ${{ steps.verify.outputs.kind }}
         run: |
           {
             echo "## Release candidate build $BUILD_NUMBER ($MARKETING_VERSION) is ready for QA"
             echo ""
             echo "- Install via TestFlight — the QA internal group is configured in App Store Connect to auto-distribute every new build, so no manual step is needed to get it there."
             echo "- Run through [docs/ios-device-checklist.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/ios-device-checklist.md)."
-            echo "- Once QA passes, approve the \`ios-release\` environment on the \`promote\` job of this run. Note: that job cannot submit to the App Store for you (Apple review can't be API-triggered) — it's a reminder gate, not an automatic publish."
+            echo "- Clear the store-impact list in this summary ([docs/store-declarations.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/store-declarations.md)) before going live."
+            # A candidate (-rc.N, -rc.N-ios) has no approval step; a dispatch dry run (empty KIND) is not a candidate.
+            if [ "$KIND" = rc ] || [ "$KIND" = rc-ios ]; then
+              echo "- A candidate has no approval step. To go live from it after QA, run \`scripts/release.sh --live $GITHUB_REF_NAME\`."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-  promote:
-    needs: build-rc
+  # A final tag (vX.Y.Z) builds nothing. It sits on the commit of one candidate
+  # and ships that candidate's builds. `plan` runs without approval, so a wrong
+  # tag fails before anyone is asked to approve.
+  plan:
+    if: github.event_name == 'push' && !contains(github.ref_name, '-rc.')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      marketing-version: ${{ steps.verify.outputs.marketing_version }}
+      ios-candidate: ${{ steps.verify.outputs.ios_candidate }}
+      ios-build-number: ${{ steps.verify.outputs.ios_build_number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Verify the final tag sits on exactly one candidate on the release branch
+        id: verify
+        uses: ./.github/actions/verify-release-tag
+        with:
+          artifact: released version
+
+      # A candidate whose build-rc failed is refused here, before approval.
+      - name: Check the iOS candidate's build finished
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IOS_CANDIDATE: ${{ steps.verify.outputs.ios_candidate }}
+        run: |
+          ok="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release-ios.yml \
+            --branch "$IOS_CANDIDATE" --commit "$(git rev-list -n 1 "refs/tags/$IOS_CANDIDATE")" \
+            --event push --status success --json databaseId --jq 'length')"
+          if [ "$ok" -lt 1 ]; then
+            echo "::error::No successful Release iOS run found for $IOS_CANDIDATE. Its build-rc did not finish (or failed), so there is nothing tested to ship. Delete $GITHUB_REF_NAME and fix or recut the candidate."
+            exit 1
+          fi
+
+      - name: Write go-live plan
+        env:
+          CHOSEN: ${{ steps.verify.outputs.chosen_candidate }}
+          IOS_CANDIDATE: ${{ steps.verify.outputs.ios_candidate }}
+          BUILD_NUMBER: ${{ steps.verify.outputs.ios_build_number }}
+          MARKETING_VERSION: ${{ steps.verify.outputs.marketing_version }}
+        run: |
+          {
+            echo "## $GITHUB_REF_NAME goes live from candidate $CHOSEN"
+            echo ""
+            echo "After approval of the \`ios-release\` environment, this run builds nothing and:"
+            echo "- creates (or updates) the App Store version $MARKETING_VERSION in App Store Connect with build $BUILD_NUMBER (from $IOS_CANDIDATE) and the notes in release-notes/ as What's New."
+            echo "- does **not** submit for review, and sets no screenshots. You do both in App Store Connect."
+            echo ""
+            echo "Approve only after QA of the candidate has passed (docs/ios-device-checklist.md)."
+            echo "Also clear the store-impact list in the summary of the candidate's build-rc run (docs/store-declarations.md): re-check the App Store privacy labels, the age rating and the legal pages it names."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  go-live:
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # No concurrency group here (unlike build-rc): this job can sit paused for
-    # however long manual QA/approval takes, and needs.build-rc.outputs already
-    # scopes it to this run's own RC — sharing build-rc's `release-ios` group
+    # however long approval takes, and sharing build-rc's `release-ios` group
     # would make a still-pending approval block every later run's build-rc
     # (a real release fix-forward, or an unrelated workflow_dispatch dry run)
     # from even starting.
     # Required reviewers on this environment (Settings > Environments >
-    # ios-release) are the actual manual-QA gate: this job sits paused in the
-    # Actions UI until someone who has run the QA checklist against the
-    # TestFlight build above approves it.
+    # ios-release) are the approval gate: this job sits paused in the Actions
+    # UI until someone who has QA'd the TestFlight build approves it.
     environment:
       name: ios-release
 
     steps:
-      # Apple review is asynchronous and can't be triggered via API, so
-      # there's nothing left to automate here — App Store submission stays a
-      # manual App Store Connect step. This job's value is the approval gate
-      # itself (an audited "QA signed off" checkpoint) plus a clear handoff
-      # message, not a publish action.
-      - name: Record QA approval and hand off for manual App Store submission
+      # The checkout is the final tag's commit, which is the chosen candidate's
+      # commit, so release-notes/ here is the notes that candidate was tested with.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.x"
+
+      # The script creates or updates the App Store version, attaches the
+      # already-uploaded build and sets What's New. It uploads no binary and never
+      # submits for review: the owner does that in App Store Connect.
+      - name: Prepare the App Store version with the candidate's build
+        env:
+          IOS_ASC_API_KEY_BASE64: ${{ secrets.IOS_ASC_API_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          MARKETING_VERSION: ${{ needs.plan.outputs.marketing-version }}
+          BUILD_NUMBER: ${{ needs.plan.outputs.ios-build-number }}
+        run: |
+          echo "$IOS_ASC_API_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/AuthKey.p8"
+          export ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          python3 -m pip install --quiet "pyjwt[crypto]==2.10.1"
+          python3 -I scripts/asc_release.py go-live \
+            --bundle-id com.myhobbyislearning.fibersocial \
+            --version "$MARKETING_VERSION" --build-number "$BUILD_NUMBER" \
+            --notes-file "release-notes/$MARKETING_VERSION.txt"
+
+      - name: Hand off for submission
+        env:
+          MARKETING_VERSION: ${{ needs.plan.outputs.marketing-version }}
+          BUILD_NUMBER: ${{ needs.plan.outputs.ios-build-number }}
+          IOS_CANDIDATE: ${{ needs.plan.outputs.ios-candidate }}
         run: |
           {
-            echo "## QA approved for build ${{ needs.build-rc.outputs.build-number }} (${{ needs.build-rc.outputs.marketing-version }})"
+            echo "## App Store version $MARKETING_VERSION is prepared with build $BUILD_NUMBER ($IOS_CANDIDATE)"
             echo ""
-            echo "Next step (manual, cannot be automated): submit this build for App Store review in App Store Connect."
+            echo "Next steps (manual, cannot be automated): add screenshots if they changed, then submit the version for App Store review in App Store Connect."
           } >> "$GITHUB_STEP_SUMMARY"

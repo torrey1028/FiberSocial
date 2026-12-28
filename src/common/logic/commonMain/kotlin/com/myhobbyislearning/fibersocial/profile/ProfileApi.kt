@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.lenientJson
+import com.myhobbyislearning.fibersocial.net.offMain
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -27,12 +28,12 @@ internal class ProfileApi(private val json: RavelryJsonTransport) {
 
     suspend fun getCurrentUser(): RavelryUser {
         val raw = json.get(RavelryEndpoints.CURRENT_USER)
-        return lenientJson.decodeFromString<CurrentUserResponse>(raw).user
+        return offMain { lenientJson.decodeFromString<CurrentUserResponse>(raw).user }
     }
 
     suspend fun getUserProfile(username: Username): UserProfile {
         val raw = json.get(RavelryEndpoints.person(username))
-        return lenientJson.decodeFromString<UserProfileResponse>(raw).user
+        return offMain { lenientJson.decodeFromString<UserProfileResponse>(raw).user }
     }
 
     /**
@@ -46,7 +47,7 @@ internal class ProfileApi(private val json: RavelryJsonTransport) {
             append("types", "User")
             append("limit", limit.toString())
         }
-        return lenientJson.decodeFromString<SearchResponse>(raw).results
+        return offMain { lenientJson.decodeFromString<SearchResponse>(raw).results }
             .filterNot { result ->
                 val type = result.record?.type ?: return@filterNot false
                 NON_USER_SEARCH_TYPES.any { it.equals(type, ignoreCase = true) }

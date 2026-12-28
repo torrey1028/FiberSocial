@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
         // missed call here fails closed (nothing sensitive logged) rather than open
         // (issue #395). Same signal that gates the debug panel below.
         DebugFlags.initDebugBuild(BuildConfig.DEBUG)
+        DebugFlags.initPerfLogging(BuildConfig.PERF_BUILD)
         // targetSdk 35+ enforces edge-to-edge with no opt-out; this call makes that
         // consistent from minSdk 26 up, instead of only on 35+ devices. Per-screen
         // system-bar icon contrast is still handled dynamically in SystemBarStyle,

@@ -546,3 +546,103 @@ class HtmlPostParserImageSchemeTest {
         assertEquals(2, text.size)
     }
 }
+
+/** Pins the parse tree for block tags in inline position: no blank lines in full renders. */
+class HtmlPostParserNestedBlockTest {
+    private fun paragraph(html: String): List<Inline> =
+        assertIs<PostBlock.Paragraph>(HtmlPostParser.parse(html).blocks.single()).content
+
+    @Test
+    fun `a table cell holding a paragraph has no edge breaks`() {
+        val doc = HtmlPostParser.parse("<table><tr><td><p>x</p></td></tr></table>")
+        val table = assertIs<PostBlock.Table>(doc.blocks.single())
+        assertEquals(listOf<Inline>(Inline.Text("x")), table.rows.single().single().content)
+    }
+
+    @Test
+    fun `a div nested in a span in a paragraph has no edge breaks`() {
+        assertEquals(listOf<Inline>(Inline.Text("a")), paragraph("<p><span><div>a</div></span></p>"))
+    }
+
+    @Test
+    fun `a div nested in a link has no edge breaks`() {
+        assertEquals(
+            listOf<Inline>(Inline.Link("u", listOf(Inline.Text("x")))),
+            paragraph("<a href=\"u\"><div>x</div></a>"),
+        )
+    }
+
+    @Test
+    fun `a photo in a div in a link has no empty linked lines`() {
+        val image = Inline.Image(url = "https://x.test/a.png", alt = "", cssClass = "", width = null, height = null)
+        assertEquals(
+            listOf<Inline>(Inline.Link("u", listOf(image))),
+            paragraph("<a href=\"u\"><div><img src=\"https://x.test/a.png\"></div></a>"),
+        )
+    }
+
+    @Test
+    fun `a div nested in a styled tag has no edge breaks`() {
+        assertEquals(
+            listOf<Inline>(Inline.Styled(InlineStyle.BOLD, listOf(Inline.Text("x")))),
+            paragraph("<strong><div>x</div></strong>"),
+        )
+    }
+
+    @Test
+    fun `adjacent linked blocks are separated by one break`() {
+        assertEquals(
+            listOf(
+                Inline.Link("a", listOf(Inline.Text("One"))),
+                Inline.HardBreak,
+                Inline.Link("b", listOf(Inline.Text("Two"))),
+            ),
+            paragraph("<a href=\"a\"><div>One</div></a><a href=\"b\"><div>Two</div></a>"),
+        )
+    }
+
+    @Test
+    fun `adjacent nested blocks are separated by one break`() {
+        assertEquals(
+            listOf(Inline.Text("One"), Inline.HardBreak, Inline.Text("Two")),
+            paragraph("<span><div>One</div><div>Two</div></span>"),
+        )
+    }
+
+    @Test
+    fun `blank text between nested blocks adds no second break`() {
+        assertEquals(
+            listOf(Inline.Text("One"), Inline.HardBreak, Inline.Text("Two")),
+            paragraph("<span><div>One</div>\n  <div>Two</div></span>"),
+        )
+    }
+
+    @Test
+    fun `nested blocks in separate wrappers keep one break`() {
+        assertEquals(
+            listOf(Inline.Text("One"), Inline.HardBreak, Inline.Text("Two")),
+            paragraph("<span><div>One</div></span><span><div>Two</div></span>"),
+        )
+    }
+
+    @Test
+    fun `a heading with a nested div has no edge breaks`() {
+        val doc = HtmlPostParser.parse("<h2><div>Title</div></h2>")
+        assertEquals(listOf<Inline>(Inline.Text("Title")), assertIs<PostBlock.Heading>(doc.blocks.single()).content)
+    }
+
+    @Test
+    fun `an explicit double break between texts is kept`() {
+        assertEquals(
+            listOf(Inline.Text("a"), Inline.HardBreak, Inline.HardBreak, Inline.Text("b")),
+            paragraph("<p>a<br><br>b</p>"),
+        )
+    }
+
+    @Test
+    fun `a blockquote wrapped in an inline tag stays a quote block`() {
+        val doc = HtmlPostParser.parse("<span><blockquote><p>Old</p></blockquote></span><p>New</p>")
+        assertIs<PostBlock.Quote>(doc.blocks[0])
+        assertIs<PostBlock.Paragraph>(doc.blocks[1])
+    }
+}

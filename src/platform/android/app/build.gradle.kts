@@ -14,27 +14,37 @@ fun gitVersionName(): String {
 }
 
 // When the current commit is exactly tagged vMAJOR.MINOR.PATCH (a pushed
-// release tag - see release.yml), use that as the real version instead of the
+// release tag - see release-android.yml), use that as the real version instead of the
 // dev git-hash scheme above, and derive a versionCode that increases
 // release-over-release so in-place upgrade installs work.
-fun releaseTagVersion(): Triple<Int, Int, Int>? {
+fun releaseTagVersion(): Pair<String, Int>? {
     val describe = providers.exec {
         commandLine("git", "describe", "--tags", "--exact-match", "--match", "v[0-9]*.[0-9]*.[0-9]*")
         isIgnoreExitValue = true
     }.standardOutput.asText.get().trim()
-    val match = Regex("""^v(\d+)\.(\d+)\.(\d+)$""").matchEntire(describe) ?: return null
-    val (major, minor, patch) = match.destructured.toList().map {
-        it.toIntOrNull() ?: error("Release tag $describe has a component out of Int range")
+    // Only a final tag (vX.Y.Z) or a both-platform candidate (vX.Y.Z-rc.N) is an Android
+    // release. The iOS-only candidate (vX.Y.Z-rc.N-ios) builds like an ordinary dev build.
+    if (!Regex("""^v\d+\.\d+\.\d+(-rc\.\d+)?$""").matches(describe)) return null
+    // scripts/release_version.sh is the one place that packs the tag into a build
+    // number (MAJOR*1_000_000 + MINOR*10_000 + PATCH*100 + RC) and rejects out-of-range
+    // parts, so Android, iOS and CI cannot disagree. It exits non-zero on a bad tag.
+    val script = rootProject.projectDir.resolve("../../../scripts/release_version.sh").canonicalPath
+    val result = providers.exec {
+        commandLine("bash", script, describe)
+        isIgnoreExitValue = true
     }
-    // The versionCode packing below gives minor/patch three digits each, so
-    // out-of-range components would silently collide with a neighboring
-    // version's code (v1.2.1000 == v1.3.0), major >= 2147 overflows Int, and
-    // v0.0.0 packs to versionCode 0 which Android rejects. Fail the build
-    // instead of shipping a colliding code.
-    require(major in 0..2146 && minor in 0..999 && patch in 0..999 && major + minor + patch > 0) {
-        "Release tag $describe doesn't fit the versionCode scheme (major <= 2146, minor/patch <= 999, above v0.0.0)"
+    val exitCode = result.result.get().exitValue
+    if (exitCode != 0) {
+        // A tag from before the new scheme (v1.0.2 and older) checks out and builds as an
+        // ordinary dev build. A release run cannot get here: verify-release-tag runs the
+        // same script first and fails the run.
+        logger.warn("Not using release tag $describe: ${result.standardError.asText.get().trim()}")
+        return null
     }
-    return Triple(major, minor, patch)
+    val fields = result.standardOutput.asText.get().lines()
+        .mapNotNull { line -> line.split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }
+        .toMap()
+    return fields.getValue("marketing_version") to fields.getValue("build_number").toInt()
 }
 
 val releaseTag = releaseTagVersion()
@@ -49,8 +59,11 @@ android {
 
     defaultConfig {
         applicationId = "com.myhobbyislearning.fibersocial"
-        versionCode = releaseTag?.let { (major, minor, patch) -> major * 1_000_000 + minor * 1_000 + patch } ?: 1
-        versionName = releaseTag?.let { (major, minor, patch) -> "$major.$minor.$patch" } ?: gitVersionName()
+        versionCode = releaseTag?.second ?: 1
+        versionName = releaseTag?.first ?: gitVersionName()
+        // True only in the `perf` build type below: turns the `perf ...` timing logs on in a build
+        // that is otherwise like release. Never set in debug or release.
+        buildConfigField("boolean", "PERF_BUILD", "false")
         buildConfigField("String", "RAVELRY_CLIENT_ID", "\"${localProps.getProperty("ravelry.client_id", "")}\"")
         buildConfigField("String", "RAVELRY_CLIENT_SECRET", "\"${localProps.getProperty("ravelry.client_secret", "")}\"")
     }
@@ -121,6 +134,25 @@ android {
             // signingConfig is set on this buildType automatically, no separate bundle{}
             // signing config needed.
             releaseSigningConfig?.let { signingConfig = it }
+        }
+        // A release-like build for measuring start-up and load times (docs/planning/performance.md).
+        // It must stay below `release { }`: `initWith` copies the values the release type has at
+        // that point, so above it the copy would hold AGP defaults and not be minified. The two
+        // R8 properties are also set here, so the copy cannot silently lose them. Like release:
+        // minified and resource-shrunk, not debuggable, `profileable` (src/perf manifest). Unlike
+        // release: signed with the debug key, installs as the `.debug` id, and turns on the
+        // `perf ...` timing lines (`DebugFlags.initPerfLogging`). It turns on nothing else: debug
+        // tools, feature flags and all other log lines stay as in release. Not published: no
+        // workflow builds it.
+        create("perf") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            applicationIdSuffix = ".debug"
+            isMinifyEnabled = true
+            isShrinkResources = true
+            versionNameSuffix = "-perf"
+            signingConfig = ciDebugSigningConfig ?: signingConfigs.getByName("debug")
+            buildConfigField("boolean", "PERF_BUILD", "true")
         }
     }
 

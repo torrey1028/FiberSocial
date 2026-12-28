@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.login
 import com.myhobbyislearning.fibersocial.auth.AuthState
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
+import com.myhobbyislearning.fibersocial.auth.TokenHolder
 import com.myhobbyislearning.fibersocial.auth.RavelryAuthManager
 import com.myhobbyislearning.fibersocial.storage.AUTH_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.encryptedKeyValueStore
@@ -30,7 +31,11 @@ class AuthAndroidViewModelTest {
     val noNetwork = NoNetworkRule()
 
     @Before
-    fun installKeyStore() = FakeAndroidKeyStore.install()
+    fun installKeyStore() {
+        FakeAndroidKeyStore.install()
+        // The process-wide token holder outlives a test while Robolectric resets the stores.
+        runBlocking { TokenHolder.process.reset() }
+    }
 
     @Test
     fun `a first launch with no stored token is unauthenticated`() {

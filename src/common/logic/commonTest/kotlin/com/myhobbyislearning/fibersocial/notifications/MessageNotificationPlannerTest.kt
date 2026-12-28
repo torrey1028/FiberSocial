@@ -373,6 +373,18 @@ class MessageNotificationPlannerTest {
     }
 
     @Test
+    fun `a reply that opens with a quote shows its own text`() {
+        val html = "<blockquote><p>Earlier text</p></blockquote><p>My answer.</p>"
+        val plan = MessageNotificationPlanner.plan(
+            knownMessages = seeded(10L),
+            inboxMessages = listOf(message(11L, contentHtml = html)),
+            currentUsername = Username(ME),
+            nowMs = NOW_MS,
+        )
+        assertEquals("My answer.", plan.notifications.single().preview)
+    }
+
+    @Test
     fun `numeric entities decode the same as in the app preview`() {
         val html = "<p>It&#39;s Sam&#8217;s &quot;swap&quot;</p>"
         val plan = MessageNotificationPlanner.plan(

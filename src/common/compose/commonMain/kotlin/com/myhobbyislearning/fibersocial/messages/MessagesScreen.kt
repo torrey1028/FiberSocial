@@ -238,7 +238,7 @@ internal fun MessageThreadRow(
     // newest. Bodies are absent whenever the list call didn't carry them, which
     // messagePreviewText renders as "" and the row then omits entirely.
     val preview = remember(thread.rootId, thread.messages) {
-        messagePreviewText(thread.messages.lastOrNull()?.contentHtml)
+        messagePreviewLine(thread.messages.lastOrNull())
     }
 
     ElevatedCard(

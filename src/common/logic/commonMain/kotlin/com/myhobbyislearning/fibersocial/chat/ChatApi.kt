@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
 import com.myhobbyislearning.fibersocial.net.WebFormOutcome
+import com.myhobbyislearning.fibersocial.net.offMain
 import io.ktor.http.HttpStatusCode
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
@@ -46,7 +47,7 @@ internal class ChatApi(
             // are not IllegalStateExceptions.
             throw ChatUnavailableException("The chat is not available right now.", e)
         }
-        val history = ChatPageParser.parseHistory(chatId, html)
+        val history = offMain { ChatPageParser.parseHistory(chatId, html) }
             ?: throw ChatUnavailableException("The chat page has an unexpected format.")
         AppLog.d("chat history -> ${history.messages.size} lines")
         return history
@@ -72,7 +73,7 @@ internal class ChatApi(
         } catch (e: IllegalStateException) {
             throw ChatUnavailableException("The chat is not available right now.", e)
         }
-        val presence = ChatPageParser.parseUsersResponse(script)
+        val presence = offMain { ChatPageParser.parseUsersResponse(script) }
             ?: throw ChatUnavailableException("The chat users answer has an unexpected format.")
         AppLog.d("chat users -> ${presence.users.size} users")
         return presence

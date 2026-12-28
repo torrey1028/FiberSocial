@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.auth
 import com.myhobbyislearning.fibersocial.feed.KeyValueGroupLastViewedStore
 import com.myhobbyislearning.fibersocial.feed.KeyValueGroupOrderStore
 import com.myhobbyislearning.fibersocial.feed.KeyValueLastDestinationStore
+import com.myhobbyislearning.fibersocial.feed.KeyValueViewStateStore
 import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
 import com.myhobbyislearning.fibersocial.notifications.ForegroundSyncThrottle
 import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
@@ -30,11 +31,12 @@ class TestDevice(val files: MutableMap<String, FakeKeyValueStore> = mutableMapOf
     val lastDestination = KeyValueLastDestinationStore(keyed(StoreNames.LAST_DESTINATION))
     val groupOrder = KeyValueGroupOrderStore(keyed(StoreNames.GROUP_ORDER))
     val lastViewed = KeyValueGroupLastViewedStore(keyed(StoreNames.GROUP_LAST_VIEWED))
+    val viewState = KeyValueViewStateStore(keyed(StoreNames.VIEW_STATE))
     val blocked = KeyValueBlockedUsersStore(raw(StoreNames.BLOCKED_USERS))
 
     /** The stores a sign-out and erase clears. */
     val accountStores: List<AccountDataStore> =
-        listOf(state, muted, subscribed, lastDestination, groupOrder, lastViewed, throttle)
+        listOf(state, muted, subscribed, lastDestination, groupOrder, lastViewed, viewState, throttle)
 
     val scopedStores: List<AccountScopedStore> = listOf(blocked, accounts)
 

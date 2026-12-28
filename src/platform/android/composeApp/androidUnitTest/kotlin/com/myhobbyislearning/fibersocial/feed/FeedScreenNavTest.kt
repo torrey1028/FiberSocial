@@ -135,6 +135,9 @@ class FeedScreenNavTest {
         compose.onNodeWithText("Post").performClick()
 
         // The new topic opens: its own screen with a Back arrow, not the feed.
+        // Wait for the composer to leave first: its Title field also shows the text and its
+        // Back arrow is disabled while sending, so a click then would be dropped.
+        compose.awaitNoText("Your post")
         compose.awaitText("Freshly posted")
         compose.awaitDescription("Back")
         compose.onAllNodesWithContentDescription("Select group").assertCountEquals(0)

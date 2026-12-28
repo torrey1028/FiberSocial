@@ -1,6 +1,8 @@
 package com.myhobbyislearning.fibersocial.testing
 
 import android.security.keystore.KeyGenParameterSpec
+import com.myhobbyislearning.fibersocial.auth.TokenHolder
+import kotlinx.coroutines.runBlocking
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.Key
@@ -51,6 +53,9 @@ object FakeAndroidKeyStore {
     @Synchronized
     fun install() {
         if (Security.getProvider(NAME) == null) Security.addProvider(FakeProvider())
+        // The process-wide token holder outlives a test while Robolectric resets the stores, so
+        // every suite starts without a token another suite left behind.
+        runBlocking { TokenHolder.process.reset() }
     }
 
     private class FakeProvider : Provider(NAME, 1.0, "In-memory AndroidKeyStore for unit tests") {
