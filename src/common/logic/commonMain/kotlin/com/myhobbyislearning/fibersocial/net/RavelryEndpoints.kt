@@ -91,6 +91,14 @@ internal object RavelryEndpoints {
     fun chatTalk(chatId: Long) = "$RAVELRY_WWW_URL/chats/$chatId/talk"
 
     /**
+     * The "who is here" call of the chat page (`GET /chats/<chatId>/users?compare=<ids>`). The
+     * site's script calls it every 60 s and on every join or leave frame, with the ids of the
+     * last answer as `compare`. The answer is a script, not JSON.
+     */
+    fun chatUsers(chatId: Long, compare: List<Long> = emptyList()) =
+        "$RAVELRY_WWW_URL/chats/$chatId/users?compare=${compare.joinToString(",")}"
+
+    /**
      * The Nchan WebSocket that pushes a room's new lines (`wss://websocket2.ravelry.com/nchan/sub`
      * with the channel `chat<chatId>`). [lastEventId] is the id of the last frame seen, which the
      * site's own script adds as `last_event_id` on a reconnect.
