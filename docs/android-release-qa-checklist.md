@@ -68,11 +68,26 @@ is the quick pass.
       that kind of notification, on restores it `[agent]`
 
 ## Group chat
+Details are in sections G and T of
+[`android-release-qa-plan.md`](android-release-qa-plan.md). Chat notifications are not built yet.
+- [ ] The chat button on a group's feed opens the room with its history (a group with no chat
+      has no button) (G1) `[agent]`
+- [ ] Send a line: it shows with your name and the box clears; a failed send keeps the text (G2)
+      `[agent]`
+- [ ] Long-press another member's line, its author name and a link inside its text: the menu
+      opens; a plain tap on the link still opens it. No menu on your own line or on a join or
+      leave notice (G3) `[agent]`
+- [ ] Report: both routes open (the Ravelry page, a mail draft without the line text; do not send
+      it); "Also block this user" hides the author (G4) `[agent]` `[person: judging the browser page]`
+- [ ] Block: the line leaves with no "New messages" chip; Settings → Blocked users → Unblock
+      brings it back (G5) `[agent]`
+- [ ] Two phones: a line from the other account shows within a few seconds; "here now" follows
+      who is in the room (T7, T8) `[agent]`
 - [ ] Line times: with the phone in a zone that is not the Ravelry account's zone, a
       line that arrives while the room is open shows its time in the phone's zone. A
       line read from the room's history shows the clock time the Ravelry website shows
       (the account's zone, no date), so history and live lines can differ by the zone
-      offset `[agent]`
+      offset (G7) `[agent]`
 
 ## Notifications
 - [ ] New-post/reply notification arrives and tapping it opens the right topic

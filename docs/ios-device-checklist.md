@@ -75,12 +75,6 @@ device-only.
       the shade with a swipe, read it with `elements`/`ui`)
 - [ ] Settings → "New messages" switch: off stops those notifications, on restores them
 
-## Group chat
-- [ ] Line times: with the iPhone in a zone other than the Ravelry account's, a line
-      that arrives while the room is open shows its time in the iPhone's zone. A line
-      from the room's history shows the clock time the Ravelry website shows (account
-      zone, no date) `[agent]`
-
 ## Feed filter
 
 - [ ] Filter and sort (#789): on a group's feed the filter icon opens a sheet with a
@@ -106,6 +100,25 @@ are in section T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
       confirm): its posts and conversation vanish here only; Settings → Blocked users
       lists it; Unblock brings them back (T4). A message from it then gives no
       notification and no row dot (T5) `[agent]`
+
+## Group chat
+Steps are in sections G and T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
+Chat notifications are not built yet.
+- [ ] 📱 The chat button on a group's feed opens the room with its history; send a line (G1, G2)
+      `[agent]`
+- [ ] 📱 Long-press (`swipe X Y X Y MS`) another member's line, its author name and a link inside
+      its text: the menu opens; a plain tap on the link still opens it. No menu on your own line or
+      on a join or leave notice (G3) `[agent]`
+- [ ] 📱 Report: the Ravelry page and the mail draft open (the draft has no line text; do not send
+      it); Block hides the lines with no "New messages" chip; Settings → Blocked users → Unblock
+      restores them (G4, G5) `[agent]` `[person: judging the browser page and the draft]`
+- [ ] 📱 With VoiceOver on, "Report or block" is in the line's actions (G3)
+      `[person: VoiceOver judgement]`
+- [ ] 📱 Two phones: a line from the Android phone shows within a few seconds; "here now"
+      follows who is in the room (T7, T8) `[agent]`
+- [ ] Line times (G7): with the iPhone in a zone other than the Ravelry account's, a line that
+      arrives while the room is open shows its time in the iPhone's zone. A line from the room's
+      history shows the clock time the Ravelry website shows (account zone, no date) `[agent]`
 
 ## Composers & uploads
 - [ ] Attach image from your projects ✅(sim)
