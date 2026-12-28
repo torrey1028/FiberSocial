@@ -1,6 +1,8 @@
 # Android release QA test plan
 
-> Every feature or bug-fix PR reviews these checks: it adds a new check, or names and updates the existing check that covers the change.
+> Every PR that changes what the app does (feat, fix, perf, refactor, chore…) reviews these checks: it adds a new check, or names and updates the existing check that covers the change.
+>
+> Marks: `[agent]` = an agent can run it with the phone tools (adb/`uiautomator`/`dumpsys` on the OnePlus; `swipe X Y X Y MS` is a long-press on the iPhone, simulator and OnePlus; read notifications by opening the shade and using `elements`/`ui`). `[person: reason]` = needs a human, with the reason. Only these need a person: the iPhone network toggle, VoiceOver judgement, judging a browser page, and the reasons named on the check.
 
 The full device test plan for an Android release candidate. It is longer than
 the quick pass in [`android-release-qa-checklist.md`](android-release-qa-checklist.md):
@@ -180,7 +182,7 @@ at the end.
 - At least one upcoming event, and a moderator role in the test group (E1–E3,
   N5 firing).
 - A second account, or a person, to post in the test group and message the
-  tester (N3, N4, M6, M7).
+  tester (N3, N4, M6, M7). Section T has the two test phones and who runs each check.
 - A test photo (E7).
 
 Without these, list the test as "not run" with the missing item as the reason.
@@ -205,7 +207,7 @@ run is "not run" with the reason, never a pass.
   no uninstall). Must succeed. Launch. Expected: no crash; where the release
   signs the user out once, the text "Please sign in again to turn on Messages."
   (or a clear sign-in prompt); after signing in, the same account is selected
-  and Messages works.
+  and Messages works. `[agent]`
   Check all of it: the notice shows exactly once, signing in again works with the
   same account, and the notice does not return (U3).
 - U2 State after upgrade: every setting from U0 survives (group order including
@@ -257,7 +259,10 @@ restore that if the owner wants it.
 
 - F1 Feed loads, scrolls through several pages (load-more), pull-to-refresh
   (#703) works and shows its indicator. After the speed changes (#798, #803) text,
-  quotes, images and links render as before here and in F4, F5 and M1.
+  quotes, images and links render as before here and in F4, F5 and M1. #798 keeps
+  the token in memory: sign out, sign in as the other test account, and open
+  Messages and My Posts: they show the new account's data; after a token refresh
+  requests still work. `[agent]`
 - F2 Post previews: images (https only, #626), emoji, quotes, links, long posts
   truncated; no raw markup.
 - F3 Switch groups from the drawer; group letters/icons; last destination is
@@ -269,7 +274,8 @@ restore that if the owner wants it.
 - F6 Reply in a test-group topic (and edit one of your own posts, #803); reply appears in the right place (#606); back
   while sending is ignored (#564; rapid-Back timing must run in one
   uninterrupted `adb` sequence and never return Home in between);
-  discard-draft confirmation (#671).
+  discard-draft confirmation (#671). The edit saves, and the post shows the new text
+  after a reload. `[agent]`
 - F7 New topic in the test group; draft discard dialog; post appears in the
   feed; delete it at the end.
 - F8 Group search: search, load more (#611), open a group preview, join/leave
@@ -281,17 +287,25 @@ restore that if the owner wants it.
   composer open over a thread), rotate, toggle dark mode, and kill the process
   in the background (`am kill` after Home); the back stack and screen come back
   (#647).
+- F11 Filter and sort (#789, #799): the filter icon opens a sheet with "Show"
+  (All topics / Unread only) and no "Sort by". "Unread only" closes the sheet,
+  hides read topics, shows a chip, and tints the icon (its description names the
+  choice). The chip clears it. The choice applies to every group. Force-stop and
+  relaunch: still set. Switch account: the other account has its own choice;
+  switching back restores the first. Plain sign-out and back in as the same
+  account: kept. Sign out with erase: back to "All topics". `[agent]`
 
 ### M — Messages
 
 - M1 Messages list loads, unread state right, pull-to-refresh (#714). Previews
   (#797): a multi-paragraph message shows its parts separated by a space; a reply
   that quotes an earlier message shows only the reply's text; a message that is
-  only a quote shows the quote. Feed previews still show their quotes.
+  only a quote shows the quote. Feed previews still show their quotes. `[agent]`
 - M2 Open a conversation: it opens at the newest message (#714); the last
   message is not hidden by the reply button (#530).
   While bodies load the spinner stays on; after a failed load and a retry it goes
-  off once all bodies are there (#778).
+  off once all bodies are there (#778). `[agent]` (cut the app's network for the
+  failed load; on the iPhone that needs `[person: the iPhone network toggle]`)
 - M3 Reply to torrey1028; the sent message styles as sent, also after rotation
   (#527); the body of the sent reply shows (#716).
 - M4 New message to torrey1028 from the composer and from torrey1028's profile
@@ -305,6 +319,7 @@ restore that if the owner wants it.
   mute: mute a test-group topic; no reply notification arrives for it; the
   mute survives a relaunch; Unmute restores notifications.
 
+
 ### N — Notifications and background sync
 
 - N1 Notification permission flow after login (#680); denied → app still
@@ -317,18 +332,11 @@ restore that if the owner wants it.
   bell.
 - N4 Reply/new-post notification tap opens the right topic; message
   notification opens the thread. A message notification for a reply that opens
-  with a quote shows the reply's own text (#797).
+  with a quote shows the reply's own text (#797). `[agent]`
 - N5 Event reminder: set one; exact-alarm permission handling (#713) on this
   Android version; it fires at the time; tap opens the event.
 - N6 Force a background sync (see "Device capabilities a run needs") or wait
   one cadence; no duplicate notifications across syncs; nothing notifies after sign-out.
-- F11 Filter and sort (#789, #799): the filter icon opens a sheet with "Show"
-  (All topics / Unread only) and no "Sort by". "Unread only" closes the sheet,
-  hides read topics, shows a chip, and tints the icon (its description names the
-  choice). The chip clears it. The choice applies to every group. Force-stop and
-  relaunch: still set. Switch account: the other account has its own choice;
-  switching back restores the first. Plain sign-out and back in as the same
-  account: kept. Sign out with erase: back to "All topics".
 
 ### E — Events, profiles, projects, other screens
 
@@ -388,42 +396,53 @@ Needs both test phones, each signed in to its own test account: the OnePlus
 (Android) as A (FiberSocialTester) and the iPhone 15 as B (testAccount12345).
 Both accounts are members of the test group. Run each check in both directions
 (A sends, B receives; then B sends, A receives) when one phone runs the
-candidate and the other the matching iOS build. "Agent" = an agent can run it
-today with the phone tools; "Person" = needs a human, with the reason.
+candidate and the other the matching iOS build. Each check is marked `[agent]` or
+`[person: reason]`, as in the note at the top: only the iPhone network toggle, VoiceOver
+judgement and judging a browser page need a person.
 
 - T1 Private message: A sends B a message from the composer. B: within one
   foreground sync the Messages list shows it at the top with an unread dot, the
   drawer "Messages" entry has its unread dot, and the "New messages" notification
   shows the message text. B opens the conversation: the dot and the drawer dot
-  clear on both A's and B's side after B reads it (A sees no new unread state).
-  Agent: send, list, dots and Android notification (`dumpsys notification`). Person:
-  reading the iPhone notification shade and tapping the iPhone notification.
+  clear on B's side after B reads it; A shows no unread state.
+  `[agent]`: send, list, dots, the notification on either phone (Android:
+  `dumpsys notification`; iPhone: open the shade with a swipe, read it with
+  `elements`/`ui`) and tapping it.
 - T2 Topic reply: A replies in a test-group topic. B: after pull-to-refresh the
   reply shows in the right place, the topic's unread count rises by one on the
-  feed card, and the "New replies" notification (if B follows the topic) shows
-  and opens that topic. B then opens the topic: the count clears. Agent: reply,
-  refresh, counts, Android notification. Person: iPhone notification shade.
+  feed card, and the "Replies to your topics" notification ("New replies in topics
+  you've posted in") shows and opens that topic. Setup: B has posted in that topic
+  and has the setting on; without both, no notification is expected. B then opens
+  the topic: the count clears. `[agent]`
 - T3 New topic: A starts a topic in the test group. B: after refresh it appears
   on the group feed with an unread mark; with "New posts in subscribed groups"
   on and the bell set, the next sync posts "New posts in <group>" and tapping it
-  selects the group. Agent: Android side. Person: iPhone notification shade.
-- T4 Block (local only, no Ravelry call): on A, long-press or use the overflow
-  menu on one of B's posts and choose Block (or Block on B's profile). A: B's
+  selects the group. `[agent]`
+- T4 Block (local only, no Ravelry call): on A, open the "More post options"
+  overflow menu on one of B's posts, choose "Block user" and confirm (or Block on
+  B's profile; a post has no long-press). A: B's
   posts leave the feed and topic replies, and B's conversation leaves the
   Messages list; Settings → Blocked users lists B. B: nothing changes on B's
   phone (the block is only on A). On A, Unblock from the Blocked users screen:
-  B's posts, replies and conversation come back. Agent: on Android. Person: on
-  the iPhone, a long-press needs a human (the phone tools cannot hold a touch).
-- T5 Block and message: with B blocked on A, B sends A a message. A: the message
-  stays hidden and gives no visible unread dot. Note whether a notification still
-  arrives (record what happens). Unblock: the conversation and its message come
-  back. Agent: Android. Person: reading and judging the iPhone notification shade.
+  B's posts, replies and conversation come back. `[agent]` on both phones (a
+  long-press, where a check needs one, is `swipe X Y X Y MS`; only the Messages
+  list row has one, for the thread menu).
+- T5 Block and message: with B blocked on A, B sends A a message. Expected on A
+  (blocked senders are filtered from the notification planner and from the Messages
+  list): no "New messages" notification for it, no unread dot (row or drawer), and
+  the conversation is not in the list. After Unblock, the conversation and its
+  message come back in the list with the unread dot. The unblock does not replay a
+  notification for a message that was skipped while blocked; a notification arrives
+  only for a message sent after the unblock. `[agent]`
 - T6 Report: on A, "Report post" on one of B's test-group posts and "Report
   message" on one of B's messages: each opens its report dialog with the
   Ravelry-on-the-web and "Report to app developer" choices. Choose only the
   Ravelry web option and stop at the browser; never send the developer report
-  (it is public, see E6). Agent: Android up to the dialog. Person: the iPhone
-  long-press, and judging the browser page.
+  (it is public, see E6). `[agent]` up to the dialog; `[person: judging the browser
+  page]` after the Ravelry web option opens it. Restored dialog (#753): open "Report
+  message" from a conversation, rotate (Android) or press Home and `am kill` the app,
+  come back: the dialog is still open with its target, not empty or closed.
+  `[agent]`
 
 ### P — Play open-testing build (owner-run)
 
