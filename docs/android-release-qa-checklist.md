@@ -1,5 +1,9 @@
 # Android release-candidate QA checklist
 
+> Every PR that changes what the app does (feat, fix, perf, refactor, chore…) reviews these checks: it adds a new check, or names and updates the existing check that covers the change.
+>
+> Marks: `[agent]` = an agent can run it with the phone tools (adb/`uiautomator`/`dumpsys` on the OnePlus; `swipe X Y X Y MS` is a long-press on the iPhone, simulator and OnePlus; read notifications by opening the shade and using `elements`/`ui`). `[person: reason]` = needs a human, with the reason. Only these need a person: the iPhone network toggle, VoiceOver judgement, judging a browser page, and the reasons named on the check.
+
 Run this against the release-candidate build (the Play Console open testing track,
 or the prerelease APK attached to the tag's GitHub Release) before approving
 going live with `scripts/release.sh --live <candidate tag>`, and before approving
@@ -20,9 +24,26 @@ is the quick pass.
 - [ ] Fresh login with Ravelry works; existing session survives a relaunch
 
 ## Core browsing
-- [ ] Feed loads and scrolls; post previews render (images, embedded content)
+- [ ] Feed loads and scrolls; post previews render (images, embedded content). Also
+      after the speed changes (#798 token kept in memory, #803 parsing off the main
+      thread): My Posts, a topic, the Messages list and a conversation load as before.
+      The risk of #798 is a stale token after an account change: sign out, sign in as
+      the other test account, and open Messages and My Posts: they show the new
+      account's data. Then force a token refresh (or wait for one): requests still
+      work (see the saved-choice account switch below) `[agent]`
 - [ ] Open a topic; posts render fully, reply composer works
 - [ ] Groups list and a group's events/forum load
+- [ ] Filter and sort (#789): on a group's feed, the filter icon in the top bar opens
+      a bottom sheet with a "Show" section (All topics / Unread only) and no "Sort by"
+      section. Choose "Unread only": the sheet closes, read topics disappear, an
+      "Unread only" chip shows under the top bar, and the icon is tinted. Tap the chip:
+      all topics are back and the chip is gone `[agent]`
+- [ ] Saved choice (#799): choose "Unread only", force-stop and reopen the app: the
+      choice and chip are still set, and it applies to every group. Switch to a second
+      account: it starts at "All topics" (or its own saved choice), and switching back
+      restores the first account's choice. Plain sign-out then sign back in as the
+      same account: the choice is still set. Sign out with "erase settings" and sign
+      in again: back to "All topics" `[agent]`
 
 ## Messages
 - [ ] Conversation list loads and shows unread state correctly
@@ -30,21 +51,41 @@ is the quick pass.
 - [ ] Compose a new message and send it
 - [ ] Messages is on in release builds: the drawer has a "Messages" entry, with an
       unread dot while the inbox holds anything unread
-- [ ] Opening a conversation lands on the newest message
+- [ ] Opening a conversation lands on the newest message; its body spinner stays on
+      while bodies load and goes off once they have, also after a failed load and a
+      retry (#778) `[agent]` (make the failed load by cutting the app's network, see
+      the plan's "Device capabilities")
+- [ ] Message previews (#797): in the Messages list, a message made of several
+      paragraphs shows its parts separated by a space, not run together. A reply that
+      quotes an earlier message shows the reply's own text, also in its "New
+      messages" notification. A message that is only a quote still shows the quote
+      `[agent]`
 - [ ] Send message from a user's profile opens the composer addressed to that user
 - [ ] A new private message produces a "New messages" notification, and tapping it
       opens that conversation (message deep link)
-- [ ] Settings → "New messages" switch: off stops those notifications, on restores them
+- [ ] Settings notification switches ("New messages", "Replies to your topics", "New
+      group events", event reminders, "New posts in subscribed groups"): off stops
+      that kind of notification, on restores it `[agent]`
 
 ## Notifications
 - [ ] New-post/reply notification arrives and tapping it opens the right topic
-- [ ] Notification settings toggles (e.g. "New messages") take effect
 - [ ] With "New posts in subscribed groups" on, the bell FAB appears on a group's feed;
       the first sync after subscribing only seeds state and posts nothing (no
       backlog). Once a new post lands after that sync, the next sync produces a
       "New posts in <group>" notification, and tapping it selects that group.
       Turning the setting
       off hides the bell again.
+
+## Two phones (needs two accounts)
+Details, steps and who can run each are in section T of
+[`android-release-qa-plan.md`](android-release-qa-plan.md).
+- [ ] A message sent from the other phone arrives with an unread dot and a
+      "New messages" notification (T1) `[agent]`
+- [ ] A reply in a test-group topic shows on the other phone, with its unread count
+      and notification (T2) `[agent]`
+- [ ] Blocking the other account hides its posts, its messages and their
+      notification here only; unblocking brings them back (T4, T5). The drawer
+      "Messages" dot still shows while its message is unread (known gap, #814) `[agent]`
 
 ## R8 / minified build
 The release build is minified (R8) and resource-shrunk. CI only tests the debug
@@ -62,15 +103,18 @@ build, so no automated job runs against minified code.
       track. Never uninstall in between: that makes it a fresh install and the
       test proves nothing. If the install fails with
       `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, stop: the two builds come from
-      different channels. This is the first release that runs
-      `LegacyEncryptedPrefsMigration`, and it runs under R8. Pass = **still signed
-      in** after the upgrade. A run without a crash proves nothing: a failed
-      migration wipes the old file and silently signs the user out. One exception
-      is expected once (#392/#700): the app may show the notice "Please sign in again
-      to turn on Messages." That prompt must appear at most once. After signing in,
-      it must not come back. If the Messages screen instead shows "Your sign-in
-      predates FiberSocial's permission to read your Ravelry messages. Sign out and
-      back in to fix it.", that is a failure: report it.
+      different channels. The upgrade runs
+      `LegacyEncryptedPrefsMigration` under R8 (added in v1.0.0; this candidate
+      upgrades from v0.3.3). Pass = the app signs you out
+      exactly once and shows the notice "Please sign in again to turn on Messages."
+      (#392/#700): a v0.3.3 token always predates the Messages scope, so the sign-out
+      is expected, and the notice is the evidence that the migration read the old
+      token. Sign in again works with the same account; force-stop and launch twice
+      more: no second sign-out and no notice. Fail: a plain login screen without the
+      notice (the old token was lost), a crash, still signed in without Messages scope
+      (the Messages screen says "Your sign-in predates FiberSocial's permission to
+      read your Ravelry messages. Sign out and back in to fix it."), or a second
+      sign-out. `[agent]` (adb install over the old build)
 - [ ] After that upgrade, stored data written by the old build reads back:
   - [ ] The last destination reopens (group / My Posts / Messages)
   - [ ] No new terms prompt
