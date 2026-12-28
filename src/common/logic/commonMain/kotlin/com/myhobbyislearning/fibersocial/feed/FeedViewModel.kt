@@ -276,7 +276,11 @@ class FeedViewModel(
      * signed-in account. While My Posts shows, it reloads from page 1 in the new order: the
      * list is blank until the first page lands, a [loadMore] that is still in flight is dropped
      * (so no row comes twice), and a failed load shows the old list again with the old choice.
-     * A choice that changes nothing reloads nothing. The save runs in [scope], and a reset
+     * With several changes in a row, the old choice is the one that belongs to the list that
+     * was on screen before the first of them. A failed load sends the user back the same way a
+     * failed [selectMyPosts] does (to the feed shown before). A successful load also saves My
+     * Posts as the last destination, because a change made while My Posts' first page loads
+     * cancels the switch that would have saved it. A choice that changes nothing reloads nothing. The save runs in [scope], and a reset
      * before it runs drops it.
      */
     fun setMyPostsSortChoice(optionId: String) {
@@ -289,6 +293,10 @@ class FeedViewModel(
         val current = switchableFeed()?.takeIf { it.myPosts } ?: return
         val fallback = fallbackForSwitch(current)
         AppLog.d("FeedViewModel.setMyPostsSortChoice() reloads My Posts")
+        // The choice that goes with the fallback list: the one before the first change in a row.
+        val fallbackSort = (if (switchFallback != null) switchFallbackSort else null)
+            ?: SavedSortChoice(previousChoice)
+        switchFallbackSort = fallbackSort
         switchFallback = fallback
         switchJob?.cancel()
         // The same blank, loading copy a feed switch shows, so the old order never stays on screen.
@@ -321,13 +329,29 @@ class FeedViewModel(
             }
             if (generation != sessionGeneration) return@launch
             switchFallback = null
+            switchFallbackSort = null
             if (result === fallback) {
                 // The list on screen still has the old order, so the choice goes back too.
-                val back = previousChoice ?: MyPostsSort.DEFAULT.id
-                _myPostsSortChoice.value = back
-                saveMyPostsSort(back)
+                _myPostsSortChoice.value = fallbackSort.choice
+                val back = fallbackSort.choice
+                if (back != null) saveMyPostsSort(back) else removeMyPostsSort()
+            } else {
+                val shown = destinationOf(fallback) ?: LastDestination.MyPosts
+                if (shown != LastDestination.MyPosts) {
+                    persistLastDestinationIfUnchanged(shown, LastDestination.MyPosts)
+                }
             }
             _state.value = result
+        }
+    }
+
+    private fun removeMyPostsSort() {
+        val store = viewStateStore ?: return
+        val generation = sessionGeneration
+        scope.launch {
+            if (generation == sessionGeneration) {
+                store.remove(KeyValueViewStateStore.MY_POSTS_SCREEN, KeyValueViewStateStore.SORT_CHOICE)
+            }
         }
     }
 
@@ -582,6 +606,7 @@ class FeedViewModel(
         switchJob?.cancel()
         switchJob = null
         switchFallback = null
+        switchFallbackSort = null
         drawerUnreadJob?.cancel()
         drawerUnreadJob = null
         _state.value = FeedState.Loading
@@ -941,6 +966,12 @@ class FeedViewModel(
      */
     private var switchFallback: FeedState.Loaded? = null
 
+    /** A saved My Posts sort choice, which may be null (none saved). */
+    private class SavedSortChoice(val choice: String?)
+
+    /** The sort choice that belongs to [switchFallback], when a sort change set it. */
+    private var switchFallbackSort: SavedSortChoice? = null
+
     /** The feed to show again if the switch that starts now fails. */
     private fun fallbackForSwitch(current: FeedState.Loaded): FeedState.Loaded =
         (if (_state.value is FeedState.Loaded) current else switchFallback ?: current)
@@ -1096,6 +1127,7 @@ class FeedViewModel(
             }
             if (generation != sessionGeneration) return@launch
             switchFallback = null
+            switchFallbackSort = null
             if (result !== fallback) persistLastDestinationIfUnchanged(written, target)
             _state.value = result
         }

@@ -52,6 +52,9 @@ class MyPostsSortTest {
         /** When set, the request for page 2 waits for it. */
         var pageTwoGate: CompletableDeferred<Unit>? = null
 
+        /** When set, the next page 1 request waits for it (the gate is read when it starts). */
+        var filteredGate: CompletableDeferred<Unit>? = null
+
         val sorts: List<String?> get() = requests.map { it.parameters["sort"] }
         val pages: List<String?> get() = requests.map { it.parameters["page"] }
 
@@ -73,6 +76,8 @@ class MyPostsSortTest {
 
         private suspend fun filtered(url: Url): String {
             requests += url
+            val gate = filteredGate
+            gate?.await()
             check(!failing) { "The request failed" }
             val page = url.parameters["page"]?.toInt() ?: 1
             if (page == 2) pageTwoGate?.await()
@@ -331,8 +336,75 @@ class MyPostsSortTest {
             awaitChildren(coroutineContext[Job]!!)
 
             assertEquals(listOf(1L, 2L, 3L), vm.ids())
-            assertEquals("last_activity", vm.myPostsSortChoice.value)
-            assertEquals("last_activity", device.viewState.load("myposts", "sort"))
+            assertNull(vm.myPostsSortChoice.value)
+            assertNull(device.viewState.load("myposts", "sort"))
+        }
+
+    @Test
+    fun `a failed reload puts a saved choice back and does not invent one`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val server = Server(pinToTestScheduler())
+            val vm = viewModel(device, server)
+            openMyPosts(vm)
+            vm.setMyPostsSortChoice("started")
+            awaitChildren(coroutineContext[Job]!!)
+
+            server.failing = true
+            vm.setMyPostsSortChoice("started_oldest")
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals("started", vm.myPostsSortChoice.value)
+            assertEquals("started", device.viewState.load("myposts", "sort"))
+            assertEquals(listOf(2L, 1L, 3L), vm.ids())
+        }
+
+    @Test
+    fun `two changes in a row where the second fails restore the choice of the list on screen`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val server = Server(pinToTestScheduler())
+            val vm = viewModel(device, server)
+            openMyPosts(vm)
+            val gate = CompletableDeferred<Unit>()
+            server.filteredGate = gate
+
+            vm.setMyPostsSortChoice("started")
+            server.filteredGate = null
+            server.failing = true
+            vm.setMyPostsSortChoice("started_oldest")
+            server.failing = false
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(listOf(1L, 2L, 3L), vm.ids())
+            assertNull(vm.myPostsSortChoice.value)
+            assertNull(device.viewState.load("myposts", "sort"))
+            vm.loadMore()
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals("replied", server.sorts.last())
+            assertEquals("2", server.pages.last())
+        }
+
+    @Test
+    fun `a change made while the first page loads still saves my posts as the last destination`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val server = Server(pinToTestScheduler())
+            val vm = viewModel(device, server)
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            val gate = CompletableDeferred<Unit>()
+            server.filteredGate = gate
+
+            vm.selectMyPosts()
+            vm.setMyPostsSortChoice("started")
+            server.filteredGate = null
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(listOf(2L, 1L, 3L), vm.ids())
+            assertEquals(LastDestination.MyPosts, device.lastDestination.load())
         }
 
     @Test

@@ -16,6 +16,9 @@ interface ViewStateStore {
     suspend fun load(screen: String, choice: String): String?
 
     suspend fun save(screen: String, choice: String, optionId: String)
+
+    /** Forgets the saved option id of [choice] on [screen]. A choice never saved stays unsaved. */
+    suspend fun remove(screen: String, choice: String)
 }
 
 /**
@@ -31,6 +34,12 @@ class KeyValueViewStateStore(private val store: KeyValueStore) : ViewStateStore,
         val key = key(screen, choice)
         require(key in KNOWN_KEYS) { "Add $key to KNOWN_KEYS, so a sign-out and erase removes it." }
         store.putString(key, optionId)
+    }
+
+    override suspend fun remove(screen: String, choice: String) {
+        val key = key(screen, choice)
+        require(key in KNOWN_KEYS) { "Add $key to KNOWN_KEYS, so a sign-out and erase removes it." }
+        store.remove(key)
     }
 
     override suspend fun clearAccountData() {
