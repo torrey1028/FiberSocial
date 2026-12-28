@@ -67,6 +67,13 @@ is the quick pass.
       group events", event reminders, "New posts in subscribed groups"): off stops
       that kind of notification, on restores it `[agent]`
 
+## Group chat
+- [ ] Line times: with the phone in a zone that is not the Ravelry account's zone, a
+      line that arrives while the room is open shows its time in the phone's zone. A
+      line read from the room's history shows the clock time the Ravelry website shows
+      (the account's zone, no date), so history and live lines can differ by the zone
+      offset `[agent]`
+
 ## Notifications
 - [ ] New-post/reply notification arrives and tapping it opens the right topic
 - [ ] With "New posts in subscribed groups" on, the bell FAB appears on a group's feed;

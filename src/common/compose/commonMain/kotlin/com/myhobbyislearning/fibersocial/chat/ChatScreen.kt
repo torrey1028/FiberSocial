@@ -46,7 +46,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -77,6 +79,7 @@ import com.myhobbyislearning.fibersocial.ui.LoadingBox
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
 import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
 
 /**
  * The chat screen: the history of one group chat room, newest line at the bottom, and below it
@@ -538,6 +541,7 @@ private fun ChatLine(message: ChatMessage, lineActions: ChatLineActions?, onOpen
     val actionable = lineActions != null && author != null &&
         !sameUsername(author, lineActions.currentUsername)
     var menuOpen by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     Box(Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.fillMaxWidth()
@@ -545,7 +549,12 @@ private fun ChatLine(message: ChatMessage, lineActions: ChatLineActions?, onOpen
                 .then(
                     if (actionable) {
                         Modifier.pointerInput(Unit) {
-                            detectTapGestures(onLongPress = { menuOpen = true })
+                            detectTapGestures(
+                                onLongPress = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    menuOpen = true
+                                },
+                            )
                         }
                     } else {
                         Modifier
@@ -577,10 +586,12 @@ private fun ChatLine(message: ChatMessage, lineActions: ChatLineActions?, onOpen
                         onLongClickLabel = CHAT_LINE_ACTIONS_LABEL,
                     )
                 }
-                // The time exactly as the page shows it: no date, no zone conversion.
-                if (message.timeText.isNotBlank()) {
+                // A live line: its send time in the device zone. A history line: the page's
+                // clock time as it is, with no date and no zone conversion (see displayTime).
+                val shownTime = message.displayTime(TimeZone.currentSystemDefault())
+                if (shownTime.isNotBlank()) {
                     Text(
-                        message.timeText,
+                        shownTime,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

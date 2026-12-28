@@ -215,7 +215,6 @@ class ChatPresenceViewModelTest {
         restoreParseDispatcher()
     }
 
-
     private val pageHtml = "<html><body>$CHAT_PAGE_HISTORY_HTML$CHAT_PAGE_INPUT_HTML$CHAT_PAGE_SIDEBAR_HTML</body></html>"
 
     private fun joinFrame(id: Long) =

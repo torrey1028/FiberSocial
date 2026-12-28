@@ -75,6 +75,12 @@ device-only.
       the shade with a swipe, read it with `elements`/`ui`)
 - [ ] Settings → "New messages" switch: off stops those notifications, on restores them
 
+## Group chat
+- [ ] Line times: with the iPhone in a zone other than the Ravelry account's, a line
+      that arrives while the room is open shows its time in the iPhone's zone. A line
+      from the room's history shows the clock time the Ravelry website shows (account
+      zone, no date) `[agent]`
+
 ## Feed filter
 
 - [ ] Filter and sort (#789): on a group's feed the filter icon opens a sheet with a

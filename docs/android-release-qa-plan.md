@@ -319,6 +319,14 @@ restore that if the owner wants it.
   mute: mute a test-group topic; no reply notification arrives for it; the
   mute survives a relaunch; Unmute restores notifications.
 
+### G — Group chat
+
+- G1 Line times: set the phone to a zone other than the Ravelry account's, open the
+  test group's chat room. A live line (send "FiberSocial QA - please ignore" in the
+  test group's chat only) shows its time in the phone's zone. History lines show the
+  clock time the website shows (account zone, no date). Report the phone's zone and
+  both times. `[agent]`
+
 ### N — Notifications and background sync
 
 - N1 Notification permission flow after login (#680); denied → app still
