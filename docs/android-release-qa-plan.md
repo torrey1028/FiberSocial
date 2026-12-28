@@ -275,7 +275,10 @@ restore that if the owner wants it.
   while sending is ignored (#564; rapid-Back timing must run in one
   uninterrupted `adb` sequence and never return Home in between);
   discard-draft confirmation (#671). The edit saves, and the post shows the new text
-  after a reload. `[agent]`
+  after a reload. The editor is a full screen: the field fills the space between the top
+  bar and the keyboard, the Copy toolbar opens below the top bar, and system Back closes
+  only the editor and keeps the reply draft and the scroll position (ignored while the
+  save runs). `[agent]`
 - F7 New topic in the test group; draft discard dialog; post appears in the
   feed; delete it at the end.
 - F8 Group search: search, load more (#611), open a group preview, join/leave

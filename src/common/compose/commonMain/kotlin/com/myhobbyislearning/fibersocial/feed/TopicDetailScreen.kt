@@ -599,7 +599,7 @@ internal fun ReplyItem(
                     IconButton(onClick = onEdit, enabled = actionsEnabled) {
                         Icon(
                             Icons.Default.Edit,
-                            contentDescription = "Edit post",
+                            contentDescription = UiStrings.EDIT_POST,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -668,6 +668,7 @@ private fun EditPostScreen(
     var text by rememberSaveable(post.id) { mutableStateOf(post.body) }
     val saving = editState is EditState.Saving && editState.postId == post.id
     val error = editState is EditState.Error
+    val saveFailedText = "Couldn't save your edit. Try again."
     val focusRequester = remember { FocusRequester() }
 
     // Close only when this post's save completes (Saving -> Idle). An Error keeps
@@ -682,7 +683,7 @@ private fun EditPostScreen(
     LaunchedEffect(post.id) { runCatching { focusRequester.requestFocus() } }
 
     BackScaffold(
-        title = "Edit post",
+        title = UiStrings.EDIT_POST,
         onBack = onClose,
         backEnabled = !saving,
         actions = {
@@ -713,8 +714,8 @@ private fun EditPostScreen(
             if (error) {
                 ErrorText(
                     text = (editState as? EditState.Error)?.message
-                        ?.ifBlank { "Couldn't save your edit. Try again." }
-                        ?: "Couldn't save your edit. Try again.",
+                        ?.ifBlank { saveFailedText }
+                        ?: saveFailedText,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
             }

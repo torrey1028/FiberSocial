@@ -27,6 +27,7 @@ object UiStrings {
     const val BLOCK = "Block"
     const val UNBLOCK = "Unblock"
     const val REPLY = "Reply"
+    const val EDIT_POST = "Edit post"
     const val SEND_FEEDBACK = "Send feedback"
     const val SIGN_OUT = "Sign out"
     const val SIGN_OUT_AND_ERASE_SETTINGS = "Sign out and erase settings"
