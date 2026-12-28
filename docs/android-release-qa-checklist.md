@@ -75,8 +75,10 @@ is the quick pass.
       match ...". The chip clears the search. Blank text lists everything. The search
       is not kept after a force-stop. A blocked sender stays hidden in the results. With
       a search or Unread only on, a conversation shows only the matching messages, but
-      Reply goes to the newest message you received in the whole conversation, and
-      Delete conversation, Save and Move to Inbox act on all of it `[agent]`
+      Reply goes to the newest message you received in the conversation, and
+      Delete conversation, Save and Move to Inbox act on all of it, but only on the
+      messages that are among the newest page of each folder (an older conversation
+      is acted on only in part; known limit, #821) `[agent]`
 - [ ] Send message from a user's profile opens the composer addressed to that user
 - [ ] A new private message produces a "New messages" notification, and tapping it
       opens that conversation (message deep link)

@@ -1,9 +1,11 @@
 package com.myhobbyislearning.fibersocial.messages
 
+import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import com.myhobbyislearning.fibersocial.testing.pinToTestScheduler
 import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
 import io.ktor.client.HttpClient
@@ -21,8 +23,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -57,7 +62,12 @@ class MessagesFilterConversationTest {
         val inbox: List<Row> = emptyList(),
         val sent: List<Row> = emptyList(),
         val archived: List<Row> = emptyList(),
+        val sent2: List<Row> = emptyList(),
     ) {
+        var failLists = false
+        var expireLists = false
+        var gate: CompletableDeferred<Unit>? = null
+        val failDeletes = mutableSetOf<Long>()
         val lists = mutableListOf<Url>()
         val posts = mutableListOf<String>()
 
@@ -70,6 +80,10 @@ class MessagesFilterConversationTest {
                         val headers = headersOf("Content-Type", ContentType.Application.Json.toString())
                         if (url.encodedPath != "/messages/list.json") {
                             posts += "${request.method.value} ${url.encodedPath}"
+                            val id = url.encodedPath.substringAfter("/messages/").substringBefore(".").toLongOrNull()
+                            if (request.method.value == "DELETE" && id in failDeletes) {
+                                return@addHandler respond("{}", HttpStatusCode.InternalServerError, headers)
+                            }
                             return@addHandler respond(
                                 """{"message":${Row(99, "x", "yarnie", "friend").json()}}""",
                                 HttpStatusCode.OK,
@@ -77,19 +91,24 @@ class MessagesFilterConversationTest {
                             )
                         }
                         lists += url
+                        gate?.await()
+                        if (expireLists) throw SessionExpiredException("Token expired")
+                        if (failLists) return@addHandler respond("{}", HttpStatusCode.InternalServerError, headers)
                         val folder = url.parameters["folder"]
+                        val page = url.parameters["page"]?.toInt() ?: 1
                         var rows = when (folder) {
                             "inbox" -> inbox
-                            "sent" -> sent
+                            "sent" -> if (page == 2) sent2 else sent
                             else -> archived
                         }
+                        val pageCount = if (folder == "sent" && sent2.isNotEmpty()) 2 else 1
                         if (url.parameters["unread_only"] == "1") rows = rows.filter { !it.read }
                         url.parameters["search"]?.let { text ->
                             rows = rows.filter { it.subject.contains(text, ignoreCase = true) }
                         }
                         respond(
                             """{"messages":[${rows.joinToString(",") { it.json() }}],
-                                "paginator":{"page":1,"page_count":1,"results":${rows.size}}}""",
+                                "paginator":{"page":$page,"page_count":$pageCount,"results":${rows.size}}}""",
                             HttpStatusCode.OK,
                             headers,
                         )
@@ -285,5 +304,217 @@ class MessagesFilterConversationTest {
             awaitChildren(coroutineContext[Job]!!)
 
             assertEquals(before, server.lists.size)
+        }
+
+    private fun TestScope.collect(vm: MessagesViewModel): MutableList<MessageActionEvent> {
+        val seen = mutableListOf<MessageActionEvent>()
+        backgroundScope.launch { vm.actionEvents.collect { seen += it } }
+        return seen
+    }
+
+    @Test
+    fun `a reply whose conversation fails to load says so and sends nothing`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = conversation()
+            val vm = start(server)
+            search(vm, "merino")
+            server.failLists = true
+
+            vm.sendReply(rootId = 1, content = "Thanks")
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(
+                SendMessageState.Error("Couldn't load the conversation. Try again."),
+                vm.sendState.value,
+            )
+            assertEquals(emptyList(), server.posts)
+        }
+
+    @Test
+    fun `a reply is not left sending when the conversation load is cut off by a sign-out`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = conversation()
+            val vm = start(server)
+            search(vm, "merino")
+            server.gate = CompletableDeferred()
+
+            vm.sendReply(rootId = 1, content = "Thanks")
+            assertEquals(SendMessageState.Sending, vm.sendState.value)
+            vm.resetSession()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(SendMessageState.Idle, vm.sendState.value)
+            assertEquals(emptyList(), server.posts)
+        }
+
+    @Test
+    fun `a reply whose conversation load finds the session expired signals it`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = conversation()
+            val vm = start(server)
+            search(vm, "merino")
+            server.expireLists = true
+
+            vm.sendReply(rootId = 1, content = "Thanks")
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
+            assertIs<SendMessageState.Error>(vm.sendState.value)
+        }
+
+    @Test
+    fun `delete and save whose conversation fails to load emit a failed event`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = conversation()
+            val vm = start(server)
+            val events = collect(vm)
+            search(vm, "merino")
+            server.failLists = true
+
+            vm.deleteThread(1)
+            awaitChildren(coroutineContext[Job]!!)
+            vm.saveThread(1)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(
+                listOf(MessageActionKind.FAILED, MessageActionKind.FAILED),
+                events.map { it.kind },
+            )
+            assertEquals(emptyList(), server.posts)
+            assertEquals(listOf(1L, 2L), vm.threads().single().messages.map { it.id })
+        }
+
+    @Test
+    fun `a session expiry while delete loads the conversation is signalled`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = conversation()
+            val vm = start(server)
+            val events = collect(vm)
+            search(vm, "merino")
+            server.expireLists = true
+
+            vm.deleteThread(1)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(Unit, vm.sessionExpired.awaitSignal())
+            assertEquals(listOf(MessageActionKind.FAILED), events.map { it.kind })
+        }
+
+    @Test
+    fun `move to inbox under a search takes every received message of the saved conversation`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = Server(
+                archived = listOf(
+                    Row(1, "Merino socks", "friend", "yarnie"),
+                    Row(3, "Dye lots", "friend", "yarnie", parent = 2),
+                ),
+                sent = listOf(Row(2, "Re: Merino socks", "yarnie", "friend", parent = 1)),
+            )
+            val vm = start(server)
+            val events = collect(vm)
+            vm.showView(MessageListView.SAVED)
+            awaitChildren(coroutineContext[Job]!!)
+            search(vm, "merino")
+            // The user's sent reply joins the saved conversation: the search matches it too.
+            assertEquals(listOf(1L, 2L), vm.threads().single().messages.map { it.id })
+
+            vm.moveThreadToInbox(1)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(
+                listOf("POST /messages/1/unarchive.json", "POST /messages/3/unarchive.json"),
+                server.posts.sorted(),
+            )
+            assertEquals(listOf(MessageActionKind.MOVED_TO_INBOX), events.map { it.kind })
+        }
+
+    @Test
+    fun `deleting the same filtered conversation twice does not bring its messages back`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = conversation()
+            val vm = start(server)
+            val events = collect(vm)
+            search(vm, "merino")
+            // Two taps on Delete before the first one's load returns: both hold the
+            // conversation as the search showed it.
+            val gate = CompletableDeferred<Unit>()
+            server.gate = gate
+
+            vm.deleteThread(1)
+            vm.deleteThread(1)
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(
+                listOf(1L, 2L, 3L).map { "DELETE /messages/$it.json" },
+                server.posts.sorted(),
+            )
+            assertTrue(events.none { it.kind == MessageActionKind.FAILED })
+            assertTrue(vm.threads().isEmpty())
+        }
+
+    @Test
+    fun `a failed delete under a filter brings back only the messages the list held`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = conversation()
+            val vm = start(server)
+            val events = collect(vm)
+            search(vm, "merino")
+            server.failDeletes += setOf(1L, 3L)
+
+            vm.deleteThread(1)
+            awaitChildren(coroutineContext[Job]!!)
+
+            // Message 3 did not match the search: it was not in the list, and stays out.
+            assertEquals(listOf(1L), vm.threads().single().messages.map { it.id })
+            assertEquals(listOf(MessageActionKind.PARTIALLY_FAILED), events.map { it.kind })
+        }
+
+    @Test
+    fun `Saved under Unread only pages the sent listing and reports more while it has pages`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = Server(
+                archived = listOf(Row(1, "Merino socks", "friend", "yarnie")),
+                sent = listOf(Row(2, "Re: Merino socks", "yarnie", "friend", parent = 1)),
+                sent2 = listOf(Row(4, "Re: Merino socks", "yarnie", "friend", parent = 2)),
+            )
+            val vm = start(server)
+            vm.setUnreadOnly(true)
+            vm.showView(MessageListView.SAVED)
+            awaitChildren(coroutineContext[Job]!!)
+            // The archived listing has one page: only the sent listing has more.
+            assertTrue(assertIs<MessagesState.Loaded>(vm.state.value).hasMore)
+
+            vm.loadMore()
+            awaitChildren(coroutineContext[Job]!!)
+
+            val loaded = assertIs<MessagesState.Loaded>(vm.state.value)
+            assertEquals(listOf(1L, 2L, 4L), loaded.threads.single().messages.map { it.id })
+            assertTrue(!loaded.hasMore)
+            assertEquals("2", server.lists("sent").last().parameters["page"])
+        }
+
+    @Test
+    fun `a refresh of Saved under Unread only loads the first sent page again`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = Server(
+                archived = listOf(Row(1, "Merino socks", "friend", "yarnie")),
+                sent = listOf(Row(2, "Re: Merino socks", "yarnie", "friend", parent = 1)),
+                sent2 = listOf(Row(4, "Re: Merino socks", "yarnie", "friend", parent = 2)),
+            )
+            val vm = start(server)
+            vm.setUnreadOnly(true)
+            vm.showView(MessageListView.SAVED)
+            awaitChildren(coroutineContext[Job]!!)
+            vm.loadMore()
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.refresh()
+            awaitChildren(coroutineContext[Job]!!)
+
+            val loaded = assertIs<MessagesState.Loaded>(vm.state.value)
+            // The refresh starts again at page 1 of sent, so there is more to page.
+            assertTrue(loaded.hasMore)
+            assertEquals(listOf(1L, 2L), loaded.threads.single().messages.map { it.id })
         }
 }

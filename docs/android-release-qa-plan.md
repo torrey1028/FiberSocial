@@ -333,8 +333,9 @@ restore that if the owner wants it.
   or the search key, in the inbox and in Saved, with a "Search: ..." chip; no match
   says so; the chip and blank text clear it; it is not saved. A blocked sender
   stays hidden. With a search or Unread only on, Reply goes to the newest message
-  you received in the whole conversation, and Delete conversation, Save and Move to
-  Inbox act on all of it. `[agent]`
+  you received in the conversation, and Delete conversation, Save and Move to
+  Inbox act on all of it, but only on the messages that are among the newest page of
+  each folder (an older conversation is acted on only in part; known limit, #821). `[agent]`
 
 ### N — Notifications and background sync
 

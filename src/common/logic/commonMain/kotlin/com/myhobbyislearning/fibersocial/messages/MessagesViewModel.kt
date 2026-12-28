@@ -1215,6 +1215,8 @@ class MessagesViewModel(
         val removed = messages.filter { it.id !in deleting }
         if (removed.isEmpty()) return
         val ids = removed.mapTo(HashSet()) { it.id }
+        // Only these were in the list before: a failed delete brings back no other message.
+        val listed = accumulated.mapTo(HashSet()) { it.id }
         closeThreadHolding(ids)
         removed.forEach { deleting[it.id] = it }
         accumulated = accumulated.filter { it.id !in ids }
@@ -1228,7 +1230,7 @@ class MessagesViewModel(
             ids.forEach { deleting -= it }
             if (failed.isNotEmpty()) {
                 val held = accumulated.mapTo(HashSet()) { it.id }
-                accumulated = accumulated + failed.filter { it.id !in held }
+                accumulated = accumulated + failed.filter { it.id in listed && it.id !in held }
                 republishList()
             }
             if (done.isNotEmpty()) onChanged()
@@ -1291,7 +1293,9 @@ class MessagesViewModel(
             val saved = pages.filter { it.first == MessageFolder.ARCHIVED }
                 .flatMap { (folder, messages) -> messages.filter { isArchivedCopy(it, folder) } }
                 .mapTo(HashSet()) { it.id }
+            // A message deleted by an earlier action stays gone, whatever the listing says.
             val pool = (thread.messages + accumulated + fetched).distinctBy { it.id }
+                .filter { it.id !in deletedIds }
             WholeConversation(wholeConversation(thread, pool), saved)
         } catch (e: CancellationException) {
             throw e
