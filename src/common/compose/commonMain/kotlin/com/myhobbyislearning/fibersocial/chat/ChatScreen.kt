@@ -181,21 +181,31 @@ private fun HereNow(users: List<Username>) {
         Text("${users.size} here now", style = MaterialTheme.typography.labelLarge)
     }
     if (open) {
-        ModalBottomSheet(onDismissRequest = { open = false }) {
-            Text(
-                "Here now",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
-                    .semantics { heading() },
-            )
-            LazyColumn(Modifier.testTag("ChatHereList"), contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(users, key = { it.value }) { user ->
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 24.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        UsernameLink(username = user, style = MaterialTheme.typography.bodyLarge)
-                    }
+        ModalBottomSheet(onDismissRequest = { open = false }) { HereNowSheetContent(users) }
+    }
+}
+
+/**
+ * What the "here now" sheet shows: a heading and the names, each a link to the profile. Public
+ * so a render test can draw it (a sheet sits in its own window, which a screenshot of the
+ * screen leaves out).
+ */
+@Composable
+fun HereNowSheetContent(users: List<Username>) {
+    Column {
+        Text(
+            "Here now",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                .semantics { heading() },
+        )
+        LazyColumn(Modifier.testTag("ChatHereList"), contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(users, key = { it.value }) { user ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    UsernameLink(username = user, style = MaterialTheme.typography.bodyLarge)
                 }
             }
         }

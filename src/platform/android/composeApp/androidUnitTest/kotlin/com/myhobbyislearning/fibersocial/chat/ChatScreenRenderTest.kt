@@ -1,6 +1,8 @@
 package com.myhobbyislearning.fibersocial.chat
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -158,5 +160,16 @@ class ChatScreenRenderTest {
         count = 41
         compose.waitForIdle()
         snapshot(dir, "chat-presence-new-messages.png")
+    }
+
+    @Test
+    fun `render here now sheet`() {
+        val dir = System.getenv("FIBERSOCIAL_RENDER_DIR") ?: return
+        compose.setContent {
+            androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                HereNowSheetContent(listOf(Username("testuser1"), Username("testuser2")))
+            }
+        }
+        snapshot(dir, "chat-presence-here-now-sheet.png")
     }
 }
