@@ -1,6 +1,6 @@
 # Android release QA test plan
 
-> Every feature or bug-fix PR adds or updates its check here, in the same PR.
+> Every feature or bug-fix PR reviews these checks: it adds a new check, or names and updates the existing check that covers the change.
 
 The full device test plan for an Android release candidate. It is longer than
 the quick pass in [`android-release-qa-checklist.md`](android-release-qa-checklist.md):
@@ -62,9 +62,9 @@ Later releases decide which of these stay.
 - Filter-and-sort sheet and chip row on the group feed (#789); the "Show" choice
   saved per account (#799). Covered by F11 and A4b.
 - Message previews keep blocks apart and skip quotes when there is a reply
-  (#797); also used by the "New messages" notification. Covered by M9 and N2.
+  (#797); also used by the "New messages" notification. Covered by M1 and N4.
 - Login token kept in memory (#798); decoding and parsing moved off the main
-  thread (#803). No visible change. Covered by X10.
+  thread (#803). No visible change. Covered by F1, F4, F5, F6 and M1.
 - Message body spinner stays on while another backfill runs (#778). Covered by M2.
 - Upgrade from the store's first version: GitHub v0.3.3 is the same build as the
   App Store's "1.0.0" (#392/#700). Covered by U1 and U3 here, and by the iOS device
@@ -256,7 +256,8 @@ restore that if the owner wants it.
 ### F — Feed, groups, topics
 
 - F1 Feed loads, scrolls through several pages (load-more), pull-to-refresh
-  (#703) works and shows its indicator.
+  (#703) works and shows its indicator. After the speed changes (#798, #803) text,
+  quotes, images and links render as before here and in F4, F5 and M1.
 - F2 Post previews: images (https only, #626), emoji, quotes, links, long posts
   truncated; no raw markup.
 - F3 Switch groups from the drawer; group letters/icons; last destination is
@@ -265,7 +266,7 @@ restore that if the owner wants it.
 - F5 Open a topic: all posts render, images load, links open (LinkAnnotation,
   #694; WebPageScreen), jump-to-unread / read markers, mark-read updates
   counts.
-- F6 Reply in a test-group topic; reply appears in the right place (#606); back
+- F6 Reply in a test-group topic (and edit one of your own posts, #803); reply appears in the right place (#606); back
   while sending is ignored (#564; rapid-Back timing must run in one
   uninterrupted `adb` sequence and never return Home in between);
   discard-draft confirmation (#671).
@@ -283,7 +284,10 @@ restore that if the owner wants it.
 
 ### M — Messages
 
-- M1 Messages list loads, unread state right, pull-to-refresh (#714).
+- M1 Messages list loads, unread state right, pull-to-refresh (#714). Previews
+  (#797): a multi-paragraph message shows its parts separated by a space; a reply
+  that quotes an earlier message shows only the reply's text; a message that is
+  only a quote shows the quote. Feed previews still show their quotes.
 - M2 Open a conversation: it opens at the newest message (#714); the last
   message is not hidden by the reply button (#530).
   While bodies load the spinner stays on; after a failed load and a retry it goes
@@ -301,25 +305,19 @@ restore that if the owner wants it.
   mute: mute a test-group topic; no reply notification arrives for it; the
   mute survives a relaunch; Unmute restores notifications.
 
-- M9 Message previews (#797): in the list, a multi-paragraph message shows its
-  parts separated by a space, not run together; a reply that quotes an earlier
-  message shows only the reply's text; a message that is only a quote shows the
-  quote. Feed previews still show their quotes.
-
 ### N — Notifications and background sync
 
 - N1 Notification permission flow after login (#680); denied → app still
   usable, settings explain it.
 - N2 Each notification setting toggle takes effect (including "New messages").
-  The "New messages" notification text for a reply that opens with a quote shows
-  the reply's own text (#797).
 - N3 Subscribed-group bell: turn on for the test group; the first sync seeds
   only (no backlog); after a new post in the test group (a post by yourself may
   not be enough if the app suppresses own posts — note what happens), the next
   sync notifies "New posts in <group>", tap selects the group. Off hides the
   bell.
 - N4 Reply/new-post notification tap opens the right topic; message
-  notification opens the thread.
+  notification opens the thread. A message notification for a reply that opens
+  with a quote shows the reply's own text (#797).
 - N5 Event reminder: set one; exact-alarm permission handling (#713) on this
   Android version; it fires at the time; tap opens the event.
 - N6 Force a background sync (see "Device capabilities a run needs") or wait
@@ -381,10 +379,6 @@ restore that if the owner wants it.
   states and retry; no duplicate posts/messages after a retry.
 - X8 Cold-start time and scroll jank: note anything obviously slow
   (suggestion-level unless severe).
-- X10 Speed changes (#798, #803): feed, topic, Messages list and conversation, My
-  Posts, events and a profile load with text, quotes, images and links as before;
-  edit one of your own posts and send one reply: both work. Cold start: note
-  anything slower than the previous release.
 - X9 Exploratory: 20+ minutes using the app like a user would; record anything
   odd.
 

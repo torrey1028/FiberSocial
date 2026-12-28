@@ -1,6 +1,6 @@
 # iOS physical-device verification checklist (#119)
 
-> Every feature or bug-fix PR adds or updates its check here, in the same PR.
+> Every feature or bug-fix PR reviews these checks: it adds a new check, or names and updates the existing check that covers the change.
 
 The simulator can't exercise everything. Run these on a real iPhone once, after
 installing via Xcode or TestFlight. Items marked ✅(sim) already passed on the
@@ -10,7 +10,9 @@ device-only.
 ## Setup
 - [ ] Build to device from Xcode (needs a development team selected — see
       "TestFlight & signing" in `src/platform/ios/README.md`)
-- [ ] Log in with Ravelry; browse feed/topics/events ✅(sim)
+- [ ] Log in with Ravelry; browse feed/topics/events ✅(sim). Also after the speed
+      changes (#798, #803): My Posts, the Messages list and a conversation load as
+      before; edit one of your posts and send a reply
 
 - [ ] 📱 **Upgrade test (mandatory, #392/#700):** the App Store's first version
       ("1.0.0") is the same build as GitHub v0.3.3. On a device with that build
@@ -56,13 +58,17 @@ device-only.
 - [ ] The drawer has a "Messages" entry, with an unread dot while the inbox holds
       anything unread
 - [ ] Open a conversation: it lands on the newest message; send a reply
+- [ ] Message previews (#797): a Messages list row with several paragraphs shows them
+      separated by a space; a reply that quotes an earlier message shows its own
+      text, and a message that is only a quote still shows the quote
 - [ ] Compose a new message and send it
 - [ ] Send message from a user's profile opens the composer addressed to that user
 - [ ] 📱 A new private message produces a "New messages" notification after the next
-      foreground sync (or background refresh); tapping it opens that conversation
+      foreground sync (or background refresh), with the reply's own text when it
+      opens with a quote (#797); tapping it opens that conversation
 - [ ] Settings → "New messages" switch: off stops those notifications, on restores them
 
-## Feed filter and speed
+## Feed filter
 
 - [ ] Filter and sort (#789): on a group's feed the filter icon opens a sheet with a
       "Show" section (All topics / Unread only). "Unread only" closes the sheet, hides
@@ -72,13 +78,6 @@ device-only.
 - [ ] Saved choice (#799): "Unread only" survives a force-quit and relaunch. A second
       account starts at its own choice; switching back restores the first. Sign out
       with "erase settings", then sign in: back to "All topics"
-- [ ] Message previews (#797): a Messages list row with several paragraphs shows them
-      separated by a space; a reply that quotes an earlier message shows its own
-      text, and a message that is only a quote still shows the quote. The "New
-      messages" notification shows the same text
-- [ ] Smoke test for the speed changes (#798, #803; no visible change expected): feed,
-      a topic, the Messages list and a conversation, and My Posts load as before.
-      Edit one of your posts and send one reply: both work
 
 ## Composers & uploads
 - [ ] Attach image from your projects ✅(sim)

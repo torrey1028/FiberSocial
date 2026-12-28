@@ -1,6 +1,6 @@
 # Android release-candidate QA checklist
 
-> Every feature or bug-fix PR adds or updates its check here, in the same PR.
+> Every feature or bug-fix PR reviews these checks: it adds a new check, or names and updates the existing check that covers the change.
 
 Run this against the release-candidate build (the Play Console open testing track,
 or the prerelease APK attached to the tag's GitHub Release) before approving
@@ -22,7 +22,9 @@ is the quick pass.
 - [ ] Fresh login with Ravelry works; existing session survives a relaunch
 
 ## Core browsing
-- [ ] Feed loads and scrolls; post previews render (images, embedded content)
+- [ ] Feed loads and scrolls; post previews render (images, embedded content). Also
+      after the speed changes (#798 token kept in memory, #803 parsing off the main
+      thread): My Posts, a topic, the Messages list and a conversation load as before
 - [ ] Open a topic; posts render fully, reply composer works
 - [ ] Groups list and a group's events/forum load
 - [ ] Filter and sort (#789): on a group's feed, the filter icon in the top bar opens
@@ -36,11 +38,6 @@ is the quick pass.
       restores the first account's choice. Plain sign-out then sign back in as the
       same account: the choice is still set. Sign out with "erase settings" and sign
       in again: back to "All topics"
-- [ ] Smoke test for the speed changes (#798 login token kept in memory, #803 parsing off
-      the main thread; no visible change expected): the feed, a topic, the Messages
-      list and a conversation, and My Posts all load with their text, quotes, images and
-      links as before. Edit one of your own posts and send one reply: both save and
-      show
 
 ## Messages
 - [ ] Conversation list loads and shows unread state correctly
@@ -48,15 +45,13 @@ is the quick pass.
 - [ ] Compose a new message and send it
 - [ ] Messages is on in release builds: the drawer has a "Messages" entry, with an
       unread dot while the inbox holds anything unread
-- [ ] Opening a conversation lands on the newest message
+- [ ] Opening a conversation lands on the newest message; its body spinner stays on
+      while bodies load and goes off once they have, also after a failed load and a
+      retry (#778)
 - [ ] Message previews (#797): in the Messages list, a message made of several
-      paragraphs or blocks shows its parts separated by a space, not run together. A
-      reply that quotes an earlier message shows the reply's own text, not the quote. A
-      message that is only a quote still shows the quote
-- [ ] The "New messages" notification text for a reply that opens with a quote shows
-      the reply's own text (#797)
-- [ ] A conversation's body spinner stays on while bodies are still loading, and goes
-      off when they have loaded, also after one load fails and you retry (#778)
+      paragraphs shows its parts separated by a space, not run together. A reply that
+      quotes an earlier message shows the reply's own text, also in its "New
+      messages" notification. A message that is only a quote still shows the quote
 - [ ] Send message from a user's profile opens the composer addressed to that user
 - [ ] A new private message produces a "New messages" notification, and tapping it
       opens that conversation (message deep link)
@@ -64,7 +59,6 @@ is the quick pass.
 
 ## Notifications
 - [ ] New-post/reply notification arrives and tapping it opens the right topic
-- [ ] Notification settings toggles (e.g. "New messages") take effect
 - [ ] With "New posts in subscribed groups" on, the bell FAB appears on a group's feed;
       the first sync after subscribing only seeds state and posts nothing (no
       backlog). Once a new post lands after that sync, the next sync produces a
