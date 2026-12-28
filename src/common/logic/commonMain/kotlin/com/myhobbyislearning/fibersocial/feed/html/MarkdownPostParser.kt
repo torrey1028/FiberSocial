@@ -143,3 +143,27 @@ fun Post.parseBodyDocument(): PostDocument =
 fun FeedItem.parseSummaryDocument(): PostDocument =
     if (bodySummaryHtml.isNotBlank()) HtmlPostParser.parse(bodySummaryHtml)
     else MarkdownPostParser.parse(bodySummary)
+
+/**
+ * The document to render for this post: the one parsed off the main thread when the post
+ * was loaded ([withParsedBody]), or a fresh parse when there is none or the text changed
+ * since. A screen calls this, never the parser, so a body is parsed once per load.
+ */
+fun Post.bodyDocument(): PostDocument =
+    parsedBody?.takeIf { it.matches(body, bodyHtml) }?.document ?: parseBodyDocument()
+
+/** This post with its body parsed and kept on it. Call it off the main thread. */
+fun Post.withParsedBody(): Post = copy(parsedBody = ParsedBody(body, bodyHtml, parseBodyDocument()))
+
+/** The document to render for this topic's summary, as [bodyDocument] is for a post. */
+fun FeedItem.summaryDocument(): PostDocument =
+    parsedSummary?.takeIf { it.matches(bodySummary, bodySummaryHtml) }?.document
+        ?: parseSummaryDocument()
+
+/**
+ * This item with its summary parsed and kept on it, when it has one. Call it off the main
+ * thread.
+ */
+fun FeedItem.withParsedSummary(): FeedItem =
+    if (!hasSummary) this
+    else copy(parsedSummary = ParsedBody(bodySummary, bodySummaryHtml, parseSummaryDocument()))

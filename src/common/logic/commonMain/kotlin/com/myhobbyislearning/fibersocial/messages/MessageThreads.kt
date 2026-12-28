@@ -147,6 +147,7 @@ fun groupIntoThreads(messages: List<Message>, currentUsername: Username): List<M
         } else if (kept.contentHtml.isNullOrBlank() && !message.contentHtml.isNullOrBlank()) {
             byId[message.id] = kept.copy(
                 contentHtml = message.contentHtml,
+                parsedBody = message.parsedBody,
                 folderName = message.folderName ?: kept.folderName,
             )
         }

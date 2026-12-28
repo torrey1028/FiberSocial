@@ -1,6 +1,8 @@
 package com.myhobbyislearning.fibersocial.messages
 
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
+import com.myhobbyislearning.fibersocial.feed.html.ParsedBody
+import com.myhobbyislearning.fibersocial.feed.html.PostDocument
 import com.myhobbyislearning.fibersocial.feed.html.toPlainText
 import com.myhobbyislearning.fibersocial.feed.html.previewInlines
 
@@ -49,8 +51,39 @@ private val WHITESPACE_RUN = Regex("[\\s\u00A0]+")
  */
 fun messagePreviewText(contentHtml: String?, maxLength: Int = MESSAGE_PREVIEW_MAX_LENGTH): String {
     if (contentHtml.isNullOrBlank()) return ""
-    val document = HtmlPostParser.parse(contentHtml)
-    return document.previewInlines(maxLength, skipQuotes = true).toPlainText()
+    return flattenPreview(HtmlPostParser.parse(contentHtml), maxLength)
+}
+
+/**
+ * [messagePreviewText] for a [message], which reuses the document parsed off the main thread
+ * when the message was loaded ([withParsedBody]) instead of parsing the body again.
+ */
+fun messagePreviewLine(message: Message?, maxLength: Int = MESSAGE_PREVIEW_MAX_LENGTH): String {
+    if (message == null || message.contentHtml.isNullOrBlank()) return ""
+    return flattenPreview(message.messageDocument(), maxLength)
+}
+
+private fun flattenPreview(document: PostDocument, maxLength: Int): String =
+    document.previewInlines(maxLength, skipQuotes = true).toPlainText()
         .replace(WHITESPACE_RUN, " ")
         .trim()
+
+/**
+ * The document to render for this message's body: the one parsed when the message was
+ * loaded, or a fresh parse when there is none or [Message.contentHtml] changed since. A body
+ * that is null or blank gives an empty document.
+ */
+fun Message.messageDocument(): PostDocument {
+    val html = contentHtml.orEmpty()
+    return parsedBody?.takeIf { it.matches(html, "") }?.document ?: HtmlPostParser.parse(html)
+}
+
+/**
+ * This message with its body parsed and kept on it, when it has one. Call it off the main
+ * thread.
+ */
+fun Message.withParsedBody(): Message {
+    val html = contentHtml
+    if (html.isNullOrBlank()) return this
+    return copy(parsedBody = ParsedBody(html, "", HtmlPostParser.parse(html)))
 }

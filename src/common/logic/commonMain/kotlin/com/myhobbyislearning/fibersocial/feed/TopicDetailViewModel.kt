@@ -618,7 +618,7 @@ class TopicDetailViewModel(
             onInFlight = { _editState.value = EditState.Saving(post.id) },
             operation = { apiClient.editPost(post.id, trimmed) },
             onSuccess = { updated ->
-                updatePost(post.id) { it.copy(body = updated.body, bodyHtml = updated.bodyHtml) }
+                updatePost(post.id) { it.copy(body = updated.body, bodyHtml = updated.bodyHtml, parsedBody = updated.parsedBody) }
                 _editState.value = EditState.Idle
             },
             onSessionExpired = { _editState.value = EditState.Idle },

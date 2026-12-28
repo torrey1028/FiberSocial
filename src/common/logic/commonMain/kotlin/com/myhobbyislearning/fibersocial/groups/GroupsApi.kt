@@ -13,6 +13,7 @@ import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
 import com.myhobbyislearning.fibersocial.net.WebFormOutcome
 import com.myhobbyislearning.fibersocial.net.lenientJson
+import com.myhobbyislearning.fibersocial.net.offMain
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -48,10 +49,12 @@ internal class GroupsApi(
             "Group memberships",
         )
 
-        val permalinks = GROUP_PERMALINK_REGEX.findAll(html)
-            .map { it.groupValues[1] }
-            .distinct()
-            .toList()
+        val permalinks = offMain {
+            GROUP_PERMALINK_REGEX.findAll(html)
+                .map { it.groupValues[1] }
+                .distinct()
+                .toList()
+        }
 
         // Count only: the permalinks are the user's group memberships.
         DebugLog.log("getUserGroups scraped ${permalinks.size} groups")
@@ -144,7 +147,7 @@ internal class GroupsApi(
             append("page", page.toString())
             append("page_size", pageSize.toString())
         }
-        val response = lenientJson.decodeFromString<GroupsSearchResponse>(raw)
+        val response = offMain { lenientJson.decodeFromString<GroupsSearchResponse>(raw) }
         val paginator = response.paginator
         return GroupsPage(
             groups = response.groups,

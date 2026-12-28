@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.events
 
 import com.fleeksoft.ksoup.Ksoup
+import com.fleeksoft.ksoup.nodes.Document
 import com.fleeksoft.ksoup.nodes.Element
 import kotlinx.datetime.LocalDateTime
 
@@ -22,10 +23,23 @@ import kotlinx.datetime.LocalDateTime
 object GroupEventsParser {
 
     /** Parses the full HTML of a group page; returns events in page (chronological) order. */
-    fun parse(groupPageHtml: String): List<EventSummary> =
-        Ksoup.parse(groupPageHtml)
-            .select("#upcoming_events div.event")
-            .mapNotNull { parseEvent(it) }
+    fun parse(groupPageHtml: String): List<EventSummary> = parseEvents(Ksoup.parse(groupPageHtml))
+
+    /**
+     * The events and the moderator flag of a group page from ONE parse of [groupPageHtml].
+     * [parse] and [parseIsModerator] each parse the whole page, so calling both costs two
+     * parses of the same HTML.
+     */
+    fun parsePage(groupPageHtml: String): GroupPageInfo {
+        val document = Ksoup.parse(groupPageHtml)
+        return GroupPageInfo(events = parseEvents(document), isModerator = isModerator(document))
+    }
+
+    private fun parseEvents(document: Document): List<EventSummary> =
+        document.select("#upcoming_events div.event").mapNotNull { parseEvent(it) }
+
+    private fun isModerator(document: Document): Boolean =
+        document.selectFirst("span.breadcrumbs__tools a[href*=/edit]") != null
 
     /**
      * Whether the current user (per the session cookie the page was fetched with)
@@ -39,8 +53,7 @@ object GroupEventsParser {
      * — absence of the marker is treated as "not a moderator", which is the safe
      * default for a moderator-gated action.
      */
-    fun parseIsModerator(groupPageHtml: String): Boolean =
-        Ksoup.parse(groupPageHtml).selectFirst("span.breadcrumbs__tools a[href*=/edit]") != null
+    fun parseIsModerator(groupPageHtml: String): Boolean = isModerator(Ksoup.parse(groupPageHtml))
 
     private fun parseEvent(event: Element): EventSummary? {
         val link = event.selectFirst("div.what a") ?: return null

@@ -501,8 +501,11 @@ class MessagesViewModel(
         val carried = fresh.map { message ->
             val before = oldById[message.id] ?: return@map message
             val body = before.contentHtml?.takeIf { it.isNotBlank() }
+            // The body of the older copy comes with its own parsed document.
+            val keepBefore = message.contentHtml.isNullOrBlank() && body != null
             message.copy(
-                contentHtml = if (message.contentHtml.isNullOrBlank() && body != null) body else message.contentHtml,
+                contentHtml = if (keepBefore) body else message.contentHtml,
+                parsedBody = if (keepBefore) before.parsedBody else message.parsedBody,
                 readMessage = message.readMessage || before.readMessage,
             )
         }
@@ -1318,6 +1321,8 @@ class MessagesViewModel(
                 val full = fetched[existing.id] ?: return@map existing
                 existing.copy(
                     contentHtml = full.contentHtml ?: existing.contentHtml,
+                    // The document goes with the text it was parsed from.
+                    parsedBody = if (full.contentHtml != null) full.parsedBody else existing.parsedBody,
                     folderName = full.folderName ?: existing.folderName,
                 )
             }

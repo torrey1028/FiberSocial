@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.lenientJson
+import com.myhobbyislearning.fibersocial.net.offMain
 import io.ktor.http.Parameters
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
@@ -25,7 +26,7 @@ internal class ProjectsApi(
         val raw = json.get(RavelryEndpoints.projectList(username)) {
             append("sort", "created_")
         }
-        return lenientJson.decodeFromString<ProjectsListResponse>(raw).projects
+        return offMain { lenientJson.decodeFromString<ProjectsListResponse>(raw).projects }
     }
 
     suspend fun getProjectPhotos(username: Username, projectId: Long): List<ProjectPhoto> =
@@ -33,7 +34,7 @@ internal class ProjectsApi(
 
     suspend fun getProjectDetail(username: Username, idOrPermalink: String): ProjectDetail {
         val raw = json.get(RavelryEndpoints.project(username, idOrPermalink))
-        return lenientJson.decodeFromString<ProjectDetailResponse>(raw).project
+        return offMain { lenientJson.decodeFromString<ProjectDetailResponse>(raw).project }
     }
 
     suspend fun getProjectComments(username: Username, projectId: Long): List<ProjectComment> {
@@ -42,7 +43,7 @@ internal class ProjectsApi(
             append("sort", "time")
             append("page_size", "100")
         }
-        return lenientJson.decodeFromString<ProjectCommentsResponse>(raw).comments
+        return offMain { lenientJson.decodeFromString<ProjectCommentsResponse>(raw).comments }
     }
 
     suspend fun postProjectComment(projectId: Long, body: String): ProjectComment {
@@ -55,7 +56,7 @@ internal class ProjectsApi(
             },
         )
         return try {
-            lenientJson.decodeFromString<ProjectCommentResponse>(raw).comment
+            offMain { lenientJson.decodeFromString<ProjectCommentResponse>(raw).comment }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -70,7 +71,7 @@ internal class ProjectsApi(
 
     suspend fun getPatternInfo(patternId: Long): PatternInfo {
         val raw = json.get(RavelryEndpoints.pattern(patternId))
-        return lenientJson.decodeFromString<PatternResponse>(raw).patternOrThrow
+        return offMain { lenientJson.decodeFromString<PatternResponse>(raw).patternOrThrow }
     }
 
     @Serializable private data class ProjectsListResponse(val projects: List<ProjectSummary> = emptyList())

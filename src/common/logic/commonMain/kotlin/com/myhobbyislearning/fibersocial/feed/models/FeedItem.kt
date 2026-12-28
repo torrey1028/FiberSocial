@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed.models
 
+import com.myhobbyislearning.fibersocial.feed.html.ParsedBody
 import kotlin.time.Instant
 
 /**
@@ -47,6 +48,11 @@ data class FeedItem(
     val firstUnreadPostNumber: Int? = null,
     val sticky: Boolean = false,
     val createdAt: Instant? = null,
+    /**
+     * The summary parsed once, off the main thread, where the item is built. Read it through
+     * `FeedItem.summaryDocument()`, which checks it still matches the summary text.
+     */
+    val parsedSummary: ParsedBody? = null,
 ) {
     /** Whether the topic has a summary to render on the card. */
     val hasSummary: Boolean get() = bodySummary.isNotBlank() || bodySummaryHtml.isNotBlank()

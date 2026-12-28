@@ -4,6 +4,8 @@ import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.pinToTestScheduler
+import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -13,6 +15,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -123,10 +126,15 @@ private fun TestScope.harness(
     listBody: () -> String,
     replyBody: String,
     bodyStatus: HttpStatusCode = HttpStatusCode.OK,
-) = Harness(UnconfinedTestDispatcher(testScheduler), listBody, replyBody, bodyStatus = bodyStatus)
+) = Harness(pinToTestScheduler(), listBody, replyBody, bodyStatus = bodyStatus)
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MessageOrderAfterSendTest {
+    @AfterTest
+    fun restoreParsing() {
+        restoreParseDispatcher()
+    }
+
     private val reply = msg(20, ME, "friend", REPLY_WIRE_TIME, parentId = 3)
 
     private suspend fun kotlinx.coroutines.test.TestScope.openedViewModel(h: Harness): MessagesViewModel {

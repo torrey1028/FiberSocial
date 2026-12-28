@@ -1,9 +1,11 @@
 package com.myhobbyislearning.fibersocial.feed.models
 
 import com.myhobbyislearning.fibersocial.feed.RavelryTimestampSerializer
+import com.myhobbyislearning.fibersocial.feed.html.ParsedBody
 import kotlin.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /**
  * A single post (reply) in a Ravelry forum topic thread.
@@ -59,6 +61,12 @@ data class Post(
     val user: RavelryUser? = null,
     @SerialName("vote_totals") val voteTotals: Map<String, Int> = emptyMap(),
     @SerialName("user_votes") val userVotes: List<String> = emptyList(),
+    /**
+     * The body parsed once, off the main thread, by `ForumApi`. Not part of Ravelry's JSON.
+     * Read it through `Post.bodyDocument()`, which checks it still matches [body] and
+     * [bodyHtml].
+     */
+    @Transient val parsedBody: ParsedBody? = null,
 )
 
 /** Whether the current user has cast [type] on this post. */
