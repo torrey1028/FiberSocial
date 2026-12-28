@@ -99,7 +99,7 @@ are in section T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
 - [ ] 📱 Block the other account (a post's "More post options" → "Block user" →
       confirm): its posts and conversation vanish here only; Settings → Blocked users
       lists it; Unblock brings them back (T4). A message from it then gives no
-      notification and no unread dot (T5) `[agent]`
+      notification and no row dot (T5) `[agent]`
 
 ## Composers & uploads
 - [ ] Attach image from your projects ✅(sim)

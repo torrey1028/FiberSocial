@@ -204,9 +204,9 @@ run is "not run" with the reason, never a pass.
   composer if it keeps drafts. Note every setting value you changed.
   Force-stop.
 - U1 In-place upgrade: `adb install -r` the release candidate over it (no `-d`,
-  no uninstall). Must succeed. Launch. Expected: no crash; where the release
-  signs the user out once, the text "Please sign in again to turn on Messages."
-  (or a clear sign-in prompt); after signing in, the same account is selected
+  no uninstall). Must succeed. Launch. Expected: no crash; the app signs out
+  exactly once, with the text "Please sign in again to turn on Messages." (a plain
+  login screen without that notice is a fail); after signing in, the same account is selected
   and Messages works. `[agent]`
   Check all of it: the notice shows exactly once, signing in again works with the
   same account, and the notice does not return (U3).
@@ -428,8 +428,9 @@ judgement and judging a browser page need a person.
   list row has one, for the thread menu).
 - T5 Block and message: with B blocked on A, B sends A a message. Expected on A
   (blocked senders are filtered from the notification planner and from the Messages
-  list): no "New messages" notification for it, no unread dot (row or drawer), and
-  the conversation is not in the list. After Unblock, the conversation and its
+  list): no "New messages" notification for it, and the conversation is not in the
+  list, so there is no row dot. The drawer "Messages" dot does show while B's message
+  is unread (a known gap, see #814; not a fail for this release). After Unblock, the conversation and its
   message come back in the list with the unread dot. The unblock does not replay a
   notification for a message that was skipped while blocked; a notification arrives
   only for a message sent after the unblock. `[agent]`

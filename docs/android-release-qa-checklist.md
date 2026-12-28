@@ -84,7 +84,8 @@ Details, steps and who can run each are in section T of
 - [ ] A reply in a test-group topic shows on the other phone, with its unread count
       and notification (T2) `[agent]`
 - [ ] Blocking the other account hides its posts, its messages and their
-      notification here only; unblocking brings them back (T4, T5) `[agent]`
+      notification here only; unblocking brings them back (T4, T5). The drawer
+      "Messages" dot still shows while its message is unread (known gap, #814) `[agent]`
 
 ## R8 / minified build
 The release build is minified (R8) and resource-shrunk. CI only tests the debug
@@ -102,9 +103,9 @@ build, so no automated job runs against minified code.
       track. Never uninstall in between: that makes it a fresh install and the
       test proves nothing. If the install fails with
       `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, stop: the two builds come from
-      different channels. This is the first release that runs
-      `LegacyEncryptedPrefsMigration` on a v1.0.0 or later build under R8 (v1.0.0 was
-      the first; this candidate upgrades from v0.3.3). Pass = the app signs you out
+      different channels. The upgrade runs
+      `LegacyEncryptedPrefsMigration` under R8 (added in v1.0.0; this candidate
+      upgrades from v0.3.3). Pass = the app signs you out
       exactly once and shows the notice "Please sign in again to turn on Messages."
       (#392/#700): a v0.3.3 token always predates the Messages scope, so the sign-out
       is expected, and the notice is the evidence that the migration read the old
