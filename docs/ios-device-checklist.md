@@ -101,6 +101,22 @@ are in section T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
       lists it; Unblock brings them back (T4). A message from it then gives no
       notification and no row dot (T5) `[agent]`
 
+## Group chat
+Steps are in sections G and T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
+Chat notifications are not built yet.
+- [ ] 📱 The chat button on a group's feed opens the room with its history; send a line (G1, G2)
+      `[agent]`
+- [ ] 📱 Long-press (`swipe X Y X Y MS`) another member's line, its author name and a link inside
+      its text: the menu opens; a plain tap on the link still opens it. No menu on your own line or
+      on a join or leave notice (G3) `[agent]`
+- [ ] 📱 Report: the Ravelry page and the mail draft open (the draft has no line text; do not send
+      it); Block hides the lines with no "New messages" chip; Settings → Blocked users → Unblock
+      restores them (G4, G5) `[agent]` `[person: judging the browser page and the draft]`
+- [ ] 📱 With VoiceOver on, "Report or block" is in the line's actions (G3)
+      `[person: VoiceOver judgement]`
+- [ ] 📱 Two phones: a line from the Android phone shows within a few seconds; "here now"
+      follows who is in the room (T7, T8) `[agent]`
+
 ## Composers & uploads
 - [ ] Attach image from your projects ✅(sim)
 - [ ] Device photo upload: attach → Upload from device → pick a *camera* photo

@@ -11,8 +11,9 @@ Play Console and App Store Connect are not in the repository. Anything marked **
 Console** or **Check in App Store Connect** needs a person to open the console and compare. When
 you change a store answer, change the matching line here in the same release.
 
-Last checked against the code: v1.0.2 plus `main` of 2026-12-27. Update this line when you
-clear a release's store-impact list.
+Last checked against the code: v1.0.2 plus `main` of 2026-12-27, and `feat/group-chat` of
+2026-12-28 for the chat rows (step chat-8c; chat notifications, chat-7, are not built yet). Update
+this line when you clear a release's store-impact list.
 
 ## Release flow
 
@@ -46,7 +47,8 @@ Ravelry. Hosts named in shipped code (tests excluded):
 | Host | Use | Source |
 |---|---|---|
 | `api.ravelry.com` | OAuth-authenticated JSON API | `net/RavelryJsonTransport.kt` |
-| `www.ravelry.com`, `ravelry.com` | login, web-session actions the API lacks (events, forum and message forms), Ravelry pages in the in-app web view | `net/RavelryWebTransport.kt`, `auth/RavelryOAuthClient.kt`, `scrape/` |
+| `websocket2.ravelry.com` | Ravelry's chat server: live lines of an open chat room, with the session cookie | `net/RavelryEndpoints.kt` (`CHAT_SOCKET_URL`), `chat/ChatLiveClient.kt` |
+| `www.ravelry.com`, `ravelry.com` | login, web-session actions the API lacks (events, forum and message forms; chat page, chat send and the chat users list), Ravelry pages in the in-app web view | `net/RavelryWebTransport.kt`, `auth/RavelryOAuthClient.kt`, `scrape/` |
 | `torrey1028.github.io`, `github.com` | links to the policy pages and the source, opened in the browser | `feed/routes/SettingsRoutes.kt`, `app/App.kt` |
 | `www.google.com` (Android, JVM), `maps.apple.com` (iOS) | event directions link, opened in an outside maps app or browser; the event's address goes in the link | `events/EventDetail.android.kt`, `EventDetail.jvm.kt`, `EventDetail.ios.kt` |
 
@@ -97,6 +99,7 @@ receives nothing automatically.
 | Forum replies, new topics, votes, event RSVPs | the user sends or taps | Ravelry |
 | Post report: flag reason, escalate choice, optional comment (`feed/ReportPostDialog.kt`) | the user sends the report | Ravelry |
 | Private messages (read, send, reply, archive, delete) | the user opens Messages or acts; an unread check runs in the background when message notifications are on | Ravelry |
+| Group chat: the user's own lines (`POST /chats/<id>/talk`, `chat/ChatApi.kt`); reads of the room's history, live lines (a WebSocket to `websocket2.ravelry.com`, `net/RavelryEndpoints.kt`) and the "here now" list; opening a room can let Ravelry show other members that the user joined, and lists the user as in the room while it is open | the user opens a group's chat or sends a line | Ravelry |
 | Photos | the user attaches one; uploaded to the user's Ravelry account when picked | Ravelry |
 | Searches (groups, users) | the user searches | Ravelry |
 | Feedback report: text, app version and build, device model, OS version, optional screenshot | the user presses send, after the form fills in the details (editable) | Ravelry, as a topic in the FiberSocial App Support group; anyone who can read that forum can see it |
@@ -121,6 +124,7 @@ against the same list; the policy says no tracking.
 | Theme, group order, notification settings, muted topics, last screen, block list | ordinary preferences | yes, if the user's backup is on | policy "What's stored" |
 | Notification state: newest message number seen, topics and groups already checked, reminder times, event links and titles | local records | yes | policy "What's stored" |
 | Messages | memory only while the app runs | not saved | policy "Direct messages" |
+| Chat lines | memory only while the app runs; no chat store in the code | not saved | policy "Group chat" |
 | Images | temporary image cache | not part of the claims | policy "Direct messages" |
 
 The Android manifest sets `dataExtractionRules` and `fullBackupContent`; both exclude the same
@@ -137,21 +141,34 @@ Keychain login can outlive the app, and the policy says so).
 | Private messages | read and send to other Ravelry users | Ravelry | `messages/` |
 | Events | read, RSVP, create | Ravelry | `events/` |
 | Project comments | read, comment | Ravelry | `projects/` |
-| In-app group chat | not shipped (epic #754 on a feature branch). When it ships, this row, the content-rating answers and the child-safety page need a full re-check | n/a | |
+| In-app group chat (on `feat/group-chat`, epic #754; not on `main` yet) | read a group's chat room and its history; send a line; open a member's profile from the line; report a line; block its author | Ravelry's chat server and Ravelry's Community Guidelines. The app cannot delete a line: the site offers no delete or report request for a member, as far as captured (`docs/planning/group-chat.md`, "Moderation design"). Local block list: the author's lines and notices leave the room | `chat/` |
 
-Safeguards in the app: block a user (hides the conversations and stops that user's
-notifications; the list is local, Ravelry does not know), report a post
+Safeguards in the app: block a user (hides the conversations, hides the user's posts and chat
+lines, and stops that user's notifications; the list is local, Ravelry does not know), report a post
 (`feed/ReportPostDialog.kt`: sends Ravelry's own flag form with an optional comment, and offers
 Ravelry's contact page or a pre-addressed email to the developer as fallbacks), report a message
 (`messages/ReportMessageDialog.kt`: Ravelry's contact page or a pre-addressed email to the
-developer), and a "Report a child safety concern" entry in Settings, About. A Terms of Use gate
+developer), report a chat line (`chat/ChatLineActions.kt`: a long press on another member's
+line opens "Report" and "Block @name"; "Report" offers Ravelry's contact page or a pre-addressed
+email to the developer, and "Also block this user"; the email names the group, the chat link, the
+line id, the author and the time, and has **no line text**), and a "Report a child safety
+concern" entry in Settings, About. A Terms of Use gate
 is shown on first use. Source: `moderation/`, `feed/ReportPostDialog.kt`, `messages/`,
 `about/AboutScreen.kt`, `legal/child-safety-standards.html`.
+
+Chat limits to state in every answer: a member cannot delete a line, and the app cannot remove
+one (the report dialog says so). A line has no menu on the user's own lines, on join and leave
+notices, or on a line with no author name. Chat has no notifications yet: chat-7 is not built, and
+its rows (the "Chat message" and "Chat activity" notifications, the joined-room storage, the
+foreground-service permissions and the Play declaration) are step chat-7h, not part of this
+check.
 
 **Check in Play Console:** the user-generated-content declaration and the content rating answers
 (the questionnaire asks about user interaction, shared user content and sharing of the user's
 information, among other things). **Check in App Store Connect:** the age rating answers and
-the Guideline 1.2 information (report, block, contact).
+the Guideline 1.2 information (report, block, contact). Chat is new user-to-user text, so
+re-answer both questionnaires for it (user interaction, shared user content) before v1.1.0 goes
+live; the repository cannot show what the consoles hold now.
 
 ### Notifications
 
@@ -223,5 +240,7 @@ files are actually uploaded; the repository only holds the sources.
 What the app lets a user do, for the rating questionnaires: read and post text in public
 forums; send and receive private messages; attach photos that other users see; view photos and
 text posted by other users; no purchases, no ads, no location sharing, no gambling, no
-violence content of its own. All content is Ravelry's. The rating answers themselves are
+violence content of its own. Chat adds live text conversation with other Ravelry members in a
+group's chat room (unfiltered by the app; Ravelry moderates). All content is Ravelry's. The
+rating answers themselves are
 **Check in Play Console / App Store Connect**.
