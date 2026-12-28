@@ -44,7 +44,10 @@ import com.myhobbyislearning.fibersocial.feed.LastDestination
 import com.myhobbyislearning.fibersocial.feed.NoGroupsOnboarding
 import com.myhobbyislearning.fibersocial.feed.FEED_SHOW_UNREAD
 import com.myhobbyislearning.fibersocial.feed.UnreadFilterEmptyState
+import com.myhobbyislearning.fibersocial.feed.MY_POSTS_SORT_GROUP
 import com.myhobbyislearning.fibersocial.feed.feedFilterSort
+import com.myhobbyislearning.fibersocial.feed.myPostsFilterSort
+import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.feed.backGoesToDefault
 import com.myhobbyislearning.fibersocial.feed.filterBlocked
 import com.myhobbyislearning.fibersocial.feed.filterBlockedThreads
@@ -90,6 +93,9 @@ internal fun FeedHome(
     messagesListState: LazyListState,
     showUnreadOnly: Boolean,
     onShowUnreadOnlyChange: (Boolean) -> Unit,
+    // The saved My Posts sort id (null: none saved), and the change of it.
+    myPostsSort: String?,
+    onMyPostsSortChange: (String) -> Unit,
     pinnedCollapsed: Boolean,
     onTogglePinnedCollapsed: () -> Unit,
     notificationSettings: NotificationSettings?,
@@ -239,10 +245,27 @@ internal fun FeedHome(
         }
         // The shared filter-and-sort sheet (#779). It replaces the old two-item dropdown.
         // FeedScreen owns the unread flag, from the saved Show choice, shared across groups.
-        val filterSort = feedFilterSort(showUnreadOnly)
+        val filterSort = if (showingMyPosts) {
+            myPostsFilterSort(showUnreadOnly, myPostsSort)
+        } else {
+            feedFilterSort(showUnreadOnly)
+        }
         var filterSheetOpen by remember { mutableStateOf(false) }
-        val applyFilterChoice = { _: ChoiceGroup, optionId: String ->
-            onShowUnreadOnlyChange(optionId == FEED_SHOW_UNREAD)
+        val applyFilterChoice = { group: ChoiceGroup, optionId: String ->
+            if (group.id == MY_POSTS_SORT_GROUP) {
+                onMyPostsSortChange(optionId)
+            } else {
+                onShowUnreadOnlyChange(optionId == FEED_SHOW_UNREAD)
+            }
+        }
+        // A new sort starts at the top: the list reloads from page 1 in the new order.
+        val sortKey = MyPostsSort.fromId(myPostsSort)
+        var shownSortKey by remember { mutableStateOf(sortKey) }
+        LaunchedEffect(sortKey) {
+            if (sortKey != shownSortKey) {
+                shownSortKey = sortKey
+                feedListState.scrollToItem(0)
+            }
         }
         val filterAvailable = !showingMessages &&
             !(loaded != null && groups.isEmpty() && !showingMyPosts)

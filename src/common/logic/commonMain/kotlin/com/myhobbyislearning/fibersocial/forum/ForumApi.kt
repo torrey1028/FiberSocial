@@ -63,10 +63,11 @@ internal class ForumApi(
     suspend fun getMyTopics(
         page: Int = 1,
         pageSize: Int = DEFAULT_FEED_PAGE_SIZE,
+        sort: MyPostsSort = MyPostsSort.DEFAULT,
     ): TopicsPage {
         val raw = json.get(RavelryEndpoints.FORUMS_FILTERED_TOPICS) {
             append("status", "posting")
-            append("sort", "replied")
+            append("sort", sort.param)
             append("page", page.toString())
             append("page_size", pageSize.toString())
         }

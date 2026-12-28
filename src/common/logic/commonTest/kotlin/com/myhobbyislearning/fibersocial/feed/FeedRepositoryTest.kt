@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
@@ -537,6 +538,30 @@ class FeedRepositoryTest {
         }
         val page = repo.getMyPostsPage(twoGroups, page = 1)
         assertEquals(listOf(TopicId(200L), TopicId(100L)), page.items.map { it.id })
+    }
+
+    @Test
+    fun `getMyPostsPage keeps Ravelry's order for a started sort`() = runTest {
+        // Topic 100 started later but its last reply is older. A started sort must not be
+        // re-sorted by the last reply, or it would show topic 200 first.
+        val repo = repoWithRoute { path ->
+            when {
+                path.contains("filtered_topics") -> """{"topics":[
+                    {"id":100,"title":"Topic 100","forum_id":42},
+                    {"id":200,"title":"Topic 200","forum_id":42}
+                ]}"""
+                path.contains("/topics/100") ->
+                    topicDetailJson(100L, repliedAt = "2024/01/10 00:00:00 +0000", createdAt = "2024/01/09 00:00:00 +0000")
+                path.contains("/topics/200") ->
+                    topicDetailJson(200L, repliedAt = "2024/01/20 00:00:00 +0000", createdAt = "2023/05/01 00:00:00 +0000")
+                else -> error("Unexpected: $path")
+            }
+        }
+        suspend fun ids(sort: MyPostsSort) =
+            repo.getMyPostsPage(twoGroups, page = 1, sort = sort).items.map { it.id }
+        assertEquals(listOf(TopicId(100L), TopicId(200L)), ids(MyPostsSort.STARTED_NEWEST))
+        assertEquals(listOf(TopicId(100L), TopicId(200L)), ids(MyPostsSort.STARTED_OLDEST))
+        assertEquals(listOf(TopicId(200L), TopicId(100L)), ids(MyPostsSort.LAST_ACTIVITY))
     }
 
     @Test

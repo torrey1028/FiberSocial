@@ -81,4 +81,26 @@ class ViewStateTest {
         device.logIn("1")
         assertEquals("unread", device.viewState.load("feed", "show"))
     }
+
+    @Test
+    fun `the my posts sort is stored under its own key per account`() = runTest {
+        val device = TestDevice()
+        device.logIn("1")
+
+        device.viewState.save("myposts", "sort", "started")
+
+        assertEquals("started", device.raw(StoreNames.VIEW_STATE).getString("acct:1:myposts.sort"))
+        assertNull(device.viewState.load("feed", "show"))
+    }
+
+    @Test
+    fun `sign out and erase removes the my posts sort`() = runTest {
+        val device = TestDevice()
+        device.logIn("1")
+        device.viewState.save("myposts", "sort", "started")
+
+        device.accountStores.forEach { it.clearAccountData() }
+
+        assertNull(device.viewState.load("myposts", "sort"))
+    }
 }
