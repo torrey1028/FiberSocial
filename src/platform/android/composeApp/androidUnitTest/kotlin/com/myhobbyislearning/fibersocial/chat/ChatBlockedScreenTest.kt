@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -143,5 +144,183 @@ class ChatBlockedScreenTest {
         blocked = emptySet()
         compose.waitForIdle()
         compose.onNodeWithText("From the blocked one").assertIsDisplayed()
+    }
+
+    /** Sixty lines; every fifth one, the newest included, is by "bo". */
+    private fun mixedLines() = (1L..60L).map { line(it, if (it % 5 == 0L) "bo" else "sam") }
+
+    @Test
+    fun `blocking while scrolled up raises no chip and keeps the place`() {
+        var blocked by mutableStateOf(emptySet<Username>())
+        compose.setContent {
+            ChatScreen(
+                state = loaded(mixedLines()),
+                fallbackTitle = "x",
+                onBack = {},
+                onRefresh = {},
+                blockedUsernames = blocked,
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("ChatLog").performScrollToIndex(0)
+        compose.waitForIdle()
+        blocked = bo
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("ChatNewMessages").assertCountEquals(0)
+        compose.onNodeWithText("Line number 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `blocking at the bottom raises no chip and stays at the newest line`() {
+        var blocked by mutableStateOf(emptySet<Username>())
+        compose.setContent {
+            ChatScreen(
+                state = loaded(mixedLines()),
+                fallbackTitle = "x",
+                onBack = {},
+                onRefresh = {},
+                blockedUsernames = blocked,
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Line number 60").assertIsDisplayed()
+        blocked = bo
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("ChatNewMessages").assertCountEquals(0)
+        // The newest line of "bo" is gone: the one before it is now the last.
+        compose.onNodeWithText("Line number 59").assertIsDisplayed()
+    }
+
+    @Test
+    fun `unblocking while scrolled up raises no chip`() {
+        var blocked by mutableStateOf(bo)
+        compose.setContent {
+            ChatScreen(
+                state = loaded(mixedLines()),
+                fallbackTitle = "x",
+                onBack = {},
+                onRefresh = {},
+                blockedUsernames = blocked,
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("ChatLog").performScrollToIndex(0)
+        compose.waitForIdle()
+        blocked = emptySet()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("ChatNewMessages").assertCountEquals(0)
+        compose.onNodeWithText("Line number 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a real new line after a block still raises the chip when scrolled up`() {
+        var shown by mutableStateOf(mixedLines())
+        var blocked by mutableStateOf(emptySet<Username>())
+        compose.setContent {
+            ChatScreen(
+                state = loaded(shown),
+                fallbackTitle = "x",
+                onBack = {},
+                onRefresh = {},
+                blockedUsernames = blocked,
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("ChatLog").performScrollToIndex(0)
+        compose.waitForIdle()
+        blocked = bo
+        compose.waitForIdle()
+        shown = shown + line(61)
+        compose.waitForIdle()
+        compose.onNodeWithTag("ChatNewMessages").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a scroll up before the follow settles is kept when a block comes later`() {
+        var shown by mutableStateOf(mixedLines())
+        var blocked by mutableStateOf(emptySet<Username>())
+        compose.setContent {
+            ChatScreen(
+                state = loaded(shown),
+                fallbackTitle = "x",
+                onBack = {},
+                onRefresh = {},
+                blockedUsernames = blocked,
+            )
+        }
+        compose.waitForIdle()
+        // At the bottom a line arrives and the user scrolls up before the layout is idle.
+        compose.mainClock.autoAdvance = false
+        shown = shown + line(61)
+        compose.onNodeWithTag("ChatLog").performScrollToIndex(0)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText("Line number 1").assertIsDisplayed()
+        blocked = bo
+        compose.waitForIdle()
+        compose.onNodeWithText("Line number 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a room where every line is blocked shows the empty text`() {
+        compose.setContent {
+            ChatScreen(
+                state = loaded(listOf(line(1, "bo"), joined(2, "bo"), line(3, "bo"))),
+                fallbackTitle = "x",
+                onBack = {},
+                onRefresh = {},
+                blockedUsernames = bo,
+            )
+        }
+        compose.onNodeWithText("No messages in this chat yet.").assertIsDisplayed()
+        compose.onAllNodesWithTag("ChatLog").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a block and a new line in one run raise the chip while scrolled up`() {
+        var blocked by mutableStateOf(emptySet<Username>())
+        var shown by mutableStateOf(mixedLines())
+        compose.setContent {
+            ChatScreen(
+                state = loaded(shown),
+                fallbackTitle = "x",
+                onBack = {},
+                onRefresh = {},
+                blockedUsernames = blocked,
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("ChatLog").performScrollToIndex(0)
+        compose.waitForIdle()
+        Snapshot.withMutableSnapshot {
+            blocked = bo
+            shown = shown + line(61)
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("ChatNewMessages").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a block and a new line in one run follow to the new line at the bottom`() {
+        var blocked by mutableStateOf(emptySet<Username>())
+        var shown by mutableStateOf(mixedLines())
+        compose.setContent {
+            ChatScreen(
+                state = loaded(shown),
+                fallbackTitle = "x",
+                onBack = {},
+                onRefresh = {},
+                blockedUsernames = blocked,
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Line number 60").assertIsDisplayed()
+        Snapshot.withMutableSnapshot {
+            blocked = bo
+            shown = shown + line(61)
+        }
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("ChatNewMessages").assertCountEquals(0)
+        compose.onNodeWithText("Line number 61").assertIsDisplayed()
     }
 }

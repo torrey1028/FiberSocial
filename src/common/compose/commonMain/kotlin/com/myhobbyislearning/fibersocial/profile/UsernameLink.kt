@@ -1,5 +1,7 @@
 package com.myhobbyislearning.fibersocial.profile
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
@@ -29,8 +31,12 @@ val LocalProfileOpener = staticCompositionLocalOf<((Username) -> Unit)?> { null 
  * @param minTouchHeight The least height of the tap area. It applies only when the link can be
  *   tapped (plain text gets no extra height), it sits inside the click, and the text is centred
  *   in it, so a row that also holds other text keeps both on one line.
+ * @param onLongClick Called on a long press of the link, so a surface with a long-press menu on
+ *   its whole row still gets the press that lands on the name. Null (the default) for none.
+ * @param onLongClickLabel What TalkBack announces for [onLongClick].
  */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 fun UsernameLink(
     username: Username,
     modifier: Modifier = Modifier,
@@ -38,9 +44,18 @@ fun UsernameLink(
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
     minTouchHeight: Dp = Dp.Unspecified,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
 ) {
     val opener = LocalProfileOpener.current
-    val clickable = if (opener != null) {
+    val clickable = if (opener != null && onLongClick != null) {
+        Modifier.combinedClickable(
+            onClickLabel = "Open profile",
+            role = Role.Button,
+            onLongClickLabel = onLongClickLabel,
+            onLongClick = onLongClick,
+        ) { opener(username) }
+    } else if (opener != null) {
         Modifier.clickable(
             onClickLabel = "Open profile",
             role = Role.Button,

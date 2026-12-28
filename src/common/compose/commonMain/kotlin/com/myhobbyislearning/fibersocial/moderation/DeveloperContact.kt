@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.moderation
 
+import com.myhobbyislearning.fibersocial.chat.ChatMessage
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.Username
@@ -78,6 +79,30 @@ internal fun reportMessageEmailUri(message: Message, sender: Username?): String 
         ),
     )
 }
+
+/**
+ * Builds the pre-addressed "report to app developer" mailto URI for the chat [line] in the room
+ * [chatId] of the group [groupName]: the chat counterpart of [reportMessageEmailUri], with the
+ * same drafts-only mechanism (the caller opens it, the user sends it themself).
+ *
+ * The draft names the group, the chat page link (`https://www.ravelry.com/chats/<chatId>`), the
+ * line id, the author and the clock time as the page shows it (no date: the page gives none).
+ * The text of the line is not included: the user adds what they want the developer to see.
+ * Each of those is left out when unknown (a blank time, no author name shows "unknown").
+ */
+internal fun reportChatLineEmailUri(groupName: String, chatId: Long, line: ChatMessage): String =
+    developerMailto(
+        subject = "FiberSocial chat report: $groupName",
+        bodyLines = listOfNotNull(
+            "Please describe what's objectionable about this chat line.",
+            "",
+            "Group: $groupName",
+            "Chat link: https://www.ravelry.com/chats/$chatId",
+            "Line ID: ${line.id}",
+            "Author: ${line.authorUsername?.let { "@$it" } ?: "unknown"}",
+            line.timeText.takeIf { it.isNotBlank() }?.let { "Time: $it" },
+        ),
+    )
 
 /**
  * Builds the pre-addressed "notify the developer" mailto URI for blocking [username]

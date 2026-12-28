@@ -67,7 +67,7 @@ fun BlockUserConfirmDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "Their posts and messages will be hidden from you immediately, " +
+                    "Their posts, messages and chat lines will be hidden from you immediately, " +
                         "everywhere in FiberSocial. You can unblock them anytime in " +
                         "Settings → Blocked users.",
                 )

@@ -3,10 +3,14 @@ package com.myhobbyislearning.fibersocial.feed.routes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.myhobbyislearning.fibersocial.chat.ChatScreen
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.chat.ChatLineActions
+import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 
 /** A group's chat: the history of room [chatId], its live lines and the box to send a line. */
@@ -17,6 +21,8 @@ internal fun ChatRoute(
     chatId: Long,
     onBack: () -> Unit,
     blockedUsersStore: BlockedUsersStore? = null,
+    currentUsername: Username? = null,
+    moderation: ModerationViewModel? = null,
 ) {
     val chatState by viewModel.chat.state.collectAsState()
     val sendState by viewModel.chat.sendState.collectAsState()
@@ -26,6 +32,11 @@ internal fun ChatRoute(
     val sentCount by viewModel.chat.sentCount.collectAsState()
     // The store's flow: a block or unblock changes the room at once, with no read of the page.
     val blockedUsernames by collectBlockedUsernames(blockedUsersStore)
+    // The long-press menu on another member's line: Report, and Block through the moderation
+    // view model (the same write as the profile's Block). With no view model there is no menu.
+    val lineActions = remember(group.name, currentUsername, moderation) {
+        moderation?.let { ChatLineActions(group.name, currentUsername, it::block) }
+    }
     // Live only while this screen is open and the app is in the foreground: the socket is
     // closed when the route leaves composition and when the app stops (home, lock), and opened
     // again on start. The socket resumes from the last frame it saw; it does not read the page
@@ -39,6 +50,7 @@ internal fun ChatRoute(
         presence = presence,
         sentCount = sentCount,
         blockedUsernames = blockedUsernames,
+        lineActions = lineActions,
         state = chatState,
         fallbackTitle = "${group.name} chat",
         onBack = onBack,
