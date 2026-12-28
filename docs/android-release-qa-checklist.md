@@ -87,7 +87,10 @@ Details are in sections G and T of
       line that arrives while the room is open shows its time in the phone's zone. A
       line read from the room's history shows the clock time the Ravelry website shows
       (the account's zone, no date), so history and live lines can differ by the zone
-      offset (G7) `[agent]`
+      offset, and a line's time can change when the room is opened again (G7) `[agent]`
+- [ ] "Here now" after a quiet period: with the room open for 5 minutes and no line sent, the
+      list does not empty and a debug build logs no "unexpected format" line for the users
+      call (G8) `[agent]`
 
 ## Notifications
 - [ ] New-post/reply notification arrives and tapping it opens the right topic

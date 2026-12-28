@@ -152,7 +152,8 @@ internal fun mergeChatMessages(base: List<ChatMessage>, extra: Collection<ChatMe
  * ([sentAtEpochSeconds]), shown as a 12-hour clock time in [zone] (the device zone), because the
  * page's [timeText] is in the Ravelry account's zone. A line read from the page history has no
  * instant and no known zone, so it keeps the page's clock time as text, the same as the website
- * shows it, with no conversion and no date. Empty when there is nothing to show.
+ * shows it, with no conversion and no date. A line that also arrived live shows the live time,
+ * so its time can change when the room is opened again. Empty when there is nothing to show.
  */
 fun ChatMessage.displayTime(zone: TimeZone): String {
     val seconds = sentAtEpochSeconds ?: return timeText

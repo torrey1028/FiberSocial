@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.moderation.reportChatLineEmailUri
 import io.ktor.http.decodeURLQueryComponent
+import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -43,7 +44,7 @@ class ReportChatLineEmailUriTest {
         assertTrue(body.contains("Chat link: https://www.ravelry.com/chats/25058"))
         assertTrue(body.contains("Line ID: 9876"))
         assertTrue(body.contains("Author: @sam"))
-        assertTrue(body.contains("Time: 4:55 PM"))
+        assertTrue(body.contains("Time: 4:55 PM (page time, the account's zone)"))
     }
 
     @Test
@@ -70,5 +71,17 @@ class ReportChatLineEmailUriTest {
 
         assertTrue(body.contains("Author: unknown"))
         assertFalse(body.contains("Time:"))
+    }
+
+    @Test
+    fun `a line with a send time shows the time in the given zone and names the zone`() {
+        val live = line.copy(sentAtEpochSeconds = 1_798_322_158L)
+
+        val la = body(reportChatLineEmailUri("Knit", 1, live, TimeZone.of("America/Los_Angeles")))
+        val tokyo = body(reportChatLineEmailUri("Knit", 1, live, TimeZone.of("Asia/Tokyo")))
+
+        assertTrue(la.contains("Time: 1:55 PM (America/Los_Angeles)"))
+        assertTrue(tokyo.contains("Time: 6:55 AM (Asia/Tokyo)"))
+        assertFalse(la.contains("4:55 PM"))
     }
 }

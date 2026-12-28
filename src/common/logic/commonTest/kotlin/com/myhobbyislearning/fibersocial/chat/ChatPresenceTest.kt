@@ -541,6 +541,42 @@ class ChatPresenceViewModelTest {
     }
 
     @Test
+    fun `an empty users answer means nothing changed and keeps the list`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val served = Served(mutableListOf(), mutableListOf())
+            val live = ScriptedLiveClient().apply {
+                sessions += { emit(ChatLiveEvent.Open); emit(joinFrame(17076900)); awaitCancellation() }
+            }
+            val model = vm(api(served = served, usersBody = ""), live)
+            model.load(25058)
+            model.startLive(25058)
+            advanceTimeBy(settle)
+            runCurrent()
+            assertEquals(1, served.usersCalls())
+            assertEquals(listOf(Username("[REDACTED]")), model.presence.value?.users)
+            model.stopLive()
+        }
+
+    @Test
+    fun `the users call gives null for an empty or blank answer and the list for a real one`() = runTest {
+        suspend fun call(body: String): ChatPresence? {
+            val engine = MockEngine { respond(body, HttpStatusCode.OK) }
+            return RavelryApiClient(HttpClient(engine), FakeFeedTokenStorage()).getChatUsers(1, listOf(1000002L))
+        }
+        assertNull(call(""))
+        assertNull(call(" \n\t "))
+        assertEquals(listOf(1000002L), call(CHAT_USERS_RESPONSE)?.userIds)
+    }
+
+    @Test
+    fun `the shape of an answer keeps its punctuation and hides names and numbers`() {
+        assertEquals("length 0, start ``", ChatPageParser.describeShape(""))
+        val shape = ChatPageParser.describeShape("R.chat.setActiveUsers([1000002]);\nElement.update(\"x_y\", \"<ul>\"")
+        assertEquals("length 62, start `a.a.a([9]); a.a(\"a\", \"<a>\"`", shape)
+        assertTrue(ChatPageParser.describeShape("a".repeat(500)).startsWith("length 500, "))
+    }
+
+    @Test
     fun `an expired session on the users call follows the re-login path`() = runTest(UnconfinedTestDispatcher()) {
         val served = Served(mutableListOf(), mutableListOf())
         val live = ScriptedLiveClient().apply {

@@ -58,9 +58,14 @@ internal class ChatApi(
      * every join or leave frame. [compare] holds the ids of the last answer, as the site sends
      * them. Reading it posts no line (the site calls it every 60 s while a page is open).
      *
+     * An empty answer (status 200, no body, only white space) means nothing changed since
+     * [compare], so the result is null and the caller keeps the list it has. The live test saw
+     * this on every poll while the room did not change.
+     *
+     * @return the new list, or null when the answer says nothing changed.
      * @throws ChatUnavailableException when the answer has the expected format of neither part.
      */
-    suspend fun users(chatId: Long, compare: List<Long>): ChatPresence {
+    suspend fun users(chatId: Long, compare: List<Long>): ChatPresence? {
         val script = try {
             web.scrapeHtml(
                 RavelryEndpoints.chatUsers(chatId, compare),
@@ -72,6 +77,11 @@ internal class ChatApi(
             throw e
         } catch (e: IllegalStateException) {
             throw ChatUnavailableException("The chat is not available right now.", e)
+        }
+        AppLog.d("chat users answer shape: ${ChatPageParser.describeShape(script)}")
+        if (script.isBlank()) {
+            AppLog.d("chat users -> unchanged")
+            return null
         }
         val presence = offMain { ChatPageParser.parseUsersResponse(script) }
             ?: throw ChatUnavailableException("The chat users answer has an unexpected format.")

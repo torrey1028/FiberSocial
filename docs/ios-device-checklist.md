@@ -118,7 +118,10 @@ Chat notifications are not built yet.
       follows who is in the room (T7, T8) `[agent]`
 - [ ] Line times (G7): with the iPhone in a zone other than the Ravelry account's, a line that
       arrives while the room is open shows its time in the iPhone's zone. A line from the room's
-      history shows the clock time the Ravelry website shows (account zone, no date) `[agent]`
+      history shows the clock time the Ravelry website shows (account zone, no date), and a
+      line's time can change when the room is opened again `[agent]`
+- [ ] 📱 "Here now" after a quiet period (G8): with the room open for 5 minutes and no line
+      sent, the list does not empty and keeps the names in the room `[agent]`
 
 ## Composers & uploads
 - [ ] Attach image from your projects ✅(sim)

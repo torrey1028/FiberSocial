@@ -473,7 +473,10 @@ class ChatViewModel internal constructor(
     private suspend fun readPresence(chatId: Long, generation: Int, expiryToken: SessionExpirySignal.Token) {
         try {
             val fresh = apiClient.getChatUsers(chatId, _presence.value?.userIds.orEmpty())
-            if (generation == sessionGeneration && liveChatId == chatId) _presence.value = fresh
+            // Null: the site says nothing changed, so the list stays as it is.
+            if (fresh != null && generation == sessionGeneration && liveChatId == chatId) {
+                _presence.value = fresh
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: SessionExpiredException) {
