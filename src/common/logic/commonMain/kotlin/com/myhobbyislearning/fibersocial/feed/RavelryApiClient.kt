@@ -41,6 +41,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
 import com.myhobbyislearning.fibersocial.forum.ForumApi
+import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.groups.GroupsApi
 import com.myhobbyislearning.fibersocial.profile.ProfileApi
 import com.myhobbyislearning.fibersocial.profile.UserProfile
@@ -509,7 +510,7 @@ class RavelryApiClient(
      * (the opening post counts as a post — confirmed on-device against a live account),
      * so no second `status=mine` call is needed.
      *
-     * SORT TRAP INVERSION: the sort is a bare `replied`, deliberately WITHOUT the
+     * SORT TRAP INVERSION: the default sort is a bare `replied`, deliberately WITHOUT the
      * trailing `_` that `getProjects`' `created_` needs for newest-first. Ravelry sorts
      * ascending by default, but this endpoint's `replied` field is documented as "time
      * since the latest reply" — ascending time-since IS newest-activity-first. Passing
@@ -523,14 +524,20 @@ class RavelryApiClient(
      * many forums, so each list entry's [Topic.forumId] is meaningful here — callers map
      * it back to a [Group].
      *
+     * The same inversion holds for `started` ("time since the topic was started"): bare
+     * `started` is newest started first and `started_` is oldest first.
+     *
      * @param page 1-based page number.
      * @param pageSize Number of topics per page (Ravelry caps this endpoint at 100).
+     * @param sort The order Ravelry returns: [MyPostsSort.param] is sent as `sort`, so paging
+     *   continues in that order.
      */
     suspend fun getMyTopics(
         page: Int = 1,
         pageSize: Int = DEFAULT_FEED_PAGE_SIZE,
+        sort: MyPostsSort = MyPostsSort.DEFAULT,
     ): TopicsPage =
-        forum.getMyTopics(page, pageSize)
+        forum.getMyTopics(page, pageSize, sort)
 
     /**
      * Returns one page of a topic's posts (replies), ordered oldest-first, so post

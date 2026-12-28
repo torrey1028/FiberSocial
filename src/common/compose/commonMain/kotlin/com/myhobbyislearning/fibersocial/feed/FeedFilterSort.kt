@@ -1,0 +1,61 @@
+package com.myhobbyislearning.fibersocial.feed
+
+import com.myhobbyislearning.fibersocial.forum.MyPostsSort
+import com.myhobbyislearning.fibersocial.ui.ChoiceGroup
+import com.myhobbyislearning.fibersocial.ui.ChoiceOption
+import com.myhobbyislearning.fibersocial.ui.FilterSortState
+import com.myhobbyislearning.fibersocial.ui.UiStrings
+
+internal const val FEED_SHOW_GROUP = "show"
+internal const val FEED_SHOW_ALL = "all"
+internal const val FEED_SHOW_UNREAD = "unread"
+
+/**
+ * The group feed's view of the shared filter-and-sort sheet (issue #779): a "Show" choice of
+ * all topics or unread only, and no "Sort" section yet, because the feed has only one order.
+ * The choice is saved per account by `FeedViewModel.showChoice` ([filterUnread] reads the flag).
+ */
+internal fun feedFilterSort(showUnreadOnly: Boolean) = FilterSortState(
+    show = ChoiceGroup(
+        id = FEED_SHOW_GROUP,
+        title = UiStrings.SHOW,
+        options = listOf(
+            ChoiceOption(FEED_SHOW_ALL, "All topics"),
+            ChoiceOption(FEED_SHOW_UNREAD, UiStrings.UNREAD_ONLY),
+        ),
+        selectedId = if (showUnreadOnly) FEED_SHOW_UNREAD else FEED_SHOW_ALL,
+        defaultId = FEED_SHOW_ALL,
+    ),
+)
+
+/**
+ * Whether the saved Show choice [savedId] means "unread only". A missing id, or one that no
+ * option has (for example one a later release removed), means the default: all topics.
+ */
+internal fun feedShowsUnreadOnly(savedId: String?): Boolean = savedId == FEED_SHOW_UNREAD
+
+internal const val MY_POSTS_SORT_GROUP = "sort"
+
+private fun MyPostsSort.label() = when (this) {
+    MyPostsSort.LAST_ACTIVITY -> UiStrings.NEWEST_ACTIVITY
+    MyPostsSort.STARTED_NEWEST -> UiStrings.NEWEST_STARTED
+    MyPostsSort.STARTED_OLDEST -> UiStrings.OLDEST_STARTED
+}
+
+/**
+ * My Posts' view of the shared sheet (issue #779): a "Sort" choice that Ravelry applies (see
+ * [MyPostsSort]), and the same "Show" choice as the feed. [sort] is the saved sort id; an id
+ * that names no sort counts as the default, newest activity. The default gets no chip.
+ */
+internal fun myPostsFilterSort(showUnreadOnly: Boolean, sort: String?): FilterSortState {
+    val shown = MyPostsSort.fromId(sort)
+    return feedFilterSort(showUnreadOnly).copy(
+        sort = ChoiceGroup(
+            id = MY_POSTS_SORT_GROUP,
+            title = UiStrings.SORT,
+            options = MyPostsSort.entries.map { ChoiceOption(it.id, it.label()) },
+            selectedId = shown.id,
+            defaultId = MyPostsSort.DEFAULT.id,
+        ),
+    )
+}

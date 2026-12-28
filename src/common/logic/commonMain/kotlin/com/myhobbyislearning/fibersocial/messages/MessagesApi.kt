@@ -10,6 +10,7 @@ import com.myhobbyislearning.fibersocial.net.Paginator
 import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.lenientJson
+import com.myhobbyislearning.fibersocial.net.offMain
 import io.ktor.http.Parameters
 import kotlinx.serialization.Serializable
 
@@ -43,7 +44,10 @@ internal class MessagesApi(
                 if (full) append("output_format", "full")
             }
         }
-        val response = lenientJson.decodeFromString<MessagesResponse>(raw)
+        val response = offMain {
+            lenientJson.decodeFromString<MessagesResponse>(raw)
+                .let { it.copy(messages = it.messages.map(Message::withParsedBody)) }
+        }
         val paginator = response.paginator
         return MessagesPage(
             messages = response.messages,
@@ -56,7 +60,7 @@ internal class MessagesApi(
         val raw = withMessageReadScopeMessage {
             json.get(RavelryEndpoints.message(messageId))
         }
-        return lenientJson.decodeFromString<MessageResponse>(raw).message
+        return offMain { lenientJson.decodeFromString<MessageResponse>(raw).message.withParsedBody() }
     }
 
     suspend fun markMessageRead(messageId: Long) {
@@ -75,7 +79,7 @@ internal class MessagesApi(
         val raw = withMessagingForbiddenMessage {
             json.post(RavelryEndpoints.MESSAGES_CREATE, form = messageBody(subject, content, recipientUsername))
         }
-        return lenientJson.decodeFromString<MessageResponse>(raw).message
+        return offMain { lenientJson.decodeFromString<MessageResponse>(raw).message.withParsedBody() }
     }
 
     suspend fun replyToMessage(messageId: Long, subject: String, content: String): Message {
@@ -83,7 +87,7 @@ internal class MessagesApi(
             // No recipient: the endpoint derives it from the parent message.
             json.post(RavelryEndpoints.messageReply(messageId), form = messageBody(subject, content, recipientUsername = null))
         }
-        return lenientJson.decodeFromString<MessageResponse>(raw).message
+        return offMain { lenientJson.decodeFromString<MessageResponse>(raw).message.withParsedBody() }
     }
 
     suspend fun archiveMessage(messageId: Long) {

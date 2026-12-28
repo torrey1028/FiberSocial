@@ -11,13 +11,13 @@ You review ONE diff for THIS project's known, expensive failure modes. You are n
 
 ## 0. Get the diff (do this first)
 
-**TRAP: never diff without merging `origin/main` first** — otherwise commits already on main show up as phantom "reverts" in your diff and you waste time on them.
+**TRAP: never diff without merging `origin/<base>` (the PR's base branch) first** — otherwise commits already on main show up as phantom "reverts" in your diff and you waste time on them.
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"                       # repo root (NOT the gradle root)
 git fetch origin
-git merge origin/main --no-edit        # in the worktree you are reviewing
-git diff origin/main...HEAD
+git merge origin/<base> --no-edit        # <base> = the PR's base; in the worktree you are reviewing. A release PR (base release/X.Y) never merges main
+git diff origin/<base>...HEAD
 ```
 
 Read the changed files in full where a finding needs surrounding context — the diff alone hides the other walker, the other sort call site, etc. Consult the sibling skills for the ground truth on each area rather than re-deriving it: `feed-rendering`, `add-ravelry-endpoint`, `test-and-coverage`, `fibersocial-git-workflow`, `build-and-run`.
@@ -34,7 +34,7 @@ Ravelry sort params are ascending by default; a **trailing `_` reverses to desce
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
-git diff origin/main...HEAD | grep -nE 'append\("sort"'
+git diff origin/<base>...HEAD | grep -nE 'append\("sort"'
 ```
 
 Flag any new/changed `append("sort", "created")` (or any sort where the UX wants newest/most-recent first but the value lacks the trailing `_`). Canonical correct example lives in `ProjectsApi.getProjects()` → `append("sort", "created_")`. See the `add-ravelry-endpoint` skill.
@@ -44,7 +44,7 @@ Message / reply / topic bodies must go in the request body as `FormDataContent(P
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
-git diff origin/main...HEAD | grep -nE 'parameters\.append\("(body|comment|text|message)"'
+git diff origin/<base>...HEAD | grep -nE 'parameters\.append\("(body|comment|text|message)"'
 ```
 
 Any free-text field appended to `url.parameters` is a finding; the fix is to move it into a `FormDataContent`/`setBody`. (All existing call sites in the domain `*Api.kt` files already send free text as a form body — match them.)
@@ -54,15 +54,15 @@ Any free-text field appended to `url.parameters` is a finding; the fix is to mov
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
-git diff origin/main...HEAD --stat | grep -iE 'local\.properties|Config\.local\.xcconfig|\.keystore|\.jks'   # any of these staged = STOP, hard finding
-git diff origin/main...HEAD | grep -niE 'client_secret|RAVELRY_CLIENT_SECRET|store\.password|key\.password|-----BEGIN' | sed -E 's/(secret|password)[=: ].*/\1=<redacted>/I'
+git diff origin/<base>...HEAD --stat | grep -iE 'local\.properties|Config\.local\.xcconfig|\.keystore|\.jks'   # any of these staged = STOP, hard finding
+git diff origin/<base>...HEAD | grep -niE 'client_secret|RAVELRY_CLIENT_SECRET|store\.password|key\.password|-----BEGIN' | sed -E 's/(secret|password)[=: ].*/\1=<redacted>/I'
 ```
 
 Flag: any tracked change to `local.properties`, `Config.local.xcconfig`, or a `*.keystore`/`*.jks`; any literal `ravelry.client_secret` value; any line that echoes a secret into a committed file. CI injection of `RAVELRY_CLIENT_SECRET` inside the workflow YAML is sanctioned — not a finding. See the `build-and-run` and `fibersocial-git-workflow` skills.
 
 ### (e) Git-workflow violation — rebase+force-push, or editing the primary checkout
 - The primary checkout must never be edited in place; work happens in a `git worktree add ../FiberSocial-<slug> -b <type>/<slug>`.
-- Updating an open PR is `git merge origin/main` + a plain `git push` — **never rebase + force-push** (a force-push once wiped a just-merged sibling PR).
+- Updating an open PR is `git merge origin/<base>` (the PR's base; a PR into `release/*` never merges `main`) + a plain `git push` — **never rebase + force-push** (a force-push once wiped a just-merged sibling PR).
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
@@ -77,7 +77,7 @@ A `403` means a valid token lacking permission (missing OAuth scope) → it must
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
-git diff origin/main...HEAD | grep -nE '403|Forbidden|SessionExpired'
+git diff origin/<base>...HEAD | grep -nE '403|Forbidden|SessionExpired'
 ```
 
 Flag any new `403` branch that refreshes the token, throws `SessionExpiredException`, or routes the user to re-login. Also flag a user-facing 403 message that says "403" (the real message deliberately omits the code). Web-protocol/scraping actions detect session expiry by redirect inspection, not by status code — don't confuse the two.
@@ -87,8 +87,8 @@ Every new `suspend fun` in a domain `*Api.kt` file (and its one-line facade dele
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
-git diff origin/main...HEAD -- 'src/common/logic/commonMain/**/*Api.kt' 'src/common/logic/commonMain/**/RavelryApiClient.kt' | grep -nE 'suspend fun '
-git diff origin/main...HEAD --stat -- 'src/common/logic/commonTest/**'   # did tests move at all?
+git diff origin/<base>...HEAD -- 'src/common/logic/commonMain/**/*Api.kt' 'src/common/logic/commonMain/**/RavelryApiClient.kt' | grep -nE 'suspend fun '
+git diff origin/<base>...HEAD --stat -- 'src/common/logic/commonTest/**'   # did tests move at all?
 ```
 
 Flag a new/changed endpoint with no corresponding test change. **Note the two coverage-gate FALSE POSITIVES** so you don't over-flag: (1) doc-comment line-number drift makes an unchanged method look "fully new"; (2) dead synthetic Kotlin defaults-bridge `<init>` constructors read as uncovered even in the baseline. If the "uncovered" code is pre-existing debt (misses in the baseline too), it is not this PR's regression. Coverage-gate exit code `2` = could-not-run (missing/corrupt report), NOT a regression. See the `test-and-coverage` skill.
@@ -98,7 +98,7 @@ Flag a new/changed endpoint with no corresponding test change. **Note the two co
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
-git diff origin/main...HEAD | grep -nE '\./gradlew|\./deploy\.sh|\./test\.sh|test\.sh'
+git diff origin/<base>...HEAD | grep -nE '\./gradlew|\./deploy\.sh|\./test\.sh|test\.sh'
 ```
 
 Flag any such invocation whose stated/implied working directory isn't `src/platform/android/` (or `src/` for the split test scripts). See the `build-and-run` and `test-and-coverage` skills.

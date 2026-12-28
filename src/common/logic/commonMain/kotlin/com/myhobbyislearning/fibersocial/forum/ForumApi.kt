@@ -10,6 +10,7 @@ import com.myhobbyislearning.fibersocial.feed.FlagPostResult
 import com.myhobbyislearning.fibersocial.feed.PostsPage
 import com.myhobbyislearning.fibersocial.feed.TopicsPage
 import com.myhobbyislearning.fibersocial.feed.VoteResult
+import com.myhobbyislearning.fibersocial.feed.html.withParsedBody
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.Topic
@@ -22,6 +23,7 @@ import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
 import com.myhobbyislearning.fibersocial.net.WebFormOutcome
 import com.myhobbyislearning.fibersocial.net.WebXhr
 import com.myhobbyislearning.fibersocial.net.lenientJson
+import com.myhobbyislearning.fibersocial.net.offMain
 import io.ktor.http.Parameters
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
@@ -49,7 +51,7 @@ internal class ForumApi(
             append("page", page.toString())
             append("page_size", pageSize.toString())
         }
-        val response = lenientJson.decodeFromString<TopicsResponse>(raw)
+        val response = offMain { lenientJson.decodeFromString<TopicsResponse>(raw) }
         val paginator = response.paginator
         return TopicsPage(
             topics = response.topics,
@@ -61,14 +63,15 @@ internal class ForumApi(
     suspend fun getMyTopics(
         page: Int = 1,
         pageSize: Int = DEFAULT_FEED_PAGE_SIZE,
+        sort: MyPostsSort = MyPostsSort.DEFAULT,
     ): TopicsPage {
         val raw = json.get(RavelryEndpoints.FORUMS_FILTERED_TOPICS) {
             append("status", "posting")
-            append("sort", "replied")
+            append("sort", sort.param)
             append("page", page.toString())
             append("page_size", pageSize.toString())
         }
-        val response = lenientJson.decodeFromString<TopicsResponse>(raw)
+        val response = offMain { lenientJson.decodeFromString<TopicsResponse>(raw) }
         val paginator = response.paginator
         return TopicsPage(
             topics = response.topics,
@@ -87,20 +90,25 @@ internal class ForumApi(
             append("page", page.toString())
             append("page_size", pageSize.toString())
         }
-        val response = lenientJson.decodeFromString<PostsResponse>(raw)
-        // Unlike forum_posts/vote, this endpoint doesn't nest vote_totals/user_votes inside
-        // each post — it returns them as separate maps keyed by post ID (as a string),
-        // alongside the posts array. Merge them onto their matching post here.
-        val posts = response.posts.map { post ->
-            val postKey = post.id.toString()
-            post.copy(
-                voteTotals = response.voteTotals[postKey] ?: emptyMap(),
-                userVotes = response.userVotes[postKey] ?: emptyList(),
+        // Decode, merge the vote maps and parse every body in one hop off the main thread.
+        val response = offMain {
+            val decoded = lenientJson.decodeFromString<PostsResponse>(raw)
+            // Unlike forum_posts/vote, this endpoint doesn't nest vote_totals/user_votes inside
+            // each post — it returns them as separate maps keyed by post ID (as a string),
+            // alongside the posts array. Merge them onto their matching post here.
+            decoded.copy(
+                posts = decoded.posts.map { post ->
+                    val postKey = post.id.toString()
+                    post.copy(
+                        voteTotals = decoded.voteTotals[postKey] ?: emptyMap(),
+                        userVotes = decoded.userVotes[postKey] ?: emptyList(),
+                    ).withParsedBody()
+                },
             )
         }
         val paginator = response.paginator
         return PostsPage(
-            posts = posts,
+            posts = response.posts,
             page = paginator?.page ?: page,
             hasMore = paginator != null && paginator.page < paginator.pageCount,
         )
@@ -111,7 +119,7 @@ internal class ForumApi(
             append("type", type.wireValue)
             append("vote", if (voted) "1" else "0")
         }
-        val response = lenientJson.decodeFromString<VoteResponse>(raw)
+        val response = offMain { lenientJson.decodeFromString<VoteResponse>(raw) }
         return VoteResult(voteTotals = response.voteTotals, userVotes = response.userVotes)
     }
 
@@ -120,7 +128,9 @@ internal class ForumApi(
         // have request-line limits, 414s) and would land in server logs.
         val raw = json.post(RavelryEndpoints.topicReply(topicId), form = Parameters.build { append("body", body) })
         return try {
-            lenientJson.decodeFromString<ForumPostResponse>(raw).forumPost
+            offMain { lenientJson.decodeFromString<ForumPostResponse>(raw).forumPost.withParsedBody() }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AppLog.d("postReply($topicId) unexpected response (${raw.length} chars)")
             error("Unexpected Ravelry response — check the thread before retrying, the reply may have posted.")
@@ -140,7 +150,7 @@ internal class ForumApi(
             },
         )
         return try {
-            lenientJson.decodeFromString<TopicCreateResponse>(raw).topic
+            offMain { lenientJson.decodeFromString<TopicCreateResponse>(raw).topic }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -251,7 +261,9 @@ internal class ForumApi(
         // breaks URL length limits and leaks into server logs.
         val raw = json.post(RavelryEndpoints.forumPost(postId), form = Parameters.build { append("body", body) })
         return try {
-            lenientJson.decodeFromString<ForumPostResponse>(raw).forumPost
+            offMain { lenientJson.decodeFromString<ForumPostResponse>(raw).forumPost.withParsedBody() }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AppLog.d("editPost($postId) unexpected response (${raw.length} chars)")
             error("Unexpected Ravelry response — check the thread before retrying, the edit may have applied.")
@@ -260,7 +272,7 @@ internal class ForumApi(
 
     suspend fun getTopicDetail(topicId: TopicId): Topic {
         val raw = json.get(RavelryEndpoints.topic(topicId))
-        return lenientJson.decodeFromString<TopicDetailResponse>(raw).topic
+        return offMain { lenientJson.decodeFromString<TopicDetailResponse>(raw).topic }
     }
 
     suspend fun markTopicRead(topicId: TopicId, lastRead: Int) {

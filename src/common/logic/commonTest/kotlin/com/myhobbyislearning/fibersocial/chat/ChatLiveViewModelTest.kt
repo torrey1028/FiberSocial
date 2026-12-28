@@ -7,6 +7,8 @@ import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.pinToTestScheduler
+import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -15,6 +17,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -56,6 +59,11 @@ private fun line(id: Long, eventId: String = "${1798322000 + id % 1000}:0") =
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatLiveViewModelTest {
+    @AfterTest
+    fun restoreParsing() {
+        restoreParseDispatcher()
+    }
+
     private fun page(vararg extra: Long) = "<html><body>" + CHAT_PAGE_HISTORY_HTML.removeSuffix("</div>") +
         extra.joinToString("") { liveHtml(it, "from page") } + "</div>" +
         "$CHAT_PAGE_INPUT_HTML</body></html>"
@@ -65,7 +73,7 @@ class ChatLiveViewModelTest {
         var n = 0
         val engine = MockEngine(
             MockEngineConfig().apply {
-                dispatcher = UnconfinedTestDispatcher(testScheduler)
+                dispatcher = pinToTestScheduler()
                 addHandler { request ->
                     requests += request.url.encodedPath
                     val body = pages[minOf(n++, pages.lastIndex)]

@@ -9,8 +9,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * [filterUnread] backs the top bar's "Unread only" menu option (issue #210). Sticky is just a
- * sort-order flag on [FeedItem] — pinned topics live in the same flat list as everything else —
+ * [filterUnread] backs the "Unread only" choice in the filter-and-sort sheet (issue #210).
+ * Sticky is just a sort-order flag on [FeedItem] — pinned topics live in the same flat list as everything else —
  * so these cases pin down that sticky topics are filtered by [FeedItem.unreadCount] exactly like
  * non-sticky ones, rather than being exempt from the filter.
  */
@@ -52,5 +52,13 @@ class FeedUnreadFilterTest {
         )
 
         assertEquals(listOf(unreadSticky, unreadTopic), result)
+    }
+
+    @Test
+    fun `only the saved unread id means unread only and an unknown or missing id means all`() {
+        assertEquals(true, feedShowsUnreadOnly(FEED_SHOW_UNREAD))
+        assertEquals(false, feedShowsUnreadOnly(FEED_SHOW_ALL))
+        assertEquals(false, feedShowsUnreadOnly(null))
+        assertEquals(false, feedShowsUnreadOnly("started_by_me_from_a_later_release"))
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.myhobbyislearning.fibersocial.feed.FakeFeedScreenModel
+import com.myhobbyislearning.fibersocial.feed.awaitState
 import com.myhobbyislearning.fibersocial.feed.MemoryTokens
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
@@ -104,7 +105,7 @@ class ChatRouteBlockedTest {
                     }
                 }
             }
-            compose.waitUntil(10_000) { model.chat.state.value is ChatState.Loaded }
+            compose.awaitState { model.chat.state.value is ChatState.Loaded }
             compose.waitForIdle()
             compose.onNodeWithText("Hello from bo").assertIsDisplayed()
             compose.onNodeWithTag("ChatHereNow").assertTextContains("2 here now")
@@ -156,7 +157,7 @@ class ChatRouteBlockedTest {
                     }
                 }
             }
-            compose.waitUntil(10_000) { model.chat.state.value is ChatState.Loaded }
+            compose.awaitState { model.chat.state.value is ChatState.Loaded }
             compose.waitForIdle()
             // The user's own line (sam) has no menu; the other member's line (bo) has.
             compose.onNodeWithTag("ChatLine-1").performTouchInput { longClick() }

@@ -66,8 +66,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import com.myhobbyislearning.fibersocial.feed.html.parseBodyDocument
-import com.myhobbyislearning.fibersocial.feed.html.parseSummaryDocument
+import com.myhobbyislearning.fibersocial.feed.html.bodyDocument
+import com.myhobbyislearning.fibersocial.feed.html.summaryDocument
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.Username
@@ -359,7 +359,7 @@ fun TopicDetailScreen(
                     // The topic's author-written summary belongs with the title.
                     if (topic.bodySummaryHtml.isNotBlank() || topic.bodySummary.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
-                        PostBody(document = remember(topic) { topic.parseSummaryDocument() })
+                        PostBody(document = remember(topic) { topic.summaryDocument() })
                     }
                     Spacer(Modifier.height(12.dp))
                     AuthorRow(
@@ -637,7 +637,7 @@ internal fun ReplyItem(
         }
         if (post.body.isNotBlank() || post.bodyHtml.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
-            PostBody(document = remember(post) { post.parseBodyDocument() })
+            PostBody(document = remember(post) { post.bodyDocument() })
         }
         Spacer(Modifier.height(8.dp))
         VoteRow(post = post, onVote = onVote)

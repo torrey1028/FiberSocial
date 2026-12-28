@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.chat
 
 import com.fleeksoft.ksoup.Ksoup
+import com.fleeksoft.ksoup.nodes.Document
 import com.fleeksoft.ksoup.nodes.Element
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
 import com.myhobbyislearning.fibersocial.feed.models.Username
@@ -24,8 +25,11 @@ internal object ChatPageParser {
      * The chat id from a group page's chat box (`div#chat`, a link to `/chats/<id>` on
      * www.ravelry.com or relative), or null when the page has no chat box (the group has chat off, or the viewer is not a member).
      */
-    fun parseChatId(groupPageHtml: String): Long? =
-        Ksoup.parse(groupPageHtml).select("#chat a[href]").firstNotNullOfOrNull { link ->
+    fun parseChatId(groupPageHtml: String): Long? = parseChatId(Ksoup.parse(groupPageHtml))
+
+    /** [parseChatId] on a page already parsed, so one parse can serve several readers. */
+    fun parseChatId(document: Document): Long? =
+        document.select("#chat a[href]").firstNotNullOfOrNull { link ->
             CHAT_LINK_REGEX.find(link.attr("href"))?.groupValues?.get(1)?.toLongOrNull()
         }
 

@@ -70,13 +70,13 @@ first; it can also be dry-run via the workflow's `workflow_dispatch` trigger
 without cutting a real tag.
 
 This upload is **not** an App Store release yet. After QA runs through
-`docs/ios-device-checklist.md` against the TestFlight build, a reviewer
-approves the `ios-release` GitHub Environment on that same workflow run's
-`promote` job (Settings → Environments → required reviewers is what gates
-this). Apple review can't be triggered via the API, so approving doesn't
-submit anything automatically — it's an audited "QA passed" checkpoint whose
-job summary is a reminder that the already-uploaded build is now ready to
-submit for App Store review by hand in App Store Connect.
+`docs/ios-device-checklist.md` against the TestFlight build, the owner runs
+`scripts/release.sh --live <candidate tag>`. The final tag builds nothing: its
+`go-live` job (gated by the `ios-release` GitHub Environment, Settings →
+Environments → required reviewers) creates the App Store version in App Store
+Connect with that candidate's build and the text of `release-notes/X.Y.Z.txt`
+as "What's New". It does not submit: the owner adds screenshots if needed and
+submits the version for review by hand in App Store Connect.
 
 The rest of this section covers doing the same thing manually from Xcode —
 useful for an ad-hoc build outside the tag/CI flow, or for the one-time setup

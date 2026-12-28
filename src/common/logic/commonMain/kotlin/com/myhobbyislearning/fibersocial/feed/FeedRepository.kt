@@ -1,8 +1,10 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.debug.PerfLog
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.feed.html.withParsedSummary
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
@@ -11,8 +13,10 @@ import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
 import com.myhobbyislearning.fibersocial.net.FAN_OUT_CONCURRENCY
+import com.myhobbyislearning.fibersocial.net.offMain
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -340,7 +344,7 @@ class FeedRepository(
      *   whether a further page remains.
      */
     suspend fun getFeedItemsPage(group: Group, page: Int): FeedItemsPage = coroutineScope {
-        fetchTopicsPage(group, page)
+        PerfLog.timed("feed.page.$page") { fetchTopicsPage(group, page) }
     }
 
     /**
@@ -363,9 +367,16 @@ class FeedRepository(
      *
      * @param groups The user's groups, for forum-to-group attribution.
      * @param page 1-based page number.
+     * @param sort The order to request (issue #779). The page keeps Ravelry's order, so paging
+     *   stays exact. Only [MyPostsSort.LAST_ACTIVITY], the order the app always used, is also
+     *   sorted by the last post time here, as before.
      */
-    suspend fun getMyPostsPage(groups: List<Group>, page: Int): FeedItemsPage = coroutineScope {
-        val topicsPage = apiClient.getMyTopics(page = page)
+    suspend fun getMyPostsPage(
+        groups: List<Group>,
+        page: Int,
+        sort: MyPostsSort = MyPostsSort.DEFAULT,
+    ): FeedItemsPage = coroutineScope {
+        val topicsPage = apiClient.getMyTopics(page = page, sort = sort)
         val groupsByForumId = groups.associateBy { it.forumId }
         val items = topicsPage.topics
             .map { topic ->
@@ -408,13 +419,19 @@ class FeedRepository(
             .filterNotNull()
             // No sticky-first here: sticky means "pinned in its own forum", which is
             // meaningless in a cross-group list — pure recency is the order that makes
-            // sense for "what did I post in lately".
-            .sortedByDescending { it.lastPostAt?.toEpochMilliseconds() ?: Long.MIN_VALUE }
+            // sense for "what did I post in lately". A started sort keeps Ravelry's order.
+            .let { list ->
+                if (sort == MyPostsSort.LAST_ACTIVITY) {
+                    list.sortedByDescending { it.lastPostAt?.toEpochMilliseconds() ?: Long.MIN_VALUE }
+                } else {
+                    list
+                }
+            }
         FeedItemsPage(items = items, hasMore = topicsPage.hasMore)
     }
 
     private suspend fun CoroutineScope.fetchTopicsPage(group: Group, page: Int): FeedItemsPage {
-        val topicsPage = apiClient.getGroupTopics(group.forumId, page = page)
+        val topicsPage = PerfLog.timed("feed.page.$page.list") { apiClient.getGroupTopics(group.forumId, page = page) }
         val items = topicsPage.topics
             .map { topic ->
                 // The topic list omits the summary and starter, so fetch the detail per
@@ -428,6 +445,7 @@ class FeedRepository(
                 }
             }
             .awaitAll()
+            .also { PerfLog.event("feed.page.$page.details-done ${it.size}") }
             .sortedWith(
                 compareByDescending<FeedItem> { it.sticky }
                     .thenByDescending { it.lastPostAt?.toEpochMilliseconds() ?: Long.MIN_VALUE },
@@ -435,7 +453,13 @@ class FeedRepository(
         return FeedItemsPage(items = items, hasMore = topicsPage.hasMore)
     }
 
-    private fun Topic.toFeedItem(groupId: GroupId, groupName: String): FeedItem {
+    /**
+     * Builds the card for this topic and parses its summary on
+     * [com.myhobbyislearning.fibersocial.net.ParseDispatcher], so the card carries its
+     * document ([FeedItem.parsedSummary]) and the screen does not parse it during
+     * composition.
+     */
+    private suspend fun Topic.toFeedItem(groupId: GroupId, groupName: String): FeedItem {
         // The card attributes to the topic's starter (issue #185), not the latest replier.
         val author = createdByUser ?: RavelryUser(username = UNKNOWN_AUTHOR_USERNAME)
         // Unread from Ravelry's own read marker: posts numbered (lastRead, postsCount]
@@ -445,7 +469,7 @@ class FeedRepository(
         // the total-count is the reliable upper bound). Guarded so a marker transiently
         // ahead of the count never yields a negative.
         val firstUnread = if (unreadCount > 0) lastRead + 1 else null
-        return FeedItem(
+        val item = FeedItem(
             id = id,
             groupId = groupId,
             groupName = groupName,
@@ -462,6 +486,7 @@ class FeedRepository(
             sticky = sticky,
             createdAt = createdAt,
         )
+        return offMain { item.withParsedSummary() }
     }
 
 }
