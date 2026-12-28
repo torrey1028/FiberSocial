@@ -307,7 +307,7 @@ the report goes to the developer (see E6).
 - G1 Open the chat from the chat button on the group feed: the room shows its recent lines,
   oldest at the top and newest at the bottom, with the author, the time and the text of each line,
   and the group's join and leave notices as small centred text. A group with no chat has no
-  button. Rotate (Android) or relaunch from the same screen: the room comes back. `[agent]`
+  button. Rotate (Android), or press Home and `am kill` the app and come back: the room comes back. `[agent]`
 - G2 Send a line from the box at the bottom: the line shows in the room with the account's own
   name and the box clears. With the network cut, the send fails with a message and the typed text
   stays in the box; retry after the network is back sends once. `[agent]` (the cut: on the iPhone
@@ -481,8 +481,8 @@ judgement and judging a browser page need a person.
   the line shows within a few seconds with no refresh, and does not raise a "New messages" chip when B
   is at the bottom (it does when B has scrolled up). Then B sends a line and A sees it the same way.
   `[agent]`
-- T8 Chat presence: B opens the room: A's "here now" count rises by one within about a minute and
-  the sheet lists B; B leaves the room: the count drops again. A join notice shows in the log.
+- T8 Chat presence: B opens the room: A's "here now" count rises by one within a few seconds after the join notice shows
+  (the 60 s heartbeat is the fallback) and the sheet lists B; B leaves the room: the count drops again. A join notice shows in the log.
   `[agent]`
 - T9 Chat block: A blocks B from a line in the room (G5). B sends a line: it does not show on A (no
   chip), and B's phone is unchanged. A unblocks in Settings → Blocked users: B's earlier lines

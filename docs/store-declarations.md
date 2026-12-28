@@ -48,7 +48,7 @@ Ravelry. Hosts named in shipped code (tests excluded):
 |---|---|---|
 | `api.ravelry.com` | OAuth-authenticated JSON API | `net/RavelryJsonTransport.kt` |
 | `websocket2.ravelry.com` | Ravelry's chat server: live lines of an open chat room, with the session cookie | `net/RavelryEndpoints.kt` (`CHAT_SOCKET_URL`), `chat/ChatLiveClient.kt` |
-| `www.ravelry.com`, `ravelry.com` | login, web-session actions the API lacks (events, forum and message forms), Ravelry pages in the in-app web view | `net/RavelryWebTransport.kt`, `auth/RavelryOAuthClient.kt`, `scrape/` |
+| `www.ravelry.com`, `ravelry.com` | login, web-session actions the API lacks (events, forum and message forms; chat page, chat send and the chat users list), Ravelry pages in the in-app web view | `net/RavelryWebTransport.kt`, `auth/RavelryOAuthClient.kt`, `scrape/` |
 | `torrey1028.github.io`, `github.com` | links to the policy pages and the source, opened in the browser | `feed/routes/SettingsRoutes.kt`, `app/App.kt` |
 | `www.google.com` (Android, JVM), `maps.apple.com` (iOS) | event directions link, opened in an outside maps app or browser; the event's address goes in the link | `events/EventDetail.android.kt`, `EventDetail.jvm.kt`, `EventDetail.ios.kt` |
 
@@ -99,7 +99,7 @@ receives nothing automatically.
 | Forum replies, new topics, votes, event RSVPs | the user sends or taps | Ravelry |
 | Post report: flag reason, escalate choice, optional comment (`feed/ReportPostDialog.kt`) | the user sends the report | Ravelry |
 | Private messages (read, send, reply, archive, delete) | the user opens Messages or acts; an unread check runs in the background when message notifications are on | Ravelry |
-| Group chat: the user's own lines (`POST /chats/<id>/talk`, `chat/ChatApi.kt`); reads of the room's history, live lines (a WebSocket to `websocket2.ravelry.com`, `net/RavelryEndpoints.kt`) and the "here now" list | the user opens a group's chat or sends a line | Ravelry |
+| Group chat: the user's own lines (`POST /chats/<id>/talk`, `chat/ChatApi.kt`); reads of the room's history, live lines (a WebSocket to `websocket2.ravelry.com`, `net/RavelryEndpoints.kt`) and the "here now" list; opening a room can let Ravelry show other members that the user joined, and lists the user as in the room while it is open | the user opens a group's chat or sends a line | Ravelry |
 | Photos | the user attaches one; uploaded to the user's Ravelry account when picked | Ravelry |
 | Searches (groups, users) | the user searches | Ravelry |
 | Feedback report: text, app version and build, device model, OS version, optional screenshot | the user presses send, after the form fills in the details (editable) | Ravelry, as a topic in the FiberSocial App Support group; anyone who can read that forum can see it |
@@ -124,7 +124,7 @@ against the same list; the policy says no tracking.
 | Theme, group order, notification settings, muted topics, last screen, block list | ordinary preferences | yes, if the user's backup is on | policy "What's stored" |
 | Notification state: newest message number seen, topics and groups already checked, reminder times, event links and titles | local records | yes | policy "What's stored" |
 | Messages | memory only while the app runs | not saved | policy "Direct messages" |
-| Chat lines | memory only while the chat screen is open; no chat store in the code | not saved | policy "Group chat" |
+| Chat lines | memory only while the app runs; no chat store in the code | not saved | policy "Group chat" |
 | Images | temporary image cache | not part of the claims | policy "Direct messages" |
 
 The Android manifest sets `dataExtractionRules` and `fullBackupContent`; both exclude the same
@@ -241,5 +241,6 @@ What the app lets a user do, for the rating questionnaires: read and post text i
 forums; send and receive private messages; attach photos that other users see; view photos and
 text posted by other users; no purchases, no ads, no location sharing, no gambling, no
 violence content of its own. Chat adds live text conversation with other Ravelry members in a
-group's chat room (unfiltered by the app; Ravelry moderates). All content is Ravelry's. The rating answers themselves are
+group's chat room (unfiltered by the app; Ravelry moderates). All content is Ravelry's. The
+rating answers themselves are
 **Check in Play Console / App Store Connect**.
