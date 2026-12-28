@@ -116,14 +116,16 @@ internal fun ReportMessageDialog(target: MessageReportTarget, onDismiss: () -> U
 }
 
 /**
- * The block option of [ReportMessageDialog]: one toggleable row, so a screen reader reads
- * the label and the checked state together.
+ * The block option of [ReportMessageDialog] and of the chat report dialog: one toggleable row,
+ * so a screen reader reads the label and the checked state together. [label] is the option's
+ * name.
  */
 @Composable
-private fun BlockSenderOption(
+internal fun BlockSenderOption(
     sender: Username,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    label: String = ALSO_BLOCK_SENDER_LABEL,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -134,9 +136,9 @@ private fun BlockSenderOption(
     ) {
         Checkbox(checked = checked, onCheckedChange = null)
         Column {
-            Text(ALSO_BLOCK_SENDER_LABEL)
+            Text(label)
             Text(
-                "Hides @$sender's messages and posts. You can unblock them in " +
+                "Hides @$sender's messages, posts and chat lines. You can unblock them in " +
                     "Settings → ${UiStrings.BLOCKED_USERS}.",
                 style = MaterialTheme.typography.bodySmall,
             )

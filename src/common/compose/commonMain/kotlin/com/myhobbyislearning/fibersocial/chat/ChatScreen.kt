@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.chat
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -38,13 +41,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -57,12 +64,16 @@ import com.myhobbyislearning.fibersocial.feed.PostBody
 import com.myhobbyislearning.fibersocial.feed.html.PostBlock
 import com.myhobbyislearning.fibersocial.feed.html.toPlainText
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.feed.models.sameUsername
+import com.myhobbyislearning.fibersocial.moderation.BlockUserConfirmDialog
+import com.myhobbyislearning.fibersocial.moderation.blockUserEmailUri
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
 import com.myhobbyislearning.fibersocial.profile.UsernameLink
 import com.myhobbyislearning.fibersocial.ui.BackScaffold
 import com.myhobbyislearning.fibersocial.ui.EmptyStateColumn
 import com.myhobbyislearning.fibersocial.ui.ErrorState
 import com.myhobbyislearning.fibersocial.ui.LoadingBox
+import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
 import kotlinx.coroutines.launch
 
@@ -85,7 +96,9 @@ import kotlinx.coroutines.launch
  * @param blockedUsernames The user's block list. The lines and notices of these users are left
  *   out of the log (before the rows are built), and their names are left out of the shown "here
  *   now" names and count. [presence] itself is not changed: its ids go back to the site as they
- *   came. A change of the set applies at once, with no read of the room.
+ *   came. A change of the set applies at once, with no read of the room, and raises no chip.
+ * @param lineActions What the user can do with another member's line: a long press (or the
+ *   "Report or block" accessibility action) opens a menu with Report and Block. Null for no menu.
  */
 @Composable
 fun ChatScreen(
@@ -101,6 +114,7 @@ fun ChatScreen(
     presence: ChatPresence? = null,
     sentCount: Int = 0,
     blockedUsernames: Set<Username> = emptySet(),
+    lineActions: ChatLineActions? = null,
 ) {
     val title = (state as? ChatState.Loaded)?.history?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
     BackScaffold(title = title, onBack = onBack, singleLineTitle = true) { padding ->
@@ -137,7 +151,7 @@ fun ChatScreen(
                     val shownMessages = remember(state.history.messages, blockedUsernames) {
                         filterBlockedChatMessages(state.history.messages, blockedUsernames)
                     }
-                    ChatHistoryContent(shownMessages, sentCount)
+                    ChatHistoryContent(shownMessages, sentCount, blockedUsernames, state.history.chatId, lineActions)
                 }
                 ChatInput(draft, sendState, onDraftChange, onSend)
             }
@@ -177,7 +191,13 @@ private fun LiveNotice(message: String, tag: String) {
 }
 
 @Composable
-private fun ChatHistoryContent(messages: List<ChatMessage>, sentCount: Int) {
+private fun ChatHistoryContent(
+    messages: List<ChatMessage>,
+    sentCount: Int,
+    blockedUsernames: Set<Username>,
+    chatId: Long,
+    lineActions: ChatLineActions?,
+) {
     if (messages.isEmpty()) {
         // Scrollable, so pull-to-refresh still engages on the empty room.
         EmptyStateColumn {
@@ -189,7 +209,7 @@ private fun ChatHistoryContent(messages: List<ChatMessage>, sentCount: Int) {
             )
         }
     } else {
-        ChatLog(messages, sentCount)
+        ChatLog(messages, sentCount, blockedUsernames, chatId, lineActions)
     }
 }
 
@@ -305,9 +325,19 @@ private fun ChatInput(
  * cancels is still a follow: [followPending] stays set until an animation ends or the user drags,
  * so a burst of lines never reads as "scrolled up". A line that only grows a collapsed run of
  * join notices does not raise the chip.
+ *
+ * The chip needs a new line: the newest line's id has changed since the run before. A change of
+ * the block list ([blockedUsernames]) adds or removes rows without a new line, so it resets the
+ * bookkeeping and never raises the chip (nor does it move the list).
  */
 @Composable
-private fun ChatLog(messages: List<ChatMessage>, sentCount: Int) {
+private fun ChatLog(
+    messages: List<ChatMessage>,
+    sentCount: Int,
+    blockedUsernames: Set<Username>,
+    chatId: Long,
+    lineActions: ChatLineActions?,
+) {
     val rows = remember(messages) { groupChatRows(messages) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -316,8 +346,10 @@ private fun ChatLog(messages: List<ChatMessage>, sentCount: Int) {
     var followedSends by remember { mutableIntStateOf(sentCount) }
     var shownRows by remember { mutableIntStateOf(0) }
     var followPending by remember { mutableStateOf(false) }
+    var seenBlocked by remember { mutableStateOf(blockedUsernames) }
+    var seenNewestId by remember { mutableStateOf<Long?>(null) }
     val newest = messages.lastOrNull()
-    LaunchedEffect(newest?.id, rows.size, sentCount) {
+    LaunchedEffect(newest?.id, rows.size, sentCount, blockedUsernames) {
         if (rows.isEmpty()) return@LaunchedEffect
         // The layout may or may not include the new rows by now, so the end is judged against
         // the row count of the previous run, not against the layout's own item count.
@@ -327,11 +359,18 @@ private fun ChatLog(messages: List<ChatMessage>, sentCount: Int) {
         shownRows = rows.size
         val own = followedSends != sentCount
         followedSends = sentCount
+        val blockChanged = seenBlocked != blockedUsernames
+        seenBlocked = blockedUsernames
+        val isNewLine = newest?.id != seenNewestId
+        seenNewestId = newest?.id
         when {
             !opened -> {
                 opened = true
                 listState.scrollToItem(rows.lastIndex)
             }
+            // A block or unblock changes the rows with no new line: nothing to announce, and the
+            // list stays where it is. A chip that a real new line raised before stays.
+            blockChanged && !own -> Unit
             atBottom || own -> {
                 unseen = false
                 followPending = true
@@ -341,6 +380,8 @@ private fun ChatLog(messages: List<ChatMessage>, sentCount: Int) {
             }
             // A repeated join that only grows the run on screen is not news.
             rows.size == previousRows && newest?.kind == ChatMessageKind.Presence -> Unit
+            // Rows changed but the newest line is the one seen before: nothing new arrived.
+            !isNewLine -> Unit
             else -> unseen = true
         }
     }
@@ -362,7 +403,7 @@ private fun ChatLog(messages: List<ChatMessage>, sentCount: Int) {
         ) {
             items(rows, key = { it.key }) { row ->
                 when (row) {
-                    is ChatRow.Line -> ChatLine(row.message)
+                    is ChatRow.Line -> ChatLine(row.message, chatId, lineActions)
                     is ChatRow.Notice -> NoticeLine(row)
                 }
             }
@@ -402,29 +443,105 @@ internal fun wasAtBottom(shownRows: Int, lastVisible: Int, followPending: Boolea
  * then the text. In the app the author is a button that opens the profile ([UsernameLink]),
  * and a clickable node is its own TalkBack item, so it reads as two: the author link, then
  * the time and text.
+ *
+ * With [lineActions] a long press opens a menu with Report and "Block @name". The same menu
+ * opens from the custom accessibility action [CHAT_LINE_ACTIONS_LABEL], so it does not need a
+ * long press. There is no menu on the user's own lines, on a line with no author name, or
+ * without [lineActions].
  */
 @Composable
-private fun ChatLine(message: ChatMessage) {
-    Column(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            message.authorUsername?.let { author ->
-                UsernameLink(
-                    username = author,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    maxLines = 1,
-                    minTouchHeight = 48.dp,
+private fun ChatLine(message: ChatMessage, chatId: Long, lineActions: ChatLineActions?) {
+    val author = message.authorUsername
+    val actionable = lineActions != null && author != null &&
+        !sameUsername(author, lineActions.currentUsername)
+    var menuOpen by remember { mutableStateOf(false) }
+    // Saveable, so an open dialog survives a rotation.
+    var reportOpen by rememberSaveable { mutableStateOf(false) }
+    var blockOpen by rememberSaveable { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .testTag("ChatLine-${message.id}")
+                .then(
+                    if (actionable) {
+                        Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { menuOpen = true }) }
+                    } else {
+                        Modifier
+                    },
+                )
+                .semantics(mergeDescendants = true) {
+                    if (actionable) {
+                        customActions = listOf(
+                            CustomAccessibilityAction(CHAT_LINE_ACTIONS_LABEL) {
+                                menuOpen = true
+                                true
+                            },
+                        )
+                    }
+                },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                author?.let {
+                    UsernameLink(
+                        username = it,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        minTouchHeight = 48.dp,
+                    )
+                }
+                // The time exactly as the page shows it: no date, no zone conversion.
+                if (message.timeText.isNotBlank()) {
+                    Text(
+                        message.timeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            PostBody(document = message.body)
+        }
+        if (actionable) {
+            // Menu items are at least 48 dp tall.
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text("Report") },
+                    modifier = Modifier.testTag("ChatLineReport"),
+                    onClick = {
+                        menuOpen = false
+                        reportOpen = true
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Block @$author") },
+                    modifier = Modifier.testTag("ChatLineBlock"),
+                    onClick = {
+                        menuOpen = false
+                        blockOpen = true
+                    },
                 )
             }
-            // The time exactly as the page shows it: no date, no zone conversion.
-            if (message.timeText.isNotBlank()) {
-                Text(
-                    message.timeText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (reportOpen) {
+                ReportChatLineDialog(
+                    line = message,
+                    author = author,
+                    groupName = lineActions.groupName,
+                    chatId = chatId,
+                    onBlock = lineActions.onBlock,
+                    onDismiss = { reportOpen = false },
+                )
+            }
+            if (blockOpen) {
+                val linkOpener = rememberLinkOpener()
+                BlockUserConfirmDialog(
+                    username = author,
+                    onConfirm = { notifyDeveloper ->
+                        lineActions.onBlock(author)
+                        if (notifyDeveloper) linkOpener.openSafely(blockUserEmailUri(author))
+                    },
+                    onDismiss = { blockOpen = false },
                 )
             }
         }
-        PostBody(document = message.body)
     }
 }
 

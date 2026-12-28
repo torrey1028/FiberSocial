@@ -889,6 +889,8 @@ fun FeedScreen(
                 chatId = topScreen.chatId,
                 onBack = { stack.remove(topScreen) },
                 blockedUsersStore = blockedUsersStore,
+                currentUsername = user?.username,
+                moderation = moderationViewModel,
             )
             return
         }
