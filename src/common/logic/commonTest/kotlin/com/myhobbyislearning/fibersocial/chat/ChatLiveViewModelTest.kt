@@ -380,7 +380,7 @@ class ChatLiveViewModelTest {
         }
 
     @Test
-    fun `the resume id is dropped for another room and after a reset`() = runTest(UnconfinedTestDispatcher()) {
+    fun `the resume id belongs to its room and is dropped after a reset`() = runTest(UnconfinedTestDispatcher()) {
         val fake = FakeChatLiveClient().apply {
             sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
         }
@@ -395,7 +395,8 @@ class ChatLiveViewModelTest {
         vm.resetSession()
         vm.startLive(25058)
         runCurrent()
-        assertEquals(listOf<String?>(null, null, null, null), fake.lastEventIds)
+        // The other room asks with no id; the first room resumes where it stopped; a reset forgets.
+        assertEquals(listOf<String?>(null, null, "100:0", null), fake.lastEventIds)
         vm.stopLive()
     }
 
@@ -490,7 +491,7 @@ class ChatLiveViewModelTest {
             sessions += { emit(ChatLiveEvent.Open); throw IllegalStateException("down") }
             repeat(3) { sessions += { throw IllegalStateException("down") } }
         }
-        val vm = viewModel(api(page(), requests = requests), fake)
+        val vm = viewModel(api(page(), requests = requests), fake, refetch = true)
         vm.load(25058)
         vm.startLive(25058)
         runCurrent()

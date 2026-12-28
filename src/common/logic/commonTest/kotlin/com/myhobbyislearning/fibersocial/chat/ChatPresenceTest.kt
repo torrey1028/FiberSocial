@@ -17,6 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
@@ -181,15 +182,25 @@ class ChatPresenceViewModelTest {
     fun `a join frame reads who is here and sends the ids of the last answer`() =
         runTest(UnconfinedTestDispatcher()) {
             val served = Served(mutableListOf(), mutableListOf())
+            val gate = CompletableDeferred<Unit>()
             val live = ScriptedLiveClient().apply {
-                sessions += { emit(ChatLiveEvent.Open); emit(joinFrame(17076900)); emit(joinFrame(17076901)); awaitCancellation() }
+                sessions += {
+                    emit(ChatLiveEvent.Open)
+                    emit(joinFrame(17076900))
+                    gate.await()
+                    emit(joinFrame(17076901))
+                    awaitCancellation()
+                }
             }
             val model = vm(api(served = served), live)
             model.load(25058)
             model.startLive(25058)
             runCurrent()
             assertEquals(listOf(1000002L), model.presence.value?.userIds)
-            // Two frames, two calls; the second sends the ids the first answer gave.
+            assertEquals(listOf("compare="), served.queries.drop(1))
+            // The second frame sends the ids the first answer gave.
+            gate.complete(Unit)
+            runCurrent()
             assertEquals(listOf("compare=", "compare=1000002"), served.queries.drop(1))
             // The page was read once, for the load. A users call posts no line and is not a page read.
             assertEquals(1, served.pageReads())
