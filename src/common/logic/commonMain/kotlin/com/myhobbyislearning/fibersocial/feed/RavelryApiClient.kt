@@ -10,6 +10,7 @@ import com.myhobbyislearning.fibersocial.chat.ChatHistory
 import com.myhobbyislearning.fibersocial.chat.ChatLiveClient
 import com.myhobbyislearning.fibersocial.chat.KtorChatLiveClient
 import com.myhobbyislearning.fibersocial.chat.ChatMessage
+import com.myhobbyislearning.fibersocial.chat.ChatPresence
 import com.myhobbyislearning.fibersocial.chat.ChatUnavailableException
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
@@ -275,6 +276,13 @@ class RavelryApiClient(
      *   as well.
      */
     suspend fun getChatHistory(chatId: Long): ChatHistory = chat.history(chatId)
+
+    /**
+     * Reads who is in a chat room (`/chats/{chatId}/users`), as the site's script does on a join
+     * or leave. [compare] is the id list of the last answer. Same errors as [getChatHistory].
+     */
+    suspend fun getChatUsers(chatId: Long, compare: List<Long> = emptyList()): ChatPresence =
+        chat.users(chatId, compare)
 
     /**
      * The live socket of a chat room, on a client derived from the shared one (it shares the

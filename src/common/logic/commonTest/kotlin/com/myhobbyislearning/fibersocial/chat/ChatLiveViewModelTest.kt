@@ -2,6 +2,8 @@ package com.myhobbyislearning.fibersocial.chat
 
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
@@ -80,10 +82,17 @@ class ChatLiveViewModelTest {
         return RavelryApiClient(HttpClient(engine), FakeFeedTokenStorage())
     }
 
-    private fun TestScope.viewModel(api: RavelryApiClient, live: ChatLiveClient, delayMs: Long = 7_000) =
-        ChatViewModel(api, this, live, { delayMs })
+    private fun TestScope.viewModel(
+        api: RavelryApiClient,
+        live: ChatLiveClient,
+        delayMs: Long = 7_000,
+        refetch: Boolean = false,
+    ) = ChatViewModel(api, this, live, { delayMs }, refetch)
 
     private val UNAUTHORIZED = "401"
+
+    /** The page reads among [requests]: a users call is not one (it posts no line). */
+    private fun List<String>.pageReads() = count { !it.endsWith("/users") }
 
     private fun ChatViewModel.ids() = assertIs<ChatState.Loaded>(state.value).history.messages.map { it.id }
 
@@ -151,25 +160,48 @@ class ChatLiveViewModelTest {
         }
 
     @Test
-    fun `a reconnect reads the history again and merges what it missed`() = runTest(UnconfinedTestDispatcher()) {
-        val requests = mutableListOf<String>()
-        val fake = FakeChatLiveClient().apply {
-            sessions += { emit(ChatLiveEvent.Open); throw IllegalStateException("down") }
-            sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+    fun `a reconnect reads the history again and merges what it missed when asked to`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val requests = mutableListOf<String>()
+            val fake = FakeChatLiveClient().apply {
+                sessions += { emit(ChatLiveEvent.Open); throw IllegalStateException("down") }
+                sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+            }
+            // The first read has no extra line, the second has one the socket never delivered.
+            val vm = ChatViewModel(api(page(), page(17076860), requests = requests), this, fake, { 7_000 }, true)
+            vm.load(25058)
+            vm.startLive(25058)
+            runCurrent()
+            assertEquals(1, requests.pageReads())
+            advanceTimeBy(7_000)
+            runCurrent()
+            assertEquals(2, requests.pageReads())
+            assertTrue(17076860L in vm.ids())
+            assertEquals(ChatLiveStatus.Live, vm.liveStatus.value)
+            vm.stopLive()
         }
-        // The first read has no extra line, the second has one the socket never delivered.
-        val vm = viewModel(api(page(), page(17076860), requests = requests), fake)
-        vm.load(25058)
-        vm.startLive(25058)
-        runCurrent()
-        assertEquals(1, requests.size)
-        advanceTimeBy(7_000)
-        runCurrent()
-        assertEquals(2, requests.size)
-        assertTrue(17076860L in vm.ids())
-        assertEquals(ChatLiveStatus.Live, vm.liveStatus.value)
-        vm.stopLive()
-    }
+
+    @Test
+    fun `a reconnect does not read the page again by default and resumes from the last frame`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val requests = mutableListOf<String>()
+            val fake = FakeChatLiveClient().apply {
+                sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); throw IllegalStateException("down") }
+                sessions += { emit(ChatLiveEvent.Open); emit(line(17076846, "101:0")); awaitCancellation() }
+            }
+            // The constructor's own default of refetchOnReconnect: flipping it fails this test.
+            val vm = ChatViewModel(api(page(), requests = requests), this, fake, { 7_000 })
+            vm.load(25058)
+            vm.startLive(25058)
+            runCurrent()
+            advanceTimeBy(7_000)
+            runCurrent()
+            // One page read for the whole run: the load. The reconnect asked for the gap by id.
+            assertEquals(1, requests.pageReads())
+            assertEquals(listOf(null, "100:0"), fake.lastEventIds)
+            assertEquals(listOf(17076843L, 17076844L, 17076845L, 17076846L), vm.ids())
+            vm.stopLive()
+        }
 
     @Test
     fun `a failed refetch leaves the room as it was`() = runTest(UnconfinedTestDispatcher()) {
@@ -177,7 +209,7 @@ class ChatLiveViewModelTest {
             sessions += { emit(ChatLiveEvent.Open); throw IllegalStateException("down") }
             sessions += { emit(ChatLiveEvent.Open); emit(line(17076845)); awaitCancellation() }
         }
-        val vm = viewModel(api(page(), null), fake)
+        val vm = viewModel(api(page(), null), fake, refetch = true)
         vm.load(25058)
         vm.startLive(25058)
         runCurrent()
@@ -194,7 +226,7 @@ class ChatLiveViewModelTest {
             sessions += { emit(ChatLiveEvent.Open); throw IllegalStateException("down") }
             sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
         }
-        val vm = viewModel(api(page(), UNAUTHORIZED), fake)
+        val vm = viewModel(api(page(), UNAUTHORIZED), fake, refetch = true)
         vm.load(25058)
         vm.startLive(25058)
         runCurrent()
@@ -211,7 +243,7 @@ class ChatLiveViewModelTest {
             sessions += { emit(ChatLiveEvent.Open); throw IllegalStateException("down") }
             sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
         }
-        val vm = viewModel(api(page()), fake)
+        val vm = viewModel(api(page()), fake, refetch = true)
         vm.startLive(25058)
         runCurrent()
         advanceTimeBy(7_000)
@@ -274,18 +306,18 @@ class ChatLiveViewModelTest {
     }
 
     @Test
-    fun `stopping and starting the same room opens a socket again and reads the room again`() =
+    fun `stopping and starting the same room opens a socket again without reading the room`() =
         runTest(UnconfinedTestDispatcher()) {
             val requests = mutableListOf<String>()
             val fake = FakeChatLiveClient().apply {
-                sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+                sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
                 sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
             }
-            val vm = viewModel(api(page(), page(17076860), requests = requests), fake)
+            val vm = viewModel(api(page(), requests = requests), fake)
             vm.load(25058)
             vm.startLive(25058)
             runCurrent()
-            assertEquals(1, requests.size)
+            assertEquals(1, requests.pageReads())
             // The app goes to the background and comes back.
             vm.stopLive()
             runCurrent()
@@ -294,11 +326,169 @@ class ChatLiveViewModelTest {
             vm.startLive(25058)
             runCurrent()
             assertEquals(2, fake.chatIds.size)
-            assertEquals(2, requests.size)
-            assertTrue(17076860L in vm.ids())
+            // No page read, so no join line is posted by the return; the socket resumes by id.
+            assertEquals(1, requests.pageReads())
+            assertEquals(listOf(null, "100:0"), fake.lastEventIds)
             assertEquals(ChatLiveStatus.Live, vm.liveStatus.value)
             vm.stopLive()
         }
+
+    @Test
+    fun `a resumed socket logs how many frames arrived after it opened and no text`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val lines = mutableListOf<String>()
+            DebugFlags.initDebugBuild(true)
+            AppLog.sink = { lines += it }
+            try {
+                val secret = "secret chat words"
+                fun said(id: Long, eventId: String) = ChatLiveEvent.Line(
+                    assertIs<ChatLiveFrame>(ChatLiveFrameParser.parse(liveFrameText(id, eventId, secret))),
+                )
+                val fake = FakeChatLiveClient().apply {
+                    sessions += { emit(ChatLiveEvent.Open); emit(said(17076845, "100:0")); awaitCancellation() }
+                    sessions += { emit(ChatLiveEvent.Open); emit(said(17076846, "101:0")); awaitCancellation() }
+                }
+                val vm = viewModel(api(page()), fake)
+                vm.load(25058)
+                vm.startLive(25058)
+                runCurrent()
+                vm.stopLive()
+                vm.startLive(25058)
+                runCurrent()
+                advanceTimeBy(2_000)
+                runCurrent()
+                val resumed = lines.single { "resumed by id" in it }
+                assertTrue("1 frame(s)" in resumed, resumed)
+                // The text of the lines (and the name) was in the frames and must not be logged.
+                assertTrue(secret in vm.state.value.toString(), "the frame text reached the room")
+                assertTrue(lines.none { secret in it || "[REDACTED]" in it }, lines.toString())
+                vm.stopLive()
+            } finally {
+                DebugFlags.resetForTest()
+                AppLog.sink = { println(it) }
+            }
+        }
+
+    @Test
+    fun `stopping and starting the same room reads the room again when asked to`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val requests = mutableListOf<String>()
+            val fake = FakeChatLiveClient().apply {
+                sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+                sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+            }
+            val vm = ChatViewModel(api(page(), page(17076860), requests = requests), this, fake, { 7_000 }, true)
+            vm.load(25058)
+            vm.startLive(25058)
+            runCurrent()
+            vm.stopLive()
+            vm.startLive(25058)
+            runCurrent()
+            assertEquals(2, requests.pageReads())
+            assertTrue(17076860L in vm.ids())
+            vm.stopLive()
+        }
+
+    @Test
+    fun `the resume id belongs to its room and is dropped after a reset`() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeChatLiveClient().apply {
+            sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
+        }
+        val vm = viewModel(api(page()), fake)
+        vm.load(25058)
+        vm.startLive(25058)
+        runCurrent()
+        vm.startLive(99)
+        runCurrent()
+        vm.startLive(25058)
+        runCurrent()
+        vm.resetSession()
+        vm.startLive(25058)
+        runCurrent()
+        // The other room asks with no id; the first room resumes where it stopped; a reset forgets.
+        assertEquals(listOf<String?>(null, null, "100:0", null), fake.lastEventIds)
+        vm.stopLive()
+    }
+
+    @Test
+    fun `a refused resume id is dropped so the next try opens without it`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val fake = FakeChatLiveClient().apply {
+                sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
+                // The handshake that sends the id fails before it opens.
+                sessions += { throw IllegalStateException("refused") }
+                sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+            }
+            val vm = viewModel(api(page()), fake)
+            vm.load(25058)
+            vm.startLive(25058)
+            runCurrent()
+            vm.stopLive()
+            vm.startLive(25058)
+            runCurrent()
+            assertEquals(ChatLiveStatus.Paused, vm.liveStatus.value)
+            advanceTimeBy(7_000)
+            runCurrent()
+            assertEquals(listOf<String?>(null, "100:0", null), fake.lastEventIds)
+            assertEquals(ChatLiveStatus.Live, vm.liveStatus.value)
+            vm.stopLive()
+        }
+
+    @Test
+    fun `an id that was accepted is kept after a later drop`() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeChatLiveClient().apply {
+            sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
+            sessions += { emit(ChatLiveEvent.Open); throw IllegalStateException("down") }
+            sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+        }
+        val vm = viewModel(api(page()), fake)
+        vm.load(25058)
+        vm.startLive(25058)
+        runCurrent()
+        vm.stopLive()
+        vm.startLive(25058)
+        runCurrent()
+        advanceTimeBy(7_000)
+        runCurrent()
+        // The resumed socket did open, so its drop does not say the id was refused.
+        assertEquals(listOf<String?>(null, "100:0", "100:0"), fake.lastEventIds)
+        vm.stopLive()
+    }
+
+    @Test
+    fun `opening the room fresh sends no id from an earlier visit`() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeChatLiveClient().apply {
+            sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
+        }
+        val vm = viewModel(api(page()), fake)
+        vm.load(25058)
+        vm.startLive(25058)
+        runCurrent()
+        vm.stopLive()
+        // The user leaves the room and opens it again later: a full page read, not a return.
+        vm.load(25058)
+        vm.startLive(25058)
+        runCurrent()
+        assertEquals(listOf<String?>(null, null), fake.lastEventIds)
+        vm.stopLive()
+    }
+
+    @Test
+    fun `a pull to refresh keeps the resume id`() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeChatLiveClient().apply {
+            sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
+        }
+        val vm = viewModel(api(page()), fake)
+        vm.load(25058)
+        vm.startLive(25058)
+        runCurrent()
+        vm.stopLive()
+        vm.load(25058, refresh = true)
+        vm.startLive(25058)
+        runCurrent()
+        assertEquals(listOf<String?>(null, "100:0"), fake.lastEventIds)
+        vm.stopLive()
+    }
 
     @Test
     fun `starting another room never shows the lines of the first room`() = runTest(UnconfinedTestDispatcher()) {
@@ -332,7 +522,7 @@ class ChatLiveViewModelTest {
         runCurrent()
         assertEquals(5, fake.lastEventIds.size)
         // The fifth failure read the room (once) and doubled the wait.
-        assertEquals(2, requests.size)
+        assertEquals(2, requests.pageReads())
         advanceTimeBy(13_999)
         assertEquals(5, fake.lastEventIds.size)
         advanceTimeBy(1)
@@ -343,7 +533,7 @@ class ChatLiveViewModelTest {
         advanceTimeBy(1)
         runCurrent()
         assertEquals(7, fake.lastEventIds.size)
-        assertEquals(2, requests.size)
+        assertEquals(2, requests.pageReads())
         vm.stopLive()
     }
 
@@ -391,7 +581,7 @@ class ChatLiveViewModelTest {
             sessions += { emit(ChatLiveEvent.Open); throw IllegalStateException("down") }
             repeat(3) { sessions += { throw IllegalStateException("down") } }
         }
-        val vm = viewModel(api(page(), requests = requests), fake)
+        val vm = viewModel(api(page(), requests = requests), fake, refetch = true)
         vm.load(25058)
         vm.startLive(25058)
         runCurrent()
@@ -400,7 +590,7 @@ class ChatLiveViewModelTest {
         assertEquals(8, fake.lastEventIds.size)
         // The load and the reconnect after the open socket read the room. Eight failures
         // without the reset would have read it a third time.
-        assertEquals(2, requests.size)
+        assertEquals(2, requests.pageReads())
         vm.stopLive()
     }
 

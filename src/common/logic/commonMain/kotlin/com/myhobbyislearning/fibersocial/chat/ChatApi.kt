@@ -53,6 +53,32 @@ internal class ChatApi(
     }
 
     /**
+     * Reads who is in the room (`GET /chats/<chatId>/users`), the call the site's script makes on
+     * every join or leave frame. [compare] holds the ids of the last answer, as the site sends
+     * them. Reading it posts no line (the site calls it every 60 s while a page is open).
+     *
+     * @throws ChatUnavailableException when the answer has the expected format of neither part.
+     */
+    suspend fun users(chatId: Long, compare: List<Long>): ChatPresence {
+        val script = try {
+            web.scrapeHtml(
+                RavelryEndpoints.chatUsers(chatId, compare),
+                RavelryEndpoints.CHATS_GUARD,
+                "Chat users $chatId",
+                ajax = true,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IllegalStateException) {
+            throw ChatUnavailableException("The chat is not available right now.", e)
+        }
+        val presence = ChatPageParser.parseUsersResponse(script)
+            ?: throw ChatUnavailableException("The chat users answer has an unexpected format.")
+        AppLog.d("chat users -> ${presence.users.size} users")
+        return presence
+    }
+
+    /**
      * Posts one line to the room (`POST /chats/<chatId>/talk`). The text goes only in the form
      * body, next to `message_ts` and the session's `authenticity_token`. The line is not
      * returned: the site pushes it back over the live socket, so a caller reads the history

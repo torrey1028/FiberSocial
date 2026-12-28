@@ -72,7 +72,8 @@ class FakeFeedScreenModel(
     override val eventDetail = EventDetailViewModel(api, scope)
     override val newEvent = NewEventViewModel(api, scope)
     override val messages = MessagesViewModel(api, scope)
-    override val chat = ChatViewModel(api, scope)
+    // A socket that never fails: no retry, and so no page read after five failures, in the test.
+    override val chat = ChatViewModel.withIdleLiveClient(api, scope)
     override val persistenceScope: CoroutineScope = scope
 
     override fun attachNewTopicImage(uri: String) = Unit

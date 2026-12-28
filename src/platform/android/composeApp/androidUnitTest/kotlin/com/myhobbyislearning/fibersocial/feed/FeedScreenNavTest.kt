@@ -220,7 +220,9 @@ class FeedScreenNavTest {
         }
         compose.awaitText("Hello knitters")
         compose.awaitState { fresh.chat.state.value is ChatState.Loaded }
-        assertEquals(1, log.count { it.startsWith("GET /chats/") })
+        // The exact page path: a /users call (or any other chat request) can never count.
+        val pageReads = log.count { it == "GET /chats/$NAV_CHAT_ID" }
+        assertEquals("requests: $log", 1, pageReads)
     }
 
     @Test

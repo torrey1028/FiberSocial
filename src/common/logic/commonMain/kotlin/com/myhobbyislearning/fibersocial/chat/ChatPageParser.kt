@@ -4,6 +4,9 @@ import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Parses the website's chat markup (captured in step chat-1, see `docs/planning/group-chat.md`).
@@ -14,6 +17,8 @@ internal object ChatPageParser {
 
     private val CHAT_LINK_REGEX = Regex("""^(?:https://www\.ravelry\.com)?/chats/(\d+)(?:[/?#]|$)""")
     private const val MESSAGE_ID_PREFIX = "chat_message_"
+    private val USER_IDS_REGEX = Regex("""setActiveUsers\(\[([^\]]*)]\)""")
+    private val USERS_HTML_REGEX = Regex("""Element\.update\("chat_users",\s*("(?:[^"\\]|\\.)*")\)""")
 
     /**
      * The chat id from a group page's chat box (`div#chat`, a link to `/chats/<id>` on
@@ -37,8 +42,37 @@ internal object ChatPageParser {
             chatId = chatId,
             title = document.selectFirst("#chat_title")?.text()?.trim()?.takeIf { it.isNotEmpty() },
             messages = messages,
+            presentUsers = parseUserList(document.selectFirst("#chat_users")),
         )
     }
+
+    /**
+     * Parses the answer of `GET /chats/<id>/users`: a script that calls
+     * `R.chat.setActiveUsers([<ids>]);` and then `Element.update("chat_users", "<html>");`. The
+     * HTML is a JavaScript string literal, which is also a valid JSON string, so it is decoded
+     * as one. Returns null when the script has neither part (the format changed), or when the
+     * HTML part is there but cannot be read: a caller then keeps the list it has, instead of
+     * showing the room as empty.
+     */
+    fun parseUsersResponse(script: String): ChatPresence? {
+        val idsMatch = USER_IDS_REGEX.find(script)
+        val htmlMatch = USERS_HTML_REGEX.find(script)
+        if (idsMatch == null && htmlMatch == null) return null
+        val ids = idsMatch?.groupValues?.get(1).orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }
+        val html = if (htmlMatch == null) {
+            ""
+        } else {
+            try {
+                Json.parseToJsonElement(htmlMatch.groupValues[1]).jsonPrimitive.contentOrNull
+            } catch (e: IllegalArgumentException) {
+                null
+            } ?: return null
+        }
+        return ChatPresence(parseUserList(Ksoup.parse(html).body()), ids)
+    }
+
+    private fun parseUserList(container: Element?): List<Username> =
+        container?.select("li a")?.mapNotNull { it.text().toUsername() }.orEmpty()
 
     /**
      * Parses the HTML fragment of a live frame (one `div.chat_message`), or returns null when it

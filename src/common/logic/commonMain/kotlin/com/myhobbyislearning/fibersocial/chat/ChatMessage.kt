@@ -45,12 +45,73 @@ data class ChatMessage(
  * @property chatId The chat id, the number in `/chats/<id>`.
  * @property title The room title, or null when the page has none.
  * @property messages The lines in page order: oldest first.
+ * @property presentUsers The users the page's sidebar (`#chat_users`) lists as in the room when
+ *   the page was rendered. It includes the reader, because reading the page may join the room.
+ *   Empty when the sidebar lists nobody or is missing.
  */
 data class ChatHistory(
     val chatId: Long,
     val title: String?,
     val messages: List<ChatMessage>,
+    val presentUsers: List<Username> = emptyList(),
 )
+
+/**
+ * Who is in the room now, from the site's `/chats/<id>/users` answer.
+ *
+ * @property users The names, in the order the site lists them.
+ * @property userIds The numeric ids of `R.chat.setActiveUsers`. The site sends them back as
+ *   `compare` on the next call. They are not the ids of `options.user_id` of a frame (the two
+ *   were different numbers in the capture), so they are kept only for that purpose.
+ */
+data class ChatPresence(val users: List<Username>, val userIds: List<Long>)
+
+/**
+ * One row of the chat log as the screen draws it.
+ *
+ * @property key A stable key for the list: the id of the first line of the row.
+ */
+sealed interface ChatRow {
+    val key: Long
+
+    /** A member's line. */
+    data class Line(val message: ChatMessage) : ChatRow {
+        override val key: Long get() = message.id
+    }
+
+    /**
+     * One notice, or a run of the same notice, such as the same user joining six times in a row.
+     *
+     * @property count How many notices the row stands for.
+     */
+    data class Notice(val message: ChatMessage, val count: Int) : ChatRow {
+        override val key: Long get() = message.id
+    }
+}
+
+/**
+ * Turns the lines into rows. Notices of the same user with the same text that follow each other
+ * (with no member's line between) become one [ChatRow.Notice] with a count: a returning user
+ * posts one join notice each time, so a quiet room shows runs of identical notices. A notice
+ * of another user, or a different text, starts a new row. Member lines are never merged.
+ */
+fun groupChatRows(messages: List<ChatMessage>): List<ChatRow> {
+    val rows = ArrayList<ChatRow>(messages.size)
+    for (message in messages) {
+        val last = rows.lastOrNull()
+        if (message.kind == ChatMessageKind.Message) {
+            rows += ChatRow.Line(message)
+        } else if (last is ChatRow.Notice &&
+            last.message.authorUsername == message.authorUsername &&
+            last.message.body == message.body
+        ) {
+            rows[rows.lastIndex] = last.copy(count = last.count + 1)
+        } else {
+            rows += ChatRow.Notice(message, 1)
+        }
+    }
+    return rows
+}
 
 /**
  * The chat is not available: the page answered with an error status, or it does not hold a

@@ -1,12 +1,15 @@
 package com.myhobbyislearning.fibersocial.chat
 
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,19 +20,32 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
@@ -40,12 +56,14 @@ import androidx.compose.ui.unit.dp
 import com.myhobbyislearning.fibersocial.feed.PostBody
 import com.myhobbyislearning.fibersocial.feed.html.PostBlock
 import com.myhobbyislearning.fibersocial.feed.html.toPlainText
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.profile.UsernameLink
 import com.myhobbyislearning.fibersocial.ui.BackScaffold
 import com.myhobbyislearning.fibersocial.ui.EmptyStateColumn
 import com.myhobbyislearning.fibersocial.ui.ErrorState
 import com.myhobbyislearning.fibersocial.ui.LoadingBox
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
+import kotlinx.coroutines.launch
 
 /**
  * The chat screen: the history of one group chat room, newest line at the bottom, and below it
@@ -59,6 +77,10 @@ import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
  * @param onSend Called by the Send button and by the keyboard's Send action.
  * @param liveStatus Whether live lines arrive. While it is [ChatLiveStatus.Paused] or
  *   [ChatLiveStatus.Refused] a notice shows above the lines, which stay as they were.
+ * @param presence Who is in the room, or null when unknown. A count shows above the lines when it
+ *   is not empty, and opens the list of names.
+ * @param sentCount How many sends of the user have succeeded. When it grows the log scrolls to the
+ *   end, even when it was scrolled up. A tap on Send that fails does not count.
  */
 @Composable
 fun ChatScreen(
@@ -71,6 +93,8 @@ fun ChatScreen(
     onDraftChange: (String) -> Unit = {},
     onSend: () -> Unit = {},
     liveStatus: ChatLiveStatus = ChatLiveStatus.Off,
+    presence: ChatPresence? = null,
+    sentCount: Int = 0,
 ) {
     val title = (state as? ChatState.Loaded)?.history?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
     BackScaffold(title = title, onBack = onBack, singleLineTitle = true) { padding ->
@@ -95,12 +119,13 @@ fun ChatScreen(
                     ChatLiveStatus.Refused -> LiveNotice(ChatViewModel.CHAT_LIVE_REFUSED_MESSAGE, "ChatLiveRefused")
                     ChatLiveStatus.Off, ChatLiveStatus.Connecting, ChatLiveStatus.Live -> Unit
                 }
+                presence?.takeIf { it.users.isNotEmpty() }?.let { HereNow(it.users) }
                 PullToRefreshBox(
                     refreshing = state.refreshing,
                     onRefresh = onRefresh,
                     modifier = Modifier.weight(1f),
                 ) {
-                    ChatHistoryContent(state.history.messages)
+                    ChatHistoryContent(state.history.messages, sentCount)
                 }
                 ChatInput(draft, sendState, onDraftChange, onSend)
             }
@@ -123,7 +148,7 @@ private fun LiveNotice(message: String, tag: String) {
 }
 
 @Composable
-private fun ChatHistoryContent(messages: List<ChatMessage>) {
+private fun ChatHistoryContent(messages: List<ChatMessage>, sentCount: Int) {
     if (messages.isEmpty()) {
         // Scrollable, so pull-to-refresh still engages on the empty room.
         EmptyStateColumn {
@@ -135,9 +160,59 @@ private fun ChatHistoryContent(messages: List<ChatMessage>) {
             )
         }
     } else {
-        ChatLog(messages)
+        ChatLog(messages, sentCount)
     }
 }
+
+/**
+ * The "here now" count. It is a button (at least 48 dp tall) that opens a sheet with the names,
+ * each a link to the profile.
+ */
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun HereNow(users: List<Username>) {
+    var open by remember { mutableStateOf(false) }
+    TextButton(
+        onClick = { open = true },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ChatHereNow")
+            .semantics { contentDescription = hereNowDescription(users.size) },
+    ) {
+        Text("${users.size} here now", style = MaterialTheme.typography.labelLarge)
+    }
+    if (open) {
+        ModalBottomSheet(onDismissRequest = { open = false }) { HereNowSheetContent(users) }
+    }
+}
+
+/**
+ * What the "here now" sheet shows: a heading and the names, each a link to the profile. Public
+ * so a render test can draw it (a sheet sits in its own window, which a screenshot of the
+ * screen leaves out).
+ */
+@Composable
+fun HereNowSheetContent(users: List<Username>) {
+    Column {
+        Text(
+            "Here now",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                .semantics { heading() },
+        )
+        LazyColumn(Modifier.testTag("ChatHereList"), contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(users, key = { it.value }) { user ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    UsernameLink(username = user, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+    }
+}
+
+private fun hereNowDescription(count: Int) =
+    "${if (count == 1) "1 person is" else "$count people are"} here now. Show who."
 
 /**
  * The input row: a text box and the Send button. The button is off while the text is blank
@@ -177,7 +252,7 @@ private fun ChatInput(
             IconButton(
                 onClick = onSend,
                 enabled = canSend,
-                modifier = Modifier.testTag("ChatSendButton"),
+                modifier = Modifier.size(48.dp).testTag("ChatSendButton"),
             ) {
                 if (sending) {
                     CircularProgressIndicator(
@@ -192,27 +267,106 @@ private fun ChatInput(
     }
 }
 
+/**
+ * The log. It opens at the newest line. When rows are added: at the bottom (or when the user's
+ * own send has just succeeded) the list follows them; scrolled up it stays where it is and a
+ * "New messages" chip appears, which jumps to the end. Whether the list was at the bottom is
+ * judged by the last visible row against the row count of the run before, because the layout
+ * may already hold the new rows when this effect runs. A follow animation that the next line
+ * cancels is still a follow: [followPending] stays set until an animation ends or the user drags,
+ * so a burst of lines never reads as "scrolled up". A line that only grows a collapsed run of
+ * join notices does not raise the chip.
+ */
 @Composable
-private fun ChatLog(messages: List<ChatMessage>) {
+private fun ChatLog(messages: List<ChatMessage>, sentCount: Int) {
+    val rows = remember(messages) { groupChatRows(messages) }
     val listState = rememberLazyListState()
-    // Newest line at the bottom: open scrolled to it, and again when a refresh brings a newer one.
-    LaunchedEffect(messages.lastOrNull()?.id, messages.size) {
-        listState.scrollToItem(messages.lastIndex)
+    val scope = rememberCoroutineScope()
+    var unseen by remember { mutableStateOf(false) }
+    var opened by remember { mutableStateOf(false) }
+    var followedSends by remember { mutableIntStateOf(sentCount) }
+    var shownRows by remember { mutableIntStateOf(0) }
+    var followPending by remember { mutableStateOf(false) }
+    val newest = messages.lastOrNull()
+    LaunchedEffect(newest?.id, rows.size, sentCount) {
+        if (rows.isEmpty()) return@LaunchedEffect
+        // The layout may or may not include the new rows by now, so the end is judged against
+        // the row count of the previous run, not against the layout's own item count.
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        val atBottom = wasAtBottom(shownRows, lastVisible, followPending)
+        val previousRows = shownRows
+        shownRows = rows.size
+        val own = followedSends != sentCount
+        followedSends = sentCount
+        when {
+            !opened -> {
+                opened = true
+                listState.scrollToItem(rows.lastIndex)
+            }
+            atBottom || own -> {
+                unseen = false
+                followPending = true
+                listState.animateScrollToItem(rows.lastIndex)
+                // Not reached when the next line cancels this run: the flag then carries over.
+                followPending = false
+            }
+            // A repeated join that only grows the run on screen is not news.
+            rows.size == previousRows && newest?.kind == ChatMessageKind.Presence -> Unit
+            else -> unseen = true
+        }
     }
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize().testTag("ChatLog"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        items(messages, key = { it.id }) { message ->
-            when (message.kind) {
-                ChatMessageKind.Message -> ChatLine(message)
-                ChatMessageKind.Presence -> PresenceLine(message)
+    // A drag by the user ends any follow, and arriving at the end by hand clears the chip.
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start) followPending = false
+        }
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.canScrollForward }.collect { if (!it) unseen = false }
+    }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().testTag("ChatLog"),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(rows, key = { it.key }) { row ->
+                when (row) {
+                    is ChatRow.Line -> ChatLine(row.message)
+                    is ChatRow.Notice -> NoticeLine(row)
+                }
+            }
+        }
+        if (unseen) {
+            FilledTonalButton(
+                onClick = {
+                    unseen = false
+                    scope.launch { listState.animateScrollToItem(rows.lastIndex) }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
+                    .heightIn(min = 48.dp)
+                    .semantics {
+                        contentDescription = "Jump to new messages"
+                        liveRegion = LiveRegionMode.Polite
+                    }
+                    .testTag("ChatNewMessages"),
+            ) {
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
+                Text("New messages")
             }
         }
     }
 }
+
+/**
+ * Whether the list was at the bottom before the rows changed: nothing was shown yet, the last
+ * visible row was the last row of the run before ([shownRows] rows), or a follow animation is
+ * still running ([followPending], a follow that the next line cancelled before it ended). A
+ * burst of lines then never reads as "scrolled up".
+ */
+internal fun wasAtBottom(shownRows: Int, lastVisible: Int, followPending: Boolean): Boolean =
+    shownRows == 0 || lastVisible >= shownRows - 1 || followPending
 
 /**
  * One member's line. Without a profile opener TalkBack reads it as one item: author, time,
@@ -229,6 +383,7 @@ private fun ChatLine(message: ChatMessage) {
                     username = author,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
+                    minTouchHeight = 48.dp,
                 )
             }
             // The time exactly as the page shows it: no date, no zone conversion.
@@ -245,20 +400,23 @@ private fun ChatLine(message: ChatMessage) {
 }
 
 /**
- * A notice such as "has joined the chat": small, italic and muted next to the lines. It is
- * flattened with the app's one plain-text flattener ([toPlainText]), because [PostBody] fixes
- * its own text colour.
+ * A system notice such as "has joined the chat": small, italic, centred and muted, with no avatar
+ * or time. A run of the same notice shows once with its count. It is flattened with the app's one
+ * plain-text flattener ([toPlainText]), because [PostBody] fixes its own text colour. TalkBack
+ * reads it as one item marked as a notice.
  */
 @Composable
-private fun PresenceLine(message: ChatMessage) {
-    val text = message.body.blocks.filterIsInstance<PostBlock.Paragraph>()
+private fun NoticeLine(row: ChatRow.Notice) {
+    val text = row.message.body.blocks.filterIsInstance<PostBlock.Paragraph>()
         .joinToString(" ") { it.content.toPlainText() }
+    val shown = if (row.count > 1) "$text \u00B7 ${row.count} times" else text
     Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
+        text = shown,
+        style = MaterialTheme.typography.labelMedium,
         fontStyle = FontStyle.Italic,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().testTag("ChatPresenceLine"),
+        modifier = Modifier.fillMaxWidth().testTag("ChatPresenceLine")
+            .semantics { contentDescription = "Notice: $shown" },
     )
 }
