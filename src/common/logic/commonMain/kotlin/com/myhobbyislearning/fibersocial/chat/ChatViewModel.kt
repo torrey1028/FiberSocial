@@ -335,16 +335,31 @@ class ChatViewModel internal constructor(
         while (true) {
             // Every connect after the first one may have missed lines: read the page again.
             val reconnect = refetchOnReconnect && (refetchOnOpen || attempts++ > 0)
+            // A socket that asks for the gap by id: count what arrives right after it opens, so a
+            // debug log shows whether the server replays. Counts only, never text or names.
+            val resuming = lastEventId != null
+            var framesSinceOpen = 0
+            var replayWindow: Job? = null
             try {
                 liveClient.connect(chatId, lastEventId).collect { event ->
                     when (event) {
                         ChatLiveEvent.Open -> {
                             _liveStatus.value = ChatLiveStatus.Live
                             failures = 0
+                            if (resuming) {
+                                replayWindow = scope.launch {
+                                    delay(REPLAY_WINDOW_MILLIS)
+                                    AppLog.d(
+                                        "chat socket resumed by id: $framesSinceOpen frame(s) " +
+                                            "within $REPLAY_WINDOW_MILLIS ms of open",
+                                    )
+                                }
+                            }
                             AppLog.d("chat live socket open (reconnect=$reconnect)")
                             if (reconnect) refetchHistory(chatId, generation, expiryToken)
                         }
                         is ChatLiveEvent.Line -> {
+                            framesSinceOpen++
                             lastEventId = event.frame.eventId
                             resumeEventId = lastEventId
                             resumeEventRoom = chatId
@@ -370,6 +385,8 @@ class ChatViewModel internal constructor(
                 return
             } catch (e: Exception) {
                 AppLog.error("chat live socket failed", e)
+            } finally {
+                replayWindow?.cancel()
             }
             _liveStatus.value = ChatLiveStatus.Paused
             failures++
@@ -485,6 +502,9 @@ class ChatViewModel internal constructor(
         private const val RECONNECT_MAX_MILLIS = 10_000L
 
         /** Failures in a row (no socket opened between them) after which the waits grow. */
+        /** How long after a resumed socket opens the debug log counts the frames that arrived. */
+        private const val REPLAY_WINDOW_MILLIS = 2_000L
+
         /** The `messageType` of a frame that announces a join or a leave. */
         private const val PRESENCE_MESSAGE_TYPE = 1
 

@@ -2,6 +2,8 @@ package com.myhobbyislearning.fibersocial.chat
 
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
@@ -325,6 +327,36 @@ class ChatLiveViewModelTest {
             assertEquals(listOf(null, "100:0"), fake.lastEventIds)
             assertEquals(ChatLiveStatus.Live, vm.liveStatus.value)
             vm.stopLive()
+        }
+
+    @Test
+    fun `a resumed socket logs how many frames arrived after it opened and no text`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val lines = mutableListOf<String>()
+            DebugFlags.initDebugBuild(true)
+            AppLog.sink = { lines += it }
+            try {
+                val fake = FakeChatLiveClient().apply {
+                    sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
+                    sessions += { emit(ChatLiveEvent.Open); emit(line(17076846, "101:0")); awaitCancellation() }
+                }
+                val vm = viewModel(api(page()), fake)
+                vm.load(25058)
+                vm.startLive(25058)
+                runCurrent()
+                vm.stopLive()
+                vm.startLive(25058)
+                runCurrent()
+                advanceTimeBy(2_000)
+                runCurrent()
+                val resumed = lines.single { "resumed by id" in it }
+                assertTrue("1 frame(s)" in resumed, resumed)
+                assertTrue(lines.none { "from page" in it || "hello" in it })
+                vm.stopLive()
+            } finally {
+                DebugFlags.resetForTest()
+                AppLog.sink = { println(it) }
+            }
         }
 
     @Test
