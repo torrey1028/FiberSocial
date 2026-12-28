@@ -319,7 +319,6 @@ restore that if the owner wants it.
   mute: mute a test-group topic; no reply notification arrives for it; the
   mute survives a relaunch; Unmute restores notifications.
 
-
 ### N — Notifications and background sync
 
 - N1 Notification permission flow after login (#680); denied → app still
