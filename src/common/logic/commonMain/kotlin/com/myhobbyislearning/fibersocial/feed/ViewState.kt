@@ -16,6 +16,9 @@ interface ViewStateStore {
     suspend fun load(screen: String, choice: String): String?
 
     suspend fun save(screen: String, choice: String, optionId: String)
+
+    /** Forgets the saved option id of [choice] on [screen]. A choice never saved stays unsaved. */
+    suspend fun remove(screen: String, choice: String)
 }
 
 /**
@@ -33,6 +36,12 @@ class KeyValueViewStateStore(private val store: KeyValueStore) : ViewStateStore,
         store.putString(key, optionId)
     }
 
+    override suspend fun remove(screen: String, choice: String) {
+        val key = key(screen, choice)
+        require(key in KNOWN_KEYS) { "Add $key to KNOWN_KEYS, so a sign-out and erase removes it." }
+        store.remove(key)
+    }
+
     override suspend fun clearAccountData() {
         // Keep the set of used keys in one place, so a sign-out and erase removes every one.
         KNOWN_KEYS.forEach { store.remove(it) }
@@ -45,6 +54,13 @@ class KeyValueViewStateStore(private val store: KeyValueStore) : ViewStateStore,
         const val FEED_SCREEN = "feed"
         const val SHOW_CHOICE = "show"
 
-        private val KNOWN_KEYS = listOf("$FEED_SCREEN.$SHOW_CHOICE")
+        /** My Posts' "Sort" choice: last activity or original post date. Separate from the feed's. */
+        const val MY_POSTS_SCREEN = "myposts"
+        const val SORT_CHOICE = "sort"
+
+        private val KNOWN_KEYS = listOf(
+            "$FEED_SCREEN.$SHOW_CHOICE",
+            "$MY_POSTS_SCREEN.$SORT_CHOICE",
+        )
     }
 }

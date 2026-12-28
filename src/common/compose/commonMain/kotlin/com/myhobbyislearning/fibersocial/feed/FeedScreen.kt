@@ -188,6 +188,8 @@ fun FeedScreen(
     // preference the user sets once and expects to carry across group switches.
     val savedShowChoice by viewModel.feed.showChoice.collectAsState()
     val showUnreadOnly = feedShowsUnreadOnly(savedShowChoice)
+    // My Posts' sort (#779), saved per account by the view model like the Show choice.
+    val myPostsSort by viewModel.feed.myPostsSortChoice.collectAsState()
     // Collapsed state of the pinned-topics section. Hoisted here (not owned by FeedList)
     // for the same reason as feedListState: FeedList is removed from composition while a
     // topic is open, so state owned by it would reset on return. Like the unread filter it
@@ -908,6 +910,8 @@ fun FeedScreen(
         messagesListState = messagesListState,
         showUnreadOnly = showUnreadOnly,
         onShowUnreadOnlyChange = { viewModel.feed.setShowChoice(if (it) FEED_SHOW_UNREAD else FEED_SHOW_ALL) },
+        myPostsSort = myPostsSort,
+        onMyPostsSortChange = { viewModel.feed.setMyPostsSortChoice(it) },
         pinnedCollapsed = pinnedCollapsed,
         onTogglePinnedCollapsed = { pinnedCollapsed = !pinnedCollapsed },
         notificationSettings = notificationSettings,

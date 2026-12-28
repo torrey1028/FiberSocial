@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
@@ -407,6 +408,23 @@ class RavelryApiClientTest {
         assertEquals("replied", capturedUrl?.parameters?.get("sort"))
         assertEquals("3", capturedUrl?.parameters?.get("page"))
         assertEquals("50", capturedUrl?.parameters?.get("page_size"))
+    }
+
+    @Test
+    fun `getMyTopics sends the sort parameter of each choice`() = runTest {
+        // started is "time since the topic was started": bare is newest first, started_ is oldest.
+        val expected = mapOf(
+            MyPostsSort.LAST_ACTIVITY to "replied",
+            MyPostsSort.STARTED_NEWEST to "started",
+            MyPostsSort.STARTED_OLDEST to "started_",
+        )
+        expected.forEach { (sort, param) ->
+            var capturedUrl: io.ktor.http.Url? = null
+            val client = routingApiClientCapturing(onRequest = { capturedUrl = it }) { topicsJson(100L) }
+            client.getMyTopics(sort = sort)
+            assertEquals(param, capturedUrl?.parameters?.get("sort"), "sort for $sort")
+            assertEquals("posting", capturedUrl?.parameters?.get("status"))
+        }
     }
 
     @Test

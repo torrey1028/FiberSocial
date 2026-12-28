@@ -135,4 +135,46 @@ class FeedFilterSheetTest {
         compose.onNodeWithContentDescription("Filter and sort. Tap to change.").assertIsDisplayed()
         compose.onNodeWithText("Show").assertDoesNotExist()
     }
+
+    private fun showMyPosts(): FakeFeedScreenModel {
+        val model = FakeFeedScreenModel(navTestApiClient(topicsRead = true), scope)
+        model.feed.load()
+        compose.setContent {
+            FeedScreen(viewModel = model, onLogout = {}, deepLink = deepLink, onDeepLinkConsumed = { deepLink = null })
+        }
+        compose.awaitText("Topic 100")
+        deepLink = DeepLink.MyPosts
+        compose.awaitState { (model.feed.state.value as? FeedState.Loaded)?.myPosts == true }
+        compose.awaitText("Topic 100")
+        return model
+    }
+
+    @Test
+    fun `My Posts offers a Sort section whose choice shows as a chip`() {
+        val model = showMyPosts()
+
+        compose.onNodeWithContentDescription("Filter and sort. Tap to change.").performClick()
+        compose.awaitText("Sort by")
+        compose.onNodeWithText("Newest activity").assertIsDisplayed()
+        compose.onNodeWithText("Oldest started").assertIsDisplayed()
+        compose.onNodeWithText("Newest started").performClick()
+
+        compose.awaitState { model.feed.myPostsSortChoice.value == "started" }
+        // Two sections: the sheet stays open until dismissed, so both can be set in one visit.
+        compose.onNodeWithText("Show").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Clear Newest started").assertIsDisplayed()
+        compose.onNodeWithText("Newest activity").performClick()
+        compose.awaitState { model.feed.myPostsSortChoice.value == "last_activity" }
+        compose.awaitNoDescription("Clear Newest started")
+    }
+
+    @Test
+    fun `the group feed sheet has no Sort section`() {
+        showFeed()
+
+        compose.onNodeWithContentDescription("Filter and sort. Tap to change.").performClick()
+        compose.awaitText("Show")
+
+        compose.onNodeWithText("Sort by").assertDoesNotExist()
+    }
 }
