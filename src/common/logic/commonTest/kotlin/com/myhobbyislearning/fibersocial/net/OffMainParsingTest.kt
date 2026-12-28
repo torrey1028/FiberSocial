@@ -13,12 +13,14 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
+import com.myhobbyislearning.fibersocial.feed.forumPostJson
 import com.myhobbyislearning.fibersocial.feed.topicDetailJson
 import com.myhobbyislearning.fibersocial.feed.topicsJson
 import com.myhobbyislearning.fibersocial.messages.Message
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
 import com.myhobbyislearning.fibersocial.messages.messageDocument
 import com.myhobbyislearning.fibersocial.messages.messagePreviewLine
+import com.myhobbyislearning.fibersocial.testing.withRealTimeout
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -28,10 +30,16 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 
 /**
@@ -199,5 +207,67 @@ class OffMainParsingTest {
             client.getUserGroupsResult(com.myhobbyislearning.fibersocial.feed.models.Username("yarnie"))
         }
         assertTrue(dispatched >= 2)
+    }
+
+    /** Takes the work it receives and keeps it until the test runs it. */
+    private class HoldingDispatcher : CoroutineDispatcher() {
+        val held = Channel<Runnable>(Channel.UNLIMITED)
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            held.trySend(block)
+        }
+    }
+
+    /**
+     * Starts [call], cancels it while its decode waits on the parse dispatcher and returns what
+     * [call] threw. The decode does not run before the cancel, so the cancel reaches `offMain`.
+     */
+    private suspend fun kotlinx.coroutines.CoroutineScope.thrownWhenCancelledDuringDecode(
+        call: suspend () -> Unit,
+    ): Throwable? {
+        val holder = HoldingDispatcher()
+        val previous = ParseDispatcher.dispatcher
+        ParseDispatcher.dispatcher = holder
+        try {
+            val outcome = CompletableDeferred<Throwable?>()
+            val job = launch(Dispatchers.Default) {
+                try {
+                    call()
+                    outcome.complete(null)
+                } catch (e: Throwable) {
+                    outcome.complete(e)
+                }
+            }
+            val work = withRealTimeout { holder.held.receive() }
+            job.cancel()
+            // `withContext` ends only after the work it started has ended, so run it now.
+            work.run()
+            val thrown = withRealTimeout { outcome.await() }
+            job.join()
+            return thrown
+        } finally {
+            ParseDispatcher.dispatcher = previous
+        }
+    }
+
+    @Test
+    fun `a reply cancelled during its decode is a cancellation and not a bad response`() = runTest {
+        val client = routingApiClient { forumPostJson(id = 9L, body = "hi", bodyHtml = "<p>hi</p>") }
+        val thrown = thrownWhenCancelledDuringDecode { client.postReply(TopicId(1L), "hi") }
+        assertIs<CancellationException>(thrown)
+    }
+
+    @Test
+    fun `an edit cancelled during its decode is a cancellation and not a bad response`() = runTest {
+        val client = routingApiClient { forumPostJson(id = 9L, body = "hi", bodyHtml = "<p>hi</p>") }
+        val thrown = thrownWhenCancelledDuringDecode { client.editPost(9L, "hi") }
+        assertIs<CancellationException>(thrown)
+    }
+
+    @Test
+    fun `a reply with an undecodable response still reports a bad response`() = runTest {
+        val client = routingApiClient { "not json" }
+        val failure = runCatching { client.postReply(TopicId(1L), "hi") }.exceptionOrNull()
+        assertIs<IllegalStateException>(failure)
     }
 }

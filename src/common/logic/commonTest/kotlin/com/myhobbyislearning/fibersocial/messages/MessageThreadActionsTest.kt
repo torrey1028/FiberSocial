@@ -4,6 +4,8 @@ import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.pinToTestScheduler
+import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -14,6 +16,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -142,6 +145,11 @@ private class Mailbox(
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MessageThreadActionsTest {
+    @AfterTest
+    fun restoreParsing() {
+        restoreParseDispatcher()
+    }
+
     /** Two-message conversation (inbox 1, sent reply 2) plus an unrelated one (3). */
     private fun mailbox() = Mailbox(
         inbox = listOf(
@@ -865,7 +873,7 @@ class MessageThreadActionsTest {
         runTest(UnconfinedTestDispatcher()) {
             val box = mailbox()
             // On the test's dispatcher, a mark read sent by openThread arrives before it returns.
-            val vm = loaded(box, UnconfinedTestDispatcher(testScheduler))
+            val vm = loaded(box, pinToTestScheduler())
             val gate = CompletableDeferred<Unit>()
             box.holds["POST /messages/3/mark_unread.json"] = gate
             vm.markThreadUnread(3)
@@ -1023,7 +1031,7 @@ class MessageThreadActionsTest {
     fun `opening a conversation after a failed mark unread does not wait for it`() =
         runTest(UnconfinedTestDispatcher()) {
             val box = mailbox()
-            val vm = loaded(box, UnconfinedTestDispatcher(testScheduler))
+            val vm = loaded(box, pinToTestScheduler())
             val gate = CompletableDeferred<Unit>()
             box.holds["POST /messages/3/mark_unread.json"] = gate
             box.failing += "/messages/3/mark_unread.json"
@@ -1045,7 +1053,7 @@ class MessageThreadActionsTest {
     fun `resetting the session during the wait for mark unread sends no mark read`() =
         runTest(UnconfinedTestDispatcher()) {
             val box = mailbox()
-            val vm = loaded(box, UnconfinedTestDispatcher(testScheduler))
+            val vm = loaded(box, pinToTestScheduler())
             val gate = CompletableDeferred<Unit>()
             box.holds["POST /messages/3/mark_unread.json"] = gate
             vm.markThreadUnread(3)
@@ -1063,7 +1071,7 @@ class MessageThreadActionsTest {
     fun `bodies of a reopened conversation load while its mark unread is held`() =
         runTest(UnconfinedTestDispatcher()) {
             val box = Mailbox(inbox = listOf(msg(3, "Other", sender = "pal", content = null)))
-            val vm = loaded(box, UnconfinedTestDispatcher(testScheduler))
+            val vm = loaded(box, pinToTestScheduler())
             val gate = CompletableDeferred<Unit>()
             box.holds["POST /messages/3/mark_unread.json"] = gate
             vm.markThreadUnread(3)

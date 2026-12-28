@@ -10,11 +10,11 @@ import com.myhobbyislearning.fibersocial.feed.FlagPostResult
 import com.myhobbyislearning.fibersocial.feed.PostsPage
 import com.myhobbyislearning.fibersocial.feed.TopicsPage
 import com.myhobbyislearning.fibersocial.feed.VoteResult
+import com.myhobbyislearning.fibersocial.feed.html.withParsedBody
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.feed.models.VoteType
-import com.myhobbyislearning.fibersocial.feed.html.withParsedBody
 import com.myhobbyislearning.fibersocial.feed.unescapeRjsPayload
 import com.myhobbyislearning.fibersocial.net.Paginator
 import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
@@ -128,6 +128,8 @@ internal class ForumApi(
         val raw = json.post(RavelryEndpoints.topicReply(topicId), form = Parameters.build { append("body", body) })
         return try {
             offMain { lenientJson.decodeFromString<ForumPostResponse>(raw).forumPost.withParsedBody() }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AppLog.d("postReply($topicId) unexpected response (${raw.length} chars)")
             error("Unexpected Ravelry response — check the thread before retrying, the reply may have posted.")
@@ -259,6 +261,8 @@ internal class ForumApi(
         val raw = json.post(RavelryEndpoints.forumPost(postId), form = Parameters.build { append("body", body) })
         return try {
             offMain { lenientJson.decodeFromString<ForumPostResponse>(raw).forumPost.withParsedBody() }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AppLog.d("editPost($postId) unexpected response (${raw.length} chars)")
             error("Unexpected Ravelry response — check the thread before retrying, the edit may have applied.")

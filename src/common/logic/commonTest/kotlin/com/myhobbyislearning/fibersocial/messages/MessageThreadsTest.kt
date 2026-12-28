@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -362,6 +363,17 @@ class MessageThreadsTest {
 
         assertEquals("<p>Hello</p>", bodylessFirst.single().messages.single().contentHtml)
         assertEquals("<p>Hello</p>", fullFirst.single().messages.single().contentHtml)
+    }
+
+    @Test
+    fun `a duplicate with a body gives its parsed document to an earlier copy without one`() {
+        val bodyless = inbound(id = 1, sentAt = at(1))
+        val full = bodyless.copy(contentHtml = "<p>Hello</p>").withParsedBody()
+
+        val message = groupIntoThreads(listOf(bodyless, full), Username(me)).single().messages.single()
+
+        val kept = assertNotNull(message.parsedBody)
+        assertTrue(message.messageDocument() === kept.document)
     }
 
     @Test

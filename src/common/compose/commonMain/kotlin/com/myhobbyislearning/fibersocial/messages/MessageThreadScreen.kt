@@ -504,7 +504,7 @@ private fun MessageBodyView(message: Message) {
     // Parsed off the main thread when the message was loaded (`Message.parsedBody`), so
     // composing a bubble does not parse; `messageDocument` parses only for a message that
     // arrived without one.
-    val document = remember(message) { message.messageDocument() }
+    val document = remember(message.contentHtml, message.parsedBody) { message.messageDocument() }
     Box {
         // interactive = true (the default): unlike a feed card, a bubble is not itself a
         // tap target, so a link in a PM should behave like a link.

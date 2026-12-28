@@ -1,11 +1,11 @@
 package com.myhobbyislearning.fibersocial.feed.models
 
 import com.myhobbyislearning.fibersocial.feed.RavelryTimestampSerializer
+import com.myhobbyislearning.fibersocial.feed.html.ParsedBody
 import kotlin.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
-import com.myhobbyislearning.fibersocial.feed.html.ParsedBody
 
 /**
  * A single post (reply) in a Ravelry forum topic thread.

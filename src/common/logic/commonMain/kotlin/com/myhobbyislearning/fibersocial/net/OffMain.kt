@@ -12,8 +12,10 @@ import kotlinx.coroutines.withContext
  */
 internal object ParseDispatcher {
     /**
-     * `Dispatchers.Default` in the app. A test replaces it with a dispatcher that records
-     * the work it receives, and restores the default in `finally`.
+     * `Dispatchers.Default` in the app. This is a test seam: production code never writes
+     * it. A test replaces it with a dispatcher that records the work it receives (or that
+     * runs on the test scheduler) and restores the earlier value after the test. The value
+     * is global, so tests that swap it must not run in parallel with each other.
      */
     @kotlin.concurrent.Volatile
     internal var dispatcher: CoroutineDispatcher = Dispatchers.Default
@@ -22,7 +24,10 @@ internal object ParseDispatcher {
 /**
  * Runs [block], a pure decode or parse of data already in memory, on [ParseDispatcher]. Do
  * not touch view model state in [block]: the caller applies the result on its own
- * dispatcher after this returns. Cancellation and exceptions pass through unchanged.
+ * dispatcher after this returns. An exception thrown by [block] reaches the caller
+ * unchanged. [offMain] is a suspension point, so a caller that wraps it in a `try` with
+ * `catch (e: Exception)` must rethrow `CancellationException` before that catch, as
+ * `ForumApi.postReply` does.
  */
 internal suspend inline fun <T> offMain(crossinline block: () -> T): T =
     withContext(ParseDispatcher.dispatcher) { block() }

@@ -1,12 +1,12 @@
 package com.myhobbyislearning.fibersocial.messages
 
 import com.myhobbyislearning.fibersocial.feed.RavelryTimestampSerializer
+import com.myhobbyislearning.fibersocial.feed.html.ParsedBody
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import kotlin.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
-import com.myhobbyislearning.fibersocial.feed.html.ParsedBody
 
 /**
  * Which Ravelry message box to list (issue #366, epic #365).

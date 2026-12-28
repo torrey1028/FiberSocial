@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.PerfLog
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.feed.html.withParsedSummary
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
@@ -15,7 +16,6 @@ import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
 import com.myhobbyislearning.fibersocial.net.FAN_OUT_CONCURRENCY
 import com.myhobbyislearning.fibersocial.net.offMain
-import com.myhobbyislearning.fibersocial.feed.html.withParsedSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -440,9 +440,10 @@ class FeedRepository(
     }
 
     /**
-     * Builds the card for this topic and parses its summary on [[com.myhobbyislearning.fibersocial.net.ParseDispatcher], so the
-     * card carries its document ([FeedItem.parsedSummary]) and the screen does not parse it
-     * during composition.
+     * Builds the card for this topic and parses its summary on
+     * [com.myhobbyislearning.fibersocial.net.ParseDispatcher], so the card carries its
+     * document ([FeedItem.parsedSummary]) and the screen does not parse it during
+     * composition.
      */
     private suspend fun Topic.toFeedItem(groupId: GroupId, groupName: String): FeedItem {
         // The card attributes to the topic's starter (issue #185), not the latest replier.

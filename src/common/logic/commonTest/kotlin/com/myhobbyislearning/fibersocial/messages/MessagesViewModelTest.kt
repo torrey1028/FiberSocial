@@ -1,7 +1,6 @@
 package com.myhobbyislearning.fibersocial.messages
 
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
-import com.myhobbyislearning.fibersocial.net.ParseDispatcher
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.errorApiClient
@@ -12,7 +11,9 @@ import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.pinToTestScheduler
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
+import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
 import com.myhobbyislearning.fibersocial.testing.withRealTimeout
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -21,6 +22,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import io.ktor.http.headersOf
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -89,6 +91,11 @@ private const val EMPTY_LIST_JSON =
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MessagesViewModelTest {
+    @AfterTest
+    fun restoreParsing() {
+        restoreParseDispatcher()
+    }
+
     @Test
     fun `initial state is Loading`() = runTest(UnconfinedTestDispatcher()) {
         val vm = MessagesViewModel(routingApiClientCapturing(onRequest = {}) { EMPTY_LIST_JSON }, this)
@@ -870,17 +877,12 @@ class MessagesViewModelTest {
     @Test
     fun `a refresh that re-roots the open conversation during a backfill still loads its bodies`() =
         runTest(UnconfinedTestDispatcher()) {
-            // Decoding runs off the main thread in the app. This test pins the order of work on
-            // one thread, so decoding runs on the test's scheduler too.
-            val previousParsing = ParseDispatcher.dispatcher
-            ParseDispatcher.dispatcher = UnconfinedTestDispatcher(testScheduler)
-            try {
             val gate = CompletableDeferred<Unit>()
             var rootListed = false
             // The engine answers on the test's scheduler, so every coroutine resumes on the
             // test thread, as the app's main thread would run them.
             val client = suspendableRoutingApiClient(
-                dispatcher = UnconfinedTestDispatcher(testScheduler),
+                dispatcher = pinToTestScheduler(),
             ) { url ->
                 val id = messageIdIn(url)
                 when {
@@ -927,9 +929,6 @@ class MessagesViewModelTest {
                 listOf("<p>Body 1</p>", "<p>Body 2</p>", "<p>Body 3</p>"),
                 vm.openThread.value?.thread?.messages?.map { it.contentHtml },
             )
-            } finally {
-                ParseDispatcher.dispatcher = previousParsing
-            }
         }
 
     /** A failed backfill keeps the spinner while another backfill still owns missing bodies. */
@@ -939,7 +938,7 @@ class MessagesViewModelTest {
             val gate = CompletableDeferred<Unit>()
             var rootListed = false
             val client = suspendableRoutingApiClient(
-                dispatcher = UnconfinedTestDispatcher(testScheduler),
+                dispatcher = pinToTestScheduler(),
             ) { url ->
                 val id = messageIdIn(url)
                 when {
@@ -1314,7 +1313,7 @@ class MessagesViewModelTest {
             val urls = requestRecorder<Url>()
             val client = conversationClient(
                 bodies = null,
-                dispatcher = UnconfinedTestDispatcher(testScheduler),
+                dispatcher = pinToTestScheduler(),
                 onRequest = { urls += it },
                 route = { url ->
                     messageIdIn(url)?.let {
@@ -1334,6 +1333,69 @@ class MessagesViewModelTest {
             assertEquals(false, open.loadingBodies)
             assertNull(open.bodyError)
             assertTrue(open.thread.messages.all { !it.contentHtml.isNullOrBlank() })
+        }
+
+    /**
+     * The backfill copies the fetched body onto the listed message. The document parsed off the
+     * main thread with the fetch must come with it, else the bubble parses the body again during
+     * composition.
+     */
+    @Test
+    fun `a backfilled body carries the document parsed when it was fetched`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val client = conversationClient(
+                bodies = null,
+                dispatcher = pinToTestScheduler(),
+                route = { url ->
+                    messageIdIn(url)?.let {
+                        """{"message": ${messageJson(id = it, contentHtml = "<p>Body $it</p>")}}"""
+                    }
+                },
+            )
+            val vm = MessagesViewModel(client, this)
+            vm.load(Username("yarnie"))
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.openThread(rootId = 1)
+            awaitChildren(coroutineContext[Job]!!)
+
+            val messages = assertNotNull(vm.openThread.value).thread.messages
+            assertTrue(messages.isNotEmpty())
+            for (message in messages) {
+                val kept = assertNotNull(message.parsedBody)
+                assertTrue(message.messageDocument() === kept.document)
+            }
+        }
+
+    /** A refresh merges the new list into the old one: the kept body comes with its document. */
+    @Test
+    fun `a refresh keeps the document of a body already backfilled`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val client = conversationClient(
+                bodies = null,
+                dispatcher = pinToTestScheduler(),
+                route = { url ->
+                    messageIdIn(url)?.let {
+                        """{"message": ${messageJson(id = it, contentHtml = "<p>Body $it</p>")}}"""
+                    }
+                },
+            )
+            val vm = MessagesViewModel(client, this)
+            vm.load(Username("yarnie"))
+            awaitChildren(coroutineContext[Job]!!)
+            vm.openThread(rootId = 1)
+            awaitChildren(coroutineContext[Job]!!)
+            val before = assertNotNull(vm.openThread.value).thread.messages.first()
+            val document = assertNotNull(before.parsedBody).document
+
+            vm.refresh()
+            awaitChildren(coroutineContext[Job]!!)
+
+            val listed = assertIs<MessagesState.Loaded>(vm.state.value).threads
+                .flatMap { it.messages }
+                .first { it.id == before.id }
+            assertEquals(before.contentHtml, listed.contentHtml)
+            assertTrue(listed.messageDocument() === document)
         }
 
     /** A message whose body the list already carried is never re-fetched. */
@@ -1358,7 +1420,7 @@ class MessagesViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             val client = conversationClient(
                 bodies = null,
-                dispatcher = UnconfinedTestDispatcher(testScheduler),
+                dispatcher = pinToTestScheduler(),
                 route = { url ->
                     if (messageIdIn(url) != null) {
                         error("show exploded")
@@ -1442,7 +1504,7 @@ class MessagesViewModelTest {
             val getStarted = CompletableDeferred<Unit>()
             val client = conversationClient(
                 bodies = null,
-                dispatcher = UnconfinedTestDispatcher(testScheduler),
+                dispatcher = pinToTestScheduler(),
                 route = { url ->
                     if (messageIdIn(url) == null) {
                         null
@@ -1549,7 +1611,7 @@ class MessagesViewModelTest {
             val showStarted = CompletableDeferred<Unit>()
             val client = conversationClient(
                 bodies = null,
-                dispatcher = UnconfinedTestDispatcher(testScheduler),
+                dispatcher = pinToTestScheduler(),
                 route = { url ->
                     val id = messageIdIn(url) ?: return@conversationClient null
                     showStarted.complete(Unit)
