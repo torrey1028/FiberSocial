@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.PerfLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
+import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
@@ -144,6 +145,21 @@ class FeedViewModel(
      */
     val showChoice: StateFlow<String?> = _showChoice.asStateFlow()
 
+    private val _myPostsSortChoice = MutableStateFlow<String?>(null)
+
+    /**
+     * The id of My Posts' saved "Sort" choice (a [MyPostsSort.id]), or null when none was saved
+     * (or no account is known yet). An id that no [MyPostsSort] has counts as the default
+     * ([MyPostsSort.DEFAULT]), so a stored id from another release is harmless. Filled from
+     * the store once the account is known, and cleared by [reset].
+     */
+    val myPostsSortChoice: StateFlow<String?> = _myPostsSortChoice.asStateFlow()
+
+    private val myPostsSort: MyPostsSort get() = MyPostsSort.fromId(_myPostsSortChoice.value)
+
+    // Same as [showChoiceSet], for the My Posts sort.
+    private var myPostsSortSet = false
+
     // True once the user picked a Show choice in this session. The load of the saved choice,
     // which can finish later, must not replace it.
     private var showChoiceSet = false
@@ -255,13 +271,92 @@ class FeedViewModel(
         }
     }
 
+    /**
+     * Sets My Posts' sort to the option [optionId] (a [MyPostsSort.id]) and saves it for the
+     * signed-in account. While My Posts shows, it reloads from page 1 in the new order: the
+     * list is blank until the first page lands, a [loadMore] that is still in flight is dropped
+     * (so no row comes twice), and a failed load shows the old list again with the old choice.
+     * A choice that changes nothing reloads nothing. The save runs in [scope], and a reset
+     * before it runs drops it.
+     */
+    fun setMyPostsSortChoice(optionId: String) {
+        val previousChoice = _myPostsSortChoice.value
+        val previous = myPostsSort
+        myPostsSortSet = true
+        _myPostsSortChoice.value = optionId
+        saveMyPostsSort(optionId)
+        if (myPostsSort == previous) return
+        val current = switchableFeed()?.takeIf { it.myPosts } ?: return
+        val fallback = fallbackForSwitch(current)
+        AppLog.d("FeedViewModel.setMyPostsSortChoice() reloads My Posts")
+        switchFallback = fallback
+        switchJob?.cancel()
+        // The same blank, loading copy a feed switch shows, so the old order never stays on screen.
+        _state.value = FeedState.Refreshing(
+            current.copy(items = emptyList(), hasMore = false, loadingMore = false, nextPage = 2),
+        )
+        val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
+        val sort = myPostsSort
+        switchJob = scope.launch {
+            val result = try {
+                val page = repository.getMyPostsPage(current.groups, page = 1, sort = sort)
+                AppLog.d("setMyPostsSortChoice loaded ${page.items.size} items")
+                current.copy(
+                    items = page.items,
+                    hasMore = page.hasMore,
+                    loadingMore = false,
+                    nextPage = 2,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SessionExpiredException) {
+                if (generation != sessionGeneration) return@launch
+                AppLog.d("setMyPostsSortChoice session expired")
+                sessionExpirySignal.signal(expiryToken)
+                fallback
+            } catch (e: Exception) {
+                AppLog.error("setMyPostsSortChoice error", e)
+                fallback
+            }
+            if (generation != sessionGeneration) return@launch
+            switchFallback = null
+            if (result === fallback) {
+                // The list on screen still has the old order, so the choice goes back too.
+                val back = previousChoice ?: MyPostsSort.DEFAULT.id
+                _myPostsSortChoice.value = back
+                saveMyPostsSort(back)
+            }
+            _state.value = result
+        }
+    }
+
+    private fun saveMyPostsSort(optionId: String) {
+        val store = viewStateStore ?: return
+        val generation = sessionGeneration
+        scope.launch {
+            if (generation == sessionGeneration) {
+                store.save(KeyValueViewStateStore.MY_POSTS_SCREEN, KeyValueViewStateStore.SORT_CHOICE, optionId)
+            }
+        }
+    }
+
     // Reads the saved choices of the account that just became known (account stores are selected).
     private suspend fun loadViewState(generation: Int) {
         val store = viewStateStore ?: return
         if (viewStateLoaded) return
         viewStateLoaded = true
         val saved = store.load(KeyValueViewStateStore.FEED_SCREEN, KeyValueViewStateStore.SHOW_CHOICE)
+        val savedSort = store.load(KeyValueViewStateStore.MY_POSTS_SCREEN, KeyValueViewStateStore.SORT_CHOICE)
         if (generation != sessionGeneration) return
+        if (myPostsSortSet) {
+            // Chosen before the account was known: that write was dropped, keep it now.
+            _myPostsSortChoice.value?.let {
+                store.save(KeyValueViewStateStore.MY_POSTS_SCREEN, KeyValueViewStateStore.SORT_CHOICE, it)
+            }
+        } else {
+            _myPostsSortChoice.value = savedSort
+        }
         if (showChoiceSet) {
             // The user chose before the account was known: that write was dropped, keep it now.
             _showChoice.value?.let {
@@ -503,6 +598,8 @@ class FeedViewModel(
         lastDestinationRestored = false
         _showChoice.value = null
         showChoiceSet = false
+        _myPostsSortChoice.value = null
+        myPostsSortSet = false
         viewStateLoaded = false
     }
 
@@ -909,7 +1006,7 @@ class FeedViewModel(
             alreadyShowing = { it.myPosts },
             onSwitching = {},
             blank = { it.copy(selectedGroup = null, myPosts = true) },
-            fetch = { current -> repository.getMyPostsPage(current.groups, page = 1) },
+            fetch = { current -> repository.getMyPostsPage(current.groups, page = 1, sort = myPostsSort) },
             loaded = { current, page ->
                 FeedState.Loaded(
                     user = current.user,
@@ -1025,7 +1122,7 @@ class FeedViewModel(
                 val page = if (group != null) {
                     repository.getFeedItemsPage(group, page = current.nextPage)
                 } else {
-                    repository.getMyPostsPage(current.groups, page = current.nextPage)
+                    repository.getMyPostsPage(current.groups, page = current.nextPage, sort = myPostsSort)
                 }
                 AppLog.d("loadMore appended ${page.items.size} items, hasMore=${page.hasMore}")
                 loading.copy(
@@ -1116,7 +1213,7 @@ class FeedViewModel(
         val reconciledIds = groups.map { it.id }
         if (reconciledIds != storedOrder && generation == sessionGeneration) groupOrderStore.save(reconciledIds)
         if (myPosts && !(myPostsNeedsGroups && groups.isEmpty())) {
-            val page = repository.getMyPostsPage(groups, page = 1)
+            val page = repository.getMyPostsPage(groups, page = 1, sort = myPostsSort)
             AppLog.d("fetched ${page.items.size} my-posts items")
             FeedState.Loaded(
                 user = user,

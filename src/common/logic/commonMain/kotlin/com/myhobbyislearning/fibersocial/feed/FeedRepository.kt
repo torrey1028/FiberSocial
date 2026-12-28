@@ -13,6 +13,7 @@ import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Topic
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
 import com.myhobbyislearning.fibersocial.net.FAN_OUT_CONCURRENCY
 import com.myhobbyislearning.fibersocial.net.offMain
@@ -366,9 +367,16 @@ class FeedRepository(
      *
      * @param groups The user's groups, for forum-to-group attribution.
      * @param page 1-based page number.
+     * @param sort The order to request (issue #779). The page keeps Ravelry's order, so paging
+     *   stays exact. Only [MyPostsSort.LAST_ACTIVITY], the order the app always used, is also
+     *   sorted by the last post time here, as before.
      */
-    suspend fun getMyPostsPage(groups: List<Group>, page: Int): FeedItemsPage = coroutineScope {
-        val topicsPage = apiClient.getMyTopics(page = page)
+    suspend fun getMyPostsPage(
+        groups: List<Group>,
+        page: Int,
+        sort: MyPostsSort = MyPostsSort.DEFAULT,
+    ): FeedItemsPage = coroutineScope {
+        val topicsPage = apiClient.getMyTopics(page = page, sort = sort)
         val groupsByForumId = groups.associateBy { it.forumId }
         val items = topicsPage.topics
             .map { topic ->
@@ -411,8 +419,14 @@ class FeedRepository(
             .filterNotNull()
             // No sticky-first here: sticky means "pinned in its own forum", which is
             // meaningless in a cross-group list — pure recency is the order that makes
-            // sense for "what did I post in lately".
-            .sortedByDescending { it.lastPostAt?.toEpochMilliseconds() ?: Long.MIN_VALUE }
+            // sense for "what did I post in lately". A started sort keeps Ravelry's order.
+            .let { list ->
+                if (sort == MyPostsSort.LAST_ACTIVITY) {
+                    list.sortedByDescending { it.lastPostAt?.toEpochMilliseconds() ?: Long.MIN_VALUE }
+                } else {
+                    list
+                }
+            }
         FeedItemsPage(items = items, hasMore = topicsPage.hasMore)
     }
 

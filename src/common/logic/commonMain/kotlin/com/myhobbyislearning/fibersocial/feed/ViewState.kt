@@ -45,6 +45,13 @@ class KeyValueViewStateStore(private val store: KeyValueStore) : ViewStateStore,
         const val FEED_SCREEN = "feed"
         const val SHOW_CHOICE = "show"
 
-        private val KNOWN_KEYS = listOf("$FEED_SCREEN.$SHOW_CHOICE")
+        /** My Posts' "Sort" choice: last activity or original post date. Separate from the feed's. */
+        const val MY_POSTS_SCREEN = "myposts"
+        const val SORT_CHOICE = "sort"
+
+        private val KNOWN_KEYS = listOf(
+            "$FEED_SCREEN.$SHOW_CHOICE",
+            "$MY_POSTS_SCREEN.$SORT_CHOICE",
+        )
     }
 }

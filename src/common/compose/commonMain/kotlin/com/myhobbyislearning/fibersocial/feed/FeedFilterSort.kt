@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.ui.ChoiceGroup
 import com.myhobbyislearning.fibersocial.ui.ChoiceOption
 import com.myhobbyislearning.fibersocial.ui.FilterSortState
@@ -32,3 +33,29 @@ internal fun feedFilterSort(showUnreadOnly: Boolean) = FilterSortState(
  * option has (for example one a later release removed), means the default: all topics.
  */
 internal fun feedShowsUnreadOnly(savedId: String?): Boolean = savedId == FEED_SHOW_UNREAD
+
+internal const val MY_POSTS_SORT_GROUP = "sort"
+
+private fun MyPostsSort.label() = when (this) {
+    MyPostsSort.LAST_ACTIVITY -> UiStrings.NEWEST_ACTIVITY
+    MyPostsSort.STARTED_NEWEST -> UiStrings.NEWEST_STARTED
+    MyPostsSort.STARTED_OLDEST -> UiStrings.OLDEST_STARTED
+}
+
+/**
+ * My Posts' view of the shared sheet (issue #779): a "Sort" choice that Ravelry applies (see
+ * [MyPostsSort]), and the same "Show" choice as the feed. [sort] is the saved sort id; an id
+ * that names no sort counts as the default, newest activity. The default gets no chip.
+ */
+internal fun myPostsFilterSort(showUnreadOnly: Boolean, sort: String?): FilterSortState {
+    val shown = MyPostsSort.fromId(sort)
+    return feedFilterSort(showUnreadOnly).copy(
+        sort = ChoiceGroup(
+            id = MY_POSTS_SORT_GROUP,
+            title = UiStrings.SORT,
+            options = MyPostsSort.entries.map { ChoiceOption(it.id, it.label()) },
+            selectedId = shown.id,
+            defaultId = MyPostsSort.DEFAULT.id,
+        ),
+    )
+}
