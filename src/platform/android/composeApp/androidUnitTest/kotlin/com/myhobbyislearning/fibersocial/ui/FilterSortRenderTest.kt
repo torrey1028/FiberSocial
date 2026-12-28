@@ -14,7 +14,7 @@ import com.myhobbyislearning.fibersocial.settings.ThemeMode
 import java.io.File
 import javax.imageio.ImageIO
 import org.junit.Assume.assumeTrue
-import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,9 +32,13 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [33], qualifiers = "w360dp-h640dp-xhdpi")
 class FilterSortRenderTest {
 
-    // Without the variable the tests report skipped, and the rule below launches nothing.
-    @Before
-    fun renderDirIsSet() = assumeTrue(System.getenv("FIBERSOCIAL_RENDER_DIR") != null)
+    companion object {
+        // Checked once for the class, before the rule below launches an activity: without the
+        // variable every test reports skipped and no activity starts.
+        @BeforeClass
+        @JvmStatic
+        fun renderDirIsSet() = assumeTrue(System.getenv("FIBERSOCIAL_RENDER_DIR") != null)
+    }
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
@@ -54,7 +58,9 @@ class FilterSortRenderTest {
         )
         view.draw(android.graphics.Canvas(img))
         File(dir).mkdirs()
-        val bi = java.awt.image.BufferedImage(img.width, img.height, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val bi = java.awt.image.BufferedImage(
+            img.width, img.height, java.awt.image.BufferedImage.TYPE_INT_ARGB,
+        )
         val px = IntArray(img.width * img.height)
         img.getPixels(px, 0, img.width, 0, 0, img.width, img.height)
         bi.setRGB(0, 0, img.width, img.height, px, 0, img.width)
@@ -64,7 +70,9 @@ class FilterSortRenderTest {
     private fun bar(unread: Boolean) = @Composable {
         Column {
             val state = feedFilterSort(showUnreadOnly = unread)
-            FeedTopBar(title = "KAL Hub", selectedGroup = group, onOpenDrawer = {}, filterSort = state)
+            FeedTopBar(
+                title = "KAL Hub", selectedGroup = group, onOpenDrawer = {}, filterSort = state,
+            )
             FilterSortChips(state, onClear = { _, _ -> })
         }
     }

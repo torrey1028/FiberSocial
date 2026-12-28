@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.ContentType
@@ -20,8 +21,10 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -72,14 +75,26 @@ private val CONVERSATION = arrayOf(
 )
 private val OTHER_THREAD = msg(10, "pal", ME, "2026/07/03 11:30:00 +0000", subject = "Other")
 
+/**
+ * The mock server of these tests.
+ *
+ * [dispatcher] is the test's own dispatcher. Without it, [MockEngine] answers on its own
+ * threads, and a coroutine on an unconfined test dispatcher continues on the thread that
+ * resumed it. Then the jobs the view model starts (the load, the send and the jobs that
+ * follow an open conversation) and the test body run at the same time on different threads,
+ * and one job's write of the message list can overwrite another's or close the open
+ * conversation. The app runs them on one main thread. See #751.
+ */
 private class Harness(
+    val dispatcher: CoroutineDispatcher,
     val listBody: () -> String,
     val replyBody: String,
     val requests: MutableList<String> = mutableListOf(),
     val bodyStatus: HttpStatusCode = HttpStatusCode.OK,
 ) {
     fun client(): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val config = MockEngineConfig().apply { this.dispatcher = this@Harness.dispatcher }
+        config.addHandler { request ->
             val path = request.url.encodedPath
             requests += path
             val body = when {
@@ -95,12 +110,20 @@ private class Harness(
                 headers = headersOf("Content-Type", ContentType.Application.Json.toString()),
             )
         }
+        val engine = MockEngine(config)
         return RavelryApiClient(
             HttpClient(engine) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } },
             FakeFeedTokenStorage(),
         )
     }
 }
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+private fun TestScope.harness(
+    listBody: () -> String,
+    replyBody: String,
+    bodyStatus: HttpStatusCode = HttpStatusCode.OK,
+) = Harness(UnconfinedTestDispatcher(testScheduler), listBody, replyBody, bodyStatus = bodyStatus)
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MessageOrderAfterSendTest {
@@ -118,7 +141,7 @@ class MessageOrderAfterSendTest {
     @Test
     fun `a reply lands last in an open conversation of mixed offsets`() =
         runTest(UnconfinedTestDispatcher()) {
-            val vm = openedViewModel(Harness({ list(*CONVERSATION, OTHER_THREAD) }, reply))
+            val vm = openedViewModel(harness({ list(*CONVERSATION, OTHER_THREAD) }, reply))
             assertEquals(listOf(1L, 2L, 3L), vm.openThread.value?.thread?.messages?.map { it.id })
 
             vm.sendReply(rootId = 1, content = "Sounds good")
@@ -130,7 +153,7 @@ class MessageOrderAfterSendTest {
     @Test
     fun `a reply is outgoing with the server time and the thread moves to the top of the list`() =
         runTest(UnconfinedTestDispatcher()) {
-            val vm = openedViewModel(Harness({ list(*CONVERSATION, OTHER_THREAD) }, reply))
+            val vm = openedViewModel(harness({ list(*CONVERSATION, OTHER_THREAD) }, reply))
 
             vm.sendReply(rootId = 1, content = "Sounds good")
             awaitChildren(coroutineContext[Job]!!)
@@ -148,7 +171,7 @@ class MessageOrderAfterSendTest {
     fun `a reply response without sender or time is repaired to outgoing and now`() =
         runTest(UnconfinedTestDispatcher()) {
             val bare = msg(20, null, null, null, parentId = null)
-            val vm = openedViewModel(Harness({ list(*CONVERSATION, OTHER_THREAD) }, bare))
+            val vm = openedViewModel(harness({ list(*CONVERSATION, OTHER_THREAD) }, bare))
 
             vm.sendReply(rootId = 1, content = "Sounds good")
             awaitChildren(coroutineContext[Job]!!)
@@ -164,7 +187,7 @@ class MessageOrderAfterSendTest {
     fun `a reply response without a body shows its body without a manual refresh`() =
         runTest(UnconfinedTestDispatcher()) {
             val noBody = msg(20, ME, "friend", REPLY_WIRE_TIME, parentId = 3, html = null)
-            val h = Harness({ list(*CONVERSATION, OTHER_THREAD) }, noBody)
+            val h = harness({ list(*CONVERSATION, OTHER_THREAD) }, noBody)
             val vm = openedViewModel(h)
 
             vm.sendReply(rootId = 1, content = "Sounds good")
@@ -179,7 +202,7 @@ class MessageOrderAfterSendTest {
     fun `the body fetch of a sent reply raises the loading flag while it runs`() =
         runTest(UnconfinedTestDispatcher()) {
             val noBody = msg(20, ME, "friend", REPLY_WIRE_TIME, parentId = 3, html = null)
-            val vm = openedViewModel(Harness({ list(*CONVERSATION, OTHER_THREAD) }, noBody))
+            val vm = openedViewModel(harness({ list(*CONVERSATION, OTHER_THREAD) }, noBody))
             val seen = mutableListOf<Boolean>()
             val watcher = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
                 vm.openThread.collect { it?.let { open -> seen += open.loadingBodies } }
@@ -198,7 +221,7 @@ class MessageOrderAfterSendTest {
     fun `a failed body fetch sets bodyError and the send still counts as sent`() =
         runTest(UnconfinedTestDispatcher()) {
             val noBody = msg(20, ME, "friend", REPLY_WIRE_TIME, parentId = 3, html = null)
-            val h = Harness(
+            val h = harness(
                 { list(*CONVERSATION, OTHER_THREAD) },
                 noBody,
                 bodyStatus = HttpStatusCode.InternalServerError,
@@ -220,7 +243,7 @@ class MessageOrderAfterSendTest {
     fun `a new message with no conversation open does not fetch a body`() =
         runTest(UnconfinedTestDispatcher()) {
             val noBody = msg(20, ME, "friend", REPLY_WIRE_TIME, html = null)
-            val h = Harness({ list(*CONVERSATION, OTHER_THREAD) }, noBody)
+            val h = harness({ list(*CONVERSATION, OTHER_THREAD) }, noBody)
             val vm = MessagesViewModel(h.client(), this, now = { SEND_TIME.toEpochMilliseconds() })
             vm.load(Username(ME))
             awaitChildren(coroutineContext[Job]!!)
@@ -238,7 +261,7 @@ class MessageOrderAfterSendTest {
     fun `a message sent before the list has loaded is outgoing`() =
         runTest(UnconfinedTestDispatcher()) {
             val bare = msg(20, null, null, null)
-            val h = Harness({ list(*CONVERSATION, OTHER_THREAD) }, bare)
+            val h = harness({ list(*CONVERSATION, OTHER_THREAD) }, bare)
             val vm = MessagesViewModel(h.client(), this, now = { SEND_TIME.toEpochMilliseconds() })
             // No load(): the feed's resolved user arrives through setUsername.
             vm.setUsername(Username(ME))
@@ -255,7 +278,7 @@ class MessageOrderAfterSendTest {
     fun `a message sent before the list has loaded stays unattributed when no user is known`() =
         runTest(UnconfinedTestDispatcher()) {
             val bare = msg(20, null, null, null)
-            val h = Harness({ list(*CONVERSATION, OTHER_THREAD) }, bare)
+            val h = harness({ list(*CONVERSATION, OTHER_THREAD) }, bare)
             val vm = MessagesViewModel(h.client(), this, now = { SEND_TIME.toEpochMilliseconds() })
             vm.setUsername(Username(""))
 
@@ -271,7 +294,7 @@ class MessageOrderAfterSendTest {
     fun `a send after a sign-out and another account never takes the old username`() =
         runTest(UnconfinedTestDispatcher()) {
             val bare = msg(20, null, null, null)
-            val h = Harness({ list(*CONVERSATION, OTHER_THREAD) }, bare)
+            val h = harness({ list(*CONVERSATION, OTHER_THREAD) }, bare)
             val vm = MessagesViewModel(h.client(), this, now = { SEND_TIME.toEpochMilliseconds() })
             vm.setUsername(Username(ME))
             vm.resetSession()
@@ -293,7 +316,7 @@ class MessageOrderAfterSendTest {
     fun `a refresh after the send neither duplicates nor moves the reply`() =
         runTest(UnconfinedTestDispatcher()) {
             var serverHasReply = false
-            val h = Harness({
+            val h = harness({
                 if (serverHasReply) list(*CONVERSATION, reply, OTHER_THREAD) else list(*CONVERSATION, OTHER_THREAD)
             }, reply)
             val vm = openedViewModel(h)

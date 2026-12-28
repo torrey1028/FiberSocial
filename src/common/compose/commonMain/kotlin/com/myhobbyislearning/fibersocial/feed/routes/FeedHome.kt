@@ -237,8 +237,8 @@ internal fun FeedHome(
                 },
             )
         }
-        // The shared filter-and-sort sheet (#779). It replaces the old two-item dropdown;
-        // the unread flag is still FeedScreen's in-memory state, shared across groups.
+        // The shared filter-and-sort sheet (#779). It replaces the old two-item dropdown.
+        // FeedScreen owns the unread flag, from the saved Show choice, shared across groups.
         val filterSort = feedFilterSort(showUnreadOnly)
         var filterSheetOpen by remember { mutableStateOf(false) }
         val applyFilterChoice = { _: ChoiceGroup, optionId: String ->
