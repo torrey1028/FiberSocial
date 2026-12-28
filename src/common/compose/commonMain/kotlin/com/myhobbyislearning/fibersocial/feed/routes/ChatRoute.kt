@@ -20,15 +20,20 @@ internal fun ChatRoute(
     val sendState by viewModel.chat.sendState.collectAsState()
     val draft by viewModel.chat.draft.collectAsState()
     val liveStatus by viewModel.chat.liveStatus.collectAsState()
+    val presence by viewModel.chat.presence.collectAsState()
+    val sentCount by viewModel.chat.sentCount.collectAsState()
     // Live only while this screen is open and the app is in the foreground: the socket is
     // closed when the route leaves composition and when the app stops (home, lock), and opened
-    // again on start. The reconnect reads the room again, so lines missed meanwhile appear.
+    // again on start. The socket resumes from the last frame it saw; it does not read the page
+    // again, because that read can post a "has joined the chat" line to the whole room.
     LifecycleStartEffect(chatId) {
         viewModel.chat.startLive(chatId)
         onStopOrDispose { viewModel.chat.stopLive() }
     }
     ChatScreen(
         liveStatus = liveStatus,
+        presence = presence,
+        sentCount = sentCount,
         state = chatState,
         fallbackTitle = "${group.name} chat",
         onBack = onBack,
