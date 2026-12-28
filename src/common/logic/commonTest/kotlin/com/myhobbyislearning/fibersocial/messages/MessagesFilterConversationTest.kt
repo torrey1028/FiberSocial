@@ -1,0 +1,289 @@
+package com.myhobbyislearning.fibersocial.messages
+
+import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
+import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.pinToTestScheduler
+import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
+import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+
+/**
+ * Messages: what a conversation holds while a search or Unread only is on, and what the
+ * actions and Saved do with it (issue #779). The server here filters like Ravelry: a search
+ * keeps the messages whose subject has the text, and `unread_only` keeps the unread inbox ones.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MessagesFilterConversationTest {
+    @AfterTest
+    fun restoreParsing() {
+        restoreParseDispatcher()
+    }
+
+    private class Row(
+        val id: Long,
+        val subject: String,
+        val sender: String,
+        val recipient: String,
+        val parent: Long? = null,
+        val read: Boolean = true,
+    ) {
+        fun json() = """{"id":$id,"subject":"$subject","sender":{"username":"$sender"},
+            "recipient":{"username":"$recipient"},"sent_at":"2026/07/03 1${id % 10}:00:00 +0000",
+            "read_message":$read,"parent_message_id":${parent ?: "null"},"content_html":"<p>Hi</p>"}"""
+    }
+
+    private class Server(
+        val inbox: List<Row> = emptyList(),
+        val sent: List<Row> = emptyList(),
+        val archived: List<Row> = emptyList(),
+    ) {
+        val lists = mutableListOf<Url>()
+        val posts = mutableListOf<String>()
+
+        fun client(scope: TestScope): RavelryApiClient {
+            val engine = MockEngine(
+                MockEngineConfig().apply {
+                    dispatcher = scope.pinToTestScheduler()
+                    addHandler { request ->
+                        val url = request.url
+                        val headers = headersOf("Content-Type", ContentType.Application.Json.toString())
+                        if (url.encodedPath != "/messages/list.json") {
+                            posts += "${request.method.value} ${url.encodedPath}"
+                            return@addHandler respond(
+                                """{"message":${Row(99, "x", "yarnie", "friend").json()}}""",
+                                HttpStatusCode.OK,
+                                headers,
+                            )
+                        }
+                        lists += url
+                        val folder = url.parameters["folder"]
+                        var rows = when (folder) {
+                            "inbox" -> inbox
+                            "sent" -> sent
+                            else -> archived
+                        }
+                        if (url.parameters["unread_only"] == "1") rows = rows.filter { !it.read }
+                        url.parameters["search"]?.let { text ->
+                            rows = rows.filter { it.subject.contains(text, ignoreCase = true) }
+                        }
+                        respond(
+                            """{"messages":[${rows.joinToString(",") { it.json() }}],
+                                "paginator":{"page":1,"page_count":1,"results":${rows.size}}}""",
+                            HttpStatusCode.OK,
+                            headers,
+                        )
+                    }
+                },
+            )
+            val http = HttpClient(engine) {
+                install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+            }
+            return RavelryApiClient(http, FakeFeedTokenStorage())
+        }
+
+        fun lists(folder: String) = lists.filter { it.parameters["folder"] == folder }
+    }
+
+    /**
+     * One conversation: a message from the friend (1), the user's reply (2) and a newer message
+     * from the friend (3) whose subject does not have the word "merino".
+     */
+    private fun conversation(newestUnread: Boolean = false) = Server(
+        inbox = listOf(
+            Row(1, "Merino socks", "friend", "yarnie"),
+            Row(3, "Dye lots", "friend", "yarnie", parent = 2, read = !newestUnread),
+        ),
+        sent = listOf(Row(2, "Re: Merino socks", "yarnie", "friend", parent = 1)),
+    )
+
+    private suspend fun TestScope.start(server: Server): MessagesViewModel {
+        val vm = MessagesViewModel(server.client(this), this)
+        vm.load(Username("yarnie"))
+        awaitChildren(coroutineContext[Job]!!)
+        return vm
+    }
+
+    private suspend fun TestScope.search(vm: MessagesViewModel, text: String) {
+        vm.setSearchText(text)
+        vm.applySearch()
+        awaitChildren(coroutineContext[Job]!!)
+    }
+
+    private fun MessagesViewModel.threads() = assertIs<MessagesState.Loaded>(state.value).threads
+
+    @Test
+    fun `a saved conversation keeps the reply the user sent while Unread only is on`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = Server(
+                archived = listOf(Row(1, "Merino socks", "friend", "yarnie")),
+                sent = listOf(Row(2, "Re: Merino socks", "yarnie", "friend", parent = 1)),
+            )
+            val vm = start(server)
+            vm.setUnreadOnly(true)
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.showView(MessageListView.SAVED)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(listOf(1L, 2L), vm.threads().single().messages.map { it.id })
+            // Sent is fetched for it without unread_only: a sent copy is never unread.
+            assertNull(server.lists("sent").last().parameters["unread_only"])
+        }
+
+    @Test
+    fun `the sent copies fetched for Saved stay out of the unread inbox view`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = Server(
+                inbox = listOf(Row(5, "Other", "pal", "yarnie", read = false)),
+                archived = listOf(Row(1, "Merino socks", "friend", "yarnie")),
+                sent = listOf(Row(2, "Re: Merino socks", "yarnie", "friend", parent = 1)),
+            )
+            val vm = start(server)
+            vm.setUnreadOnly(true)
+            vm.showView(MessageListView.SAVED)
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.showView(MessageListView.INBOX)
+
+            assertEquals(listOf(5L), vm.threads().map { it.rootId })
+        }
+
+    @Test
+    fun `a reply in a searched conversation targets the newest inbound message of all of it`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = conversation()
+            val vm = start(server)
+            search(vm, "merino")
+            // The search holds messages 1 and 2: message 3 does not match.
+            assertEquals(listOf(1L, 2L), vm.threads().single().messages.map { it.id })
+
+            vm.sendReply(rootId = 1, content = "Thanks")
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(listOf("POST /messages/3/reply.json"), server.posts)
+            assertIs<SendMessageState.Sent>(vm.sendState.value)
+        }
+
+    @Test
+    fun `a reply is allowed when only the user's own messages match the search`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = Server(
+                inbox = listOf(Row(1, "Hello", "friend", "yarnie")),
+                sent = listOf(Row(2, "Re: Merino", "yarnie", "friend", parent = 1)),
+            )
+            val vm = start(server)
+            search(vm, "merino")
+            assertEquals(listOf(2L), vm.threads().single().messages.map { it.id })
+
+            vm.sendReply(rootId = 2, content = "Thanks")
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(listOf("POST /messages/1/reply.json"), server.posts)
+        }
+
+    @Test
+    fun `a reply under a filter asks for the conversation without the filter`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = conversation()
+            val vm = start(server)
+            search(vm, "merino")
+            server.lists.clear()
+
+            vm.sendReply(rootId = 1, content = "Thanks")
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(
+                setOf("inbox", "sent", "archived"),
+                server.lists.map { it.parameters["folder"] }.toSet(),
+            )
+            server.lists.forEach {
+                assertNull(it.parameters["search"])
+                assertNull(it.parameters["unread_only"])
+            }
+        }
+
+    @Test
+    fun `delete under a search takes every message of the conversation`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = conversation()
+            val vm = start(server)
+            search(vm, "merino")
+
+            vm.deleteThread(1)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(
+                listOf(1L, 2L, 3L).map { "DELETE /messages/$it.json" },
+                server.posts.sorted(),
+            )
+        }
+
+    @Test
+    fun `delete under Unread only takes every message of the conversation`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = conversation(newestUnread = true)
+            val vm = start(server)
+            vm.setUnreadOnly(true)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(listOf(3L), vm.threads().single().messages.map { it.id })
+
+            vm.deleteThread(3)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(
+                listOf(1L, 2L, 3L).map { "DELETE /messages/$it.json" },
+                server.posts.sorted(),
+            )
+        }
+
+    @Test
+    fun `save under a search archives every received message of the conversation`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = conversation()
+            val vm = start(server)
+            search(vm, "merino")
+
+            vm.saveThread(1)
+            awaitChildren(coroutineContext[Job]!!)
+
+            // The sent reply 2 is never sent to `archive`.
+            assertEquals(
+                listOf("POST /messages/1/archive.json", "POST /messages/3/archive.json"),
+                server.posts.sorted(),
+            )
+        }
+
+    @Test
+    fun `without a filter the actions load no extra listing`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = conversation()
+            val vm = start(server)
+            val before = server.lists.size
+
+            vm.saveThread(1)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(before, server.lists.size)
+        }
+}

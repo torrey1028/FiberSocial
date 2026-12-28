@@ -327,11 +327,14 @@ restore that if the owner wants it.
   from the top with the inbox's unread messages grouped into conversations (a
   conversation can be shorter than the full thread), shows a chip and tints the
   icon; with none unread: "No unread messages". The choice survives a relaunch and
-  is per account; the Saved view has no "Show" section. Search: a word, a word
+  is per account; the Saved view has no "Show" section, and with Unread only on a
+  saved conversation still shows the replies you sent. Search: a word, a word
   with a space or "&", and an accented letter each reload the list after a pause
   or the search key, in the inbox and in Saved, with a "Search: ..." chip; no match
   says so; the chip and blank text clear it; it is not saved. A blocked sender
-  stays hidden. `[agent]`
+  stays hidden. With a search or Unread only on, Reply goes to the newest message
+  you received in the whole conversation, and Delete conversation, Save and Move to
+  Inbox act on all of it. `[agent]`
 
 ### N — Notifications and background sync
 

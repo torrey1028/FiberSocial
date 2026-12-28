@@ -74,12 +74,15 @@ device-only.
       messages / Unread only) and "Search messages". "Unread only" reloads the list with
       the inbox's unread messages grouped into conversations, shows a chip, and tints the
       icon; with none unread the list says "No unread messages". It survives a
-      force-quit and relaunch. The Saved view has no "Show" section `[agent]`
+      force-quit and relaunch. The Saved view has no "Show" section, and with Unread
+      only on a saved conversation still shows the replies you sent `[agent]`
 - [ ] Search (#779): a word, a word with a space or "&", and an accented letter reload
       the list after a pause or the keyboard's search key (inbox and Saved), with a
       "Search: ..." chip. No match says so; the chip clears it; it is not kept after a
-      force-quit. With VoiceOver the icon names the active choice `[person: VoiceOver
-      judgement]`
+      force-quit. With a search or Unread only on, Reply goes to the newest message you
+      received in the whole conversation, and Delete conversation, Save and Move to
+      Inbox act on all of it. With VoiceOver the icon names the active choice `[person:
+      VoiceOver judgement]`
 - [ ] Compose a new message and send it
 - [ ] Send message from a user's profile opens the composer addressed to that user
 - [ ] 📱 A new private message produces a "New messages" notification after the next

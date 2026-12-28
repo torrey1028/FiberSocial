@@ -278,8 +278,14 @@ internal fun FeedHome(
             }
         }
         // A new filter or search starts at the top: the list reloads from page 1.
-        LaunchedEffect(messagesFilter.unreadOnly, messagesFilter.query) {
-            messagesListState.scrollToItem(0)
+        // Only a real change scrolls: FeedHome also composes again after a conversation closes.
+        val messagesFilterKey = messagesFilter.unreadOnly to messagesFilter.query
+        var shownMessagesFilterKey by remember { mutableStateOf(messagesFilterKey) }
+        LaunchedEffect(messagesFilterKey) {
+            if (messagesFilterKey != shownMessagesFilterKey) {
+                shownMessagesFilterKey = messagesFilterKey
+                messagesListState.scrollToItem(0)
+            }
         }
         val filterAvailable = showingMessages ||
             !(loaded != null && groups.isEmpty() && !showingMyPosts)

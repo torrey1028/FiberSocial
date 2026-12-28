@@ -5,11 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.feed.FakeFeedScreenModel
@@ -19,6 +21,7 @@ import com.myhobbyislearning.fibersocial.feed.awaitDescription
 import com.myhobbyislearning.fibersocial.feed.awaitNoDescription
 import com.myhobbyislearning.fibersocial.feed.awaitNoText
 import com.myhobbyislearning.fibersocial.feed.awaitState
+import com.myhobbyislearning.fibersocial.feed.awaitTag
 import com.myhobbyislearning.fibersocial.feed.awaitText
 import com.myhobbyislearning.fibersocial.feed.navTestApiClient
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
@@ -171,7 +174,7 @@ class MessagesFilterScreenTest {
         compose.awaitText("No messages match \"red & blue\"")
         assertTrue(requests.isNotEmpty())
         requests.forEach { assertEquals("red & blue", it.parameters["search"]) }
-        compose.onNodeWithContentDescription("Clear Search: red & blue").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Clear search: red & blue").assertIsDisplayed()
         compose.onNodeWithContentDescription("Filter and sort: Search: red & blue. Tap to change.")
             .assertExists()
     }
@@ -185,7 +188,7 @@ class MessagesFilterScreenTest {
         compose.awaitText("No messages match \"socks\"")
         requests.clear()
 
-        compose.onNodeWithContentDescription("Clear Search: socks").performClick()
+        compose.onNodeWithContentDescription("Clear search: socks").performClick()
 
         compose.awaitText("Hello there")
         assertEquals("", model.messages.filter.value.searchText)
@@ -204,5 +207,70 @@ class MessagesFilterScreenTest {
         compose.onNodeWithText("Show").assertDoesNotExist()
         compose.onNodeWithText("Unread only").assertDoesNotExist()
         compose.onNodeWithText("Search messages").assertIsDisplayed()
+    }
+
+    /** 40 conversations from 40 senders, the list shows "Chat 40" first. */
+    private val manyChats = "{\"messages\":[" + (1..40).joinToString(",") { n ->
+        """{"id":$n,"subject":"Chat ${n.toString().padStart(2, '0')}","sender":{"id":${100 + n},""" +
+            """"username":"pal$n"},"recipient":{"id":42,"username":"yarnie"},""" +
+            """"sent_at":"2026-02-01T10:00:00Z","read_message":true,"content_html":"<p>Hi</p>"}"""
+    } + "]}"
+
+    @Test
+    fun `coming back from a conversation keeps the place in the list`() {
+        val model = FakeFeedScreenModel(
+            navTestApiClient(messageListLog = requests, messagesBody = { manyChats }),
+            scope,
+        )
+        model.feed.load()
+        compose.setContent {
+            FeedScreen(
+                viewModel = model,
+                onLogout = {},
+                deepLink = deepLink,
+                onDeepLinkConsumed = { deepLink = null },
+            )
+        }
+        compose.awaitText("Topic 100")
+        deepLink = DeepLink.Messages
+        compose.awaitText("Chat 40")
+        compose.onNodeWithTag("MessagesList").performScrollToIndex(20)
+        compose.awaitText("Chat 20")
+        compose.onNodeWithText("Chat 40").assertDoesNotExist()
+
+        compose.onNodeWithText("Chat 20").performClick()
+        compose.awaitTag("ReplyFab")
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        // Back at the place it was left, not at the top.
+        compose.awaitText("Chat 20")
+        compose.onNodeWithText("Chat 40").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a new filter still starts the list at the top`() {
+        val model = FakeFeedScreenModel(
+            navTestApiClient(messageListLog = requests, messagesBody = { manyChats }),
+            scope,
+        )
+        model.feed.load()
+        compose.setContent {
+            FeedScreen(
+                viewModel = model,
+                onLogout = {},
+                deepLink = deepLink,
+                onDeepLinkConsumed = { deepLink = null },
+            )
+        }
+        compose.awaitText("Topic 100")
+        deepLink = DeepLink.Messages
+        compose.awaitText("Chat 40")
+        compose.onNodeWithTag("MessagesList").performScrollToIndex(20)
+        compose.awaitText("Chat 20")
+
+        compose.runOnIdle { model.messages.setSearchText("Chat") }
+        compose.runOnIdle { model.messages.applySearch() }
+
+        compose.awaitText("Chat 40")
     }
 }

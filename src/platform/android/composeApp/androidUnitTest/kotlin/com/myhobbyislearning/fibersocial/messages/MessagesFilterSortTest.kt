@@ -4,16 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import com.myhobbyislearning.fibersocial.feed.models.Username
-import com.myhobbyislearning.fibersocial.feed.navTestApiClient
 import kotlin.test.assertEquals
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Rule
@@ -90,26 +81,5 @@ class MessagesFilterSortTest {
         compose.setContent { MessagesEmptyState(saved = true, filter = MessagesFilter(unreadOnly = true)) }
 
         compose.onNodeWithText("No saved messages").assertIsDisplayed()
-    }
-
-    @Test
-    fun `a blocked sender stays hidden in an unread list`() = runBlocking {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        try {
-            val vm = MessagesViewModel(navTestApiClient(), scope)
-            vm.setUnreadOnly(true)
-            val loaded = withTimeout(10_000) {
-                vm.state.first { it is MessagesState.Loaded }
-            } as MessagesState.Loaded
-            assertEquals(1, loaded.threads.size)
-
-            val hidden = withoutBlockedThreads(loaded, setOf(Username("pal")))
-            val kept = withoutBlockedThreads(loaded, setOf(Username("someoneElse")))
-
-            assertTrue((hidden as MessagesState.Loaded).threads.isEmpty())
-            assertEquals(1, (kept as MessagesState.Loaded).threads.size)
-        } finally {
-            scope.cancel()
-        }
     }
 }

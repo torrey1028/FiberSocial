@@ -66,13 +66,17 @@ is the quick pass.
       conversations (a conversation can show fewer messages than the full thread), an
       "Unread only" chip shows and the icon is tinted. With nothing unread the list says
       "No unread messages". The chip clears it. Force-stop and reopen: still set; a second
-      account has its own choice. In "Saved" the sheet has no "Show" section `[agent]`
+      account has its own choice. In "Saved" the sheet has no "Show" section, and with
+      Unread only on a saved conversation still shows the replies you sent `[agent]`
 - [ ] Search (#779): type a word from a message in the sheet's "Search messages" field:
       after a short pause (or the keyboard's search key) the list reloads with the
       messages Ravelry finds, in the inbox and in Saved, and a "Search: word" chip shows.
       A word with a space, "&" or an accented letter works. No match says "No messages
       match ...". The chip clears the search. Blank text lists everything. The search
-      is not kept after a force-stop. A blocked sender stays hidden in the results `[agent]`
+      is not kept after a force-stop. A blocked sender stays hidden in the results. With
+      a search or Unread only on, a conversation shows only the matching messages, but
+      Reply goes to the newest message you received in the whole conversation, and
+      Delete conversation, Save and Move to Inbox act on all of it `[agent]`
 - [ ] Send message from a user's profile opens the composer addressed to that user
 - [ ] A new private message produces a "New messages" notification, and tapping it
       opens that conversation (message deep link)

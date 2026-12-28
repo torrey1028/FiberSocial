@@ -266,6 +266,24 @@ class FilterSortSheetTest {
     }
 
     @Test
+    fun `fast typing keeps every character while the state comes back late`() {
+        val edits = mutableListOf<String>()
+        compose.setContent {
+            // The owner of the state has not answered yet: the text it passes stays empty.
+            FilterSortSheet(
+                FilterSortState(show = showGroup(), search = searchSection(text = "")),
+                { _, _ -> },
+                {},
+                onSearchChange = { edits += it },
+            )
+        }
+
+        "sock".forEach { compose.onNodeWithText("Search messages").performTextInput(it.toString()) }
+
+        assertEquals(listOf("s", "so", "soc", "sock"), edits)
+    }
+
+    @Test
     fun `the search key submits and the clear button empties the text and submits`() {
         var submits = 0
         val edits = mutableListOf<String>()
@@ -324,7 +342,7 @@ class FilterSortSheetTest {
         }
 
         compose.onNodeWithContentDescription("Clear Unread only").assertIsDisplayed()
-        val chip = compose.onNodeWithContentDescription("Clear Search: socks")
+        val chip = compose.onNodeWithContentDescription("Clear search: socks")
         chip.assertTouchHeightIsEqualTo(48.dp)
         chip.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
         chip.performClick()
@@ -339,7 +357,7 @@ class FilterSortSheetTest {
             FilterSortChips(FilterSortState(search = searchSection(text = "soc", query = "")), { _, _ -> })
         }
 
-        compose.onNodeWithContentDescription("Clear Search: soc").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Clear search: soc").assertDoesNotExist()
     }
 
     @Test

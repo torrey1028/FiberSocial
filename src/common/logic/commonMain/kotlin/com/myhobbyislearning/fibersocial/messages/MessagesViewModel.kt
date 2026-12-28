@@ -373,6 +373,15 @@ class MessagesViewModel(
     /** Paging position of the `archived` folder, which is fetched when Saved is first opened. */
     private var savedCursor = FolderCursor()
 
+    /**
+     * Ids of the sent copies fetched for the Saved side while Unread only is on (see
+     * [fetchSavedSent]). They show in Saved, never in the unread inbox view.
+     */
+    private var savedSentIds: Set<Long> = emptySet()
+
+    /** The cursor of the sent listing of the Saved side; used only while Unread only is on. */
+    private var savedSentCursor = FolderCursor(hasMore = false)
+
     /** Whether the Saved view has fetched its first page. */
     private var savedLoaded = false
 
@@ -482,10 +491,13 @@ class MessagesViewModel(
                 val (live, updated) = fetchRound(freshCursors())
                 // A refresh reloads the Saved side too, once it has been opened.
                 val savedPage = if (savedLoaded) fetchSavedPage(FolderCursor()) else null
+                // Null unless Unread only is on: the live round has `sent` then (see freshCursors).
+                val savedSent = if (savedLoaded) fetchSavedSent(FolderCursor()) else null
                 val byFolder = if (savedPage == null) {
                     live
                 } else {
-                    live + (MessageFolder.ARCHIVED to savedPage.first)
+                    live + (MessageFolder.ARCHIVED to savedPage.first) +
+                        listOfNotNull(savedSent?.let { MessageFolder.SENT to it.first })
                 }
                 val messages = byFolder.values.flatten()
                 // Committed only on success, so a failed refresh leaves the previous
@@ -501,6 +513,10 @@ class MessagesViewModel(
                 savedIds = nextSavedIds(byFolder, started)
                 cursors = updated
                 savedPage?.let { savedCursor = it.second }
+                if (savedPage != null) {
+                    savedSentIds = savedSent?.first.orEmpty().mapTo(HashSet()) { it.id }
+                    savedSentCursor = savedSent?.second ?: FolderCursor(hasMore = false)
+                }
                 pagingBlocked = false
                 PerfLog.event("messages.load.end")
                 AppLog.d("MessagesViewModel loaded ${messages.size} messages")
@@ -677,9 +693,17 @@ class MessagesViewModel(
                 // live folders alone. Each keeps its own cursor.
                 val byFolder: Map<MessageFolder, List<Message>>
                 if (forSaved) {
-                    val (page, next) = fetchSavedPage(savedCursor)
-                    byFolder = mapOf(MessageFolder.ARCHIVED to page)
-                    savedCursor = next
+                    val archived = if (savedCursor.hasMore) fetchSavedPage(savedCursor) else null
+                    val sent = fetchSavedSent(savedSentCursor)
+                    byFolder = listOfNotNull(
+                        archived?.let { MessageFolder.ARCHIVED to it.first },
+                        sent?.let { MessageFolder.SENT to it.first },
+                    ).toMap()
+                    archived?.let { savedCursor = it.second }
+                    sent?.let {
+                        savedSentCursor = it.second
+                        savedSentIds = savedSentIds + it.first.map { m -> m.id }
+                    }
                 } else {
                     val (live, updated) = fetchRound(cursors)
                     byFolder = live
@@ -730,7 +754,7 @@ class MessagesViewModel(
                     // Ask for bodies inline; a null body is a routine degrade. See KDoc.
                     full = true,
                     // Only the inbox is ever fetched with it: see [freshCursors].
-                    unreadOnly = _filter.value.unreadOnly,
+                    unreadOnly = _filter.value.unreadOnly && folder == MessageFolder.INBOX,
                     search = _filter.value.query,
                 )
             }
@@ -748,6 +772,26 @@ class MessagesViewModel(
         // Saved takes the search only: Unread only is a choice of the inbox view.
         val page = apiClient.getMessages(
             MessageFolder.ARCHIVED,
+            page = from.nextPage,
+            full = true,
+            search = _filter.value.query,
+        )
+        return page.messages to FolderCursor(nextPage = page.page + 1, hasMore = page.hasMore)
+    }
+
+    /**
+     * One page of the `sent` listing for the Saved side, and the cursor after it; `null` when
+     * Unread only is off (the live round lists `sent` then) or [from] has no page left.
+     *
+     * Unread only never lists `sent` (see [freshCursors]), but a saved conversation shows the
+     * user's own replies, which only the sent listing has (see [savedSide]). This listing is
+     * fetched without `unread_only`, and [savedSentIds] keeps its copies out of the unread
+     * inbox view.
+     */
+    private suspend fun fetchSavedSent(from: FolderCursor): Pair<List<Message>, FolderCursor>? {
+        if (!_filter.value.unreadOnly || !from.hasMore) return null
+        val page = apiClient.getMessages(
+            MessageFolder.SENT,
             page = from.nextPage,
             full = true,
             search = _filter.value.query,
@@ -882,6 +926,8 @@ class MessagesViewModel(
         filterLoaded = false
         unreadChosen = false
         savedCursor = FolderCursor()
+        savedSentIds = emptySet()
+        savedSentCursor = FolderCursor(hasMore = false)
         savedLoaded = false
         openOnMarkedRead = {}
         cursors = freshCursors()
@@ -976,6 +1022,8 @@ class MessagesViewModel(
         savedIds = emptySet()
         savedLoaded = false
         savedCursor = FolderCursor()
+        savedSentIds = emptySet()
+        savedSentCursor = FolderCursor(hasMore = false)
         pagingBlocked = false
         // The first page starts from fresh cursors for the new filter (see [freshCursors]).
         startFirstPage(showRefreshing = false)
@@ -1006,13 +1054,23 @@ class MessagesViewModel(
         val started = ++fetchCount
         loadSavedJob = scope.launch {
             try {
-                val (page, next) = fetchSavedPage(FolderCursor())
+                val (archived, next) = fetchSavedPage(FolderCursor())
+                val sent = fetchSavedSent(FolderCursor())
+                val page = archived + sent?.first.orEmpty()
                 val held = accumulated.mapTo(HashSet()) { it.id }
                 settleOverrides(started, page.mapTo(HashSet()) { it.id })
                 accumulated = accumulated +
                     applyReadOverrides(withoutDeleted(page.filter { it.id !in held }))
-                savedIds = nextSavedIds(mapOf(MessageFolder.ARCHIVED to page), started)
+                savedIds = nextSavedIds(
+                    listOfNotNull(
+                        MessageFolder.ARCHIVED to archived,
+                        sent?.let { MessageFolder.SENT to it.first },
+                    ).toMap(),
+                    started,
+                )
                 savedCursor = next
+                savedSentIds = sent?.first.orEmpty().mapTo(HashSet()) { it.id }
+                savedSentCursor = sent?.second ?: FolderCursor(hasMore = false)
                 savedLoaded = true
             } catch (e: CancellationException) {
                 throw e
@@ -1081,10 +1139,20 @@ class MessagesViewModel(
      */
     private fun fileThread(rootId: Long, toSaved: Boolean, onChanged: () -> Unit) {
         val thread = threadOf(rootId) ?: return
-        val held = accumulated.mapTo(HashSet()) { it.id }
-        val targets = thread.messages.filterNot { isOutbound(it) }.map { it.id }.distinct()
-            .filter { isSavedId(it) != toSaved && it in held }
-        moveMessages(targets, toSaved, onChanged)
+        if (!filterActive()) {
+            val held = accumulated.mapTo(HashSet()) { it.id }
+            val targets = thread.messages.filterNot { isOutbound(it) }.map { it.id }.distinct()
+                .filter { isSavedId(it) != toSaved && it in held }
+            moveMessages(targets, toSaved, onChanged)
+            return
+        }
+        // A filtered list holds the matching messages only: the action takes them all.
+        launchInSession {
+            val whole = loadWholeConversation(thread) ?: return@launchInSession
+            val targets = whole.messages.filterNot { isOutbound(it) }.map { it.id }.distinct()
+                .filter { (savedOverrides[it]?.value ?: (it in savedIds || it in whole.savedIds)) != toSaved }
+            moveMessages(targets, toSaved, onChanged)
+        }
     }
 
     private fun moveMessages(targets: List<Long>, toSaved: Boolean, onChanged: () -> Unit) {
@@ -1132,7 +1200,19 @@ class MessagesViewModel(
      */
     fun deleteThread(rootId: Long, onChanged: () -> Unit = {}) {
         val thread = threadOf(rootId) ?: return
-        val removed = wholeConversation(thread).filter { it.id !in deleting }
+        if (!filterActive()) {
+            deleteMessages(wholeConversation(thread), onChanged)
+            return
+        }
+        // A filtered list holds the matching messages only: the delete takes them all.
+        launchInSession {
+            val whole = loadWholeConversation(thread) ?: return@launchInSession
+            deleteMessages(whole.messages, onChanged)
+        }
+    }
+
+    private fun deleteMessages(messages: List<Message>, onChanged: () -> Unit) {
+        val removed = messages.filter { it.id !in deleting }
         if (removed.isEmpty()) return
         val ids = removed.mapTo(HashSet()) { it.id }
         closeThreadHolding(ids)
@@ -1164,11 +1244,67 @@ class MessagesViewModel(
      * Every held message of the conversation [thread] belongs to, in both views: the whole
      * accumulation regrouped, and the threads that share a message with [thread].
      */
-    private fun wholeConversation(thread: MessageThread): List<Message> {
+    private fun wholeConversation(
+        thread: MessageThread,
+        pool: List<Message> = accumulated,
+    ): List<Message> {
         val ids = thread.messages.mapTo(HashSet()) { it.id }
-        return groupIntoThreads(accumulated, currentUsername)
+        return groupIntoThreads(pool, currentUsername)
             .filter { whole -> whole.messages.any { it.id in ids } }
             .flatMap { it.messages }
+    }
+
+    /** Whether a search or Unread only holds the list to the messages that match. */
+    private fun filterActive(): Boolean = _filter.value.let { it.unreadOnly || it.query.isNotEmpty() }
+
+    /**
+     * A conversation read whole while a filter is on.
+     *
+     * @property messages Every message of the conversation that the load found.
+     * @property savedIds The ones of them that the archived listing reported as saved.
+     */
+    private class WholeConversation(val messages: List<Message>, val savedIds: Set<Long>)
+
+    /**
+     * Loads [thread] without the filter: page 1 of the inbox, `sent` and `archived` listings
+     * with no search and no `unread_only`, the same first pages the unfiltered list requests.
+     * The messages are put with the ones held, and the conversation is grouped from them, so a
+     * message the filter hid joins it. There is no request for one conversation, so a message
+     * on a later page than the first is not found, as in the unfiltered list.
+     *
+     * Returns `null` after calling [onFailure] (a failed-action event by default) when a request
+     * failed. A session expiry is
+     * signalled, as everywhere else. Nothing is stored: the list keeps showing the matches.
+     */
+    private suspend fun loadWholeConversation(
+        thread: MessageThread,
+        onFailure: () -> Unit = { _actionEvents.trySend(MessageActionEvent(MessageActionKind.FAILED)) },
+    ): WholeConversation? {
+        val expiry = sessionExpirySignal.token()
+        return try {
+            val pages = coroutineScope {
+                LISTED_FOLDERS.plus(MessageFolder.ARCHIVED).map { folder ->
+                    async { folder to apiClient.getMessages(folder, page = 1, full = true).messages }
+                }.awaitAll()
+            }
+            val fetched = withoutDeleted(pages.flatMap { it.second })
+            val saved = pages.filter { it.first == MessageFolder.ARCHIVED }
+                .flatMap { (folder, messages) -> messages.filter { isArchivedCopy(it, folder) } }
+                .mapTo(HashSet()) { it.id }
+            val pool = (thread.messages + accumulated + fetched).distinctBy { it.id }
+            WholeConversation(wholeConversation(thread, pool), saved)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SessionExpiredException) {
+            AppLog.d("MessagesViewModel whole conversation: session expired")
+            sessionExpirySignal.signal(expiry)
+            onFailure()
+            null
+        } catch (e: Exception) {
+            AppLog.error("MessagesViewModel could not load the whole conversation", e)
+            onFailure()
+            null
+        }
     }
 
     /**
@@ -1692,7 +1828,24 @@ class MessagesViewModel(
             _sendState.value = SendMessageState.Error(problem)
             return
         }
-        val target = thread.messages.lastOrNull {
+        if (filterActive()) {
+            // The thread holds the matches only: the newest inbound message of the whole
+            // conversation is the one to reply to.
+            _sendState.value = SendMessageState.Sending
+            launchInSession {
+                val whole = loadWholeConversation(thread) {
+                    _sendState.value = SendMessageState.Error("Couldn't load the conversation. Try again.")
+                } ?: return@launchInSession
+                sendReplyTo(thread, whole.messages, trimmedContent)
+            }
+            return
+        }
+        sendReplyTo(thread, thread.messages, trimmedContent)
+    }
+
+    /** Sends the reply to the newest inbound message of [messages], or reports there is none. */
+    private fun sendReplyTo(thread: MessageThread, messages: List<Message>, trimmedContent: String) {
+        val target = messages.lastOrNull {
             messageDirection(it, currentUsername) == MessageDirection.INBOUND
         }
         if (target == null) {
@@ -1832,7 +1985,7 @@ class MessagesViewModel(
     private fun hasMoreForView(): Boolean {
         val more = if (view == MessageListView.SAVED) {
             // Nothing to page until the first Saved page is in.
-            savedLoaded && savedCursor.hasMore
+            savedLoaded && (savedCursor.hasMore || savedSentCursor.hasMore)
         } else {
             cursors.values.any { it.hasMore }
         }
@@ -1851,8 +2004,10 @@ class MessagesViewModel(
         val whole = groupIntoThreads(accumulated, currentUsername)
         shownSaved = savedSide(whole)
         val wantSaved = view == MessageListView.SAVED
+        // Unread only never shows a sent copy in the inbox view; those fetched for Saved stay out.
+        val hidden = if (wantSaved) emptySet() else savedSentIds
         return whole.flatMap { thread ->
-            val part = thread.messages.filter { (it.id in shownSaved) == wantSaved }
+            val part = thread.messages.filter { (it.id in shownSaved) == wantSaved && it.id !in hidden }
             when (part.size) {
                 0 -> emptyList()
                 thread.messages.size -> listOf(thread)

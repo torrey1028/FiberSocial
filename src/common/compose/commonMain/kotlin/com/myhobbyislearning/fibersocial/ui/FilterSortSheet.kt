@@ -211,19 +211,27 @@ private fun SearchFieldSection(
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(top = 8.dp, bottom = 4.dp).semantics { heading() },
     )
+    // The field keeps its own text and pushes every edit on, so a fast edit never waits for
+    // the view model's state to come back: an older value could overwrite a newer keystroke.
+    // The sheet is modal, so nothing else changes the text while it is open.
+    var typed by remember { mutableStateOf(section.text) }
+    val edit = { text: String ->
+        typed = text
+        onChange(text)
+    }
     OutlinedTextField(
-        value = section.text,
-        onValueChange = onChange,
+        value = typed,
+        onValueChange = edit,
         label = { Text(section.label) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        trailingIcon = if (section.text.isEmpty()) {
+        trailingIcon = if (typed.isEmpty()) {
             null
         } else {
             {
                 // IconButton is 48 dp square, the touch target size.
                 IconButton(onClick = {
-                    onChange("")
+                    edit("")
                     onSubmit()
                 }) {
                     Icon(Icons.Default.Close, contentDescription = UiStrings.CLEAR_SEARCH_TEXT)
@@ -321,7 +329,7 @@ internal fun FilterSortChips(
                     label = { Text("${UiStrings.SEARCH}: $query", maxLines = 1) },
                     trailingIcon = { Icon(Icons.Default.Close, contentDescription = null) },
                     modifier = Modifier.semantics {
-                        contentDescription = "${UiStrings.CLEAR} ${UiStrings.SEARCH}: $query"
+                        contentDescription = "${UiStrings.CLEAR} ${UiStrings.SEARCH.lowercase()}: $query"
                     },
                 )
             }
