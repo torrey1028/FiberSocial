@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
@@ -19,9 +20,12 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -231,5 +235,142 @@ class FilterSortSheetTest {
         chip.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
         chip.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState))
         chip.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
+    }
+
+    private fun searchSection(text: String = "", query: String = "") = SearchSection(
+        title = UiStrings.SEARCH,
+        label = "Search messages",
+        text = text,
+        query = query,
+        note = "Ravelry searches.",
+    )
+
+    @Test
+    fun `a search section shows a field and a note and reports every edit`() {
+        val edits = mutableListOf<String>()
+        compose.setContent {
+            var text by remember { mutableStateOf("") }
+            FilterSortSheet(
+                FilterSortState(show = showGroup(), search = searchSection(text = text)),
+                { _, _ -> },
+                {},
+                onSearchChange = { text = it; edits += it },
+            )
+        }
+
+        compose.onNodeWithText("Search messages").assertIsDisplayed()
+        compose.onNodeWithText("Ravelry searches.").assertIsDisplayed()
+        compose.onNodeWithText("Search messages").performTextInput("sock")
+
+        assertEquals(listOf("sock"), edits)
+    }
+
+    @Test
+    fun `the search key submits and the clear button empties the text and submits`() {
+        var submits = 0
+        val edits = mutableListOf<String>()
+        compose.setContent {
+            FilterSortSheet(
+                FilterSortState(search = searchSection(text = "sock")),
+                { _, _ -> },
+                {},
+                onSearchChange = { edits += it },
+                onSearchSubmit = { submits++ },
+            )
+        }
+
+        compose.onNodeWithText("Search messages").performImeAction()
+        assertEquals(1, submits)
+        // The clear button is a 48 dp target and says what it clears.
+        compose.onNodeWithContentDescription("Clear search text").assertTouchHeightIsEqualTo(48.dp)
+        compose.onNodeWithContentDescription("Clear search text").performClick()
+
+        assertEquals(listOf(""), edits)
+        assertEquals(2, submits)
+    }
+
+    @Test
+    fun `no clear button shows while the field is empty`() {
+        compose.setContent {
+            FilterSortSheet(FilterSortState(search = searchSection()), { _, _ -> }, {})
+        }
+
+        compose.onNodeWithContentDescription("Clear search text").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a group note shows under its title`() {
+        compose.setContent {
+            FilterSortSheet(
+                FilterSortState(show = showGroup().copy(note = "Shows your unread inbox.")),
+                { _, _ -> },
+                {},
+            )
+        }
+
+        compose.onNodeWithText("Shows your unread inbox.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an active search shows as a chip that clears only the search`() {
+        var cleared = 0
+        val clearedGroups = mutableListOf<String>()
+        compose.setContent {
+            FilterSortChips(
+                FilterSortState(show = showGroup("unread"), search = searchSection("socks", "socks")),
+                { group, _ -> clearedGroups += group.id },
+                onClearSearch = { cleared++ },
+            )
+        }
+
+        compose.onNodeWithContentDescription("Clear Unread only").assertIsDisplayed()
+        val chip = compose.onNodeWithContentDescription("Clear Search: socks")
+        chip.assertTouchHeightIsEqualTo(48.dp)
+        chip.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        chip.performClick()
+
+        assertEquals(1, cleared)
+        assertTrue(clearedGroups.isEmpty())
+    }
+
+    @Test
+    fun `text typed but not yet applied shows no chip`() {
+        compose.setContent {
+            FilterSortChips(FilterSortState(search = searchSection(text = "soc", query = "")), { _, _ -> })
+        }
+
+        compose.onNodeWithContentDescription("Clear Search: soc").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the description names an active search`() {
+        assertEquals(
+            "Filter and sort. Tap to change.",
+            FilterSortState(show = showGroup(), search = searchSection(text = "so")).description,
+        )
+        assertEquals(
+            "Filter and sort: Unread only, Search: socks. Tap to change.",
+            FilterSortState(show = showGroup("unread"), search = searchSection("socks", "socks")).description,
+        )
+        assertTrue(FilterSortState(search = searchSection("socks", "socks")).isActive)
+        assertFalse(FilterSortState(search = searchSection("so", "")).isActive)
+    }
+
+    @Test
+    fun `a sheet with one choice section and a search stays open after a choice`() {
+        var dismissed = 0
+        compose.setContent {
+            FilterSortSheet(
+                FilterSortState(show = showGroup(), search = searchSection()),
+                { _, _ -> },
+                { dismissed++ },
+            )
+        }
+
+        compose.onNodeWithText("Unread only").performClick()
+        compose.waitForIdle()
+
+        assertEquals(0, dismissed)
+        compose.onNodeWithText("Search messages").assertIsDisplayed()
     }
 }

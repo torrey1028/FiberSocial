@@ -700,6 +700,8 @@ class RavelryApiClient(
      *   as `0` — an absent param is unambiguously "no filter" whatever the server's
      *   boolean parsing does with "0"/"false".
      * @param full When true, request bodies inline with the list via `output_format=full`.
+     * @param search Ravelry's full-text search over the folder (`search`). Sent URL-encoded, and
+     *   OMITTED when null or blank, like [unreadOnly].
      */
     suspend fun getMessages(
         folder: MessageFolder,
@@ -707,8 +709,9 @@ class RavelryApiClient(
         pageSize: Int = DEFAULT_MESSAGES_PAGE_SIZE,
         unreadOnly: Boolean = false,
         full: Boolean = false,
+        search: String? = null,
     ): MessagesPage =
-        messages.getMessages(folder, page, pageSize, unreadOnly, full)
+        messages.getMessages(folder, page, pageSize, unreadOnly, full, search)
 
     /**
      * Returns a single private message in its full shape — the only call guaranteed to

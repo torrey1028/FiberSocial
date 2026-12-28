@@ -319,6 +319,17 @@ restore that if the owner wants it.
   mute: mute a test-group topic; no reply notification arrives for it; the
   mute survives a relaunch; Unmute restores notifications.
 
+- M9 Unread only and Search (#779): the Messages filter icon opens the sheet with
+  "Show" (All messages / Unread only) and "Search messages". "Unread only" reloads
+  from the top with the inbox's unread messages grouped into conversations (a
+  conversation can be shorter than the full thread), shows a chip and tints the
+  icon; with none unread: "No unread messages". The choice survives a relaunch and
+  is per account; the Saved view has no "Show" section. Search: a word, a word
+  with a space or "&", and an accented letter each reload the list after a pause
+  or the search key, in the inbox and in Saved, with a "Search: ..." chip; no match
+  says so; the chip and blank text clear it; it is not saved. A blocked sender
+  stays hidden. `[agent]`
+
 ### N — Notifications and background sync
 
 - N1 Notification permission flow after login (#680); denied → app still

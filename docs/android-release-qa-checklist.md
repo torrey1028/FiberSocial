@@ -60,6 +60,19 @@ is the quick pass.
       quotes an earlier message shows the reply's own text, also in its "New
       messages" notification. A message that is only a quote still shows the quote
       `[agent]`
+- [ ] Unread only (#779): in Messages the filter icon opens the "Filter and sort" sheet
+      with "Show" (All messages / Unread only) and "Search". Choose "Unread only": the
+      list reloads from the top and shows only the inbox's unread messages grouped into
+      conversations (a conversation can show fewer messages than the full thread), an
+      "Unread only" chip shows and the icon is tinted. With nothing unread the list says
+      "No unread messages". The chip clears it. Force-stop and reopen: still set; a second
+      account has its own choice. In "Saved" the sheet has no "Show" section `[agent]`
+- [ ] Search (#779): type a word from a message in the sheet's "Search messages" field:
+      after a short pause (or the keyboard's search key) the list reloads with the
+      messages Ravelry finds, in the inbox and in Saved, and a "Search: word" chip shows.
+      A word with a space, "&" or an accented letter works. No match says "No messages
+      match ...". The chip clears the search. Blank text lists everything. The search
+      is not kept after a force-stop. A blocked sender stays hidden in the results `[agent]`
 - [ ] Send message from a user's profile opens the composer addressed to that user
 - [ ] A new private message produces a "New messages" notification, and tapping it
       opens that conversation (message deep link)

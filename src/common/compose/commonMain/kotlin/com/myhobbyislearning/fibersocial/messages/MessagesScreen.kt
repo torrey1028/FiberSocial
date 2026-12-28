@@ -82,6 +82,7 @@ private const val LOAD_MORE_THRESHOLD = 3
  * @param onViewChange Switches between the inbox and Saved. `null` hides the chips.
  * @param actionsFor The actions of one conversation, for its long-press menu. `null` turns
  *   the menu off.
+ * @param filter The filter in force, to word the empty list: no unread messages, or no match.
  */
 @Composable
 fun MessagesScreen(
@@ -94,6 +95,7 @@ fun MessagesScreen(
     listState: LazyListState = rememberLazyListState(),
     onViewChange: ((MessageListView) -> Unit)? = null,
     actionsFor: ((MessageThread) -> MessageThreadActions)? = null,
+    filter: MessagesFilter = MessagesFilter(),
 ) {
     when (state) {
         MessagesState.Loading -> LoadingBox(modifier.testTag("MessagesLoading"))
@@ -120,7 +122,10 @@ fun MessagesScreen(
                     MessageViewChips(selected = state.view, onSelect = onViewChange)
                 }
                 if (state.threads.isEmpty()) {
-                    MessagesEmptyState(saved = state.view == MessageListView.SAVED)
+                    MessagesEmptyState(
+                        saved = state.view == MessageListView.SAVED,
+                        filter = filter,
+                    )
                 } else {
                     MessageThreadList(
                         threads = state.threads,
@@ -342,10 +347,21 @@ internal fun MessageThreadRow(
  * new ones.
  */
 @Composable
-internal fun MessagesEmptyState(modifier: Modifier = Modifier, saved: Boolean = false) {
+internal fun MessagesEmptyState(
+    modifier: Modifier = Modifier,
+    saved: Boolean = false,
+    filter: MessagesFilter = MessagesFilter(),
+) {
+    // Unread only is a choice of the inbox view; a search applies to both.
+    val text = when {
+        filter.query.isNotBlank() -> "No messages match \"${filter.query}\""
+        filter.unreadOnly && !saved -> "No unread messages"
+        saved -> "No saved messages"
+        else -> "No messages yet"
+    }
     EmptyStateColumn(modifier = modifier.testTag("MessagesEmpty")) {
         Text(
-            text = if (saved) "No saved messages" else "No messages yet",
+            text = text,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

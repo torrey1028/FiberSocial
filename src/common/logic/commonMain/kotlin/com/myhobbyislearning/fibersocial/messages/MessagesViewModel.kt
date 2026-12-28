@@ -8,7 +8,9 @@ import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
+import com.myhobbyislearning.fibersocial.feed.KeyValueViewStateStore
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.ViewStateStore
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import kotlin.time.Clock
@@ -61,6 +63,31 @@ enum class MessageListView {
     /** Conversations with at least one saved (archived) message. */
     SAVED,
 }
+
+/** How long typing in the search field must pause before the list reloads. */
+internal const val SEARCH_DEBOUNCE_MS = 400L
+
+/** The saved id of Messages' Show choice for "unread only". Any other id means all messages. */
+const val MESSAGES_SHOW_UNREAD = "unread"
+
+/** The id of the default Show choice, all messages. */
+const val MESSAGES_SHOW_ALL = "all"
+
+/**
+ * The filter of the conversation list (issue #779). Ravelry applies it: both parts are
+ * request parameters, not a filter over loaded rows.
+ *
+ * @property unreadOnly Ask for unread messages of the inbox only (`unread_only=1`). It applies
+ *   to the Inbox view; Saved and the sent copies never get it.
+ * @property searchText What the search field shows, as typed.
+ * @property query The search in force: [searchText] trimmed, once typing paused. Blank means
+ *   no search, and no `search` parameter is sent.
+ */
+data class MessagesFilter(
+    val unreadOnly: Boolean = false,
+    val searchText: String = "",
+    val query: String = "",
+)
 
 /** What a thread action did, for the screen to turn into a snackbar. */
 enum class MessageActionKind {
@@ -214,11 +241,14 @@ data class OpenThreadState(
  * @param scope Coroutine scope tied to the host ViewModel's lifecycle.
  * @param now Wall clock, injectable for tests. Used ONLY to stamp a just-sent message whose
  *   response carried no usable `sent_at` — see [ravelryTimestamp].
+ * @param viewStateStore Where the "Show" choice is saved per account (issue #779). `null`
+ *   saves nothing. The search text is never saved.
  */
 class MessagesViewModel(
     private val apiClient: RavelryApiClient,
     private val scope: CoroutineScope,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val viewStateStore: ViewStateStore? = null,
 ) : SessionScoped {
     private val _state = MutableStateFlow<MessagesState>(MessagesState.Loading)
     private val _openThread = MutableStateFlow<OpenThreadState?>(null)
@@ -236,6 +266,19 @@ class MessagesViewModel(
 
     /** Observable conversation-list state. */
     val state: StateFlow<MessagesState> = _state.asStateFlow()
+
+    private val _filter = MutableStateFlow(MessagesFilter())
+
+    /**
+     * The filter in force and the search text on screen (issue #779). The unread choice is
+     * read from the store once, when the first page loads, and cleared by [resetSession].
+     */
+    val filter: StateFlow<MessagesFilter> = _filter.asStateFlow()
+
+    private val _view = MutableStateFlow(MessageListView.INBOX)
+
+    /** Which side of the mailbox is chosen. Known before the list has loaded. */
+    val currentView: StateFlow<MessageListView> = _view.asStateFlow()
 
     /** The open conversation, or `null` when the list is what's showing. See [openThread]. */
     val openThread: StateFlow<OpenThreadState?> = _openThread.asStateFlow()
@@ -313,7 +356,19 @@ class MessagesViewModel(
      */
     private val sessionJobs = mutableSetOf<Job>()
 
-    private var view: MessageListView = MessageListView.INBOX
+    private var view: MessageListView
+        get() = _view.value
+        set(value) {
+            _view.value = value
+        }
+
+    /** True once the saved Show choice of this session's account was read. */
+    private var filterLoaded = false
+
+    /** True once the user chose Unread only or All in this session: a late read must not undo it. */
+    private var unreadChosen = false
+
+    private var searchDebounceJob: Job? = null
 
     /** Paging position of the `archived` folder, which is fetched when Saved is first opened. */
     private var savedCursor = FolderCursor()
@@ -422,6 +477,8 @@ class MessagesViewModel(
             AppLog.d("MessagesViewModel.load user=$currentUsername")
             PerfLog.event("messages.load.start")
             val next = try {
+                loadSavedFilter()
+                // Cursors after the saved filter is known: Unread only never lists `sent`.
                 val (live, updated) = fetchRound(freshCursors())
                 // A refresh reloads the Saved side too, once it has been opened.
                 val savedPage = if (savedLoaded) fetchSavedPage(FolderCursor()) else null
@@ -672,6 +729,9 @@ class MessagesViewModel(
                     page = from.getValue(folder).nextPage,
                     // Ask for bodies inline; a null body is a routine degrade. See KDoc.
                     full = true,
+                    // Only the inbox is ever fetched with it: see [freshCursors].
+                    unreadOnly = _filter.value.unreadOnly,
+                    search = _filter.value.query,
                 )
             }
         }.awaitAll()
@@ -685,7 +745,13 @@ class MessagesViewModel(
 
     /** One page of the `archived` folder, and the cursor after it. */
     private suspend fun fetchSavedPage(from: FolderCursor): Pair<List<Message>, FolderCursor> {
-        val page = apiClient.getMessages(MessageFolder.ARCHIVED, page = from.nextPage, full = true)
+        // Saved takes the search only: Unread only is a choice of the inbox view.
+        val page = apiClient.getMessages(
+            MessageFolder.ARCHIVED,
+            page = from.nextPage,
+            full = true,
+            search = _filter.value.query,
+        )
         return page.messages to FolderCursor(nextPage = page.page + 1, hasMore = page.hasMore)
     }
 
@@ -810,6 +876,11 @@ class MessagesViewModel(
         markingIds.value = emptySet()
         unmarkingIds.value = emptySet()
         view = MessageListView.INBOX
+        searchDebounceJob?.cancel()
+        searchDebounceJob = null
+        _filter.value = MessagesFilter()
+        filterLoaded = false
+        unreadChosen = false
         savedCursor = FolderCursor()
         savedLoaded = false
         openOnMarkedRead = {}
@@ -820,6 +891,94 @@ class MessagesViewModel(
         _recipientSearch.value = RecipientSearchState.Idle
         _sendState.value = SendMessageState.Idle
         sessionExpirySignal.drain()
+    }
+
+    /**
+     * Chooses Unread only (`unread_only=1` on the inbox) or all messages, saves the choice for
+     * the signed-in account and reloads the list from page 1. No-op when it is the choice
+     * already in force and read from the store.
+     */
+    fun setUnreadOnly(unreadOnly: Boolean) {
+        unreadChosen = true
+        // Before the saved choice is read, the value in force is the default and not the
+        // saved one: a pick equal to it must still be saved, or the old saved value returns.
+        val saveRead = filterLoaded || viewStateStore == null
+        if (_filter.value.unreadOnly == unreadOnly && saveRead) return
+        _filter.value = _filter.value.copy(unreadOnly = unreadOnly)
+        val store = viewStateStore
+        if (store != null) {
+            val id = if (unreadOnly) MESSAGES_SHOW_UNREAD else MESSAGES_SHOW_ALL
+            launchInSession {
+                store.save(KeyValueViewStateStore.MESSAGES_SCREEN, KeyValueViewStateStore.SHOW_CHOICE, id)
+            }
+        }
+        reloadForFilter()
+    }
+
+    /**
+     * Sets the text of the search field. The list reloads once typing paused for
+     * [SEARCH_DEBOUNCE_MS], or at once with [applySearch]. Text that trims to the search
+     * already in force reloads nothing.
+     */
+    fun setSearchText(text: String) {
+        _filter.value = _filter.value.copy(searchText = text)
+        searchDebounceJob?.cancel()
+        searchDebounceJob = launchInSession {
+            delay(SEARCH_DEBOUNCE_MS)
+            applySearch()
+        }
+    }
+
+    /** Applies the search text now (the keyboard's search key, or clearing the search). */
+    fun applySearch() {
+        searchDebounceJob?.cancel()
+        val current = _filter.value
+        val query = current.searchText.trim()
+        if (query == current.query) return
+        _filter.value = current.copy(query = query)
+        reloadForFilter()
+    }
+
+    /** Clears the search text and the search in force, and reloads at once. */
+    fun clearSearch() {
+        setSearchText("")
+        applySearch()
+    }
+
+    /**
+     * Reads the saved Show choice of the account, once per session. A choice made before the
+     * read finished is kept. A store that fails to answer counts as nothing saved.
+     */
+    private suspend fun loadSavedFilter() {
+        val store = viewStateStore ?: return
+        if (filterLoaded) return
+        val saved = try {
+            store.load(KeyValueViewStateStore.MESSAGES_SCREEN, KeyValueViewStateStore.SHOW_CHOICE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.error("MessagesViewModel could not read the saved filter", e)
+            null
+        }
+        // Marked only after the read finished: a reload that cancelled it reads again.
+        filterLoaded = true
+        if (!unreadChosen) _filter.value = _filter.value.copy(unreadOnly = saved == MESSAGES_SHOW_UNREAD)
+    }
+
+    /**
+     * Drops what the old filter fetched and loads page 1 again. The Saved side is dropped too:
+     * it was fetched with the old search, and is fetched again when Saved is opened.
+     */
+    private fun reloadForFilter() {
+        loadSavedJob?.cancel()
+        loadSavedJob = null
+        accumulated = emptyList()
+        savedIds = emptySet()
+        savedLoaded = false
+        savedCursor = FolderCursor()
+        pagingBlocked = false
+        // The first page starts from fresh cursors for the new filter (see [freshCursors]).
+        startFirstPage(showRefreshing = false)
     }
 
     /**
@@ -1730,6 +1889,12 @@ class MessagesViewModel(
         refreshing = false,
     )
 
-    private fun freshCursors(): Map<MessageFolder, FolderCursor> =
-        LISTED_FOLDERS.associateWith { FolderCursor() }
+    /**
+     * Unread only lists the inbox's unread messages grouped into conversations, so `sent` has
+     * no page to fetch then (a sent copy is never unread).
+     */
+    private fun freshCursors(): Map<MessageFolder, FolderCursor> {
+        val unreadOnly = _filter.value.unreadOnly
+        return LISTED_FOLDERS.associateWith { FolderCursor(hasMore = !unreadOnly || it == MessageFolder.INBOX) }
+    }
 }

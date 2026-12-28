@@ -77,6 +77,8 @@ object UiStrings {
     const val NEWEST_STARTED = "Newest started"
     const val OLDEST_STARTED = "Oldest started"
     const val CLEAR = "Clear"
+    const val SEARCH = "Search"
+    const val CLEAR_SEARCH_TEXT = "Clear search text"
 
     /** Shown when nothing on the device can open a link (no browser, no mail app). */
     const val NO_APP_FOR_LINK_MESSAGE = "No app found to open this link"
