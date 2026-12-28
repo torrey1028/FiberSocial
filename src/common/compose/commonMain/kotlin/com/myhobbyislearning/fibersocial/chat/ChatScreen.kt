@@ -8,7 +8,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -176,7 +175,7 @@ private fun HereNow(users: List<Username>) {
     var open by remember { mutableStateOf(false) }
     TextButton(
         onClick = { open = true },
-        modifier = Modifier.fillMaxWidth().testTag("ChatHereNow")
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ChatHereNow")
             .semantics { contentDescription = hereNowDescription(users.size) },
     ) {
         Text("${users.size} here now", style = MaterialTheme.typography.labelLarge)
@@ -244,7 +243,7 @@ private fun ChatInput(
             IconButton(
                 onClick = onSend,
                 enabled = canSend,
-                modifier = Modifier.minimumInteractiveComponentSize().testTag("ChatSendButton"),
+                modifier = Modifier.size(48.dp).testTag("ChatSendButton"),
             ) {
                 if (sending) {
                     CircularProgressIndicator(
@@ -262,9 +261,9 @@ private fun ChatInput(
 /**
  * The log. It opens at the newest line. When rows are added: at the bottom (or just after the
  * user sent a line) the list follows them; scrolled up it stays where it is and a "New messages"
- * chip appears, which jumps to the end. Whether the list was at the bottom is read from the
- * layout of the frame before the new rows, which is still the current layout when this effect
- * runs.
+ * chip appears, which jumps to the end. Whether the list was at the bottom is judged by the
+ * last visible row against the row count of the run before, because the layout may already
+ * hold the new rows when this effect runs.
  */
 @Composable
 private fun ChatLog(messages: List<ChatMessage>, sendCount: Int) {
@@ -274,12 +273,15 @@ private fun ChatLog(messages: List<ChatMessage>, sendCount: Int) {
     var unseen by remember { mutableStateOf(false) }
     var opened by remember { mutableStateOf(false) }
     var followedSend by remember { mutableIntStateOf(sendCount) }
+    var shownRows by remember { mutableIntStateOf(0) }
     val newest = messages.lastOrNull()?.id
     LaunchedEffect(newest, rows.size) {
         if (rows.isEmpty()) return@LaunchedEffect
-        val info = listState.layoutInfo
-        val atBottom = info.totalItemsCount == 0 ||
-            (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 1
+        // The layout may or may not include the new rows by now, so the end is judged against
+        // the row count of the previous run, not against the layout's own item count.
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        val atBottom = shownRows == 0 || lastVisible >= shownRows - 1
+        shownRows = rows.size
         val own = followedSend != sendCount
         followedSend = sendCount
         when {
@@ -319,6 +321,7 @@ private fun ChatLog(messages: List<ChatMessage>, sendCount: Int) {
                     scope.launch { listState.animateScrollToItem(rows.lastIndex) }
                 },
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
+                    .heightIn(min = 48.dp)
                     .semantics {
                         contentDescription = "Jump to new messages"
                         liveRegion = LiveRegionMode.Polite
@@ -345,7 +348,7 @@ private fun ChatLine(message: ChatMessage) {
             message.authorUsername?.let { author ->
                 UsernameLink(
                     username = author,
-                    modifier = Modifier.minimumInteractiveComponentSize(),
+                    modifier = Modifier.heightIn(min = 48.dp),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                 )
