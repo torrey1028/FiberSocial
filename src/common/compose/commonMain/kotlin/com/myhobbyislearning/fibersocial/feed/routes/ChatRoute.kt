@@ -7,6 +7,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import com.myhobbyislearning.fibersocial.chat.ChatScreen
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 
 /** A group's chat: the history of room [chatId], its live lines and the box to send a line. */
 @Composable
@@ -15,6 +16,7 @@ internal fun ChatRoute(
     group: Group,
     chatId: Long,
     onBack: () -> Unit,
+    blockedUsersStore: BlockedUsersStore? = null,
 ) {
     val chatState by viewModel.chat.state.collectAsState()
     val sendState by viewModel.chat.sendState.collectAsState()
@@ -22,6 +24,8 @@ internal fun ChatRoute(
     val liveStatus by viewModel.chat.liveStatus.collectAsState()
     val presence by viewModel.chat.presence.collectAsState()
     val sentCount by viewModel.chat.sentCount.collectAsState()
+    // The store's flow: a block or unblock changes the room at once, with no read of the page.
+    val blockedUsernames by collectBlockedUsernames(blockedUsersStore)
     // Live only while this screen is open and the app is in the foreground: the socket is
     // closed when the route leaves composition and when the app stops (home, lock), and opened
     // again on start. The socket resumes from the last frame it saw; it does not read the page
@@ -34,6 +38,7 @@ internal fun ChatRoute(
         liveStatus = liveStatus,
         presence = presence,
         sentCount = sentCount,
+        blockedUsernames = blockedUsernames,
         state = chatState,
         fallbackTitle = "${group.name} chat",
         onBack = onBack,
