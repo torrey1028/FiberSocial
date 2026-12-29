@@ -55,6 +55,8 @@ sealed interface DeepLinkFeedAction {
  *   The root id is the fallback. Only page 1 of the list is searched, so a message on a
  *   later page leaves the list showing. A parked pair is lost on rotation or process death,
  *   like the other parked links. A failed load drops it, and a later Retry does not reopen it.
+ * @property openChat A (chat id, group id) pair: the chat room to open on top of the feed.
+ *   Only set for a group the feed has loaded, so the screen can resolve the group.
  * @property groupNotJoined The group link names a group the user has left.
  * @property persisted The [LastDestination] the view-model calls in [feedAction] save.
  *   Informational: the view model does the saving. Null means nothing is saved, which
@@ -71,6 +73,7 @@ data class DeepLinkPlan(
     val parkEventGroup: Pair<String, GroupId>? = null,
     val showMessages: Boolean = false,
     val openMessage: Pair<Long, Long>? = null,
+    val openChat: Pair<Long, GroupId>? = null,
     val groupNotJoined: Boolean = false,
     val persisted: LastDestination? = null,
 )
@@ -123,6 +126,20 @@ fun routeDeepLink(
                 feedAction = DeepLinkFeedAction.SelectGroup(link.groupId),
                 refreshDrawerUnread = true,
                 persisted = LastDestination.Group(link.groupId),
+            )
+        }
+
+    // Waits for the feed like Group: the screen needs the loaded group for the chat screen.
+    is DeepLink.Chat ->
+        if (!feed.isLoaded) {
+            DeepLinkPlan(consume = false)
+        } else if (link.groupId !in feed.groupIds) {
+            DeepLinkPlan(consume = true, clearNavigation = true, groupNotJoined = true)
+        } else {
+            DeepLinkPlan(
+                consume = true,
+                clearNavigation = true,
+                openChat = link.chatId to link.groupId,
             )
         }
 
