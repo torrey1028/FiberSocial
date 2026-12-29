@@ -264,7 +264,7 @@ restore that if the owner wants it.
   (#703) works and shows its indicator. A pull on the feed reloads the topics fast (one
   topic list request and its details; no `current_user`, memberships or `/groups/search`).
   A group joined on the website shows after the drawer's pull or a restart, not after a
-  feed pull (expected). After the speed changes (#798, #803) text,
+  feed pull, and a group left on the website stays selected until then (expected). After the speed changes (#798, #803) text,
   quotes, images and links render as before here and in F4, F5 and M1. #798 keeps
   the token in memory: sign out, sign in as the other test account, and open
   Messages and My Posts: they show the new account's data; after a token refresh
@@ -310,8 +310,8 @@ restore that if the owner wants it.
   the same order as soon as the feed shows. Join a group on the website (test account, only a
   group the plan allows), then start or pull the drawer's group list down: the group is added at the end of
   the drawer after about a second, with one search for it. Leave it on the website: it
-  drops out the same way; if it was the selected group, it stays selected until the next
-  load (expected). Leaving every group on the website shows after the drawer's pull, not after a force-stop alone (the first empty page is not believed) (expected). A group the page still lists never drops out when a search fails. A
+  drops out the same way; if it was the selected group, it stays selected until the drawer's pull or a restart,
+  not a feed pull (expected). Leaving every group on the website shows after the drawer's pull, not after a force-stop alone (the first empty page is not believed) (expected). A group the page still lists never drops out when a search fails. A
   failed memberships read (airplane mode during the background read) keeps the drawer's
   groups. Sign out with erase settings and sign in again: the first start searches again for
   every group that the shared map does not know (the map is kept; the account's list is

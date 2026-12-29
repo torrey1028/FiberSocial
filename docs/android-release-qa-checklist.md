@@ -35,7 +35,8 @@ is the quick pass.
 - [ ] Groups list and a group's events/forum load
 - [ ] Feed pull-to-refresh (performance note D7): a pull on a group's feed reloads its topics
       fast, with no group list read. A group joined on the website shows after the drawer's
-      pull or a restart, not after a feed pull (expected).
+      pull or a restart, not after a feed pull, and a group left on the website stays selected
+      until then (expected).
 - [ ] Filter and sort (#789): on a group's feed, the filter icon in the top bar opens
       a bottom sheet with a "Show" section (All topics / Unread only) and no "Sort by"
       section. Choose "Unread only": the sheet closes, read topics disappear, an
@@ -53,8 +54,8 @@ is the quick pass.
       Join a group on the Ravelry website with the test account (a group the test plan
       allows), then pull the drawer's group list down or force-stop and reopen: after about a second
       the drawer adds it at the end. Leave it on the website: it drops out the same
-      way. If it was the selected group, it stays selected until the next load (expected;
-      the drawer no longer lists it). Leaving every group on the website shows after the drawer's pull, not after a force-stop alone (the first empty page is not believed) (expected).
+      way. If it was the selected group, it stays selected until the drawer's pull or a restart,
+      not a feed pull (expected; the drawer no longer lists it). Leaving every group on the website shows after the drawer's pull, not after a force-stop alone (the first empty page is not believed) (expected).
       A group renamed on the website shows its new name within a few starts (one
       saved group is checked per start, the oldest first, at most once an hour) `[agent]`
 

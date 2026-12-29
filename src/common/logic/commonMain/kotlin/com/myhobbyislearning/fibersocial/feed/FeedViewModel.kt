@@ -822,15 +822,25 @@ class FeedViewModel(
             AppLog.d("FeedViewModel.refresh() topic page only")
             _state.value = FeedState.Refreshing(current)
             val result: FeedState = try {
-                if (generation == sessionGeneration) markGroupViewed(group)
+                markGroupViewed(group)
                 val page = repository.getFeedItemsPage(group, page = 1)
                 AppLog.d("fetched ${page.items.size} feed items")
-                current.copy(
-                    items = page.items,
-                    hasMore = page.hasMore,
-                    loadingMore = false,
-                    nextPage = 2,
-                )
+                // Build on the state as it is now, not on the one read at the pull's start: a
+                // leave or a join that finished during the pull changed the group list. If it
+                // also changed the selection, the page belongs to another group: drop it.
+                val latest = (_state.value as? FeedState.Loaded)
+                    ?: (_state.value as? FeedState.Refreshing)?.stale
+                    ?: current
+                if (latest.myPosts || latest.selectedGroup?.id != group.id) {
+                    latest
+                } else {
+                    latest.copy(
+                        items = page.items,
+                        hasMore = page.hasMore,
+                        loadingMore = false,
+                        nextPage = 2,
+                    )
+                }
             } catch (e: SessionExpiredException) {
                 AppLog.d("refresh session expired — navigating to login")
                 if (generation == sessionGeneration) sessionExpirySignal.signal(expiryToken)

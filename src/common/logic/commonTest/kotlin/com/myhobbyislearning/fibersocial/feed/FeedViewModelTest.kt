@@ -668,6 +668,127 @@ class FeedViewModelTest {
         assertIs<FeedState.Loading>(vm.state.value)
     }
 
+    /**
+     * Repo that records every request path in [paths]. The topic list of a group
+     * (`/forums/`) calls [onTopicList] with its 1-based call number, so a test can make a later
+     * call fail. [membershipsHtml] and [groupsJson] set the user's groups.
+     */
+    private fun recordingRepo(
+        paths: MutableList<String>,
+        membershipsHtml: String = MEMBERSHIPS_HTML,
+        groupsJson: String = GROUPS_JSON,
+        onTopicList: (Int) -> Unit = {},
+    ): FeedRepository {
+        val topicListCalls = RequestCounter()
+        return FeedRepository(routingApiClient { path ->
+            paths.add(path)
+            when {
+                path.contains("/current_user") -> CURRENT_USER_JSON
+                path.contains("memberships") -> membershipsHtml
+                path.contains("/groups/search") -> groupsJson
+                path.contains("filtered_topics") ->
+                    """{"topics":[{"id":300,"title":"Topic 300","forum_id":42}],
+                        "paginator":{"page":1,"page_count":1,"results":1}}"""
+                path.contains("/forums/") -> {
+                    onTopicList(topicListCalls.increment())
+                    topicsJson(100L)
+                }
+                path.contains("/topics/") -> topicDetailJson(100L)
+                else -> error("Unexpected: $path")
+            }
+        }, messagesEnabled = true)
+    }
+
+    @Test
+    fun `refresh leaves Refreshing for Loading and signals when the session expired`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val vm = FeedViewModel(
+                recordingRepo(mutableListOf()) { call ->
+                    if (call > 1) throw SessionExpiredException("expired")
+                },
+                this,
+                FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(),
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            assertIs<FeedState.Loaded>(vm.state.value)
+
+            vm.refresh()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertIs<FeedState.Loading>(vm.state.value)
+            vm.sessionExpired.awaitSignal()
+        }
+
+    @Test
+    fun `refresh shows the error when the topic list fails`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val vm = FeedViewModel(
+                recordingRepo(mutableListOf()) { call ->
+                    if (call > 1) throw RuntimeException("Simulated network error")
+                },
+                this,
+                FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(),
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.refresh()
+            awaitChildren(coroutineContext[Job]!!)
+
+            val state = assertIs<FeedState.Error>(vm.state.value)
+            assertEquals("Simulated network error", state.message)
+        }
+
+    @Test
+    fun `refresh on My Posts takes the full path and reads current_user and memberships`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val paths = mutableListOf<String>()
+            val vm = FeedViewModel(
+                recordingRepo(paths), this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            vm.selectMyPosts()
+            awaitChildren(coroutineContext[Job]!!)
+            paths.clear()
+
+            vm.refresh()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(1, paths.count { it.contains("/current_user") })
+            assertEquals(1, paths.count { it.contains("memberships") })
+            assertTrue(assertIs<FeedState.Loaded>(vm.state.value).myPosts)
+        }
+
+    @Test
+    fun `refresh with no group takes the full path and reads current_user and memberships`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val paths = mutableListOf<String>()
+            val vm = FeedViewModel(
+                recordingRepo(
+                    paths,
+                    membershipsHtml = "<html><body></body></html>",
+                    groupsJson = """{"groups":[]}""",
+                ),
+                this,
+                FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(),
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            assertNull(assertIs<FeedState.Loaded>(vm.state.value).selectedGroup)
+            paths.clear()
+
+            vm.refresh()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(1, paths.count { it.contains("/current_user") })
+            assertEquals(1, paths.count { it.contains("memberships") })
+        }
+
     @Test
     fun `selectGroup filters feed to the chosen group`() = runTest(UnconfinedTestDispatcher()) {
         val group2 = Group(id = GroupId(11L), name = "Sock Society", permalink = "sock", forumId = ForumId(43L))
@@ -1220,7 +1341,7 @@ class FeedViewModelTest {
     fun `joinSupportGroup resolves the selected group from stale state while Refreshing`() =
         runTest(UnconfinedTestDispatcher()) {
             val gate = CompletableDeferred<Unit>()
-            val membershipFetchCount = RequestCounter()
+            var armed = false
             val repo = FeedRepository(
                 suspendableRoutingApiClient { url ->
                     val path = url.encodedPath
@@ -1228,15 +1349,95 @@ class FeedViewModelTest {
                         path.endsWith("/join") -> "ok"
                         path.isEmpty() || path == "/" -> TOKEN_PAGE_HTML
                         path.contains("/current_user") -> CURRENT_USER_JSON
-                        path.contains("memberships") -> {
-                            // The first fetch (from refresh()) parks here so the test can
-                            // observe FeedState.Refreshing; later fetches (from load()'s
-                            // completion and joinSupportGroup's own reload) go straight through.
-                            if (membershipFetchCount.increment() == 2) gate.await()
-                            MEMBERSHIPS_HTML
+                        path.contains("memberships") ->
+                            """<html><body>
+                            <a href="https://www.ravelry.com/groups/kal-hub">KAL Hub</a>
+                            <a href="https://www.ravelry.com/groups/sock">Sock Society</a>
+                            </body></html>"""
+                        path.contains("/groups/search") ->
+                            """{"groups":[
+                                {"id":10,"name":"KAL Hub","permalink":"kal-hub","forum_id":42},
+                                {"id":11,"name":"Sock Society","permalink":"sock","forum_id":43}
+                            ]}"""
+                        path.contains("/forums/") -> {
+                            // Once armed, the first topic list request (from refreshGroups())
+                            // parks here so the test can observe FeedState.Refreshing; later
+                            // requests (joinSupportGroup's own reload) go straight through.
+                            if (armed) {
+                                armed = false
+                                gate.await()
+                            }
+                            topicsJson(100L)
                         }
-                        path.contains("/groups/search") -> GROUPS_JSON
-                        path.contains("/forums/") -> topicsJson(100L)
+                        path.contains("/topics/") -> topicDetailJson(100L)
+                        else -> error("Unexpected: $path")
+                    }
+                },
+                messagesEnabled = true,
+            )
+            val vm = FeedViewModel(repo, this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            // Select the group that is NOT the default, so a lookup that fails and falls back
+            // to the default group shows up as a different selection.
+            val sock = assertIs<FeedState.Loaded>(vm.state.value).groups.single { it.id == GroupId(11L) }
+            vm.selectGroup(sock)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(sock, assertIs<FeedState.Loaded>(vm.state.value).selectedGroup)
+
+            // Starts refreshGroups()'s own fetchFeed, which parks on its topic list request, so
+            // the state is Refreshing(stale = loaded) when joinSupportGroup reads it below.
+            armed = true
+            vm.refreshGroups()
+
+            // joinSupportGroup must resolve the group to reselect from stale.selectedGroup,
+            // not a direct FeedState.Loaded read (state isn't Loaded right now).
+            vm.joinSupportGroup("fibersocial-app-support")
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            val after = assertIs<FeedState.Loaded>(vm.state.value)
+            assertEquals(sock, after.selectedGroup)
+        }
+
+    @Test
+    fun `a leave that ends during a topic page refresh keeps the group out of the list`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val leaveGate = CompletableDeferred<Unit>()
+            val pageGate = CompletableDeferred<Unit>()
+            var armed = false
+            var left = false
+            fun membershipsHtml(permalinks: List<String>) = "<html><body>" +
+                permalinks.joinToString("") {
+                    "<a href=\"https://www.ravelry.com/groups/$it\">$it</a>"
+                } + "</body></html>"
+            val repo = FeedRepository(
+                suspendableRoutingApiClient { url ->
+                    val path = url.encodedPath
+                    when {
+                        path.endsWith("/leave") -> {
+                            leaveGate.await()
+                            left = true
+                            "ok"
+                        }
+                        path.isEmpty() || path == "/" -> TOKEN_PAGE_HTML
+                        path.contains("/current_user") -> CURRENT_USER_JSON
+                        path.contains("memberships") ->
+                            membershipsHtml(if (left) listOf("kal-hub") else listOf("kal-hub", "sock"))
+                        path.contains("/groups/search") ->
+                            """{"groups":[
+                                {"id":10,"name":"KAL Hub","permalink":"kal-hub","forum_id":42},
+                                {"id":11,"name":"Sock Society","permalink":"sock","forum_id":43}
+                            ]}"""
+                        path.contains("/forums/") -> {
+                            // The first topic list request after arming is the pull's: it
+                            // parks until the leave has ended. The leave's own reload passes.
+                            if (armed) {
+                                armed = false
+                                pageGate.await()
+                            }
+                            topicsJson(100L)
+                        }
                         path.contains("/topics/") -> topicDetailJson(100L)
                         else -> error("Unexpected: $path")
                     }
@@ -1247,21 +1448,20 @@ class FeedViewModelTest {
             vm.load()
             awaitChildren(coroutineContext[Job]!!)
             val loaded = assertIs<FeedState.Loaded>(vm.state.value)
+            val sock = loaded.groups.single { it.id == GroupId(11L) }
+            assertEquals(GroupId(10L), loaded.selectedGroup?.id)
 
-            // Starts refresh()'s own fetchFeed, which parks on the 2nd memberships fetch —
-            // state should be Refreshing(stale = loaded) by the time joinSupportGroup reads
-            // it below (not asserted directly here: observing it needs a second gate step,
-            // and the point of this test is the *resolution*, not the intermediate state).
-            vm.refresh()
-
-            // joinSupportGroup must resolve the group to reselect from stale.selectedGroup,
-            // not a direct FeedState.Loaded read (state isn't Loaded right now).
-            vm.joinSupportGroup("fibersocial-app-support")
-            gate.complete(Unit)
+            vm.leaveGroup(sock) // parks on the leave request; the feed is still Loaded
+            armed = true
+            vm.refresh() // reads the group list that still has the group, then parks
+            leaveGate.complete(Unit)
+            vm.leavingGroupId.first { it == null }
+            pageGate.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
 
             val after = assertIs<FeedState.Loaded>(vm.state.value)
-            assertEquals(loaded.selectedGroup, after.selectedGroup)
+            assertTrue(after.groups.none { it.id == GroupId(11L) })
+            assertEquals(GroupId(10L), after.selectedGroup?.id)
         }
 
     /** Two-group memberships-then-leave repo: after a /leave POST, [remaining] permalinks stay. */
