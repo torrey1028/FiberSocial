@@ -1,6 +1,11 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.ui.UiStrings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -83,11 +88,21 @@ internal fun FeedFabs(
                     if (chatDisconnected) {
                         BadgedBox(
                             badge = {
-                                Icon(
-                                    AppIcons.CloudOff,
-                                    contentDescription = "Not joined",
-                                    modifier = Modifier.size(14.dp).testTag("ChatDisconnected"),
-                                )
+                                // A filled circle in the error colours, so the mark stays legible on
+                                // the bubble and on the button's own colour.
+                                Box(
+                                    Modifier.size(18.dp).clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.errorContainer)
+                                        .testTag("ChatDisconnected"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        AppIcons.CloudOff,
+                                        contentDescription = "Not joined",
+                                        modifier = Modifier.size(12.dp),
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    )
+                                }
                             },
                         ) {
                             Icon(AppIcons.Chat, contentDescription = "Group chat")
