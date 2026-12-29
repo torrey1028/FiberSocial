@@ -66,6 +66,9 @@ is the quick pass.
 - [ ] Settings notification switches ("New messages", "Replies to your topics", "New
       group events", event reminders, "New posts in subscribed groups"): off stops
       that kind of notification, on restores it `[agent]`
+- [ ] Settings → "Chat messages" switch ("Lines in a chat room you joined") is shown, starts
+      on, and keeps its state after leaving and reopening Settings. It notifies about
+      nothing by itself: the opt-in is joining a room (chat-7) `[agent]`
 
 ## Group chat
 Details are in sections G and T of

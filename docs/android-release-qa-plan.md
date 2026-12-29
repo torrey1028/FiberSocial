@@ -403,7 +403,8 @@ the report goes to the developer (see E6).
   a profile (#707).
 - E5 Project page: photos, comments, Back to the previous project page (#577),
   scroll kept (#618).
-- E6 Settings: every row opens and works; About shows the release's version;
+- E6 Settings: every row opens and works (the "Chat messages" switch is shown, on by default,
+  and keeps its state; it notifies about nothing until a room is joined); About shows the release's version;
   Blocked users screen opens (block/unblock only if local-only, else not run;
   the 'Also notify the developer' option opens an email draft (nothing is sent
   automatically); check the draft opens, then discard it without sending);

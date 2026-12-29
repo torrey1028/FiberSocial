@@ -221,6 +221,12 @@ internal fun SettingsRoute(
             // restores the user's choices instead of asking them to pick every group again.
             onUpdateSettings { it.copy(groupPostsEnabled = enabled) }
         },
+        chatMessagesEnabled = notificationSettings?.chatMessagesEnabled ?: true,
+        onChatMessagesEnabledChange = { enabled ->
+            // No onRunNotificationSync(): lines come from the live connection of a joined
+            // room, not from the sync. Leaving or joining a room is left alone.
+            onUpdateSettings { it.copy(chatMessagesEnabled = enabled) }
+        },
         // Debug panel lives in Settings (debug builds only) instead of the top bar (#207).
         onOpenDebugPanel = onOpenDebugPanel,
         onOpenAbout = onOpenAbout,
