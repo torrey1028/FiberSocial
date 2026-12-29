@@ -13,6 +13,7 @@ import com.myhobbyislearning.fibersocial.net.ravelryAuthRepository
 import com.myhobbyislearning.fibersocial.net.ravelryHttpClient
 import com.myhobbyislearning.fibersocial.notifications.AndroidSessionPlatform
 import com.myhobbyislearning.fibersocial.notifications.EventSyncWorker
+import com.myhobbyislearning.fibersocial.notifications.NotificationPermissionAsker
 import com.myhobbyislearning.fibersocial.storage.AUTH_PREFS_NAME
 import com.myhobbyislearning.fibersocial.storage.encryptedKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.plainKeyValueStore
@@ -58,6 +59,12 @@ class FeedAndroidViewModel private constructor(private val parts: Parts) :
 
     /** The shared models. The app root reads the session wiring and the stores from here. */
     val models: FeedScreenModels get() = parts.models
+
+    /**
+     * The notification-permission ask of the chat Join action. It lives here, not on the
+     * activity, so a rotation while the system dialog is up does not lose the answer.
+     */
+    val permissionAsker = NotificationPermissionAsker()
 
     override fun onCleared() {
         super.onCleared()

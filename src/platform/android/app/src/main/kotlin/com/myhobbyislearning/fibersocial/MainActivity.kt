@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import com.myhobbyislearning.fibersocial.app.App
@@ -26,7 +27,10 @@ class MainActivity : ComponentActivity() {
         AndroidAppHost(
             applicationContext,
             authVm,
-            NotificationPermissionPrompt(applicationContext) {
+            NotificationPermissionPrompt(
+                applicationContext,
+                launchForResult = feedVm.permissionAsker::ask,
+            ) {
                 launchIfStarted(lifecycle) {
                     notificationPermissionRequest.launch(NotificationPermissionPrompt.PERMISSION)
                 }
@@ -34,11 +38,26 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private val notificationPermissionRequest =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val notificationPermissionRequest: ActivityResultLauncher<String> =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            feedVm.permissionAsker.onResult(granted)
+        }
+
+    override fun onDestroy() {
+        feedVm.permissionAsker.detach()
+        // A rotation keeps a waiting Join: the new activity's callback answers it. Only an
+        // activity that is going away for good ends the ask.
+        if (isFinishing) feedVm.permissionAsker.cancel()
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        feedVm.permissionAsker.attach {
+            launchIfStarted(lifecycle) {
+                notificationPermissionRequest.launch(NotificationPermissionPrompt.PERMISSION)
+            }
+        }
         // Before anything can log: DebugFlags defaults to "not a debug build", so a
         // missed call here fails closed (nothing sensitive logged) rather than open
         // (issue #395). Same signal that gates the debug panel below.

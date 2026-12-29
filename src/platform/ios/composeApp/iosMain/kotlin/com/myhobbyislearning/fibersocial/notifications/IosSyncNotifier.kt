@@ -1,6 +1,8 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.debug.AppLog
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import platform.Foundation.NSCalendar
 import platform.Foundation.NSCalendarUnitDay
 import platform.Foundation.NSCalendarUnitHour
@@ -44,6 +46,20 @@ class IosSyncNotifier(
             UNAuthorizationOptionAlert or UNAuthorizationOptionSound or UNAuthorizationOptionBadge,
         ) { granted, error ->
             AppLog.d("notification authorization granted=$granted error=${error?.localizedDescription ?: "none"}")
+        }
+    }
+
+    /**
+     * Asks for notification permission when it is not decided yet and returns whether it is
+     * granted (the Join action of the chat screen waits for it). When the user refused earlier
+     * the system shows nothing and the answer is false.
+     */
+    suspend fun requestAuthorizationAndAwait(): Boolean = suspendCoroutine { continuation ->
+        center.requestAuthorizationWithOptions(
+            UNAuthorizationOptionAlert or UNAuthorizationOptionSound or UNAuthorizationOptionBadge,
+        ) { granted, error ->
+            AppLog.d("notification authorization granted=$granted error=${error?.localizedDescription ?: "none"}")
+            continuation.resume(granted)
         }
     }
 

@@ -10,7 +10,7 @@ import com.myhobbyislearning.fibersocial.debug.DebugFlags
  * dogfooders in debug builds while staying out of what App Review and public release
  * builds see, with no separate toggle, remote config, or user setting to keep in sync.
  *
- * Only [activityFeedEnabled] is gated that way now. [messagesEnabled] is the shipped
+ * Only [activityFeedEnabled] and [chatJoinEnabled] are gated that way now. [messagesEnabled] is the shipped
  * exception among these development gates: it is on in every build.
  */
 object FeatureFlags {
@@ -30,5 +30,15 @@ object FeatureFlags {
      * with its topic list flush under the top bar.
      */
     val activityFeedEnabled: Boolean
+        get() = DebugFlags.debugToolsAvailable
+
+    /**
+     * Join and Leave on the chat screen, and the "disconnected" mark on the group's chat button
+     * (chat-7d of epic #754). On in debug builds, off in release until the service of chat-7e
+     * (Android) and the live holder of chat-7f (iOS) give a joined room its notifications: until
+     * then joining stores the room and does nothing else. The leave on sign-out does not read
+     * this flag: a stored room must not outlive a sign-out.
+     */
+    val chatJoinEnabled: Boolean
         get() = DebugFlags.debugToolsAvailable
 }

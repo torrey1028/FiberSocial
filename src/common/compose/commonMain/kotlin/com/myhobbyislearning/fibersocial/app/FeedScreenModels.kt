@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionPlatform
 import com.myhobbyislearning.fibersocial.auth.SessionResetter
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.chat.ChatMembership
 import com.myhobbyislearning.fibersocial.chat.ChatViewModel
 import com.myhobbyislearning.fibersocial.events.EventDetailViewModel
 import com.myhobbyislearning.fibersocial.events.EventsViewModel
@@ -114,6 +115,10 @@ class FeedScreenModels(
 
     // Group chat history (chat-3 of epic #754); read-only.
     override val chat = ChatViewModel(apiClient, scope)
+
+    // Join and Leave (chat-7d). The sign-out leaves through the same instance, so the screens
+    // and the reset agree on what is joined.
+    override val chatMembership = ChatMembership(stores.newJoinedChats(), apiClient::leaveChat)
     override val newEvent = NewEventViewModel(
         apiClient,
         scope,
@@ -185,6 +190,7 @@ class FeedScreenModels(
             }
         },
         legacyReminders = { stores.legacyScheduledReminders() },
+        leaveJoinedChat = chatMembership::leaveForSignOut,
     )
 
     /**

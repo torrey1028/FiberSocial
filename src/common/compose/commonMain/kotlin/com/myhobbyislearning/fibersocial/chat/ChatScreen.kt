@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -103,6 +104,8 @@ import kotlinx.datetime.TimeZone
  *   came. A change of the set applies at once, with no read of the room, and raises no chip.
  * @param lineActions What the user can do with another member's line: a long press (or the
  *   "Report or block" accessibility action) opens a menu with Report and Block. Null for no menu.
+ * @param join The Join room and Leave chat controls above the lines, or null for none (the
+ *   feature switch is off).
  */
 @Composable
 fun ChatScreen(
@@ -119,6 +122,7 @@ fun ChatScreen(
     sentCount: Int = 0,
     blockedUsernames: Set<Username> = emptySet(),
     lineActions: ChatLineActions? = null,
+    join: ChatJoinControls? = null,
 ) {
     val title = (state as? ChatState.Loaded)?.history?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
     BackScaffold(title = title, onBack = onBack, singleLineTitle = true) { padding ->
@@ -143,6 +147,7 @@ fun ChatScreen(
                     ChatLiveStatus.Refused -> LiveNotice(ChatViewModel.CHAT_LIVE_REFUSED_MESSAGE, "ChatLiveRefused")
                     ChatLiveStatus.Off, ChatLiveStatus.Connecting, ChatLiveStatus.Live -> Unit
                 }
+                if (join != null) JoinBar(join)
                 val shownUsers = remember(presence, blockedUsernames) {
                     filterBlockedPresenceUsers(presence?.users.orEmpty(), blockedUsernames)
                 }
@@ -179,6 +184,57 @@ internal fun filterBlockedChatMessages(
 /** The names "here now" shows: [users] without the blocked ones. The site's own list is not touched. */
 internal fun filterBlockedPresenceUsers(users: List<Username>, blockedUsernames: Set<Username>): List<Username> =
     if (blockedUsernames.isEmpty()) users else users.filterNot { blockedUsernames.containsUsername(it) }
+
+/**
+ * What the chat screen needs to show Join and Leave (chat-7d).
+ *
+ * @property joined True when this room is the joined one: "Leave chat" shows. False: "Join room".
+ * @property notice One short line under the button (the permission was refused, chat
+ *   notifications are off in Settings, or the room was left after 8 hours), or null.
+ * @property busy True while a join or leave runs: the button does nothing then.
+ */
+class ChatJoinControls(
+    val joined: Boolean,
+    val notice: String?,
+    val busy: Boolean,
+    val onJoin: () -> Unit,
+    val onLeave: () -> Unit,
+)
+
+/** The words of the Join and Leave controls. They are used here and in the route, so they live together. */
+object ChatJoinTexts {
+    const val JOIN = "Join room"
+    const val LEAVE = "Leave chat"
+
+    /** Shown when the notification permission was refused and so nothing was joined. */
+    const val PERMISSION_REFUSED = "Not joined: allow notifications to join this room."
+
+    /** Shown after a join while the "Chat messages" switch in Settings is off. */
+    const val CHAT_MESSAGES_OFF = "Joined. Chat notifications are off in Settings."
+
+    /** Shown when the room was left because 8 hours passed with no activity. */
+    const val AUTO_LEFT = "You left this room after 8 hours with no activity."
+}
+
+@Composable
+private fun JoinBar(join: ChatJoinControls) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (join.joined) {
+            OutlinedButton(
+                onClick = join.onLeave,
+                enabled = !join.busy,
+                modifier = Modifier.fillMaxWidth().testTag("ChatLeave"),
+            ) { Text(ChatJoinTexts.LEAVE) }
+        } else {
+            FilledTonalButton(
+                onClick = join.onJoin,
+                enabled = !join.busy,
+                modifier = Modifier.fillMaxWidth().testTag("ChatJoin"),
+            ) { Text(ChatJoinTexts.JOIN) }
+        }
+        join.notice?.let { LiveNotice(it, "ChatJoinNotice") }
+    }
+}
 
 /** A thin, non-blocking notice: the lines stay readable and the input stays usable. */
 @Composable

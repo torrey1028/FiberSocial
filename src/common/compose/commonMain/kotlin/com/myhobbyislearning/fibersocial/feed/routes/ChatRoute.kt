@@ -1,17 +1,25 @@
 package com.myhobbyislearning.fibersocial.feed.routes
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleStartEffect
+import com.myhobbyislearning.fibersocial.chat.ChatJoinControls
+import com.myhobbyislearning.fibersocial.chat.ChatJoinTexts
 import com.myhobbyislearning.fibersocial.chat.ChatScreen
+import com.myhobbyislearning.fibersocial.chat.JoinResult
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.chat.ChatLineActions
 import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
+import com.myhobbyislearning.fibersocial.notifications.NotificationSettingsStore
+import kotlinx.coroutines.launch
 
 /** A group's chat: the history of room [chatId], its live lines and the box to send a line. */
 @Composable
@@ -23,7 +31,17 @@ internal fun ChatRoute(
     blockedUsersStore: BlockedUsersStore? = null,
     currentUsername: Username? = null,
     moderation: ModerationViewModel? = null,
+    notificationSettingsStore: NotificationSettingsStore? = null,
+    ensureNotificationPermission: suspend () -> Boolean = { true },
+    chatJoinEnabled: Boolean = false,
 ) {
+    val membership = viewModel.chatMembership
+    val joinedChat by membership.joined.collectAsState()
+    // Join and Leave run in the app-lifetime scope: a Back right after a tap must not cancel the
+    // leave request half way, and the stored room must match what the user chose.
+    val membershipScope = viewModel.persistenceScope
+    var notice by remember(chatId) { mutableStateOf<String?>(null) }
+    var busy by remember(chatId) { mutableStateOf(false) }
     val chatState by viewModel.chat.state.collectAsState()
     val sendState by viewModel.chat.sendState.collectAsState()
     val draft by viewModel.chat.draft.collectAsState()
@@ -41,9 +59,63 @@ internal fun ChatRoute(
     // closed when the route leaves composition and when the app stops (home, lock), and opened
     // again on start. The socket resumes from the last frame it saw; it does not read the page
     // again, because that read can post a "has joined the chat" line to the whole room.
-    LifecycleStartEffect(chatId) {
+    LifecycleStartEffect(chatId, chatJoinEnabled) {
         viewModel.chat.startLive(chatId)
+        // Opening (or returning to) the joined room is activity, and an expired room is left
+        // here (the leave request goes out once, in the membership).
+        if (chatJoinEnabled) {
+            membershipScope.launch {
+                if (membership.onRoomShown(chatId)) notice = ChatJoinTexts.AUTO_LEFT
+            }
+        }
         onStopOrDispose { viewModel.chat.stopLive() }
+    }
+    // A line the user sent in this visit is activity too. The count at the start is not: the
+    // opening was counted above, and a count from an earlier visit must not revive an expired room.
+    val firstSentCount = remember(chatId) { sentCount }
+    LaunchedEffect(sentCount, chatJoinEnabled) {
+        if (chatJoinEnabled && sentCount > firstSentCount) membership.recordActivity(chatId)
+    }
+    val join = if (!chatJoinEnabled) {
+        null
+    } else {
+        ChatJoinControls(
+            joined = joinedChat?.chatId == chatId,
+            notice = notice,
+            busy = busy,
+            onJoin = {
+                if (!busy) {
+                    busy = true
+                    notice = null
+                    membershipScope.launch {
+                        val result = membership.join(
+                            chatId = chatId,
+                            groupId = group.id,
+                            groupName = group.name,
+                            askPermission = ensureNotificationPermission,
+                            chatMessagesEnabled = {
+                                notificationSettingsStore?.load()?.chatMessagesEnabled ?: true
+                            },
+                        )
+                        notice = when (result) {
+                            JoinResult.PermissionRefused -> ChatJoinTexts.PERMISSION_REFUSED
+                            is JoinResult.Joined -> ChatJoinTexts.CHAT_MESSAGES_OFF.takeIf { result.chatMessagesOff }
+                        }
+                        busy = false
+                    }
+                }
+            },
+            onLeave = {
+                if (!busy) {
+                    busy = true
+                    notice = null
+                    membershipScope.launch {
+                        membership.leave()
+                        busy = false
+                    }
+                }
+            },
+        )
     }
     ChatScreen(
         liveStatus = liveStatus,
@@ -59,5 +131,6 @@ internal fun ChatRoute(
         sendState = sendState,
         onDraftChange = viewModel.chat::setDraft,
         onSend = { viewModel.chat.send(chatId) },
+        join = join,
     )
 }

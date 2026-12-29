@@ -354,8 +354,9 @@ class ChatViewModel internal constructor(
 
     /**
      * Ends the live socket. Call it when the chat screen closes or the app stops. When no frame
-     * has set the room's resume id, the second its page read began becomes the id, so the next
-     * [startLive] asks for the lines of the gap.
+     * has set the room's resume id, the second its page read began, less
+     * [RESUME_CLOCK_MARGIN_SECONDS], becomes the id (`<seconds>:0`), so the next [startLive] asks
+     * for the lines of the gap.
      */
     fun stopLive() {
         if (liveJob != null) AppLog.d("chat live socket stopped")

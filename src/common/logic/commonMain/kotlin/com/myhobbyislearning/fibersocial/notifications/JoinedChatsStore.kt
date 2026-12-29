@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.auth.AccountDataStore
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.storage.JsonKeyValueEntry
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
@@ -70,13 +71,18 @@ interface JoinedChatsStore {
     suspend fun load(): JoinedChat?
 
     /**
-     * Joins [chat] and replaces any other joined room. Returns the room that was replaced,
-     * or null when none was joined or the same room (same chat id) was joined again. The
-     * caller leaves the replaced room (the store only says which one it was).
+     * Joins [chat] and replaces any other joined room. Returns the room that was replaced, or
+     * null when none was joined or the same room (same chat id) was joined again. The caller
+     * leaves the replaced room (the store only says which one it was).
      *
-     * Joining the room that is already joined keeps the stored [JoinedChat.lastFrameId] and
-     * [JoinedChat.lastLineId] and [JoinedChat.joinedAtMs], so a resume does not forget which lines were seen. It takes
-     * the group name of [chat] and the later of the two [JoinedChat.lastActivityMs] values.
+     * Joining the room that is already joined keeps the stored [JoinedChat.lastFrameId],
+     * [JoinedChat.lastLineId] and [JoinedChat.joinedAtMs], so a resume does not forget which
+     * lines were seen. It takes the group name of [chat] and the later of the two
+     * [JoinedChat.lastActivityMs] values.
+     *
+     * The store does not check expiry: a stored room that is [JoinedChat.isExpired] stays
+     * stored until the caller leaves it. Checking is the caller's job (the chat screen, the
+     * service, the background sync).
      */
     suspend fun join(chat: JoinedChat): JoinedChat?
 
@@ -89,8 +95,8 @@ interface JoinedChatsStore {
     /**
      * Records [frameId] as the newest seen live frame of the room [chatId]. Keeps the
      * newest id: an id that is not newer than the stored one (a replay) changes nothing, and
-     * an id that is not `<seconds>:<n>` with two numbers is ignored. Ids compare as numbers,
-     * seconds first, then the counter. Does nothing when another room, or none, is joined.
+     * an id that is not `<seconds>:<n>` with two numbers is ignored (and logged, without the id).
+     * Ids compare as numbers, seconds first, then the counter. Does nothing when another room, or none, is joined.
      */
     suspend fun recordFrameId(chatId: Long, frameId: String)
 
@@ -190,7 +196,12 @@ private fun parseFrameId(id: String): Pair<Long, Long>? {
  * not parse counts as older than any id that parses.
  */
 private fun isNewerFrameId(candidate: String, stored: String?): Boolean {
-    val new = parseFrameId(candidate) ?: return false
+    val new = parseFrameId(candidate)
+    if (new == null) {
+        // The id text stays out of the log: AppLog.d prints in debug builds only.
+        AppLog.d("joined chat: a frame id that does not parse was ignored")
+        return false
+    }
     val old = stored?.let(::parseFrameId) ?: return true
     return new.first > old.first || (new.first == old.first && new.second > old.second)
 }
@@ -201,7 +212,8 @@ private fun isNewerFrameId(candidate: String, stored: String?): Boolean {
  *
  * It needs an active account: the store is keyed by account and does nothing while no
  * account is active. Call it after the active account is selected, and again for the new
- * account on an account switch. Called earlier, it clears nothing.
+ * account on an account switch, after the previous account's connection has stopped. Called
+ * earlier, it clears nothing.
  *
  * A stored room with no running connection means the process died (a kill, a reboot, the
  * Task Manager's Stop), and the room is not rejoined by itself. Android needs this because

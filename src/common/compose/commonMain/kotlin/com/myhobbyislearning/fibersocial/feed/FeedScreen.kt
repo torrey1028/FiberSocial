@@ -115,12 +115,18 @@ fun FeedScreen(
     // part of FeedState.
     lastDestinationStore: LastDestinationStore? = null,
     onPollCadenceChanged: (PollCadence) -> Unit = {},
+    // Join on the chat screen asks for the notification permission through this (chat-7d). The
+    // default allows, for previews and tests that do not care.
+    ensureNotificationPermission: suspend () -> Boolean = { true },
     debugPanelEnabled: Boolean = false,
     onRunNotificationSync: () -> Unit = {},
     deviceInfo: String = "",
     // Flag for Messages (on in every build). A parameter so a test can run the
     // screen with Messages off; production always uses the flag value.
     messagesEnabled: Boolean = FeatureFlags.messagesEnabled,
+    // Flag for Join and Leave on the chat screen and the chat button's mark (chat-7d). A
+    // parameter so a test can run the screen with it either way.
+    chatJoinEnabled: Boolean = FeatureFlags.chatJoinEnabled,
 ) {
     val state by viewModel.feed.state.collectAsState()
     // THE conversation-detail nav flag (issue #371). Non-null means a thread is open, and
@@ -904,6 +910,9 @@ fun FeedScreen(
                 blockedUsersStore = blockedUsersStore,
                 currentUsername = user?.username,
                 moderation = moderationViewModel,
+                notificationSettingsStore = notificationSettingsStore,
+                ensureNotificationPermission = ensureNotificationPermission,
+                chatJoinEnabled = chatJoinEnabled,
             )
             return
         }
@@ -928,6 +937,7 @@ fun FeedScreen(
 
     FeedHome(
         viewModel = viewModel,
+        chatJoinEnabled = chatJoinEnabled,
         state = state,
         loaded = loaded,
         showingMessages = showingMessages,
