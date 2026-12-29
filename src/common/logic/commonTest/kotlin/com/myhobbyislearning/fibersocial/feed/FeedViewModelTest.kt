@@ -10,6 +10,9 @@ import com.myhobbyislearning.fibersocial.auth.TestDevice
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.pinToTestScheduler
+import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
+import kotlin.test.AfterTest
 import com.myhobbyislearning.fibersocial.testing.awaitChildrenExcept
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import io.ktor.http.HttpStatusCode
@@ -36,6 +39,9 @@ private const val NO_UNREAD_MESSAGES_JSON = """{"messages":[]}"""
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class FeedViewModelTest {
+    @AfterTest
+    fun putParseDispatcherBack() = restoreParseDispatcher()
+
     private val group = Group(id = GroupId(10L), name = "KAL Hub", permalink = "kal-hub", forumId = ForumId(42L))
 
     private fun successRepo(): FeedRepository {
@@ -1412,7 +1418,7 @@ class FeedViewModelTest {
                     "<a href=\"https://www.ravelry.com/groups/$it\">$it</a>"
                 } + "</body></html>"
             val repo = FeedRepository(
-                suspendableRoutingApiClient { url ->
+                suspendableRoutingApiClient(dispatcher = pinToTestScheduler()) { url ->
                     val path = url.encodedPath
                     when {
                         path.endsWith("/leave") -> {
@@ -1462,6 +1468,69 @@ class FeedViewModelTest {
             val after = assertIs<FeedState.Loaded>(vm.state.value)
             assertTrue(after.groups.none { it.id == GroupId(11L) })
             assertEquals(GroupId(10L), after.selectedGroup?.id)
+        }
+
+    @Test
+    fun `a topic page that lands after a failed leave reload keeps the error`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val leaveGate = CompletableDeferred<Unit>()
+            val pageGate = CompletableDeferred<Unit>()
+            var armed = false
+            var left = false
+            val repo = FeedRepository(
+                suspendableRoutingApiClient(dispatcher = pinToTestScheduler()) { url ->
+                    val path = url.encodedPath
+                    when {
+                        path.endsWith("/leave") -> {
+                            leaveGate.await()
+                            left = true
+                            "ok"
+                        }
+                        path.isEmpty() || path == "/" -> TOKEN_PAGE_HTML
+                        path.contains("/current_user") -> CURRENT_USER_JSON
+                        // The reload after the leave fails here.
+                        path.contains("memberships") -> if (left) {
+                            error("memberships unavailable")
+                        } else {
+                            "<html><body>" +
+                                "<a href=\"https://www.ravelry.com/groups/kal-hub\">kal-hub</a>" +
+                                "<a href=\"https://www.ravelry.com/groups/sock\">sock</a>" +
+                                "</body></html>"
+                        }
+                        path.contains("/groups/search") ->
+                            """{"groups":[
+                                {"id":10,"name":"KAL Hub","permalink":"kal-hub","forum_id":42},
+                                {"id":11,"name":"Sock Society","permalink":"sock","forum_id":43}
+                            ]}"""
+                        path.contains("/forums/") -> {
+                            if (armed) {
+                                armed = false
+                                pageGate.await()
+                            }
+                            topicsJson(100L)
+                        }
+                        path.contains("/topics/") -> topicDetailJson(100L)
+                        else -> error("Unexpected: $path")
+                    }
+                },
+                messagesEnabled = true,
+            )
+            val vm = FeedViewModel(repo, this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            val sock = assertIs<FeedState.Loaded>(vm.state.value).groups.single { it.id == GroupId(11L) }
+
+            vm.leaveGroup(sock) // parks on the leave request
+            armed = true
+            vm.refresh() // parks on the topic page
+            leaveGate.complete(Unit)
+            vm.leavingGroupId.first { it == null }
+            assertIs<FeedState.Error>(vm.state.value) // the reload after the leave failed
+            pageGate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            // The page must not bring back the list from the start of the pull.
+            assertIs<FeedState.Error>(vm.state.value)
         }
 
     /** Two-group memberships-then-leave repo: after a /leave POST, [remaining] permalinks stay. */
