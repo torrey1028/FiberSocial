@@ -187,10 +187,14 @@ class RavelryApiClient(
      *
      * With saved group stores, a permalink the saved map knows is not searched for. Pass
      * `ownMemberships = true` only for the signed-in account's own groups: it saves the
-     * account's permalink list and refreshes one old map entry (see [GroupsApi.getUserGroupsResult]).
+     * account's permalink list and refreshes one old map entry. [shouldSave] is asked right before
+     * the list is written (see [GroupsApi.getUserGroupsResult]).
      */
-    suspend fun getUserGroupsResult(username: Username, ownMemberships: Boolean = false): UserGroupsResult =
-        groups.getUserGroupsResult(username, ownMemberships)
+    suspend fun getUserGroupsResult(
+        username: Username,
+        ownMemberships: Boolean = false,
+        shouldSave: () -> Boolean = { true },
+    ): UserGroupsResult = groups.getUserGroupsResult(username, ownMemberships, shouldSave)
 
     /**
      * The signed-in account's groups from the saved list and the saved group map, with no

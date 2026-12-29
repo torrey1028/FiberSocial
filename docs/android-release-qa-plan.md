@@ -301,16 +301,18 @@ restore that if the owner wants it.
   switching back restores the first. Plain sign-out and back in as the same
   account: kept. Sign out with erase: back to "All topics". `[agent]`
 - F12 Saved group list (D6): after one start with the account signed in, force-stop and
-  start twice. From logcat (debug build) count the requests before the topic list
-  request: `current_user` only (no memberships page, no `/groups/search`); the memberships
-  page follows after it, and still no search. The drawer lists the same groups in the same
-  order as soon as the feed shows. Join a group on the website (test account, only a
+  start twice. From logcat (debug build) count the requests that begin before the topic list
+  request: `current_user` and the memberships page (the page begins before the topic list
+  request but does not block it), and no `/groups/search`. The drawer lists the same groups in
+  the same order as soon as the feed shows. Join a group on the website (test account, only a
   group the plan allows), then start or pull to refresh: the group is added at the end of
   the drawer after about a second, with one search for it. Leave it on the website: it
-  drops out the same way. A group the page still lists never drops out when a search
-  fails (airplane mode during the background read: the drawer keeps its groups). Sign out
-  with erase settings and sign in again: the first start searches again for every group
-  that the shared map does not know (the map is kept; the account's list is not). `[agent]`
+  drops out the same way; if it was the selected group, it stays selected until the next
+  load (expected). A group the page still lists never drops out when a search fails. A
+  failed memberships read (airplane mode during the background read) keeps the drawer's
+  groups. Sign out with erase settings and sign in again: the first start searches again for
+  every group that the shared map does not know (the map is kept; the account's list is
+  not). `[agent]`
 
 ### M — Messages
 

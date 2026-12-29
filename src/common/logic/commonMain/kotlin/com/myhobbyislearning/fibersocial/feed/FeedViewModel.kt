@@ -1219,17 +1219,25 @@ class FeedViewModel(
     /**
      * Reads the memberships page behind a feed that showed the saved groups, and brings the
      * loaded feed's groups up to date: a group the page no longer lists leaves the drawer, a
-     * newly listed one is added at the end (see [reconcileGroupOrder]). It waits for the first
-     * [FeedState.Loaded] after the feed started, so the result is not lost under a state that
-     * is replaced a moment later. Each fetch cancels the one before it. A failure leaves the
-     * saved groups on screen: nothing is removed because a read failed. The saved list is
-     * written by the read itself (see `GroupsApi.getUserGroupsResult`).
+     * newly listed one is added at the end (see [reconcileGroupOrder]). An incomplete result
+     * (a search failed, or the page was not conclusive) adds and updates groups but removes
+     * none, and the order is saved without any removal. A failure leaves the saved groups on
+     * screen too. The saved list is written by the read itself (see
+     * `GroupsApi.getUserGroupsResult`), unless the account was reset meanwhile.
+     *
+     * It waits for the first [FeedState.Loaded] at or after the call, so the result is not lost
+     * under a state that is replaced a moment later. That holds for a start, a refresh and a
+     * reload, which show `Loading` or `Refreshing` first. [joinSupportGroup] and [leaveGroup]
+     * call [fetchFeed] with the old `Loaded` still current, so there the result may be applied
+     * to the old state first; the new state, built from the saved list, then replaces it, and
+     * the next load picks up a change made on the website in between. Each fetch cancels the
+     * one before it.
      */
     private fun reconcileGroupsInBackground(user: RavelryUser, generation: Int) {
         groupReconcileJob?.cancel()
         groupReconcileJob = scope.launch {
             val result = try {
-                repository.getUserGroupsResult(user.username)
+                repository.getUserGroupsResult(user.username) { generation == sessionGeneration }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1242,7 +1250,15 @@ class FeedViewModel(
             var changed: List<GroupId>? = null
             _state.update { state ->
                 if (state !is FeedState.Loaded) return@update state
-                val groups = reconcileGroupOrder(result.groups, state.groups.map { it.id })
+                val groups = if (result.complete) {
+                    reconcileGroupOrder(result.groups, state.groups.map { it.id })
+                } else {
+                    // Add and update only: a group missing from an incomplete result may
+                    // still be a member.
+                    val fresh = result.groups.associateBy { it.id }
+                    val known = state.groups.map { it.id }.toSet()
+                    state.groups.map { fresh[it.id] ?: it } + result.groups.filter { it.id !in known }
+                }
                 if (groups == state.groups) return@update state
                 changed = groups.map { it.id }
                 state.copy(
@@ -1293,15 +1309,24 @@ class FeedViewModel(
         // The saved groups show at once; the memberships page is read behind them. With
         // nothing saved (the first start of an account) the groups are resolved here.
         val saved = repository.getSavedGroups()
-        val fetched = saved ?: repository.getUserGroupsResult(user.username).groups
+        val resolution = if (saved != null) {
+            UserGroupsResult(saved, complete = true)
+        } else {
+            repository.getUserGroupsResult(user.username) { generation == sessionGeneration }
+        }
+        val fetched = resolution.groups
         if (saved != null) reconcileGroupsInBackground(user, generation)
         AppLog.d("fetched ${fetched.size} groups (saved: ${saved != null}): ${fetched.map { it.name }}")
         val storedOrder = groupOrderStore.load()
         val groups = reconcileGroupOrder(fetched, storedOrder)
         // Persisting the reconciled result seeds the order on first run and applies the
-        // issue #97 maintenance rules (joined groups appended, left groups pruned).
+        // issue #97 maintenance rules (joined groups appended, left groups pruned). An
+        // incomplete resolution saves nothing: a group that did not resolve may still be a
+        // member, and its place in the stored order must stay.
         val reconciledIds = groups.map { it.id }
-        if (reconciledIds != storedOrder && generation == sessionGeneration) groupOrderStore.save(reconciledIds)
+        if (resolution.complete && reconciledIds != storedOrder && generation == sessionGeneration) {
+            groupOrderStore.save(reconciledIds)
+        }
         if (myPosts && !(myPostsNeedsGroups && groups.isEmpty())) {
             val page = repository.getMyPostsPage(groups, page = 1, sort = myPostsSort)
             AppLog.d("fetched ${page.items.size} my-posts items")

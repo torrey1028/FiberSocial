@@ -53,7 +53,9 @@ internal const val GROUP_ENTRY_STALE_AFTER_MS = 60L * 60 * 1000
  * result is saved. With [memberships] too, a read of the account's own memberships saves its
  * permalink list, and [savedGroups] answers from the two stores without any request. Without
  * them every permalink is searched for on every call, as before. At most
- * [GROUP_SEARCH_CONCURRENCY] searches run at once.
+ * [GROUP_SEARCH_CONCURRENCY] searches run at once. That limit is per instance: the app and the
+ * background sync each have their own [GroupsApi], so up to twice that many searches can run
+ * together, and the one search of a join ([rememberJoined]) takes no permit.
  */
 internal class GroupsApi(
     private val json: RavelryJsonTransport,
@@ -68,16 +70,24 @@ internal class GroupsApi(
     // a join, or the app and a sync) must not lose each other's entries.
     private val mapLock = Mutex()
 
+    // Serializes every write of the account's saved list (a page read, a join, a leave), and
+    // the check that the list may still be written. Never held across a search.
+    private val listLock = Mutex()
+
+    // True after an own-memberships page that listed no group while the saved list was not
+    // empty. One such page is not conclusive (see [saveOwnList]); the next one is.
+    private var emptyPageSeen = false
+
     /**
      * The groups of the account's saved list, from the saved map, with no request. `null` when
-     * nothing usable is saved (no list, an empty list, or no listed permalink is in the map), so
-     * the caller resolves the groups the normal way. A listed permalink that the map does not
-     * know is left out; [getUserGroupsResult] resolves it.
+     * nothing usable is saved: no list, an empty list, or a listed permalink the map does not
+     * know (a lost map entry). The caller then resolves the groups the normal way, as on a
+     * first start, so a start never shows, or saves an order for, a partly known list.
      */
     suspend fun savedGroups(): List<Group>? {
-        val permalinks = memberships?.load() ?: return null
+        val permalinks = memberships?.load()?.takeIf { it.isNotEmpty() } ?: return null
         val map = groupMap?.load() ?: return null
-        return permalinks.mapNotNull { map[it]?.group }.takeIf { it.isNotEmpty() }
+        return permalinks.map { map[it]?.group ?: return null }
     }
 
     /**
@@ -89,10 +99,16 @@ internal class GroupsApi(
      * the page no longer lists it, so a failed search never removes a group), and refreshes
      * the oldest map entry (see [refreshOldestEntry]). A read for another user must not touch
      * the account's list.
+     *
+     * [UserGroupsResult.complete] is false when a listed permalink did not resolve, and also
+     * when an own page that lists no group is not yet conclusive (see [saveOwnList]). A caller
+     * must remove nothing on an incomplete result. [shouldSave] is asked right before the list
+     * is written; when it answers false (the account was reset meanwhile) nothing is written.
      */
     suspend fun getUserGroupsResult(
         username: Username,
         ownMemberships: Boolean = false,
+        shouldSave: () -> Boolean = { true },
     ): UserGroupsResult = coroutineScope {
         val html = web.scrapeHtml(
             RavelryEndpoints.userGroupMemberships(username),
@@ -110,7 +126,7 @@ internal class GroupsApi(
         // Count only: the permalinks are the user's group memberships.
         DebugLog.log("getUserGroups scraped ${permalinks.size} groups")
 
-        if (ownMemberships) memberships?.save(permalinks)
+        val conclusive = !ownMemberships || saveOwnList(permalinks, shouldSave)
 
         val known = groupMap?.load().orEmpty()
         val missing = permalinks.filter { it !in known }
@@ -118,12 +134,52 @@ internal class GroupsApi(
             async { searchPermits.withPermit { getGroup(permalink) } }
         }.awaitAll()
         val found = missing.zip(searched).mapNotNull { (permalink, group) -> group?.let { permalink to it } }
-        if (found.isNotEmpty()) saveToMap(found)
+        if (found.isNotEmpty()) saveToMapQuietly(found)
 
         val byPermalink = known.mapValues { it.value.group } + found
         val resolved = permalinks.mapNotNull { byPermalink[it] }
-        if (ownMemberships) refreshOldestEntry(permalinks.filter { it in known })
-        UserGroupsResult(groups = resolved, complete = resolved.size == permalinks.size)
+        if (ownMemberships) {
+            try {
+                refreshOldestEntry(permalinks.filter { it in known })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.error("refreshing a saved group failed", e)
+            }
+        }
+        UserGroupsResult(groups = resolved, complete = conclusive && resolved.size == permalinks.size)
+    }
+
+    /**
+     * Saves the permalinks the own memberships page lists as the account's list. Returns false
+     * when the page is not conclusive and nothing was saved: it lists no group while the saved
+     * list has some, which a changed page layout or an error page gives as well as leaving
+     * every group does. The first such page is kept out (so an unreadable page cannot erase the
+     * list and the drawer); the next one that also lists nothing is taken as true.
+     */
+    private suspend fun saveOwnList(permalinks: List<String>, shouldSave: () -> Boolean): Boolean {
+        val store = memberships ?: return true
+        return listLock.withLock {
+            val inconclusive = permalinks.isEmpty() && !store.load().isNullOrEmpty() && !emptyPageSeen
+            emptyPageSeen = inconclusive
+            if (inconclusive) {
+                AppLog.d("memberships page listed no group; saved list kept")
+            } else if (shouldSave()) {
+                store.save(permalinks)
+            }
+            !inconclusive
+        }
+    }
+
+    /** [saveToMap], but a storage error is logged and dropped: the groups are in hand already. */
+    private suspend fun saveToMapQuietly(found: List<Pair<String, Group>>) {
+        try {
+            saveToMap(found)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.error("saving the group map failed", e)
+        }
     }
 
     /** Adds [found] (permalink to group) to the saved map, stamped with the current time. */
@@ -182,12 +238,16 @@ internal class GroupsApi(
      * is logged and dropped; the next read of the memberships page puts the group in.
      */
     private suspend fun rememberJoined(permalink: String) {
-        val list = memberships?.load() ?: return
+        if (memberships?.load() == null) return
         try {
             if (groupMap != null && permalink !in groupMap.load()) {
                 getGroup(permalink)?.let { saveToMap(listOf(permalink to it)) }
             }
-            memberships.save((list + permalink).distinct())
+            // The list is read again here: a page read may have saved a newer one meanwhile.
+            listLock.withLock {
+                val list = memberships.load() ?: return
+                memberships.save((list + permalink).distinct())
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -197,8 +257,11 @@ internal class GroupsApi(
 
     /** Takes a group the user just left out of the account's saved list. The map keeps its entry. */
     private suspend fun rememberLeft(permalink: String) {
-        val list = memberships?.load() ?: return
-        memberships.save(list - permalink)
+        if (memberships == null) return
+        listLock.withLock {
+            val list = memberships.load() ?: return
+            memberships.save(list - permalink)
+        }
     }
 
     /**

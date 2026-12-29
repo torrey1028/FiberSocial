@@ -199,7 +199,7 @@ class SavedGroupsFeedTest {
         }
 
     @Test
-    fun `a renamed group shows its new name once the saved entry is refreshed`() =
+    fun `a stale entry is refreshed behind the drawer`() =
         runTest(UnconfinedTestDispatcher()) {
             val old = group(1, "Old name")
             val renamed = group(1, "New name")
@@ -216,4 +216,82 @@ class SavedGroupsFeedTest {
             assertEquals("New name", map.stored.getValue("g1").group.name)
             assertEquals(1, server.searches)
         }
+
+    @Test
+    fun `a list with a permalink missing from the map keeps the order of that group`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val g1 = group(1)
+            val memberships = FakeGroupMembershipsStore(listOf("g1", "g2"))
+            val order = FakeGroupOrderStore(groupIds(2L, 1L))
+            // g2 is in the list but not in the map, and its search finds nothing.
+            val server = Server({ listOf("g1", "g2") }, searchJson(g1))
+            server.membershipsGate.complete(Unit)
+            val vm = FeedViewModel(repo(server, savedMap(g1), memberships), this, order, FakeGroupLastViewedStore())
+
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(listOf("g1"), assertIs<FeedState.Loaded>(vm.state.value).groups.map { it.permalink })
+            assertEquals(groupIds(2L, 1L), order.stored)
+            assertEquals(listOf("g1", "g2"), memberships.stored)
+        }
+
+    @Test
+    fun `a failed search on the background read removes nothing`() = runTest(UnconfinedTestDispatcher()) {
+        val g1 = group(1)
+        val g2 = group(2)
+        val order = FakeGroupOrderStore(groupIds(1L, 2L))
+        // The page lists g1 and g3; the search for g3 finds nothing, so the result is incomplete.
+        val server = Server({ listOf("g1", "g3") }, searchJson(g1))
+        val vm = FeedViewModel(
+            repo(server, savedMap(g1, g2), FakeGroupMembershipsStore(listOf("g1", "g2"))),
+            this,
+            order,
+            FakeGroupLastViewedStore(),
+        )
+
+        vm.load()
+        vm.state.filter { it is FeedState.Loaded }.awaitSignal()
+        server.membershipsGate.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+
+        assertEquals(listOf("g1", "g2"), assertIs<FeedState.Loaded>(vm.state.value).groups.map { it.permalink })
+        assertEquals(groupIds(1L, 2L), order.stored)
+    }
+
+    @Test
+    fun `a page that lists no group does not blank the drawer or the order`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val g1 = group(1)
+            val g2 = group(2)
+            val memberships = FakeGroupMembershipsStore(listOf("g1", "g2"))
+            val order = FakeGroupOrderStore(groupIds(2L, 1L))
+            val server = Server({ emptyList() }, searchJson(g1, g2))
+            val vm = FeedViewModel(repo(server, savedMap(g1, g2), memberships), this, order, FakeGroupLastViewedStore())
+
+            vm.load()
+            vm.state.filter { it is FeedState.Loaded }.awaitSignal()
+            server.membershipsGate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(listOf("g2", "g1"), assertIs<FeedState.Loaded>(vm.state.value).groups.map { it.permalink })
+            assertEquals(listOf("g1", "g2"), memberships.stored)
+            assertEquals(groupIds(2L, 1L), order.stored)
+        }
+
+    @Test
+    fun `a sign out during the first start leaves no saved list behind`() = runTest(UnconfinedTestDispatcher()) {
+        val g1 = group(1)
+        val memberships = FakeGroupMembershipsStore()
+        val server = Server({ listOf("g1") }, searchJson(g1))
+        val vm = FeedViewModel(repo(server, FakeGroupMapStore(), memberships), this, FakeGroupOrderStore(), FakeGroupLastViewedStore())
+
+        vm.load()
+        server.membershipsArrived.awaitArrival()
+        vm.reset()
+        server.membershipsGate.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+
+        assertEquals(null, memberships.stored)
+    }
 }

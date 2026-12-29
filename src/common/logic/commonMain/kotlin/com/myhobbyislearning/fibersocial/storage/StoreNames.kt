@@ -12,7 +12,7 @@ object StoreNames {
     const val GROUP_ORDER = "group_order"
     const val GROUP_LAST_VIEWED = "group_last_viewed"
 
-    /** The saved group map: permalink to group, shared by every account. See `SavedGroupMap`. */
+    /** The saved group map: permalink to group, shared by every account. See `GroupMapStore`. */
     const val GROUP_MAP = "group_map"
 
     /** The permalinks of the groups the signed-in account belongs to. See `GroupMembershipsStore`. */

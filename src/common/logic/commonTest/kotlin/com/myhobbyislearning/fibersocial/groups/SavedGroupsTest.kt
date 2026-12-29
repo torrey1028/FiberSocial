@@ -146,6 +146,105 @@ class SavedGroupsTest {
     }
 
     @Test
+    fun `saved groups are null when a listed permalink is missing from the map`() = runTest {
+        val fixture = Fixture(listOf("g1", "g2"))
+        val map = FakeGroupMapStore()
+        api(fixture, map, FakeGroupMembershipsStore()).getUserGroupsResult(me, ownMemberships = true)
+        val partial = FakeGroupMapStore(map.stored - "g2")
+
+        assertNull(api(fixture, partial, FakeGroupMembershipsStore(listOf("g1", "g2"))).savedGroups())
+    }
+
+    @Test
+    fun `a page that lists no group keeps the list once and is believed the second time`() = runTest {
+        val fixture = Fixture(listOf("g1", "g2"))
+        val map = FakeGroupMapStore()
+        val memberships = FakeGroupMembershipsStore()
+        val api = api(fixture, map, memberships)
+        api.getUserGroupsResult(me, ownMemberships = true)
+        fixture.pageListing = emptyList()
+
+        val first = api.getUserGroupsResult(me, ownMemberships = true)
+
+        assertEquals(emptyList(), first.groups)
+        assertFalse(first.complete)
+        assertEquals(listOf("g1", "g2"), memberships.stored)
+
+        val second = api.getUserGroupsResult(me, ownMemberships = true)
+
+        assertTrue(second.complete)
+        assertEquals(emptyList(), memberships.stored)
+    }
+
+    @Test
+    fun `a page with groups between two empty pages restarts the count`() = runTest {
+        val fixture = Fixture(listOf("g1"))
+        val memberships = FakeGroupMembershipsStore()
+        val api = api(fixture, FakeGroupMapStore(), memberships)
+        api.getUserGroupsResult(me, ownMemberships = true)
+        fixture.pageListing = emptyList()
+        api.getUserGroupsResult(me, ownMemberships = true)
+        fixture.pageListing = listOf("g1")
+        api.getUserGroupsResult(me, ownMemberships = true)
+        fixture.pageListing = emptyList()
+
+        val result = api.getUserGroupsResult(me, ownMemberships = true)
+
+        assertFalse(result.complete)
+        assertEquals(listOf("g1"), memberships.stored)
+    }
+
+    @Test
+    fun `a join that finishes after a page read keeps the groups the page saved`() = runTest {
+        val fixture = Fixture(listOf("g1", "g2"))
+        val map = FakeGroupMapStore()
+        api(fixture, map, FakeGroupMembershipsStore()).getUserGroupsResult(me, ownMemberships = true)
+        val memberships = FakeGroupMembershipsStore(listOf("g1"))
+        val searching = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        fixture.onSearch = {
+            searching.complete(Unit)
+            release.await()
+        }
+
+        val join = async { api(fixture, map, memberships).joinGroup("g3") }
+        searching.awaitArrival()
+        api(fixture, map, memberships).getUserGroupsResult(me, ownMemberships = true)
+        release.complete(Unit)
+        join.await()
+
+        assertEquals(listOf("g1", "g2", "g3"), memberships.stored)
+    }
+
+    @Test
+    fun `a failed save of the map does not fail the read`() = runTest {
+        val fixture = Fixture(listOf("g1", "g2"))
+        val memberships = FakeGroupMembershipsStore()
+        val throwing = object : GroupMapStore {
+            override suspend fun load() = emptyMap<String, SavedGroup>()
+            override suspend fun save(map: Map<String, SavedGroup>) = throw IOException("disk full")
+        }
+
+        val result = api(fixture, throwing, memberships).getUserGroupsResult(me, ownMemberships = true)
+
+        assertEquals(listOf("g1", "g2"), result.groups.map { it.permalink })
+        assertTrue(result.complete)
+        assertEquals(listOf("g1", "g2"), memberships.stored)
+    }
+
+    @Test
+    fun `the list is not written when the caller no longer wants it`() = runTest {
+        val fixture = Fixture(listOf("g1"))
+        val memberships = FakeGroupMembershipsStore()
+
+        val result = api(fixture, FakeGroupMapStore(), memberships)
+            .getUserGroupsResult(me, ownMemberships = true, shouldSave = { false })
+
+        assertEquals(listOf("g1"), result.groups.map { it.permalink })
+        assertNull(memberships.stored)
+    }
+
+    @Test
     fun `a new membership costs one search`() = runTest {
         val fixture = Fixture(listOf("g1", "g2"))
         val map = FakeGroupMapStore()

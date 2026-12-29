@@ -27,7 +27,8 @@ device-only.
       Join a group on the Ravelry website with the test account (a group the test plan
       allows), then pull down to refresh or force-stop and reopen: after about a second
       the drawer adds it at the end. Leave it on the website: it drops out the same
-      way. A group renamed on the website shows its new name within a few starts (one
+      way. If it was the selected group, it stays selected until the next load (expected;
+      the drawer no longer lists it). A group renamed on the website shows its new name within a few starts (one
       saved group is checked per start, the oldest first, at most once an hour) `[agent]`
 
 - [ ] 📱 **Upgrade test (mandatory, #392/#700):** the App Store's first version
