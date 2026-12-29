@@ -18,6 +18,7 @@ internal object ChatPageParser {
 
     private val CHAT_LINK_REGEX = Regex("""^(?:https://www\.ravelry\.com)?/chats/(\d+)(?:[/?#]|$)""")
     private const val MESSAGE_ID_PREFIX = "chat_message_"
+    private const val SHAPE_CHARS = 160
     private val USER_IDS_REGEX = Regex("""setActiveUsers\(\[([^\]]*)]\)""")
     private val USERS_HTML_REGEX = Regex("""Element\.update\("chat_users",\s*("(?:[^"\\]|\\.)*")\)""")
 
@@ -73,6 +74,29 @@ internal object ChatPageParser {
             } ?: return null
         }
         return ChatPresence(parseUserList(Ksoup.parse(html).body()), ids)
+    }
+
+    /**
+     * The shape of an answer for a debug log: its length and its first [SHAPE_CHARS] characters
+     * with each run of letters written as `a`, each run of digits as `9` and each run of white
+     * space as one space, so the punctuation and the order of the parts show and no name or text
+     * does.
+     */
+    fun describeShape(answer: String): String {
+        val shape = StringBuilder()
+        var last = ' '
+        for (c in answer.take(SHAPE_CHARS)) {
+            val mapped = when {
+                c.isLetter() || c == '_' -> 'a'
+                c.isDigit() -> '9'
+                c.isWhitespace() -> ' '
+                else -> c
+            }
+            if (mapped == last && (mapped == 'a' || mapped == '9' || mapped == ' ')) continue
+            shape.append(mapped)
+            last = mapped
+        }
+        return "length ${answer.length}, start `$shape`"
     }
 
     private fun parseUserList(container: Element?): List<Username> =

@@ -331,8 +331,13 @@ the report goes to the developer (see E6).
 - G7 Line times: set the phone to a zone other than the Ravelry account's and open the test
   group's chat room. A live line (send "FiberSocial QA - please ignore" in the test group's chat
   only) shows its time in the phone's zone. History lines show the clock time the website shows
-  (account zone, no date), so they can differ from live lines by the zone offset. Report the
-  phone's zone and both times. `[agent]`
+  (account zone, no date), so they can differ from live lines by the zone offset, and a line's
+  time can change when the room is opened again (a history line that also arrived live shows
+  the live time). Report the phone's zone and both times. `[agent]`
+- G8 "Here now" after a quiet period: leave the room open for 5 minutes with no line sent. The
+  "here now" list does not empty and keeps the names that are in the room, and a debug build's
+  logcat has no "chat users" "unexpected format" line. A second account joining or leaving
+  still changes the list. `[agent]`
 
 ### M — Messages
 

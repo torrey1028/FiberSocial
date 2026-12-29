@@ -282,7 +282,7 @@ class RavelryApiClient(
      * Reads who is in a chat room (`/chats/{chatId}/users`), as the site's script does on a join
      * or leave. [compare] is the id list of the last answer. Same errors as [getChatHistory].
      */
-    suspend fun getChatUsers(chatId: Long, compare: List<Long> = emptyList()): ChatPresence =
+    suspend fun getChatUsers(chatId: Long, compare: List<Long> = emptyList()): ChatPresence? =
         chat.users(chatId, compare)
 
     /**
