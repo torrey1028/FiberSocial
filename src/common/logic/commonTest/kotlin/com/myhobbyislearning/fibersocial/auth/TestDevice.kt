@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.feed.KeyValueLastDestinationStore
 import com.myhobbyislearning.fibersocial.feed.KeyValueViewStateStore
 import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
 import com.myhobbyislearning.fibersocial.notifications.ForegroundSyncThrottle
+import com.myhobbyislearning.fibersocial.notifications.KeyValueJoinedChatsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueSubscribedGroupsStore

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.chat.ChatMembership
 import com.myhobbyislearning.fibersocial.chat.ChatViewModel
 import com.myhobbyislearning.fibersocial.events.EventDetailViewModel
 import com.myhobbyislearning.fibersocial.events.EventsViewModel
@@ -14,6 +15,8 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feedback.FeedbackViewModel
 import com.myhobbyislearning.fibersocial.feedback.SupportGroup
 import com.myhobbyislearning.fibersocial.messages.MessagesViewModel
+import com.myhobbyislearning.fibersocial.notifications.JoinedChat
+import com.myhobbyislearning.fibersocial.notifications.JoinedChatsStore
 import com.myhobbyislearning.fibersocial.profile.UserProfileViewModel
 import com.myhobbyislearning.fibersocial.projects.ProjectPageViewModel
 import com.myhobbyislearning.fibersocial.projects.ProjectPhotoPickerViewModel
@@ -50,10 +53,29 @@ class MemoryLastViewed : GroupLastViewedStore {
     override suspend fun save(lastViewed: Map<GroupId, Long>) { map = lastViewed }
 }
 
+/** A joined-chats store in memory (the real one needs the account-keyed stores of a device). */
+class MemoryJoinedChats : JoinedChatsStore {
+    var room: JoinedChat? = null
+    override suspend fun load() = room
+    override suspend fun join(chat: JoinedChat): JoinedChat? {
+        val previous = room
+        room = chat
+        return previous?.takeIf { it.chatId != chat.chatId }
+    }
+    override suspend fun recordActivity(chatId: Long, at: kotlin.time.Instant) {
+        room = room?.takeIf { it.chatId == chatId }?.copy(lastActivityMs = at.toEpochMilliseconds()) ?: room
+    }
+    override suspend fun recordFrameId(chatId: Long, frameId: String) = Unit
+    override suspend fun recordLineId(chatId: Long, lineId: Long) = Unit
+    override suspend fun leave(): JoinedChat? = room.also { room = null }
+}
+
 class FakeFeedScreenModel(
     api: RavelryApiClient,
     scope: CoroutineScope,
     messagesEnabled: Boolean = true,
+    val joinedChats: MemoryJoinedChats = MemoryJoinedChats(),
+    now: () -> kotlin.time.Instant = { kotlin.time.Clock.System.now() },
 ) : FeedScreenModel {
     private val repository = FeedRepository(api, messagesEnabled = messagesEnabled)
     override val feed = FeedViewModel(repository, scope, MemoryOrder(), MemoryLastViewed())
@@ -74,6 +96,7 @@ class FakeFeedScreenModel(
     override val messages = MessagesViewModel(api, scope)
     // A socket that never fails: no retry, and so no page read after five failures, in the test.
     override val chat = ChatViewModel.withIdleLiveClient(api, scope)
+    override val chatMembership = ChatMembership(joinedChats, api::leaveChat, now)
     override val persistenceScope: CoroutineScope = scope
 
     override fun attachNewTopicImage(uri: String) = Unit

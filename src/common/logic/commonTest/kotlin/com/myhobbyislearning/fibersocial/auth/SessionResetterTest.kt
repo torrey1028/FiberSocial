@@ -80,7 +80,11 @@ class SessionResetterTest {
             notificationState = device.state,
             platform = platform,
             clearApiCache = { apiCacheClears++; calls += "apiCache" },
+            leaveJoinedChat = { leaveJoinedChat() },
         )
+
+        /** What the leave step does in a test; each test sets it. */
+        var leaveJoinedChat: suspend () -> Unit = { calls += "leaveChat" }
     }
 
     // Alice is signed in with every kind of per-account setting.
@@ -419,5 +423,76 @@ class SessionResetterTest {
         assertEquals(5_000L, currentTime)
         assertEquals(listOf(reminder), f.platform.cancelledReminders)
         assertNull(f.tokenStorage.load())
+    }
+
+    // --- leaving a joined chat room (chat-7d) ------------------------------------------
+
+    @Test
+    fun `sign out leaves the joined room while the token is still there`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+        var tokenSeenByLeave: AuthToken? = null
+        f.leaveJoinedChat = {
+            tokenSeenByLeave = f.tokenStorage.load()
+            f.calls += "leaveChat"
+        }
+
+        f.resetter.signOut()
+
+        assertEquals("access", tokenSeenByLeave?.accessToken)
+        assertNull(f.tokenStorage.load())
+        assertTrue(f.calls.indexOf("leaveChat") in 0 until f.calls.indexOf("clearWebSession"))
+    }
+
+    @Test
+    fun `sign out and erase leaves the joined room too`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+
+        f.resetter.signOutAndErase()
+
+        assertEquals(1, f.calls.count { it == "leaveChat" })
+    }
+
+    @Test
+    fun `a leave step that fails does not block the sign out and is not a failure`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+        f.leaveJoinedChat = { error("offline") }
+
+        f.resetter.signOut()
+
+        assertNull(f.tokenStorage.load())
+        assertTrue("clearWebSession" in f.calls)
+    }
+
+    @Test
+    fun `a leave step that never finishes is cut off and the sign out goes on`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+        f.leaveJoinedChat = { delay(Long.MAX_VALUE) }
+
+        f.resetter.signOut()
+
+        assertNull(f.tokenStorage.load())
+        assertTrue(currentTime >= LEAVE_CHAT_TIMEOUT_MS)
+    }
+
+    @Test
+    fun `a joined room is stored for the account and is gone after the sign out leave`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+        f.device.joinedChats.join(
+            com.myhobbyislearning.fibersocial.notifications.JoinedChat(chatId = 10, groupId = GroupId(1)),
+        )
+        f.leaveJoinedChat = {
+            com.myhobbyislearning.fibersocial.chat.ChatMembership(f.device.joinedChats, {}).leaveForSignOut()
+        }
+
+        f.resetter.signOut()
+
+        // A plain sign-out keeps the settings of the account, but the joined room must not stay.
+        f.device.logIn("alice")
+        assertNull(f.device.joinedChats.load())
     }
 }
