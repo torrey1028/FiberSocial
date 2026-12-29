@@ -4,6 +4,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import com.myhobbyislearning.fibersocial.BuildConfig
@@ -95,7 +96,9 @@ class ChatRoomService : Service() {
             this,
             CHAT_ROOM_NOTIFICATION_ID,
             notifier.roomNotification(target),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            // The type exists from API 34. Below it the manifest type is not enforced, so none
+            // is passed.
+            if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
         )
     }
 
@@ -110,7 +113,10 @@ class ChatRoomService : Service() {
     }
 
     companion object {
-        /** The one switch of the whole service path ([FeatureFlags.chatJoinEnabled]); a test replaces it. */
+        /**
+         * The one switch of the whole service path ([FeatureFlags.chatJoinEnabled]); a test
+         * replaces it.
+         */
         internal var chatEnabled: () -> Boolean = { FeatureFlags.chatJoinEnabled }
 
         /** Replaced by a test. */
@@ -146,7 +152,8 @@ class ChatRoomService : Service() {
 /** Starts and stops [ChatRoomService] for the shared models (the launcher of [ChatMembership]). */
 class AndroidChatRoomLauncher(private val context: Context) : ChatRoomLauncher {
     override fun start(room: JoinedChat) {
-        // The flag is checked again in the service; here it only avoids a start that would stop at once.
+        // The flag is checked again in the service; here it only avoids a start that would stop
+        // at once.
         if (ChatRoomService.chatEnabled()) ChatRoomService.start(context, room)
     }
 

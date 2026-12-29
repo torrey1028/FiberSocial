@@ -108,7 +108,7 @@ class ChatNotifier(private val context: Context) {
             .setAutoCancel(true)
             .setGroup(notification.groupKey)
             .build()
-        NotificationManagerCompat.from(context).notify(tag, lineId(notification.lineId), line)
+        notifySafely(tag, lineId(notification.lineId), line)
         postSummary(notification)
     }
 
@@ -128,7 +128,20 @@ class ChatNotifier(private val context: Context) {
             .setGroup(notification.groupKey)
             .setGroupSummary(true)
             .build()
-        NotificationManagerCompat.from(context).notify(summaryTag(link.chatId), 0, summary)
+        notifySafely(summaryTag(link.chatId), 0, summary)
+    }
+
+    /**
+     * Posts [notification]. The permission is checked by [canNotify] before; a revoke between the
+     * check and the post ends in a [SecurityException], which is logged and not thrown (a missed
+     * notification must not end the service).
+     */
+    private fun notifySafely(tag: String, id: Int, notification: Notification) {
+        try {
+            NotificationManagerCompat.from(context).notify(tag, id, notification)
+        } catch (e: SecurityException) {
+            AppLog.error("chat notification not permitted", e)
+        }
     }
 
     /** Removes every line notification of the room [chatId], and its summary. */
