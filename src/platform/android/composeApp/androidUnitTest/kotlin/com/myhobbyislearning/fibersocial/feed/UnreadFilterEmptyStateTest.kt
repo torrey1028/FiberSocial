@@ -43,4 +43,10 @@ class UnreadFilterEmptyStateTest {
         compose.setContent { UnreadFilterEmptyState(hasMore = true, loadingMore = true) }
         compose.onNodeWithText("Check more topics").assertDoesNotExist()
     }
+
+    @Test
+    fun `a custom message replaces the unread words and keeps the more pages words`() {
+        compose.setContent { UnreadFilterEmptyState(message = "You have not started a topic here", hasMore = true) }
+        compose.onNodeWithText("You have not started a topic here in what's loaded so far").assertIsDisplayed()
+    }
 }

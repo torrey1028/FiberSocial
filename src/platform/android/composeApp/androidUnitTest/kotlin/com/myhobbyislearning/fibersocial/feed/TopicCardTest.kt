@@ -41,6 +41,8 @@ class TopicCardTest {
         sticky: Boolean = false,
         lastPostAt: Instant? = null,
         createdAt: Instant? = null,
+        startedLabel: String = "",
+        lastPostLabel: String = "",
     ) = FeedItem(
         id = TopicId(1L),
         groupId = GroupId(10L),
@@ -54,6 +56,8 @@ class TopicCardTest {
         unreadCount = unreadCount,
         sticky = sticky,
         createdAt = createdAt,
+        startedLabel = startedLabel,
+        lastPostLabel = lastPostLabel,
     )
 
     @Test
@@ -252,5 +256,31 @@ class TopicCardTest {
             )
         }
         compose.onNodeWithText("see this pattern").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a card from a browse row shows the page's own words for the times`() {
+        compose.setContent {
+            TopicCard(
+                item = item(startedLabel = "on July 6, 2026", lastPostLabel = "2 days ago"),
+                onClick = {},
+            )
+        }
+        compose.onNodeWithText("Started on July 6, 2026 by @yarnie").assertIsDisplayed()
+        compose.onNodeWithText("Last post 2 days ago").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a time stamp wins over the page's words`() {
+        val now = Clock.System.now()
+        compose.setContent {
+            TopicCard(
+                item = item(createdAt = now - 3.hours, lastPostAt = now - 1.hours, startedLabel = "today"),
+                onClick = {},
+            )
+        }
+        compose.onNodeWithText("Started today by @yarnie").assertDoesNotExist()
+        compose.onNodeWithText("Started 3h ago by @yarnie").assertIsDisplayed()
+        compose.onNodeWithText("Last post 1h ago").assertIsDisplayed()
     }
 }

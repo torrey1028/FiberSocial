@@ -6,6 +6,9 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.PerfLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
+import com.myhobbyislearning.fibersocial.feed.browse.BrowseSort
+import com.myhobbyislearning.fibersocial.feed.browse.BrowseStatus
+import com.myhobbyislearning.fibersocial.feed.browse.GroupFeedView
 import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
@@ -49,6 +52,12 @@ sealed class FeedState {
      * @property loadingMore Whether a [FeedViewModel.loadMore] fetch is in flight — the
      *   feed screen shows a footer spinner while this is `true`.
      * @property nextPage The page [FeedViewModel.loadMore] will request next.
+     * @property fallbackNote Set when the sort or filter chosen for the group could not be read
+     *   from Ravelry and [items] is the plain list of the group instead (issue #779). The feed
+     *   shows these words above the list, and [FeedViewModel.loadMore] keeps paging the plain list.
+     * @property view The group feed view (Show and Sort choices) that [items] were built with.
+     *   [FeedViewModel.loadMore] pages by this view, not by the choices as they are now, so a
+     *   list never gets a page of another view.
      */
     data class Loaded(
         val user: RavelryUser,
@@ -59,6 +68,8 @@ sealed class FeedState {
         val loadingMore: Boolean = false,
         val nextPage: Int = 2,
         val myPosts: Boolean = false,
+        val fallbackNote: String? = null,
+        val view: GroupFeedView = GroupFeedView.DEFAULT,
     ) : FeedState()
 
     /**
@@ -156,6 +167,27 @@ class FeedViewModel(
     val myPostsSortChoice: StateFlow<String?> = _myPostsSortChoice.asStateFlow()
 
     private val myPostsSort: MyPostsSort get() = MyPostsSort.fromId(_myPostsSortChoice.value)
+
+    private val _feedSortChoice = MutableStateFlow<String?>(null)
+
+    /**
+     * The id of the group feed's saved "Sort" choice (a [BrowseSort.id]), or null when none was
+     * saved (or no account is known yet). Like [showChoice] it is one choice for every group. An
+     * id that no [BrowseSort] has counts as the default, newest activity. Filled from the store
+     * once the account is known, and cleared by [reset].
+     */
+    val feedSortChoice: StateFlow<String?> = _feedSortChoice.asStateFlow()
+
+    // What the group feed shows: the saved Show and Sort choices. The default view stays on the
+    // JSON list; any other view reads discuss/browse (see FeedRepository.getFeedItemsPage).
+    private val groupView: GroupFeedView
+        get() = GroupFeedView(
+            show = BrowseStatus.fromId(_showChoice.value),
+            sort = BrowseSort.fromId(_feedSortChoice.value),
+        )
+
+    // Same as [showChoiceSet], for the group feed's sort.
+    private var feedSortSet = false
 
     // Same as [showChoiceSet], for the My Posts sort.
     private var myPostsSortSet = false
@@ -258,17 +290,109 @@ class FeedViewModel(
     /**
      * Sets the feed's Show choice to [optionId] and saves it for the signed-in account. The UI
      * changes at once. The save runs in [scope], and a reset before it runs drops it.
+     *
+     * While a group's feed shows, a choice that changes what the group feed shows reloads it from
+     * page 1 (see [reloadGroupFeed]). My Posts keeps its client-side unread filter.
      */
     fun setShowChoice(optionId: String) {
+        val previous = groupView
+        val previousChoices = SavedGroupChoices(_showChoice.value, _feedSortChoice.value)
         showChoiceSet = true
         _showChoice.value = optionId
+        val store = viewStateStore
+        val generation = sessionGeneration
+        if (store != null) {
+            scope.launch {
+                if (generation == sessionGeneration) {
+                    store.save(KeyValueViewStateStore.FEED_SCREEN, KeyValueViewStateStore.SHOW_CHOICE, optionId)
+                }
+            }
+        }
+        reloadGroupFeed(previous, previousChoices)
+    }
+
+    /**
+     * Sets the group feed's Sort choice to [optionId] (a [BrowseSort.id]) and saves it for the
+     * signed-in account. Works like [setShowChoice]: the open group reloads from page 1 in the
+     * new order. A sort other than newest activity reads `discuss/browse`.
+     */
+    fun setFeedSortChoice(optionId: String) {
+        val previous = groupView
+        val previousChoices = SavedGroupChoices(_showChoice.value, _feedSortChoice.value)
+        feedSortSet = true
+        _feedSortChoice.value = optionId
+        saveFeedChoice(KeyValueViewStateStore.SORT_CHOICE, optionId)
+        reloadGroupFeed(previous, previousChoices)
+    }
+
+    // Puts the group feed's two choices back to [saved], after a switch failed.
+    private fun restoreGroupChoices(saved: SavedGroupChoices) {
+        if (_showChoice.value != saved.show) {
+            _showChoice.value = saved.show
+            if (saved.show != null) saveFeedChoice(KeyValueViewStateStore.SHOW_CHOICE, saved.show)
+            else removeFeedChoice(KeyValueViewStateStore.SHOW_CHOICE)
+        }
+        if (_feedSortChoice.value != saved.sort) {
+            _feedSortChoice.value = saved.sort
+            if (saved.sort != null) saveFeedChoice(KeyValueViewStateStore.SORT_CHOICE, saved.sort)
+            else removeFeedChoice(KeyValueViewStateStore.SORT_CHOICE)
+        }
+    }
+
+    private fun saveFeedChoice(choice: String, optionId: String) {
         val store = viewStateStore ?: return
         val generation = sessionGeneration
         scope.launch {
-            if (generation == sessionGeneration) {
-                store.save(KeyValueViewStateStore.FEED_SCREEN, KeyValueViewStateStore.SHOW_CHOICE, optionId)
-            }
+            if (generation == sessionGeneration) store.save(KeyValueViewStateStore.FEED_SCREEN, choice, optionId)
         }
+    }
+
+    private fun removeFeedChoice(choice: String) {
+        val store = viewStateStore ?: return
+        val generation = sessionGeneration
+        scope.launch {
+            if (generation == sessionGeneration) store.remove(KeyValueViewStateStore.FEED_SCREEN, choice)
+        }
+    }
+
+    /**
+     * Reloads the open group from page 1 when the choices changed what the group feed shows
+     * (compared with [previous]). The list is blank until the page lands, as in a group switch.
+     * If the reload throws (a session expiry, or the JSON list failing), the old list shows again
+     * and the choices go back to those that belong to it, so the sheet never names a view the
+     * list is not in. With several changes in a row (or a group switch after a change), these are
+     * the choices before the first of them: see [switchFallbackChoices]. A browse page that
+     * cannot be read does not throw: the repository answers with the plain list and a note.
+     * Nothing changes while My Posts, Messages or no group shows.
+     */
+    private fun reloadGroupFeed(previous: GroupFeedView, previousChoices: SavedGroupChoices) {
+        val view = groupView
+        if (view == previous) return
+        val current = switchableFeed()?.takeIf { it.selectedGroup != null && !it.myPosts } ?: return
+        val group = current.selectedGroup ?: return
+        AppLog.d("FeedViewModel.reloadGroupFeed(${group.name}) show=${view.show.param} sort=${view.sort.param}")
+        // The choices that go with the fallback list: those before the first change in a row.
+        switchFallbackChoices = (if (switchFallback != null) switchFallbackChoices else null) ?: previousChoices
+        switchFeed(
+            name = "reloadGroupFeed",
+            startLog = "FeedViewModel.reloadGroupFeed(${group.name})",
+            target = LastDestination.Group(group.id),
+            alreadyShowing = { false },
+            onSwitching = {},
+            blank = { it.copy(fallbackNote = null) },
+            fetch = { repository.getFeedItemsPage(group, page = 1, view = view) },
+            loaded = { stale, page ->
+                FeedState.Loaded(
+                    user = stale.user,
+                    groups = stale.groups,
+                    selectedGroup = group,
+                    items = page.items,
+                    hasMore = page.hasMore,
+                    fallbackNote = page.fallbackNote,
+                    view = page.view,
+                )
+            },
+        )
     }
 
     /**
@@ -330,6 +454,7 @@ class FeedViewModel(
             if (generation != sessionGeneration) return@launch
             switchFallback = null
             switchFallbackSort = null
+            switchFallbackChoices = null
             if (result === fallback) {
                 restoreMyPostsSortChoice(fallbackSort)
             } else {
@@ -376,7 +501,15 @@ class FeedViewModel(
         viewStateLoaded = true
         val saved = store.load(KeyValueViewStateStore.FEED_SCREEN, KeyValueViewStateStore.SHOW_CHOICE)
         val savedSort = store.load(KeyValueViewStateStore.MY_POSTS_SCREEN, KeyValueViewStateStore.SORT_CHOICE)
+        val savedFeedSort = store.load(KeyValueViewStateStore.FEED_SCREEN, KeyValueViewStateStore.SORT_CHOICE)
         if (generation != sessionGeneration) return
+        if (feedSortSet) {
+            _feedSortChoice.value?.let {
+                store.save(KeyValueViewStateStore.FEED_SCREEN, KeyValueViewStateStore.SORT_CHOICE, it)
+            }
+        } else {
+            _feedSortChoice.value = savedFeedSort
+        }
         if (myPostsSortSet) {
             // Chosen before the account was known: that write was dropped, keep it now.
             _myPostsSortChoice.value?.let {
@@ -611,6 +744,7 @@ class FeedViewModel(
         switchJob = null
         switchFallback = null
         switchFallbackSort = null
+        switchFallbackChoices = null
         drawerUnreadJob?.cancel()
         drawerUnreadJob = null
         _state.value = FeedState.Loading
@@ -629,6 +763,8 @@ class FeedViewModel(
         showChoiceSet = false
         _myPostsSortChoice.value = null
         myPostsSortSet = false
+        _feedSortChoice.value = null
+        feedSortSet = false
         viewStateLoaded = false
     }
 
@@ -976,6 +1112,16 @@ class FeedViewModel(
     /** The sort choice that belongs to [switchFallback], when a sort change set it. */
     private var switchFallbackSort: SavedSortChoice? = null
 
+    /** The group feed's Show and Sort choices (ids), each null when none was saved. */
+    private class SavedGroupChoices(val show: String?, val sort: String?)
+
+    /**
+     * The group feed choices that belong to [switchFallback], when a choice change set it. Any
+     * failed switch puts them back, so a change that a later change or a group switch cancelled
+     * does not leave choices behind that the fallback list was not built with.
+     */
+    private var switchFallbackChoices: SavedGroupChoices? = null
+
     /** The feed to show again if the switch that starts now fails. */
     private fun fallbackForSwitch(current: FeedState.Loaded): FeedState.Loaded =
         (if (_state.value is FeedState.Loaded) current else switchFallback ?: current)
@@ -1005,8 +1151,8 @@ class FeedViewModel(
             },
             // Opening a group is what clears its activity dot (issue #350 part 3).
             onSwitching = { markGroupViewed(group) },
-            blank = { it.copy(selectedGroup = group, myPosts = false) },
-            fetch = { repository.getFeedItemsPage(group, page = 1) },
+            blank = { it.copy(selectedGroup = group, myPosts = false, fallbackNote = null) },
+            fetch = { repository.getFeedItemsPage(group, page = 1, view = groupView) },
             loaded = { current, page ->
                 FeedState.Loaded(
                     user = current.user,
@@ -1014,6 +1160,8 @@ class FeedViewModel(
                     selectedGroup = group,
                     items = page.items,
                     hasMore = page.hasMore,
+                    fallbackNote = page.fallbackNote,
+                    view = page.view,
                 )
             },
         )
@@ -1131,10 +1279,13 @@ class FeedViewModel(
             }
             if (generation != sessionGeneration) return@launch
             val savedSort = switchFallbackSort
+            val savedChoices = switchFallbackChoices
             switchFallback = null
             switchFallbackSort = null
+            switchFallbackChoices = null
             // A sort change that this switch cancelled never restores its own choice.
             if (result === fallback && savedSort != null) restoreMyPostsSortChoice(savedSort)
+            if (result === fallback && savedChoices != null) restoreGroupChoices(savedChoices)
             if (result !== fallback) persistLastDestinationIfUnchanged(written, target)
             _state.value = result
         }
@@ -1159,7 +1310,14 @@ class FeedViewModel(
             AppLog.d("FeedViewModel.loadMore() page=${current.nextPage}")
             val next = try {
                 val page = if (group != null) {
-                    repository.getFeedItemsPage(group, page = current.nextPage)
+                    // The view the list was built with, not the choices as they are now. A
+                    // list that fell back to the plain list has the default view.
+                    repository.getFeedItemsPage(
+                        group,
+                        page = current.nextPage,
+                        view = current.view,
+                        pinnedIds = current.items.filter { it.sticky }.map { it.id }.toSet(),
+                    )
                 } else {
                     repository.getMyPostsPage(current.groups, page = current.nextPage, sort = myPostsSort)
                 }
@@ -1271,7 +1429,7 @@ class FeedViewModel(
             // (issue #381) this marks the RESTORED group, not the drawer's first; with a
             // restored Messages overlay the caller passes markViewed = false instead.
             if (markViewed && generation == sessionGeneration) selected?.let { markGroupViewed(it) }
-            val page = selected?.let { repository.getFeedItemsPage(it, page = 1) }
+            val page = selected?.let { repository.getFeedItemsPage(it, page = 1, view = groupView) }
             val items = page?.items ?: emptyList()
             AppLog.d("fetched ${items.size} feed items")
             FeedState.Loaded(
@@ -1280,6 +1438,8 @@ class FeedViewModel(
                 selectedGroup = selected,
                 items = items,
                 hasMore = page?.hasMore ?: false,
+                fallbackNote = page?.fallbackNote,
+                view = page?.view ?: GroupFeedView.DEFAULT,
             )
         }
     } catch (e: SessionExpiredException) {

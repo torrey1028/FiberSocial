@@ -188,6 +188,9 @@ fun FeedScreen(
     // preference the user sets once and expects to carry across group switches.
     val savedShowChoice by viewModel.feed.showChoice.collectAsState()
     val showUnreadOnly = feedShowsUnreadOnly(savedShowChoice)
+    // The group feed's Sort choice (#779), saved per account like the Show choice. Together they
+    // pick the view: the default stays on the JSON list, any other reads Ravelry's browse page.
+    val feedSort by viewModel.feed.feedSortChoice.collectAsState()
     // My Posts' sort (#779), saved per account by the view model like the Show choice.
     val myPostsSort by viewModel.feed.myPostsSortChoice.collectAsState()
     // Collapsed state of the pinned-topics section. Hoisted here (not owned by FeedList)
@@ -910,6 +913,10 @@ fun FeedScreen(
         messagesListState = messagesListState,
         showUnreadOnly = showUnreadOnly,
         onShowUnreadOnlyChange = { viewModel.feed.setShowChoice(if (it) FEED_SHOW_UNREAD else FEED_SHOW_ALL) },
+        feedShow = savedShowChoice,
+        onFeedShowChange = { viewModel.feed.setShowChoice(it) },
+        feedSort = feedSort,
+        onFeedSortChange = { viewModel.feed.setFeedSortChoice(it) },
         myPostsSort = myPostsSort,
         onMyPostsSortChange = { viewModel.feed.setMyPostsSortChoice(it) },
         pinnedCollapsed = pinnedCollapsed,

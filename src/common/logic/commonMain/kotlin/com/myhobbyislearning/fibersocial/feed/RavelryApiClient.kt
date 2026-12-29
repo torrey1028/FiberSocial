@@ -50,6 +50,9 @@ import com.myhobbyislearning.fibersocial.projects.ProjectPhoto
 import com.myhobbyislearning.fibersocial.projects.ProjectSummary
 import com.myhobbyislearning.fibersocial.projects.ProjectsApi
 import com.myhobbyislearning.fibersocial.upload.UploadApi
+import com.myhobbyislearning.fibersocial.feed.browse.BrowsePage
+import com.myhobbyislearning.fibersocial.feed.browse.BrowseSort
+import com.myhobbyislearning.fibersocial.feed.browse.BrowseStatus
 import io.ktor.client.HttpClient
 import io.ktor.client.statement.request
 import io.ktor.http.parameters
@@ -450,6 +453,27 @@ class RavelryApiClient(
         pageSize: Int = DEFAULT_FEED_PAGE_SIZE,
     ): TopicsPage =
         forum.getGroupTopics(forumId, page, pageSize)
+
+    /**
+     * Reads one page of the website's `discuss/browse` for one forum, which has the orders and
+     * filters the JSON list lacks (issue #779): [sort] by the date a topic was started, and a
+     * [status] of unread topics or topics the user started. 50 rows a page. The page is HTML, so
+     * this is a scrape with the session cookie ([RavelryWebTransport.scrapeHtml]).
+     *
+     * @param page 1-based page number.
+     * @throws SessionExpiredException on a login redirect or a 401. The caller must send the
+     *   user to the sign-in, never show a "not available" note for it.
+     * @throws ForbiddenException on a 403. It is never session expiry.
+     * @throws com.myhobbyislearning.fibersocial.feed.browse.BrowseLayoutException when the page
+     *   is not in the known shape (no topic table, or a row that cannot be read).
+     * @throws IllegalStateException on any other failed status.
+     */
+    suspend fun getBrowsePage(
+        forumId: ForumId,
+        status: BrowseStatus,
+        sort: BrowseSort,
+        page: Int = 1,
+    ): BrowsePage = forum.getBrowsePage(forumId, status, sort, page)
 
     /**
      * Returns a page of topics the authenticated user has posted in, across ALL
