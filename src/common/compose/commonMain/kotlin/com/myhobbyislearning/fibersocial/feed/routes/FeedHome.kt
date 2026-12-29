@@ -52,6 +52,7 @@ import com.myhobbyislearning.fibersocial.feed.groupFeedFilterSort
 import com.myhobbyislearning.fibersocial.feed.shouldAutoLoadMore
 import com.myhobbyislearning.fibersocial.feed.UnreadFilterEmptyState
 import com.myhobbyislearning.fibersocial.feed.SORT_GROUP
+import com.myhobbyislearning.fibersocial.feed.routeDrawerChoice
 import com.myhobbyislearning.fibersocial.feed.myPostsFilterSort
 import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.feed.backGoesToDefault
@@ -139,6 +140,8 @@ internal fun FeedHome(
     val leavingGroupId by viewModel.feed.leavingGroupId.collectAsState()
     val leaveError by viewModel.feed.leaveError.collectAsState()
     val drawerUnread by viewModel.feed.drawerUnread.collectAsState()
+    val drawerSort by viewModel.feed.drawerSortChoice.collectAsState()
+    val drawerShow by viewModel.feed.drawerShowChoice.collectAsState()
 
     // Per-group upcoming-event counts for the drawer badges. Events listed by several
     // groups are attributed to the first group that listed them (see EventsViewModel).
@@ -224,6 +227,16 @@ internal fun FeedHome(
                     viewModel.feed.selectGroup(group)
                 },
                 onReorder = { viewModel.feed.reorderGroups(it) },
+                drawerSort = drawerSort,
+                drawerShow = drawerShow,
+                onDrawerChoice = { group, optionId ->
+                    routeDrawerChoice(
+                        group,
+                        optionId,
+                        onSort = viewModel.feed::setDrawerSortChoice,
+                        onShow = viewModel.feed::setDrawerShowChoice,
+                    )
+                },
                 onFindGroups = onFindGroups,
                 isRefreshing = state is FeedState.Refreshing,
                 onRefresh = {

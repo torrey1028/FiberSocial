@@ -91,6 +91,18 @@ object UiStrings {
         "Ravelry lists all your unread topics, not only the ones you posted in."
     const val NO_UNREAD_TOPICS = "No unread topics"
     const val NO_UNREAD_TOPICS_IN_GROUP = "No unread topics in this group"
+    const val CUSTOM_ORDER = "Custom order"
+    const val NAME_AZ = "Name A to Z"
+    const val NEW_ACTIVITY_FIRST = "New activity first"
+
+    /** The chip for [NEW_ACTIVITY_FIRST]: short enough for the chip cap, so no ellipsis cuts it. */
+    const val NEW_ACTIVITY_CHIP = "New activity"
+    const val DRAWER_SORT_NOTE =
+        "Only changes how the list looks. Your custom order is kept, and the first group in it " +
+            "stays your default group."
+    const val DRAWER_SHOW_NOTE = "The group you are in stays in the list."
+    const val EDIT_CUSTOM_ORDER_ONLY = "Edit works in custom order with all groups shown."
+    const val NO_GROUPS_WITH_ACTIVITY = "No groups with new activity"
     const val CLEAR = "Clear"
     const val SEARCH = "Search"
     const val CLEAR_SEARCH_TEXT = "Clear search text"

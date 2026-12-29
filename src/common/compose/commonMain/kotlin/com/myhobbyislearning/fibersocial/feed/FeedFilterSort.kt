@@ -38,7 +38,7 @@ internal const val MY_POSTS_GROUP_SECTION = "group"
  * takes one status: the note under "Show" says so, with a group chosen (the group's unread
  * topics, and the option and its chip name the group) and without one (all unread topics).
  * Known difference from the plain list: the unread view also keeps the rows of groups the user
- * is not in (the plain list drops those, #458), because the browse page has no pin flag.
+ * is not in (the plain list drops only the sticky topics of those groups, #458), because the browse page has no pin flag.
  */
 internal fun myPostsFilterSort(show: String?, group: String?, sort: String?, groups: List<Group>): FilterSortState {
     val chosen = group?.toLongOrNull()?.let { id -> groups.firstOrNull { it.forumId.value == id } }
@@ -126,3 +126,59 @@ internal fun groupFeedFilterSort(show: String?, sort: String?) = FilterSortState
         defaultId = BrowseStatus.DEFAULT.id,
     ),
 )
+
+private fun DrawerSort.label() = when (this) {
+    DrawerSort.CUSTOM -> UiStrings.CUSTOM_ORDER
+    DrawerSort.NAME -> UiStrings.NAME_AZ
+    DrawerSort.NEW_ACTIVITY -> UiStrings.NEW_ACTIVITY_FIRST
+}
+
+// The chip of "New activity first" is shorter: a chip is capped at CHIP_MAX_WIDTH.
+private fun DrawerSort.chipLabel() = when (this) {
+    DrawerSort.NEW_ACTIVITY -> UiStrings.NEW_ACTIVITY_CHIP
+    else -> label()
+}
+
+/** The id of the drawer's "Show" choice of all groups. */
+internal const val DRAWER_SHOW_ALL = "all"
+
+/**
+ * The drawer's view of the shared sheet (issue #779): "Sort by" (custom order, name, new
+ * activity first) and "Show" (all groups, or unread only). [sort] and [show] are the saved ids;
+ * an id that names no option counts as the default, so a stored id from another release is
+ * harmless. The defaults get no chip. Both are views: the stored custom order is never changed.
+ */
+internal fun drawerFilterSort(sort: String?, show: String?) = FilterSortState(
+    sort = ChoiceGroup(
+        id = SORT_GROUP,
+        title = UiStrings.SORT,
+        options = DrawerSort.entries.map { ChoiceOption(it.id, it.label(), it.chipLabel()) },
+        selectedId = DrawerSort.fromId(sort).id,
+        defaultId = DrawerSort.DEFAULT.id,
+        note = UiStrings.DRAWER_SORT_NOTE,
+    ),
+    show = ChoiceGroup(
+        id = FEED_SHOW_GROUP,
+        title = UiStrings.SHOW,
+        options = listOf(
+            ChoiceOption(DRAWER_SHOW_ALL, UiStrings.ALL_GROUPS),
+            ChoiceOption(DRAWER_SHOW_UNREAD, UiStrings.UNREAD_ONLY),
+        ),
+        selectedId = if (show == DRAWER_SHOW_UNREAD) DRAWER_SHOW_UNREAD else DRAWER_SHOW_ALL,
+        defaultId = DRAWER_SHOW_ALL,
+        note = UiStrings.DRAWER_SHOW_NOTE,
+    ),
+)
+
+/**
+ * Sends a choice of the drawer's sheet to its saved value: the sort group to [onSort], any
+ * other group (the show group) to [onShow].
+ */
+internal fun routeDrawerChoice(
+    group: ChoiceGroup,
+    optionId: String,
+    onSort: (String) -> Unit,
+    onShow: (String) -> Unit,
+) {
+    if (group.id == SORT_GROUP) onSort(optionId) else onShow(optionId)
+}

@@ -85,6 +85,10 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.ui.AppBackHandler
+import com.myhobbyislearning.fibersocial.ui.AppIcons
+import com.myhobbyislearning.fibersocial.ui.ChoiceGroup
+import com.myhobbyislearning.fibersocial.ui.FilterSortChips
+import com.myhobbyislearning.fibersocial.ui.FilterSortSheet
 import com.myhobbyislearning.fibersocial.ui.GroupBadge
 import com.myhobbyislearning.fibersocial.ui.PullToRefreshBox
 import com.myhobbyislearning.fibersocial.ui.UnreadDot
@@ -201,6 +205,11 @@ internal fun GroupDrawer(
     onAcknowledgeLeaveError: () -> Unit = {},
     isRefreshing: Boolean = false,
     onRefresh: () -> Unit = {},
+    // How the list is shown (a view over the custom order in [groups], see [drawerGroups]): the
+    // saved sort and Show ids, and the sheet's callback. Edit works only in the plain view.
+    drawerSort: String? = null,
+    drawerShow: String? = null,
+    onDrawerChoice: (group: ChoiceGroup, optionId: String) -> Unit = { _, _ -> },
     // The group list's scroll state. A parameter only so that a test can set and read the
     // scroll position.
     listState: LazyListState = rememberLazyListState(),
@@ -256,7 +265,17 @@ internal fun GroupDrawer(
     // Reordering is an explicit mode (issue #97): outside it the list is locked; inside
     // it each row grows a drag handle, row taps are disabled, and rows can be dragged —
     // immediately from the handle, or via long-press anywhere on the row.
-    var reorderMode by remember { mutableStateOf(false) }
+    var editRequested by remember { mutableStateOf(false) }
+    val sort = DrawerSort.fromId(drawerSort)
+    val unreadOnly = drawerShow == DRAWER_SHOW_UNREAD
+    // Dragging rewrites the custom order, so it needs the whole list in that order.
+    val editAllowed = sort == DrawerSort.CUSTOM && !unreadOnly
+    // Edit mode only exists while the list is the custom order, whole. A saved sort or show
+    // choice restored after Edit was tapped ends it, so no handle, leave button or move
+    // action can touch the custom order through a list the view has arranged.
+    val reorderMode = editRequested && editAllowed
+    LaunchedEffect(editAllowed) { if (!editAllowed) editRequested = false }
+    var filterSheetOpen by remember { mutableStateOf(false) }
 
     // Rows move live in a local working copy so the list follows the finger; the new
     // order is committed upstream (and persisted) once at drop. One state object for
@@ -325,6 +344,7 @@ internal fun GroupDrawer(
     // Move up/down for screen readers: the same working-copy move the drag makes, then
     // the same upstream commit endDrag makes at drop (which persists the order).
     fun moveRowBy(id: GroupId, delta: Int): Boolean {
+        if (!editAllowed) return false
         val from = localGroups.indexOfFirst { it.id == id }
         val to = from + delta
         if (from < 0 || to !in localGroups.indices) return false
@@ -337,6 +357,15 @@ internal fun GroupDrawer(
         draggingId = null
         dragOffset = 0f
         localGroups = latestGroups
+    }
+
+    val filterState = drawerFilterSort(drawerSort, drawerShow)
+    if (filterSheetOpen) {
+        FilterSortSheet(
+            state = filterState,
+            onSelect = onDrawerChoice,
+            onDismiss = { filterSheetOpen = false },
+        )
     }
 
     ModalDrawerSheet {
@@ -425,9 +454,39 @@ internal fun GroupDrawer(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
-                TextButton(onClick = { reorderMode = !reorderMode }) {
+                IconButton(
+                    onClick = { filterSheetOpen = true },
+                    // The view cannot change mid-arrangement: Edit needs the plain view.
+                    enabled = !reorderMode,
+                    modifier = Modifier.testTag("DrawerFilterButton"),
+                ) {
+                    Icon(
+                        imageVector = AppIcons.FilterList,
+                        // Starts with the list's name: the feed's own filter icon says the same words.
+                        contentDescription = "${UiStrings.GROUPS}. ${filterState.description}",
+                        tint = if (filterState.isActive) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(
+                    onClick = { editRequested = !editRequested },
+                    enabled = editAllowed,
+                ) {
                     Text(if (reorderMode) "Done" else "Edit")
                 }
+            }
+            FilterSortChips(
+                state = filterState,
+                onClear = onDrawerChoice,
+                modifier = Modifier.testTag("DrawerChips"),
+            )
+            if (!editAllowed) {
+                Text(
+                    text = UiStrings.EDIT_CUSTOM_ORDER_ONLY,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("DrawerEditNote").padding(horizontal = 28.dp, vertical = 4.dp),
+                )
             }
             Spacer(Modifier.height(8.dp))
             // Issue #246: joining a group elsewhere in the app left no way to refresh the
@@ -452,7 +511,25 @@ internal fun GroupDrawer(
                     state = listState,
                     modifier = Modifier.fillMaxSize().testTag("GroupList"),
                 ) {
-                    itemsIndexed(localGroups, key = { _, group -> group.id.value }) { index, group ->
+                    // Read here, inside the list, and not above it: the working copy changes on
+                    // every swap of a drag, and a read in the drawer's own body would recompose
+                    // the whole drawer for each swap.
+                    val shownGroups = if (editAllowed) {
+                        localGroups
+                    } else {
+                        drawerGroups(localGroups, sort, unreadOnly, unreadGroupForumIds, selectedGroup?.id)
+                    }
+                    if (shownGroups.isEmpty() && groups.isNotEmpty()) {
+                        item(key = "NoGroupsWithActivity") {
+                            Text(
+                                text = UiStrings.NO_GROUPS_WITH_ACTIVITY,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 28.dp, vertical = 12.dp),
+                            )
+                        }
+                    }
+                    itemsIndexed(shownGroups, key = { _, group -> group.id.value }) { index, group ->
                         val eventCount = eventCounts[group.id] ?: 0
                         val dragging = draggingId == group.id
                         // Read here, in composition, and never inside the semantics block

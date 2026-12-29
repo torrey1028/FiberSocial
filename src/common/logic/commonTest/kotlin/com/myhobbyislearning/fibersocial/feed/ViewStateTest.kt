@@ -141,4 +141,31 @@ class ViewStateTest {
         assertNull(device.viewState.load("myposts", "show"))
         assertNull(device.viewState.load("myposts", "group"))
     }
+
+    @Test
+    fun `the drawer choices are stored under their own keys per account`() = runTest {
+        val device = TestDevice()
+        device.logIn("1")
+
+        device.viewState.save("drawer", "sort", "name")
+        device.viewState.save("drawer", "show", "unread")
+
+        val raw = device.raw(StoreNames.VIEW_STATE)
+        assertEquals("name", raw.getString("acct:1:drawer.sort"))
+        assertEquals("unread", raw.getString("acct:1:drawer.show"))
+        assertNull(device.viewState.load("feed", "show"))
+    }
+
+    @Test
+    fun `sign out and erase removes the drawer choices`() = runTest {
+        val device = TestDevice()
+        device.logIn("1")
+        device.viewState.save("drawer", "sort", "name")
+        device.viewState.save("drawer", "show", "unread")
+
+        device.accountStores.forEach { it.clearAccountData() }
+
+        assertNull(device.viewState.load("drawer", "sort"))
+        assertNull(device.viewState.load("drawer", "show"))
+    }
 }

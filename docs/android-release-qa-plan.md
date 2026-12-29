@@ -321,8 +321,8 @@ restore that if the owner wants it.
   your unread topics, not only the ones you posted in"), and both together the unread topics
   of that group, also including topics you did not post in: the chip reads "Unread in
   group", the sheet option "Unread topics in this group", and the sheet says so. Both chips
-  fit on one screen width. Each
-  view lists the topics in the order of the same view on the Ravelry website; the next 50
+  show their clear icon on a 360 dp screen, also with a long group name (cut with an
+  ellipsis; with a third chip the row scrolls). Each view lists the topics in the order of the same view on the Ravelry website; the next 50
   continue the order with no repeated topic; the card shows title, group, starter, post
   count and unread count, no summary. Empty results say "You have no posts in this group",
   "No unread topics" or "No unread topics in this group", with no note. The fallback note
@@ -330,6 +330,17 @@ restore that if the owner wants it.
   With the network cut, picking a group waits for the request, then the old list and the
   old choices are back. The choices are apart from the group feed's, saved per account,
   and a saved group you left counts as "All groups". `[agent]`
+- F14 Drawer sort and unread only (#779): the drawer's filter icon (next to "Edit") opens a
+  sheet with "Sort by" (Custom order, Name A to Z, New activity first) and "Show" (All
+  groups, Unread only). Name A to Z lists the groups by name, ignoring case. New activity
+  first lists the groups with the unread dot first, then the rest, each part in the custom
+  order. Unread only lists the groups with a dot; the group you are in stays in the list.
+  Each choice other than the default shows as a chip that clears it. Back to Custom order:
+  the order you set is back, unchanged by the other views. "Edit" works only in custom order
+  with all groups shown: otherwise it is greyed out with a line that says so, and the filter
+  icon is greyed out while editing. The first group in the custom order stays the default
+  group (Back from another group goes to it) in every view. The choices survive a
+  force-quit, are per account and are erased with "erase settings". `[agent]`
 
 ### M — Messages
 

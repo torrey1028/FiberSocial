@@ -117,10 +117,19 @@ device-only.
       "Show" (All posts / Unread only) and "Group" (All groups, then each of your groups).
       A group lists the topics you posted in there, in the chosen sort, with a chip.
       "Unread only" lists all your unread topics, also those you did not post in, and the
-      sheet says so. Both together read "Unread in group" on the chip (both chips fit on one
-      screen width), and the sheet says Ravelry lists the unread topics of the group, not
+      sheet says so. Both together read "Unread in group" on the chip (both chips show their
+      clear icon on a narrow screen, also with a long group name; with a third chip the row
+      scrolls), and the sheet says Ravelry lists the unread topics of the group, not
       only the ones you posted in. The next page continues the order with no repeated topic.
       Each chip clears its own choice `[agent]`
+- [ ] Drawer sort and unread only (#779): in the drawer, the filter icon next to "Edit"
+      opens a sheet with "Sort by" (Custom order, Name A to Z, New activity first) and "Show"
+      (All groups, Unread only). Name A to Z lists by name, New activity first puts the groups
+      with the unread dot first, Unread only lists the groups with a dot and keeps the group
+      you are in. A chip clears a choice. Back to Custom order: your own order is back. With
+      another sort or Unread only, "Edit" is greyed out with a line that says why. The first
+      group in your custom order stays the default group. The choices survive a force-quit
+      and relaunch, per account `[agent]`
 - [ ] My Posts empty results and fallback (#779): a group where you have not posted says
       "You have no posts in this group"; "Unread only" with nothing unread says "No unread
       topics" ("No unread topics in this group" with a group). No note shows. The fallback

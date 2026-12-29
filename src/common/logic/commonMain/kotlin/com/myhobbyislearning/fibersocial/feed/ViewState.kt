@@ -74,7 +74,12 @@ class KeyValueViewStateStore(private val store: KeyValueStore) : ViewStateStore,
         /** Messages' "Show" choice: all messages, or unread only. Search text is not saved. */
         const val MESSAGES_SCREEN = "messages"
 
+        /** The drawer's "Sort" choice (a [DrawerSort.id]) and "Show" choice (all groups, or unread only). */
+        const val DRAWER_SCREEN = "drawer"
+
         private val KNOWN_KEYS = listOf(
+            "$DRAWER_SCREEN.$SORT_CHOICE",
+            "$DRAWER_SCREEN.$SHOW_CHOICE",
             "$FEED_SCREEN.$SHOW_CHOICE",
             "$FEED_SCREEN.$SORT_CHOICE",
             "$MESSAGES_SCREEN.$SHOW_CHOICE",
