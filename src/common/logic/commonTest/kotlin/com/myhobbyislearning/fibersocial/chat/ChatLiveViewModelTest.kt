@@ -223,7 +223,44 @@ class ChatLiveViewModelTest {
             vm.stopLive()
             vm.startLive(25058)
             runCurrent()
-            assertEquals(listOf<String?>(null, "1000:0"), fake.lastEventIds)
+            assertEquals(listOf<String?>(null, "940:0"), fake.lastEventIds)
+            vm.stopLive()
+        }
+
+    @Test
+    fun `a replayed line that the page already shows is not added twice`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val fake = FakeChatLiveClient()
+            val vm = ChatViewModel(api(page(17076845)), this, fake, { 7_000 }, false, { 1_000L })
+            vm.load(25058)
+            vm.startLive(25058)
+            runCurrent()
+            vm.stopLive()
+            fake.sessions += { emit(ChatLiveEvent.Open); emit(line(17076845)); awaitCancellation() }
+            vm.startLive(25058)
+            runCurrent()
+            assertEquals("940:0", fake.lastEventIds.last())
+            assertEquals(1, vm.ids().count { it == 17076845L })
+            vm.stopLive()
+        }
+
+    @Test
+    fun `a return before a new read ends does not use the time of an older visit`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val fake = FakeChatLiveClient()
+            val vm = ChatViewModel(api(page(), null), this, fake, { 7_000 }, false, { 1_000L })
+            vm.load(25058)
+            vm.startLive(25058)
+            runCurrent()
+            vm.stopLive()
+            // The room is opened again and its read has not given a page (it fails here).
+            vm.load(25058)
+            vm.startLive(25058)
+            runCurrent()
+            vm.stopLive()
+            vm.startLive(25058)
+            runCurrent()
+            assertEquals(null, fake.lastEventIds.last())
             vm.stopLive()
         }
 

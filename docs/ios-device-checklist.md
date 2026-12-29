@@ -113,12 +113,12 @@ Chat notifications are not built yet.
       it); Block hides the lines with no "New messages" chip; Settings → Blocked users → Unblock
       restores them (G4, G5) `[agent]` `[person: judging the browser page and the draft]`
 - [ ] 📱 With VoiceOver on, "Report or block" is in the line's actions (G3)
+      `[person: VoiceOver judgement]`
 - [ ] 📱 Return to the room: Back and in again, Home and back (a few seconds and about 2 minutes),
       the screen locked and unlocked, and another app on top. A line a second account sent while
       the phone was away shows with no pull to refresh, and the list is at the newest line (or
       keeps your place with "New messages" when scrolled up). Do it once before any live line
       has arrived and once after one has (G9) `[agent]`
-      `[person: VoiceOver judgement]`
 - [ ] 📱 Two phones: a line from the Android phone shows within a few seconds; "here now"
       follows who is in the room (T7, T8) `[agent]`
 - [ ] Line times (G7): with the iPhone in a zone other than the Ravelry account's, a line that

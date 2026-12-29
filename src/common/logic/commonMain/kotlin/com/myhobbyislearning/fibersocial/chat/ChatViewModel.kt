@@ -155,9 +155,9 @@ class ChatViewModel internal constructor(
     private var resumeEventRoom: Long? = null
 
     /**
-     * The second the last full page read of [readRoom] began. [stopLive] uses it as the resume
-     * id of a room that no frame has set one for, so a return asks the socket for every line
-     * since the read.
+     * The second the last non-refresh read of [readRoom] began. [stopLive] uses it, less
+     * [RESUME_CLOCK_MARGIN_SECONDS], as the resume id of a room that no frame has set one for,
+     * so a return asks the socket for every line since the read.
      */
     private var readStartedAt: Long? = null
     private var readRoom: Long? = null
@@ -223,6 +223,9 @@ class ChatViewModel internal constructor(
             // A room opened fresh starts its socket "now": the page read has the lines.
             resumeEventId = null
             resumeEventRoom = null
+            // A return before this read ends must not use the time of an older visit.
+            readStartedAt = null
+            readRoom = null
         }
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
@@ -372,7 +375,7 @@ class ChatViewModel internal constructor(
         if (room != null && readAt != null && readRoom == room &&
             (resumeEventId == null || resumeEventRoom != room)
         ) {
-            resumeEventId = "$readAt:0"
+            resumeEventId = "${readAt - RESUME_CLOCK_MARGIN_SECONDS}:0"
             resumeEventRoom = room
         }
         stoppedLiveChatId = liveChatId
@@ -667,3 +670,11 @@ class ChatViewModel internal constructor(
         const val CHAT_LOAD_FAILED_MESSAGE = "Couldn't load the chat. Check your connection and try again."
     }
 }
+
+/**
+ * How many seconds before the page read a resume id reaches back. The id comes from the phone's
+ * clock, which can run ahead of the site's, and a line tagged with the id's own second would be
+ * skipped by `<second>:0`. Replayed lines are de-duplicated by id, so asking for too much is
+ * harmless.
+ */
+private const val RESUME_CLOCK_MARGIN_SECONDS = 60L
