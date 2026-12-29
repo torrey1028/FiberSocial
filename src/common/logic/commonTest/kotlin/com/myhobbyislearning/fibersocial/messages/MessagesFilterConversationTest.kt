@@ -33,6 +33,9 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 
+/** The list requests one load of the whole conversation makes: inbox, sent and saved. */
+private const val LISTS_PER_LOAD = 3
+
 /**
  * Messages: what a conversation holds while a search or Unread only is on, and what the
  * actions and Saved do with it (issue #779). The server here filters like Ravelry: a search
@@ -67,6 +70,10 @@ class MessagesFilterConversationTest {
         var failLists = false
         var expireLists = false
         var gate: CompletableDeferred<Unit>? = null
+
+        /** One gate per load of the whole conversation: its three list requests share one. */
+        var loadGates: List<CompletableDeferred<Unit>> = emptyList()
+        private var gatedLists = 0
         val failDeletes = mutableSetOf<Long>()
         val lists = mutableListOf<Url>()
         val posts = mutableListOf<String>()
@@ -92,6 +99,7 @@ class MessagesFilterConversationTest {
                         }
                         lists += url
                         gate?.await()
+                        if (loadGates.isNotEmpty()) loadGates.getOrNull(gatedLists++ / LISTS_PER_LOAD)?.await()
                         if (expireLists) throw SessionExpiredException("Token expired")
                         if (failLists) return@addHandler respond("{}", HttpStatusCode.InternalServerError, headers)
                         val folder = url.parameters["folder"]
@@ -436,19 +444,24 @@ class MessagesFilterConversationTest {
             val events = collect(vm)
             search(vm, "merino")
             // Two taps on Delete before the first one's load returns: both hold the
-            // conversation as the search showed it.
-            val gate = CompletableDeferred<Unit>()
-            server.gate = gate
+            // conversation as the search showed it. Each load has its own gate, so the
+            // first load deletes everything before the second load returns.
+            val first = CompletableDeferred<Unit>()
+            val second = CompletableDeferred<Unit>()
+            server.loadGates = listOf(first, second)
 
             vm.deleteThread(1)
             vm.deleteThread(1)
-            gate.complete(Unit)
+            first.complete(Unit)
+            testScheduler.advanceUntilIdle()
+
+            val deletes = listOf(1L, 2L, 3L).map { "DELETE /messages/$it.json" }
+            assertEquals(deletes, server.posts.sorted())
+            assertTrue(vm.threads().isEmpty())
+            second.complete(Unit)
             awaitChildren(coroutineContext[Job]!!)
 
-            assertEquals(
-                listOf(1L, 2L, 3L).map { "DELETE /messages/$it.json" },
-                server.posts.sorted(),
-            )
+            assertEquals(deletes, server.posts.sorted())
             assertTrue(events.none { it.kind == MessageActionKind.FAILED })
             assertTrue(vm.threads().isEmpty())
         }
