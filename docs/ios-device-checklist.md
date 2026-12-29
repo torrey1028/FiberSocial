@@ -147,8 +147,9 @@ of chat-7e does not apply here. The background notice is chat-7g.
       within about 34 s) and later lines give no banner. (i) Joined, then the app is killed from
       the app switcher and opened again: the chat button shows "Not joined" and no socket opens
       until a new Join (the cold-start clear). (j) With the room open on the chat screen, Home
-      and back: the screen shows one live socket (one presence in "here now", not two)
-      `[agent]` `[person: the iPhone install needs the owner]`
+      and back: the screen shows the one socket of the room. In the Xcode console after the
+      return: exactly one `joined room socket open (resume=true)` and no `chat live socket open`
+      (the screen's own socket); "here now" cannot tell one socket from two `[agent]` `[person: the iPhone install needs the owner]`
 - [ ] 📱 Two phones: a line from the Android phone shows within a few seconds; "here now"
       follows who is in the room (T7, T8) `[agent]`
 - [ ] Line times (G7): with the iPhone in a zone other than the Ravelry account's, a line that

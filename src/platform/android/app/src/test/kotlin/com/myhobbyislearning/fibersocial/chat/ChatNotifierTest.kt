@@ -156,4 +156,22 @@ class ChatNotifierTest {
         val left = shadowOf(manager).allNotifications.map { assertNotNull(it.group) }.toSet()
         assertEquals(setOf("chat_99"), left)
     }
+    @Test
+    fun `markRead makes the next summary count the new lines only and keeps the posted ones`() {
+        notifier.postLine(line(100))
+        notifier.postLine(line(101))
+        notifier.postLine(line(200, chatId = 99L))
+        notifier.markRead(25058L)
+        notifier.postLine(line(102))
+        val summary = shadowOf(manager).allNotifications.single {
+            it.flags and Notification.FLAG_GROUP_SUMMARY != 0 && it.group == chatGroupKey(25058L)
+        }
+        assertEquals("1 new line", shadowOf(summary).contentText)
+        // the three lines and the summary stay in the shade, and the other room keeps its own count.
+        assertEquals(4, shadowOf(manager).allNotifications.count { it.group == chatGroupKey(25058L) })
+        val other = shadowOf(manager).allNotifications.single {
+            it.flags and Notification.FLAG_GROUP_SUMMARY != 0 && it.group == chatGroupKey(99L)
+        }
+        assertEquals("1 new line", shadowOf(other).contentText)
+    }
 }

@@ -15,6 +15,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -107,28 +108,28 @@ class ChatRoomSession(
         }
     }
 
-    internal suspend fun handleFrame(frame: ChatLiveFrame) {
+    internal suspend fun handleFrame(frame: ChatLiveFrame): Unit {
         if (ended) return
         // The store reads and writes, the parse and the reads of the inputs run on [workContext];
         // what changes state here (ended, the missed count, the sink) runs on the caller.
         val outcome = withContext(workContext) { readFrame(frame) }
         if (ended) return
-        when (outcome) {
+        return when (outcome) {
             is FrameOutcome.NoLongerStored -> endNoLongerStored(outcome.stored)
             FrameOutcome.Expired -> end { membership.leave() }
             FrameOutcome.Quiet -> Unit
             is FrameOutcome.Notify -> {
                 holder.addMissed()
-                if (outcome.post) sink.post(outcome.notification)
+                if (outcome.post) sink.post(outcome.notification) else Unit
             }
         }
     }
 
     private sealed interface FrameOutcome {
-        data class NoLongerStored(val stored: JoinedChat?) : FrameOutcome
-        data object Expired : FrameOutcome
-        data object Quiet : FrameOutcome
-        data class Notify(val notification: ChatLineNotification, val post: Boolean) : FrameOutcome
+        class NoLongerStored(val stored: JoinedChat?) : FrameOutcome
+        object Expired : FrameOutcome
+        object Quiet : FrameOutcome
+        class Notify(val notification: ChatLineNotification, val post: Boolean) : FrameOutcome
     }
 
     private suspend fun readFrame(frame: ChatLiveFrame): FrameOutcome {
@@ -170,8 +171,10 @@ class ChatRoomSession(
     private suspend fun end(notifyEnded: Boolean = true, leave: suspend () -> Unit) {
         if (ended) return
         ended = true
-        // Leave first: this may run in one of the jobs that stop() cancels.
-        leave()
+        // Leave first: this may run in one of the jobs that stop() cancels. The request is not
+        // cancelled with them (a background that closes the room while the request is in
+        // flight must not lose it; it ends by its own timeout).
+        withContext(NonCancellable) { leave() }
         stop()
         if (notifyEnded) onEnded()
     }

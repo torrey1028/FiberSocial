@@ -391,7 +391,9 @@ the report goes to the developer (see E6).
   (c) A line from the second account, with the app in the background, posts a notification titled
   "<author> in #<group name>" with the line's text (cut to 140 characters). Lines stack under one
   summary and do not replace each other; the summary says "N new lines" and N counts every line
-  posted since the join, also one that was swiped away. Tapping a line opens the room, and the
+  posted since the room was last opened, also one that was swiped away. Opening the room starts
+  the count again: three lines, open the room, one more line: the summary says "1 new line".
+  Tapping a line opens the room, and the
   count on the chat button is gone. A burst of lines (the second account sends five in a row)
   shows no stall of the app on screen: the per-frame work runs off the main thread.
   (d) These do not notify: your own line (send one from the website or another device), a
@@ -418,11 +420,13 @@ the report goes to the developer (see E6).
   and whether the service keeps running (a second line still notifies). D2: screen off and
   `adb shell dumpsys deviceidle force-idle`, then a line: record whether it notifies and how
   late. `[agent]`
-  (k) A Join that the system refuses: join, then press Home at once, on Android 12 or later (the
-  start of a foreground service from the background is refused when the app is no longer in
-  front; it may not reproduce on every device). Open the app again: the room shows "Join room"
-  (the stored room was cleared, nothing is joined and no notification shows). If the start was
-  not refused, the join worked as in (a): that is not a failure. `[agent]`
+  (k) A Join that the system refuses, on Android 12 or later, on a device where the notification
+  permission is not granted yet: tap Join, press Home while the permission dialog is open, then
+  allow the permission (the start of a foreground service from the background is refused when the
+  app is no longer in front). Evidence: logcat (debug build) shows `chat room service start
+  refused`. With that line: the app shows "Join room" when opened again, and no room
+  notification was posted (the stored room was cleared, nothing is joined). Without that line
+  the start was not refused: record "not reproduced" (not a pass, not a failure). `[agent]`
 
 ### M — Messages
 

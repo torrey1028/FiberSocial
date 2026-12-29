@@ -5,19 +5,23 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.notifications.ChatLineNotification
 import com.myhobbyislearning.fibersocial.notifications.JoinedChat
+import com.myhobbyislearning.fibersocial.notifications.JoinedChatsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueJoinedChatsStore
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Clock
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -41,8 +45,23 @@ class ForegroundChatRoomTest {
     private val nowMs = Clock.System.now().toEpochMilliseconds()
     private fun room(id: Long = 7L) = JoinedChat(id, GroupId(3L), "Knitters", nowMs, nowMs, username = "Me")
 
-    private class Rig(scope: CoroutineScope, enabled: () -> Boolean = { true }, lookup: Username? = Username("Me")) {
+    /** A store whose read waits for [gate] while one is set (a read that really suspends). */
+    private class GatedStore(private val inner: JoinedChatsStore) : JoinedChatsStore by inner {
+        var gate: CompletableDeferred<Unit>? = null
+        override suspend fun load(): JoinedChat? {
+            gate?.await()
+            return inner.load()
+        }
+    }
+
+    private class Rig(
+        scope: CoroutineScope,
+        enabled: () -> Boolean = { true },
+        lookup: suspend () -> Username? = { Username("Me") },
+    ) {
         val store = KeyValueJoinedChatsStore(FakeKeyValueStore())
+        val gated = GatedStore(store)
+        var leaveGate: CompletableDeferred<Unit>? = null
         val live = RecordingLiveClient()
         val holder = ChatRoomHolder()
         val foreground = MutableStateFlow(true)
@@ -50,10 +69,13 @@ class ForegroundChatRoomTest {
         val leaveRequests = mutableListOf<Long>()
         var chatMessagesEnabled = true
         val chatRoom = ForegroundChatRoom(
-            store = store,
-            leaveRequest = { leaveRequests += it },
+            store = gated,
+            leaveRequest = {
+                leaveRequests += it
+                leaveGate?.await()
+            },
             holder = holder,
-            inputs = ChatRoomSessionInputs({ lookup }, { emptySet() }, { chatMessagesEnabled }),
+            inputs = ChatRoomSessionInputs(lookup, { emptySet() }, { chatMessagesEnabled }),
             sink = ChatLineSink { posted += it },
             scope = scope,
             enabled = enabled,
@@ -61,6 +83,7 @@ class ForegroundChatRoomTest {
             connect = { chatId, resume, expired ->
                 JoinedRoomConnection(chatId, live, { _, _ -> null }, scope, resume, { 7_000L }, expired)
             },
+            workContext = EmptyCoroutineContext,
         )
 
         /** Joins [room] as the app does: the store first, then the launcher hook. */
@@ -240,7 +263,7 @@ class ForegroundChatRoomTest {
 
     @Test
     fun `the username stored at the join is used when the lookup finds none`() = runTest(UnconfinedTestDispatcher()) {
-        val rig = Rig(backgroundScope, lookup = null)
+        val rig = Rig(backgroundScope, lookup = { null })
         rig.live.sessions += {
             emit(ChatLiveEvent.Open)
             emit(ChatLiveEvent.Line(sessionFrame(21L, "Me", "my own line")))
@@ -292,5 +315,147 @@ class ForegroundChatRoomTest {
         assertNull(rig.store.load())
         assertNull(rig.holder.active.value)
         assertEquals(false, rig.holder.serviceExpected.value)
+    }
+    // --- an open that is overtaken while it reads the store -------------------------------
+
+    @Test
+    fun `a background while the open reads the store opens no socket and publishes nothing`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            rig.gated.gate = CompletableDeferred()
+            rig.join(room())
+            runCurrent()
+            rig.foreground.value = false
+            runCurrent()
+            rig.gated.gate!!.complete(Unit)
+            runCurrent()
+            assertEquals(emptyList<Pair<Long, String?>>(), rig.live.connects)
+            assertNull(rig.holder.active.value)
+        }
+
+    @Test
+    fun `a leave while the open reads the store opens no socket and publishes nothing`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            rig.gated.gate = CompletableDeferred()
+            rig.join(room())
+            runCurrent()
+            rig.chatRoom.stop()
+            rig.gated.gate!!.complete(Unit)
+            runCurrent()
+            assertEquals(emptyList<Pair<Long, String?>>(), rig.live.connects)
+            assertNull(rig.holder.active.value)
+        }
+
+    @Test
+    fun `another room while the open reads the store leaves only the second socket`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            rig.gated.gate = CompletableDeferred()
+            rig.join(room(7L))
+            runCurrent()
+            rig.join(room(8L))
+            runCurrent()
+            rig.gated.gate!!.complete(Unit)
+            runCurrent()
+            assertEquals(listOf(8L), rig.live.connects.map { it.first })
+            assertEquals(8L, rig.holder.active.value?.chatId)
+        }
+
+    @Test
+    fun `a second start for the room that is still opening makes no second open`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            rig.gated.gate = CompletableDeferred()
+            rig.join(room())
+            rig.chatRoom.start(room())
+            runCurrent()
+            rig.gated.gate!!.complete(Unit)
+            runCurrent()
+            assertEquals(1, rig.live.connects.size)
+        }
+
+    // --- an expired room is never published ----------------------------------------------
+
+    @Test
+    fun `an expired room on return is never published`() = runTest(UnconfinedTestDispatcher()) {
+        val rig = rig()
+        val seen = mutableListOf<ChatRoomFeed?>()
+        backgroundScope.launch { rig.holder.active.collect { seen += it } }
+        rig.join(room())
+        runCurrent()
+        rig.foreground.value = false
+        runCurrent()
+        rig.store.recordActivity(7L, kotlin.time.Instant.fromEpochMilliseconds(nowMs - 9 * 3_600_000L))
+        seen.clear()
+        rig.foreground.value = true
+        runCurrent()
+        assertEquals(listOf(7L), rig.leaveRequests)
+        // The holder never held a connection of the expired room, not even for a moment.
+        assertEquals(emptyList<ChatRoomFeed?>(), seen.filterNotNull())
+    }
+
+    // --- a session that ends after its open was closed -----------------------------------
+
+    @Test
+    fun `an expired session whose leave ends after a background clears the room`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            rig.live.sessions += { throw SessionExpiredException("expired") }
+            rig.leaveGate = CompletableDeferred()
+            rig.join(room())
+            runCurrent()
+            // The leave request is in flight when the app goes to the background.
+            assertEquals(listOf(7L), rig.leaveRequests)
+            rig.foreground.value = false
+            runCurrent()
+            rig.leaveGate!!.complete(Unit)
+            runCurrent()
+            assertNull(rig.store.load())
+            assertEquals(false, rig.holder.serviceExpected.value)
+            // The return opens nothing: the room is not joined any more.
+            rig.foreground.value = true
+            runCurrent()
+            assertEquals(1, rig.live.connects.size)
+        }
+
+    @Test
+    fun `the end of an old room after a switch leaves the new room joined`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            rig.live.sessions += { throw SessionExpiredException("expired") }
+            rig.leaveGate = CompletableDeferred()
+            rig.join(room(7L))
+            runCurrent()
+            rig.join(room(8L))
+            runCurrent()
+            rig.leaveGate!!.complete(Unit)
+            runCurrent()
+            assertEquals(true, rig.holder.serviceExpected.value)
+            assertEquals(8L, rig.holder.active.value?.chatId)
+        }
+
+    // --- the username lookup ------------------------------------------------------------
+
+    @Test
+    fun `the first good username lookup is kept for the next frames`() = runTest(UnconfinedTestDispatcher()) {
+        var lookups = 0
+        val rig = Rig(backgroundScope, lookup = {
+            lookups++
+            if (lookups == 1) null else Username("Me")
+        })
+        rig.live.sessions += {
+            emit(ChatLiveEvent.Open)
+            emit(ChatLiveEvent.Line(sessionFrame(21L, "Ann", "one")))
+            emit(ChatLiveEvent.Line(sessionFrame(22L, "Me", "mine")))
+            emit(ChatLiveEvent.Line(sessionFrame(23L, "Ann", "two")))
+            emit(ChatLiveEvent.Line(sessionFrame(24L, "Ann", "three")))
+            awaitCancellation()
+        }
+        rig.join(room().copy(username = null))
+        runCurrent()
+        // A failed lookup gives null at first (nothing posts), the second one is kept.
+        assertEquals(listOf("two", "three"), rig.posted.map { it.body })
+        assertEquals(2, lookups)
     }
 }

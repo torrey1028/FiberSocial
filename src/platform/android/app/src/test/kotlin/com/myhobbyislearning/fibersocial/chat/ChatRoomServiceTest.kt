@@ -72,7 +72,11 @@ class ChatRoomServiceTest {
         ChatRoomService.chatEnabled = { com.myhobbyislearning.fibersocial.featureflags.FeatureFlags.chatJoinEnabled }
         ChatRoomService.runtimeFactory = DefaultChatRoomRuntimeFactory()
         ChatRoomService.clearStoredRoom = ChatRoomService.defaultClearStoredRoom
+        ChatRoomService.foregroundStarter = { service, notifier, target ->
+            service.startForegroundNow(notifier, target)
+        }
         ChatRoomProcess.holder.setServiceExpected(false)
+        ChatRoomProcess.holder.setVisible(null)
     }
 
     private val room = JoinedChat(25058L, GroupId(3L), "Knitters")
@@ -333,5 +337,55 @@ class ChatRoomServiceTest {
         val result = controller.get().onStartCommand(startIntent(room), 0, 1)
         assertEquals(android.app.Service.START_NOT_STICKY, result)
         awaitNextCreated()
+    }
+    @Test
+    fun `a refusal of the foreground start clears the stored room and stops the service`() {
+        ChatRoomService.foregroundStarter = { _, _, _ -> throw IllegalStateException("not allowed") }
+        val controller = controller(room)
+        controller.startCommand(0, 1)
+        assertEquals(listOf(room), clearedRooms.toList())
+        assertTrue(shadowOf(controller.get()).isStoppedBySelf)
+        assertEquals(0, created.size)
+    }
+
+    @Test
+    fun `a missing permission for the foreground start is handled the same way`() {
+        ChatRoomService.foregroundStarter = { _, _, _ -> throw SecurityException("no permission") }
+        val controller = controller(room)
+        controller.startCommand(0, 1)
+        assertEquals(listOf(room), clearedRooms.toList())
+        assertTrue(shadowOf(controller.get()).isStoppedBySelf)
+    }
+
+    @Test
+    fun `opening the room makes the next summary count new lines only`() {
+        var sink: ChatLineSink? = null
+        ChatRoomService.runtimeFactory = ChatRoomRuntimeFactory { _, room, _: CoroutineScope, _, lineSink, onEnded ->
+            sink = lineSink
+            FakeRuntime(room, onEnded).also { created += it }
+        }
+        val controller = controller(room)
+        controller.startCommand(0, 1)
+        val post = { id: Long ->
+            sink!!.post(
+                com.myhobbyislearning.fibersocial.notifications.ChatLineNotification(
+                    title = "Ann in #Knitters",
+                    body = "hello",
+                    groupKey = com.myhobbyislearning.fibersocial.notifications.chatGroupKey(room.chatId),
+                    deepLink = com.myhobbyislearning.fibersocial.notifications.DeepLink.Chat(room.chatId, room.groupId),
+                    lineId = id,
+                ),
+            )
+        }
+        post(100)
+        post(101)
+        // The screen of the room comes to the front: its lines are read.
+        ChatRoomProcess.holder.setVisible(room.chatId)
+        post(102)
+        val manager = app.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val summary = shadowOf(manager).allNotifications.single {
+            it.flags and android.app.Notification.FLAG_GROUP_SUMMARY != 0
+        }
+        assertEquals("1 new line", shadowOf(summary).contentText)
     }
 }

@@ -147,6 +147,14 @@ class ChatNotifier(private val context: Context) {
         }
     }
 
+    /**
+     * The room [chatId] was opened: its lines are read, so the next summary counts new lines
+     * only. Posted notifications stay as they are.
+     */
+    fun markRead(chatId: Long) {
+        postedLines.remove(chatId)
+    }
+
     /** Removes every line notification of the room [chatId], and its summary. */
     fun cancelLines(chatId: Long) {
         postedLines.remove(chatId)

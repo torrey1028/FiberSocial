@@ -67,10 +67,10 @@ internal fun ChatRoute(
     val publishedFeed by holder.active.collectAsState()
     val sharedFeed = publishedFeed?.takeIf { chatJoinEnabled && it.chatId == chatId }
     // A joined room whose connection is on its way (the service is starting on Android; on iOS
-    // the app just came back to the foreground and the holder opens the room in the same turn)
-    // waits for it: the screen's own socket in that gap would be a second presence. The wait ends
-    // when the connection is published, or when the join ends (a failed start or an expired room
-    // sets the flag false).
+    // the app just came back to the foreground, and the holder opens the room a turn of the main
+    // loop later, because its collector runs on Dispatchers.Main) waits for it: the screen's own
+    // socket in that gap would be a second presence. The wait ends when the connection is
+    // published, or when the join ends (a failed start or an expired room sets the flag false).
     val serviceExpected by holder.serviceExpected.collectAsState()
     val waitForFeed = chatJoinEnabled && sharedFeed == null && serviceExpected &&
         joinedChat?.chatId == chatId

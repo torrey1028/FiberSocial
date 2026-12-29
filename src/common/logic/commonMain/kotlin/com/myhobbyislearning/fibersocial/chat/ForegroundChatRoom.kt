@@ -5,7 +5,11 @@ import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.notifications.JoinedChat
 import com.myhobbyislearning.fibersocial.notifications.JoinedChatsStore
+import kotlin.coroutines.CoroutineContext
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -35,6 +39,8 @@ import kotlinx.coroutines.launch
  * @param sink Posts a line notification (iOS: a banner through `UNUserNotificationCenter`).
  * @param enabled The feature switch, read each time the room would open.
  * @param foreground Whether the app is in the foreground.
+ * @param now The clock of the expiry check.
+ * @param workContext Where the session does its disk work ([ChatRoomSession]).
  * @param connect Builds the connection of a room: its chat id, the stored frame id to resume from
  *   and what to do when the session is over.
  */
@@ -48,6 +54,8 @@ class ForegroundChatRoom internal constructor(
     private val enabled: () -> Boolean,
     foreground: StateFlow<Boolean>,
     private val connect: (chatId: Long, resumeFrom: String?, onSessionExpired: () -> Unit) -> JoinedRoomConnection,
+    private val now: () -> Instant = { Clock.System.now() },
+    private val workContext: CoroutineContext = Dispatchers.Default,
 ) : ChatRoomLauncher {
 
     /** The real connection on [apiClient]'s shared client. */
@@ -74,8 +82,13 @@ class ForegroundChatRoom internal constructor(
     private var isForeground = foreground.value
     private var live: Live? = null
 
-    // Counts the opens and closes. An open that was started and then closed (a background that
-    // came while it read the store) must not publish a connection.
+    // The chat id of the room that is open or being opened, or null. A call of reconcile that
+    // changes it is a new target.
+    private var wanted: Long? = null
+
+    // Counts the changes of the target. An open that was started and then overtaken (a
+    // background, a leave or another room that came while it read the store) must not publish a
+    // connection.
     private var generation = 0
 
     init {
@@ -101,36 +114,38 @@ class ForegroundChatRoom internal constructor(
 
     private fun reconcile() {
         val target = room?.takeIf { isForeground && enabled() }
-        val current = live
-        if (target == null) {
-            if (current != null) close()
-            return
+        if (target?.chatId == wanted) return
+        // Also while an open has no `live` yet: the bump makes that open give up.
+        close()
+        if (target != null) {
+            wanted = target.chatId
+            open(target)
         }
-        if (current?.chatId == target.chatId) return
-        if (current != null) close()
-        open(target)
     }
 
     private fun open(target: JoinedChat) {
         val mine = ++generation
-        // Undispatched: it runs up to its first real suspension at once, so the connection is
-        // published in the same turn as the foreground event, before the screen asks for it.
+        // Undispatched: it runs up to its first real suspension at once. The collector of the
+        // foreground flow runs on Dispatchers.Main, so the open starts a turn of the main loop
+        // after the event itself; the screen of the joined room waits for the connection
+        // meanwhile (ChatRoute, `serviceExpected`).
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val stored = store.load()?.takeIf { it.chatId == target.chatId }
             if (stored == null) {
                 // Left from another place while this was starting: nothing to hold.
-                if (mine == generation) ended(mine)
+                if (mine == generation) ended(mine, target.chatId)
                 return@launch
             }
             if (mine != generation) return@launch
             // The username stored at the join is what the own-line rule uses; with none stored the
             // caller's lookup runs (a failed lookup gives null, so nothing notifies).
-            val known = stored.username?.let(::Username)
-            val roomInputs = if (known == null) {
-                inputs
-            } else {
-                ChatRoomSessionInputs({ known }, inputs.blockedUsernames, inputs.chatMessagesEnabled)
-            }
+            var known = stored.username?.let(::Username)
+            val roomInputs = ChatRoomSessionInputs(
+                // The first good lookup is kept, so the lookup is not repeated for every frame.
+                { known ?: inputs.username()?.also { known = it } },
+                inputs.blockedUsernames,
+                inputs.chatMessagesEnabled,
+            )
             lateinit var session: ChatRoomSession
             val connection = connect(target.chatId, stored.lastFrameId) {
                 // The session is over: leave (the request fails on its own too) and stop.
@@ -145,23 +160,28 @@ class ForegroundChatRoom internal constructor(
                 inputs = roomInputs,
                 sink = sink,
                 scope = scope,
-                onEnded = { ended(mine) },
+                onEnded = { ended(mine, target.chatId) },
+                now = now,
+                workContext = workContext,
             )
             val running = Live(target.chatId, session, connection)
             live = running
             session.start()
-            holder.publish(connection)
-            // An expired room leaves here, with its request, and ends this open.
-            session.checkExpiry()
-            if (live === running) {
-                connection.start()
-                AppLog.d("chat room opened in the foreground")
+            if (stored.isExpired(now())) {
+                // An expired room leaves here, with its request, and ends this open. Its
+                // connection is never published.
+                session.checkExpiry()
+                return@launch
             }
+            holder.publish(connection)
+            connection.start()
+            AppLog.d("chat room opened in the foreground")
         }
     }
 
     private fun close() {
         generation++
+        wanted = null
         val running = live ?: return
         live = null
         running.session.stop()
@@ -170,9 +190,20 @@ class ForegroundChatRoom internal constructor(
         AppLog.d("chat room closed")
     }
 
-    /** The session of open number [mine] left, or found the room already left. */
-    private fun ended(mine: Int) {
-        if (mine != generation) return
+    /**
+     * The session of open number [mine] for room [chatId] left, or found the room already left.
+     * A session that ends after its open was closed (the app went to the background while the
+     * leave request was in flight) has left the room all the same: the room and the expected
+     * flag are cleared, unless the room was opened again or another room took its place.
+     */
+    private fun ended(mine: Int, chatId: Long) {
+        if (mine != generation) {
+            if (room?.chatId == chatId && live == null && wanted == null) {
+                room = null
+                holder.setServiceExpected(false)
+            }
+            return
+        }
         room = null
         close()
         holder.setServiceExpected(false)

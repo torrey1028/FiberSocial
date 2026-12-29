@@ -109,10 +109,12 @@ Details are in sections G and T of
       notices, blocked users, the room on screen and Settings → "Chat messages" off do not notify
       (with "Chat messages" off the chat button still counts the lines) `[agent]`
 - [ ] Chat notifications (G11 (c)): the summary says "N new lines" with N every line posted since
-      the join; five lines in a row cause no stall on screen `[agent]`
-- [ ] Chat notifications (G11 (k)): a Join refused by the system (Join, then Home at once, Android
-      12 or later; may not reproduce) leaves "Join room" on the screen and no notification
-      `[agent]`
+      the room was last opened (three lines, open the room, one more: "1 new line"); five lines in
+      a row cause no stall on screen `[agent]`
+- [ ] Chat notifications (G11 (k)): a Join refused by the system (notification permission not
+      granted yet: tap Join, press Home while the dialog is open, then allow; Android 12 or
+      later). With the logcat line `chat room service start refused`: "Join room" on the screen
+      and no room notification. Without the line: record "not reproduced" `[agent]`
 - [ ] The group's chat button shows the count of missed lines while joined and the room is not
       on screen (no joins, leaves, own or blocked lines); opening the room clears it `[agent]`
 - [ ] The room open on screen uses the one socket of the service: a line shows once and the user

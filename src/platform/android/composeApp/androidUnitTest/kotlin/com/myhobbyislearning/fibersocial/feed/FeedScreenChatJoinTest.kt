@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -392,5 +393,67 @@ class FeedScreenChatJoinTest {
         compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Live }
         feed.pushed.tryEmit(frame(50, "sam", "Hello from the service"))
         compose.awaitText("Hello from the service")
+    }
+    // --- the wait for the joined room's connection (ChatRoute) --------------------------
+
+    @Test
+    fun `a joined room that expects its connection waits and opens no socket of its own`() {
+        val model = start(joined = room())
+        model.chatRoomHolder.setServiceExpected(true)
+        openChat()
+        compose.waitForIdle()
+        // The idle live client of the screen reports Connecting once the screen opens a socket.
+        assertEquals(ChatLiveStatus.Off, model.chat.liveStatus.value)
+        val feed = TestFeed(NAV_CHAT_ID)
+        model.chatRoomHolder.publish(feed)
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Live }
+        feed.pushed.tryEmit(frame(51, "sam", "Hello after the wait"))
+        compose.awaitText("Hello after the wait")
+    }
+
+    @Test
+    fun `a joined room that expects no connection opens a socket of its own`() {
+        val model = start(joined = room())
+        model.chatRoomHolder.setServiceExpected(false)
+        openChat()
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Connecting }
+    }
+
+    @Test
+    fun `a room that is not joined opens its own socket while another room expects a connection`() {
+        val model = start(joined = room().copy(chatId = NAV_CHAT_ID + 1))
+        model.chatRoomHolder.setServiceExpected(true)
+        openChat()
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Connecting }
+    }
+
+    @Test
+    fun `a refused start ends the wait and the screen offers Join room`() {
+        val model = start(joined = room())
+        model.chatRoomHolder.setServiceExpected(true)
+        openChat()
+        compose.waitForIdle()
+        assertEquals(ChatLiveStatus.Off, model.chat.liveStatus.value)
+        compose.onNodeWithText(ChatJoinTexts.LEAVE).assertExists()
+        // What AndroidChatRoomLauncher does when the system refuses the start: the stored room is
+        // cleared, the flag drops and the screens read the store again.
+        model.joinedChats.room = null
+        model.chatRoomHolder.setServiceExpected(false)
+        scope.launch { model.chatMembership.refresh() }
+        compose.awaitText(ChatJoinTexts.JOIN)
+        compose.onNodeWithText(ChatJoinTexts.LEAVE).assertDoesNotExist()
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Connecting }
+    }
+
+    @Test
+    fun `a refused start whose clear failed still ends the wait with the screen's own socket`() {
+        val model = start(joined = room())
+        model.chatRoomHolder.setServiceExpected(true)
+        openChat()
+        compose.waitForIdle()
+        assertEquals(ChatLiveStatus.Off, model.chat.liveStatus.value)
+        // The clear failed, so the room stays stored, but the flag still drops.
+        model.chatRoomHolder.setServiceExpected(false)
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Connecting }
     }
 }
