@@ -84,7 +84,7 @@ class SessionResetterTest {
         )
 
         /** What the leave step does in a test; each test sets it. */
-        var leaveJoinedChat: suspend () -> Unit = { calls += "leaveChat" }
+        var leaveJoinedChat: suspend () -> Unit = {}
     }
 
     // Alice is signed in with every kind of per-account setting.
@@ -448,6 +448,7 @@ class SessionResetterTest {
     fun `sign out and erase leaves the joined room too`() = runTest {
         val f = Fixture()
         f.seed(reminder)
+        f.leaveJoinedChat = { f.calls += "leaveChat" }
 
         f.resetter.signOutAndErase()
 

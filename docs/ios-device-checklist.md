@@ -117,6 +117,11 @@ Chat notifications are not built yet.
       restores them (G4, G5) `[agent]` `[person: judging the browser page and the draft]`
 - [ ] 📱 With VoiceOver on, "Report or block" is in the line's actions (G3)
       `[person: VoiceOver judgement]`
+- [ ] 📱 Join and Leave (G10, a debug build until chat-7f): the chat button shows a "disconnected"
+      mark until the room is joined; Join asks for the notification permission when it is not
+      decided, and says so and does not join when it was refused; Join posts no line; Leave posts
+      "<name> has left" and "here now" drops within about a minute; Back and Home while joined do
+      not leave; sign-out while joined leaves. The live parts need the chat-7f build `[agent]`
 - [ ] 📱 Return to the room: Back and in again, Home and back (a few seconds and about 2 minutes),
       the screen locked and unlocked, and another app on top. A line a second account sent while
       the phone was away shows with no pull to refresh, and the list is at the newest line (or

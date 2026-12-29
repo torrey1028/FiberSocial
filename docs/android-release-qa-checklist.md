@@ -91,6 +91,12 @@ Details are in sections G and T of
       line read from the room's history shows the clock time the Ravelry website shows
       (the account's zone, no date), so history and live lines can differ by the zone
       offset, and a line's time can change when the room is opened again (G7) `[agent]`
+- [ ] Join and Leave (G10, a debug build until chat-7e): the chat button shows a "disconnected"
+      mark until the room is joined; Join posts no line; with the notification permission
+      refused Join says so and does not join; with "Chat messages" off Join joins and says so;
+      Leave posts "<name> has left" and "here now" drops within about a minute; Back and Home
+      while joined do not leave; sign-out while joined leaves. The live-connection parts need the
+      chat-7e build `[agent]`
 - [ ] Return to the room: Back and in again, Home and back (a few seconds and about 2 minutes),
       the screen off and on, and another app on top. A line a second account sent while the
       phone was away shows with no pull to refresh, and the list is at the newest line (or keeps
