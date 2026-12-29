@@ -135,7 +135,12 @@ class ProjectPageBackTest {
 
             vm.open(linkB)
             awaitText("Granny Blanket")
-            compose.waitUntil(10_000) { (vm.commentsState.value as? ProjectCommentsState.Loaded)?.comments?.isEmpty() == true }
+            // This wait reads view model state, not the UI. The comments arrive as a post to the
+            // main looper, so the wait lets the looper run on each poll (as a text wait does).
+            compose.waitUntil(10_000) {
+                compose.waitForIdle()
+                (vm.commentsState.value as? ProjectCommentsState.Loaded)?.comments?.isEmpty() == true
+            }
             vm.open(linkA)                                                 // A again, a new page
             awaitText("Comment number 5")
             compose.onNodeWithText("Comment number 30").assertIsNotDisplayed() // A' starts at the top
