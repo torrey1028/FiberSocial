@@ -42,7 +42,9 @@ import com.myhobbyislearning.fibersocial.feed.FeedTopBar
 import com.myhobbyislearning.fibersocial.feed.GroupDrawer
 import com.myhobbyislearning.fibersocial.feed.LastDestination
 import com.myhobbyislearning.fibersocial.feed.NoGroupsOnboarding
-import com.myhobbyislearning.fibersocial.feed.FEED_SHOW_UNREAD
+import com.myhobbyislearning.fibersocial.feed.MY_POSTS_GROUP_SECTION
+import com.myhobbyislearning.fibersocial.feed.MY_POSTS_SHOW_UNREAD
+import com.myhobbyislearning.fibersocial.feed.myPostsEmptyMessage
 import com.myhobbyislearning.fibersocial.feed.FeedFallbackNote
 import com.myhobbyislearning.fibersocial.feed.browse.BrowseSort
 import com.myhobbyislearning.fibersocial.feed.browse.BrowseStatus
@@ -50,12 +52,10 @@ import com.myhobbyislearning.fibersocial.feed.groupFeedFilterSort
 import com.myhobbyislearning.fibersocial.feed.shouldAutoLoadMore
 import com.myhobbyislearning.fibersocial.feed.UnreadFilterEmptyState
 import com.myhobbyislearning.fibersocial.feed.SORT_GROUP
-import com.myhobbyislearning.fibersocial.feed.feedFilterSort
 import com.myhobbyislearning.fibersocial.feed.myPostsFilterSort
 import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.feed.backGoesToDefault
 import com.myhobbyislearning.fibersocial.feed.filterBlocked
-import com.myhobbyislearning.fibersocial.feed.filterUnread
 import com.myhobbyislearning.fibersocial.ui.ChoiceGroup
 import com.myhobbyislearning.fibersocial.ui.FilterSortChips
 import com.myhobbyislearning.fibersocial.ui.FilterSortSheet
@@ -98,8 +98,6 @@ internal fun FeedHome(
     showingMyPosts: Boolean,
     feedListState: LazyListState,
     messagesListState: LazyListState,
-    showUnreadOnly: Boolean,
-    onShowUnreadOnlyChange: (Boolean) -> Unit,
     feedShow: String?,
     onFeedShowChange: (String) -> Unit,
     feedSort: String?,
@@ -107,6 +105,10 @@ internal fun FeedHome(
     // The saved My Posts sort id (null: none saved), and the change of it.
     myPostsSort: String?,
     onMyPostsSortChange: (String) -> Unit,
+    myPostsShow: String?,
+    onMyPostsShowChange: (String) -> Unit,
+    myPostsGroup: String?,
+    onMyPostsGroupChange: (String) -> Unit,
     pinnedCollapsed: Boolean,
     onTogglePinnedCollapsed: () -> Unit,
     notificationSettings: NotificationSettings?,
@@ -257,11 +259,11 @@ internal fun FeedHome(
             )
         }
         // The shared filter-and-sort sheet (#779). It replaces the old two-item dropdown.
-        // FeedScreen owns the unread flag, from the saved Show choice, shared across groups.
+        // FeedScreen owns the saved choices of each screen (the feed's and My Posts' are separate).
         val filterSort = if (showingMessages) {
             messagesFilterSort(messagesFilter, messagesView)
         } else if (showingMyPosts) {
-            myPostsFilterSort(showUnreadOnly, myPostsSort)
+            myPostsFilterSort(myPostsShow, myPostsGroup, myPostsSort, groups)
         } else {
             groupFeedFilterSort(feedShow, feedSort)
         }
@@ -273,8 +275,10 @@ internal fun FeedHome(
                 viewModel.messages.setUnreadOnly(optionId == MESSAGES_SHOW_UNREAD)
             } else if (showingMyPosts && group.id == SORT_GROUP) {
                 onMyPostsSortChange(optionId)
+            } else if (showingMyPosts && group.id == MY_POSTS_GROUP_SECTION) {
+                onMyPostsGroupChange(optionId)
             } else if (showingMyPosts) {
-                onShowUnreadOnlyChange(optionId == FEED_SHOW_UNREAD)
+                onMyPostsShowChange(optionId)
             } else if (group.id == SORT_GROUP) {
                 onFeedSortChange(optionId)
             } else {
@@ -282,7 +286,9 @@ internal fun FeedHome(
             }
         }
         // A new sort starts at the top: the list reloads from page 1 in the new order.
-        val sortKey = MyPostsSort.fromId(myPostsSort)
+        val sortKey = Triple(
+            MyPostsSort.fromId(myPostsSort), myPostsShow == MY_POSTS_SHOW_UNREAD, myPostsGroup,
+        )
         var shownSortKey by remember { mutableStateOf(sortKey) }
         LaunchedEffect(sortKey) {
             if (sortKey != shownSortKey) {
@@ -462,26 +468,27 @@ internal fun FeedHome(
                         onRefresh = { viewModel.feed.refresh() },
                         modifier = Modifier.padding(padding),
                     ) {
-                        // My Posts still filters unread rows on the client. A group feed never does:
-                        // Ravelry's browse page already holds only the unread topics, and a feed
-                        // that fell back to the plain list says so instead of filtering it (#779).
-                        val displayedItems = filterBlocked(
-                            if (showingMyPosts) filterUnread(loaded.items, showUnreadOnly) else loaded.items,
-                            blockedUsernames,
-                        )
+                        // Both screens show what Ravelry lists: no client filter of unread rows. A list
+                        // that fell back to the plain list says so instead (#779).
+                        val displayedItems = filterBlocked(loaded.items, blockedUsernames)
                         val groupShow = BrowseStatus.fromId(feedShow)
-                        val serverFiltered = !showingMyPosts && loaded.fallbackNote == null &&
-                            (groupShow != BrowseStatus.ANY || BrowseSort.fromId(feedSort) != BrowseSort.DEFAULT)
+                        val serverFiltered = loaded.fallbackNote == null && if (showingMyPosts) {
+                            loaded.myPostsView.usesBrowse
+                        } else {
+                            groupShow != BrowseStatus.ANY || BrowseSort.fromId(feedSort) != BrowseSort.DEFAULT
+                        }
                         val emptyMessage = when {
-                            showingMyPosts -> if (showUnreadOnly) "No unread topics" else null
-                            groupShow == BrowseStatus.UNREAD && loaded.fallbackNote == null -> "No unread topics"
-                            groupShow == BrowseStatus.MINE && loaded.fallbackNote == null ->
-                                "You have not started a topic here"
+                            loaded.fallbackNote != null -> null
+                            showingMyPosts -> myPostsEmptyMessage(loaded.myPostsView)
+                            groupShow == BrowseStatus.UNREAD -> UiStrings.NO_UNREAD_TOPICS
+                            groupShow == BrowseStatus.MINE -> "You have not started a topic here"
                             else -> null
                         }
                         // The Q5 rule for a list with no card to scroll (an empty list only): load up to
                         // MAX_AUTO_LOAD_PAGES by itself, then wait for the "Load more" button.
-                        var autoLoaded by remember(serverFiltered, groupShow, feedSort) { mutableStateOf(0) }
+                        var autoLoaded by remember(serverFiltered, groupShow, feedSort, myPostsShow, myPostsGroup) {
+                            mutableStateOf(0)
+                        }
                         LaunchedEffect(displayedItems.size, loaded.hasMore, loaded.loadingMore, autoLoaded) {
                             if (serverFiltered && displayedItems.isEmpty() &&
                                 shouldAutoLoadMore(loaded.hasMore, loaded.loadingMore, autoLoaded)

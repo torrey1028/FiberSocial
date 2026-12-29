@@ -53,6 +53,7 @@ import com.myhobbyislearning.fibersocial.upload.UploadApi
 import com.myhobbyislearning.fibersocial.feed.browse.BrowsePage
 import com.myhobbyislearning.fibersocial.feed.browse.BrowseSort
 import com.myhobbyislearning.fibersocial.feed.browse.BrowseStatus
+import com.myhobbyislearning.fibersocial.feed.browse.MyPostsView
 import io.ktor.client.HttpClient
 import io.ktor.client.statement.request
 import io.ktor.http.parameters
@@ -473,7 +474,15 @@ class RavelryApiClient(
         status: BrowseStatus,
         sort: BrowseSort,
         page: Int = 1,
-    ): BrowsePage = forum.getBrowsePage(forumId, status, sort, page)
+    ): BrowsePage = forum.getBrowsePage(forumId, status.param, sort.param, page)
+
+    /**
+     * Reads one page of `discuss/browse` for My Posts (issue #779): the topics of the user's posts
+     * ([MyPostsView.statusParam]), narrowed to [MyPostsView.forumId] when it is set, in the order
+     * of [MyPostsView.sort]. Same page, errors and scrape as [getBrowsePage].
+     */
+    suspend fun getMyPostsBrowsePage(view: MyPostsView, page: Int = 1): BrowsePage =
+        forum.getBrowsePage(view.forumId, view.statusParam, view.sort.param, page)
 
     /**
      * Returns a page of topics the authenticated user has posted in, across ALL

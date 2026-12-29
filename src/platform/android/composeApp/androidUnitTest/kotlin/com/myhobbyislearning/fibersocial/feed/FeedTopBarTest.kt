@@ -62,7 +62,7 @@ class FeedTopBarTest {
                 title = "KAL Hub",
                 selectedGroup = group,
                 onOpenDrawer = {},
-                filterSort = feedFilterSort(showUnreadOnly = false),
+                filterSort = groupFeedFilterSort(null, null),
                 onOpenFilterSheet = { opened++ },
             )
         }
@@ -79,7 +79,7 @@ class FeedTopBarTest {
                 title = "KAL Hub",
                 selectedGroup = group,
                 onOpenDrawer = {},
-                filterSort = feedFilterSort(showUnreadOnly = true),
+                filterSort = groupFeedFilterSort("unread", null),
             )
         }
 

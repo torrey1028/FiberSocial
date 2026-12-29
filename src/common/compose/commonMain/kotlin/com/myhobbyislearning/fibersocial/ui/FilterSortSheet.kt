@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -44,11 +45,18 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-/** One choice in a [ChoiceGroup]: a stable [id] for state and storage, and its visible [label]. */
-internal data class ChoiceOption(val id: String, val label: String)
+/** The widest a choice chip grows; a longer label is cut with an ellipsis. */
+private val CHIP_MAX_WIDTH = 260.dp
+
+/**
+ * One choice in a [ChoiceGroup]: a stable [id] for state and storage, and its visible [label].
+ * The chip of an active choice shows [chipLabel], which is [label] unless a shorter one is given.
+ */
+internal data class ChoiceOption(val id: String, val label: String, val chipLabel: String = label)
 
 /**
  * A single-choice section of the filter-and-sort sheet (for example "Sort by" or "Show").
@@ -100,14 +108,16 @@ internal data class SearchSection(
 internal data class FilterSortState(
     val sort: ChoiceGroup? = null,
     val show: ChoiceGroup? = null,
+    /** A third radio section, after [show]: which group's topics (My Posts). */
+    val group: ChoiceGroup? = null,
     val search: SearchSection? = null,
 ) {
-    /** The non-default choices of the radio sections, in display order: sort first, then show. */
+    /** The radio sections, in display order: sort, then show, then group. */
+    val choiceGroups: List<ChoiceGroup> get() = listOfNotNull(sort, show, group)
+
+    /** The non-default choices of the radio sections, in display order. */
     val activeChoices: List<ActiveChoice>
-        get() = listOfNotNull(
-            sort?.activeOption?.let { ActiveChoice(it, sort) },
-            show?.activeOption?.let { ActiveChoice(it, show) },
-        )
+        get() = choiceGroups.mapNotNull { section -> section.activeOption?.let { ActiveChoice(it, section) } }
 
     /** The search in force, or null when there is none. */
     val activeQuery: String? get() = search?.query?.takeIf { it.isNotBlank() }
@@ -117,7 +127,7 @@ internal data class FilterSortState(
     /** Words for a screen reader: names every active choice, so state is not only a colour. */
     val description: String
         get() {
-            val names = activeChoices.map { it.option.label } +
+            val names = activeChoices.map { it.option.chipLabel } +
                 listOfNotNull(activeQuery?.let { "${UiStrings.SEARCH}: $it" })
             val base = if (names.isNotEmpty()) {
                 "${UiStrings.FILTER_AND_SORT}: ${names.joinToString()}."
@@ -135,7 +145,7 @@ internal data class ActiveChoice(val option: ChoiceOption, val group: ChoiceGrou
  * The filter-and-sort bottom sheet (issue #779): one radio group per section, so TalkBack
  * announces each choice with its position and selected state. Choosing applies at once
  * ([onSelect] gets the [ChoiceGroup] and the option id). A sheet with one section closes
- * after a choice, like the menu it replaced; with two sections it stays open until the
+ * after a choice, like the menu it replaced; with more sections it stays open until the
  * person dismisses it, so both can be set in one visit. [onDismiss] runs once for a close
  * after a choice (a second tap during the slide does not run it again). It can also run for a
  * swipe or a tap outside, so it must be safe to call more than once.
@@ -158,7 +168,7 @@ internal fun FilterSortSheet(
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        val single = listOfNotNull(state.sort, state.show).size == 1 && state.search == null
+        val single = state.choiceGroups.size == 1 && state.search == null
         FilterSortSheetContent(
             state,
             onSearchChange = onSearchChange,
@@ -191,7 +201,7 @@ internal fun FilterSortSheetContent(
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        listOfNotNull(state.sort, state.show).forEach { group ->
+        state.choiceGroups.forEach { group ->
             ChoiceSection(group = group, onSelect = { onSelect(group, it) })
         }
         state.search?.let { SearchFieldSection(it, onSearchChange, onSearchSubmit) }
@@ -313,12 +323,13 @@ internal fun FilterSortChips(
             // Material reserves the 48 dp touch target around the 32 dp chip.
             AssistChip(
                 onClick = { onClear(choice.group, choice.group.defaultId) },
-                label = { Text(choice.option.label) },
+                label = { Text(choice.option.chipLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 trailingIcon = { Icon(Icons.Default.Close, contentDescription = null) },
                 // The chip's own clickable merges label and icon into one node; this only
                 // sets the words a screen reader says for it.
-                modifier = Modifier.semantics {
-                    contentDescription = "${UiStrings.CLEAR} ${choice.option.label}"
+                // A long label (a group name) ends in an ellipsis, so the clear icon stays on screen.
+                modifier = Modifier.widthIn(max = CHIP_MAX_WIDTH).semantics {
+                    contentDescription = "${UiStrings.CLEAR} ${choice.option.chipLabel}"
                 },
             )
         }

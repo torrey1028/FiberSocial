@@ -113,6 +113,20 @@ device-only.
       read works, which a tester cannot make; the automated tests cover it. With the
       network cut, picking a sort waits for the request, then the old list and old choice
       are back `[agent]`
+- [ ] My Posts group filter and unread only (#779): the My Posts sheet has "Sort by",
+      "Show" (All posts / Unread only) and "Group" (All groups, then each of your groups).
+      A group lists the topics you posted in there, in the chosen sort, with a chip.
+      "Unread only" lists all your unread topics, also those you did not post in, and the
+      sheet says so. Both together read "Unread in group" on the chip (both chips fit on one
+      screen width), and the sheet says Ravelry lists the unread topics of the group, not
+      only the ones you posted in. The next page continues the order with no repeated topic.
+      Each chip clears its own choice `[agent]`
+- [ ] My Posts empty results and fallback (#779): a group where you have not posted says
+      "You have no posts in this group"; "Unread only" with nothing unread says "No unread
+      topics" ("No unread topics in this group" with a group). No note shows. The fallback
+      note needs a failing browse read, which a tester cannot make; the automated tests
+      cover it. With the network cut, picking a group waits, then the old list and old
+      choices are back. The choices survive a force-quit and relaunch, per account `[agent]`
 - [ ] Saved choice (#799, #779): the sort and Show choices survive a force-quit and
       relaunch, and they apply to every group. A second account starts at "All topics" (or its own
       saved choice); switching back restores the first account's choice. A plain

@@ -60,6 +60,28 @@ is the quick pass.
       sort: the screen waits for the request, then the old list is back with the old
       choice, and no note shows. After the network is back, the sort works. If the
       session had expired, you are asked to sign in instead and no note shows `[agent]`
+- [ ] My Posts group filter and unread only (#779): in My Posts, the filter icon opens a
+      sheet with "Sort by", "Show" (All posts / Unread only) and "Group" (All groups, then
+      each of your groups). Choose a group: the list is that group's topics you posted in,
+      the same as Ravelry's "posting" view of that group, in the chosen sort, and the group
+      shows as a chip. Choose "Unread only" with all groups: only unread topics, with an
+      "Unread only" chip; the sheet says Ravelry lists all your unread topics, not only the
+      ones you posted in, so topics of groups you never posted in can show. Choose both: the
+      chip reads "Unread in group" (the sheet option reads "Unread topics in this group"),
+      both chips fit on one screen width, and the sheet says Ravelry lists the unread topics
+      of the group, not only the ones you posted in. Scroll to the end of a long view: the next 50 continue the order with no repeated
+      topic. Each chip clears its own choice. These choices are apart from the group feed's
+      `[agent]`
+- [ ] My Posts empty results and fallback (#779): a group where you have not posted shows
+      "You have no posts in this group"; "Unread only" with nothing unread shows "No unread
+      topics", and with a group "No unread topics in this group". They show no note about an
+      unavailable filter. The note "That sort or filter is not available right now. Showing
+      the normal list." needs a browse read that fails while the list read works, which a
+      tester cannot make; the automated tests cover it. With the network cut, picking a
+      group waits for the request, then the old list and the old choices are back `[agent]`
+- [ ] My Posts saved choices (#779): the group and Show choices survive a force-stop and
+      relaunch, the first page already shows that view, and a second account has its own.
+      A saved group you have left counts as "All groups" `[agent]`
 - [ ] Saved choice (#799, #779): choose "Unread only" and "Oldest started", force-stop and
       reopen the app: both choices and their chips are still set, the first page already
       shows that view, and they apply to every group. Switch to a second

@@ -78,6 +78,19 @@ object UiStrings {
     const val NEWEST_STARTED = "Newest started"
     const val OLDEST_STARTED = "Oldest started"
     const val STARTED_BY_ME = "Started by me"
+    const val GROUP = "Group"
+    const val ALL_GROUPS = "All groups"
+    const val ALL_POSTS = "All posts"
+    const val UNREAD_IN_GROUP = "Unread topics in this group"
+
+    /** The chip for [UNREAD_IN_GROUP]: short, so the group chip beside it stays on screen. */
+    const val UNREAD_IN_GROUP_CHIP = "Unread in group"
+    const val UNREAD_IN_GROUP_NOTE =
+        "Ravelry lists the unread topics of the group, not only the ones you posted in."
+    const val UNREAD_ALL_NOTE =
+        "Ravelry lists all your unread topics, not only the ones you posted in."
+    const val NO_UNREAD_TOPICS = "No unread topics"
+    const val NO_UNREAD_TOPICS_IN_GROUP = "No unread topics in this group"
     const val CLEAR = "Clear"
     const val SEARCH = "Search"
     const val CLEAR_SEARCH_TEXT = "Clear search text"

@@ -551,7 +551,7 @@ fun TopicDetailScreen(
 }
 
 /**
- * Purely client-side block filter (issue #410), mirroring [filterUnread]'s shape: no new
+ * Purely client-side block filter (issue #410), mirroring the feed's block filter: no new
  * API call, just hides posts whose author is on the local blocked-users list. Compared
  * case-insensitively via [containsUsername]. A post with no known author ([Post.user]
  * `null`) is never filtered — there's no username to have blocked.
