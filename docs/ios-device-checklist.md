@@ -28,7 +28,8 @@ device-only.
       allows), then pull down to refresh or force-stop and reopen: after about a second
       the drawer adds it at the end. Leave it on the website: it drops out the same
       way. If it was the selected group, it stays selected until the next load (expected;
-      the drawer no longer lists it). A group renamed on the website shows its new name within a few starts (one
+      the drawer no longer lists it). Leaving every group on the website shows after a pull to refresh, not after a force-stop alone (the first empty page is not believed) (expected).
+      A group renamed on the website shows its new name within a few starts (one
       saved group is checked per start, the oldest first, at most once an hour) `[agent]`
 
 - [ ] 📱 **Upgrade test (mandatory, #392/#700):** the App Store's first version

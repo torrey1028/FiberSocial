@@ -260,6 +260,37 @@ class SavedGroupsFeedTest {
     }
 
     @Test
+    fun `an incomplete background read adds and updates groups and removes none`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val g1 = group(1, "Old name")
+            val g2 = group(2)
+            val g3 = group(3)
+            val order = FakeGroupOrderStore(groupIds(1L, 2L))
+            val map = savedMap(g1, g2, g3)
+            // The page lists g1, g3 and g4; the search for g4 finds nothing, so the result is
+            // incomplete. g2 is not listed: an incomplete result must not remove it.
+            val server = Server({ listOf("g1", "g3", "g4") }, searchJson(g1))
+            val vm = FeedViewModel(
+                repo(server, map, FakeGroupMembershipsStore(listOf("g1", "g2"))),
+                this,
+                order,
+                FakeGroupLastViewedStore(),
+            )
+
+            vm.load()
+            vm.state.filter { it is FeedState.Loaded }.awaitSignal()
+            // The map learns a new name before the page read starts (for example from a sync).
+            map.save(savedMap(group(1, "New name"), g2, g3).stored)
+            server.membershipsGate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            val groups = assertIs<FeedState.Loaded>(vm.state.value).groups
+            assertEquals(listOf("g1", "g2", "g3"), groups.map { it.permalink })
+            assertEquals("New name", groups.first().name)
+            assertEquals(groupIds(1L, 2L, 3L), order.stored)
+        }
+
+    @Test
     fun `a page that lists no group does not blank the drawer or the order`() =
         runTest(UnconfinedTestDispatcher()) {
             val g1 = group(1)

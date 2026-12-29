@@ -308,7 +308,7 @@ restore that if the owner wants it.
   group the plan allows), then start or pull to refresh: the group is added at the end of
   the drawer after about a second, with one search for it. Leave it on the website: it
   drops out the same way; if it was the selected group, it stays selected until the next
-  load (expected). A group the page still lists never drops out when a search fails. A
+  load (expected). Leaving every group on the website shows after a pull to refresh, not after a force-stop alone (the first empty page is not believed) (expected). A group the page still lists never drops out when a search fails. A
   failed memberships read (airplane mode during the background read) keeps the drawer's
   groups. Sign out with erase settings and sign in again: the first start searches again for
   every group that the shared map does not know (the map is kept; the account's list is

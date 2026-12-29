@@ -48,6 +48,7 @@ class SavedGroupsTest {
         val paths: RequestRecorder<String> = requestRecorder()
         val failSearches = AtomicBoolean(false)
         var onSearch: suspend () -> Unit = {}
+        var onPage: suspend () -> Unit = {}
         val catalog = (1..40).map { "g$it" }
 
         val searches: Int get() = paths.count { it.contains("/groups/search") }
@@ -62,7 +63,7 @@ class SavedGroupsTest {
                 val path = request.url.encodedPath
                 paths += path
                 val body = when {
-                    path.contains("memberships") -> pageListing.joinToString(
+                    path.contains("memberships") -> pageListing.also { onPage() }.joinToString(
                         prefix = "<html><body>",
                         postfix = "</body></html>",
                         separator = "",
@@ -174,6 +175,69 @@ class SavedGroupsTest {
 
         assertTrue(second.complete)
         assertEquals(emptyList(), memberships.stored)
+    }
+
+    @Test
+    fun `an empty page of one account does not make the empty page of another believed`() = runTest {
+        val fixture = Fixture(listOf("g1", "g2"))
+        val memberships = FakeGroupMembershipsStore()
+        val api = api(fixture, FakeGroupMapStore(), memberships)
+        api.getUserGroupsResult(me, ownMemberships = true)
+        fixture.pageListing = emptyList()
+        api.getUserGroupsResult(me, ownMemberships = true)
+
+        val other = api.getUserGroupsResult(Username("knitter"), ownMemberships = true)
+
+        assertFalse(other.complete)
+        assertEquals(listOf("g1", "g2"), memberships.stored)
+    }
+
+    @Test
+    fun `a page read before a leave in the app does not write the old list back`() = runTest {
+        val fixture = Fixture(listOf("g1", "g2"))
+        val map = FakeGroupMapStore()
+        val memberships = FakeGroupMembershipsStore()
+        val api = api(fixture, map, memberships)
+        api.getUserGroupsResult(me, ownMemberships = true)
+        val reading = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        fixture.onPage = {
+            reading.complete(Unit)
+            release.await()
+        }
+
+        val page = async { api.getUserGroupsResult(me, ownMemberships = true) }
+        reading.awaitArrival()
+        fixture.onPage = {}
+        api.leaveGroup("g2")
+        release.complete(Unit)
+        page.await()
+
+        assertEquals(listOf("g1"), memberships.stored)
+    }
+
+    @Test
+    fun `a page read before a join in the app does not drop the joined group`() = runTest {
+        val fixture = Fixture(listOf("g1"))
+        val map = FakeGroupMapStore()
+        val memberships = FakeGroupMembershipsStore()
+        val api = api(fixture, map, memberships)
+        api.getUserGroupsResult(me, ownMemberships = true)
+        val reading = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        fixture.onPage = {
+            reading.complete(Unit)
+            release.await()
+        }
+
+        val page = async { api.getUserGroupsResult(me, ownMemberships = true) }
+        reading.awaitArrival()
+        fixture.onPage = {}
+        api.joinGroup("g3")
+        release.complete(Unit)
+        page.await()
+
+        assertEquals(listOf("g1", "g3"), memberships.stored)
     }
 
     @Test

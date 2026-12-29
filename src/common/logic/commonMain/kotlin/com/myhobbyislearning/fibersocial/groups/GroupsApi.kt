@@ -56,6 +56,10 @@ internal const val GROUP_ENTRY_STALE_AFTER_MS = 60L * 60 * 1000
  * [GROUP_SEARCH_CONCURRENCY] searches run at once. That limit is per instance: the app and the
  * background sync each have their own [GroupsApi], so up to twice that many searches can run
  * together, and the one search of a join ([rememberJoined]) takes no permit.
+ *
+ * The one-empty-page rule of [saveOwnList] is also per instance. The background sync builds a
+ * new client on every run, so the sync never believes an empty page: it then prunes nothing.
+ * That only delays a leave-all, it never loses a group.
  */
 internal class GroupsApi(
     private val json: RavelryJsonTransport,
@@ -74,9 +78,19 @@ internal class GroupsApi(
     // the check that the list may still be written. Never held across a search.
     private val listLock = Mutex()
 
-    // True after an own-memberships page that listed no group while the saved list was not
-    // empty. One such page is not conclusive (see [saveOwnList]); the next one is.
-    private var emptyPageSeen = false
+    // The account whose own-memberships page listed no group while the saved list was not
+    // empty, or null. One such page is not conclusive (see [saveOwnList]); the next one for the
+    // same account is. Another account's empty page does not count. Per instance (see the class
+    // KDoc). Written under [listLock].
+    private var emptyPageFor: String? = null
+
+    // Counts the in-app list changes (a join or a leave), and keeps them, so a page that was
+    // read before such a change can be saved with the change applied again. Written under
+    // [listLock]. Small: one entry per join or leave in the life of this instance.
+    private var listVersion = 0
+    private val listChanges = mutableListOf<ListChange>()
+
+    private class ListChange(val version: Int, val permalink: String, val joined: Boolean)
 
     /**
      * The groups of the account's saved list, from the saved map, with no request. `null` when
@@ -110,6 +124,7 @@ internal class GroupsApi(
         ownMemberships: Boolean = false,
         shouldSave: () -> Boolean = { true },
     ): UserGroupsResult = coroutineScope {
+        val versionBeforeRead = listLock.withLock { listVersion }
         val html = web.scrapeHtml(
             RavelryEndpoints.userGroupMemberships(username),
             RavelryEndpoints.PEOPLE_GUARD,
@@ -126,7 +141,7 @@ internal class GroupsApi(
         // Count only: the permalinks are the user's group memberships.
         DebugLog.log("getUserGroups scraped ${permalinks.size} groups")
 
-        val conclusive = !ownMemberships || saveOwnList(permalinks, shouldSave)
+        val conclusive = !ownMemberships || saveOwnList(username, permalinks, versionBeforeRead, shouldSave)
 
         val known = groupMap?.load().orEmpty()
         val missing = permalinks.filter { it !in known }
@@ -154,22 +169,40 @@ internal class GroupsApi(
      * Saves the permalinks the own memberships page lists as the account's list. Returns false
      * when the page is not conclusive and nothing was saved: it lists no group while the saved
      * list has some, which a changed page layout or an error page gives as well as leaving
-     * every group does. The first such page is kept out (so an unreadable page cannot erase the
-     * list and the drawer); the next one that also lists nothing is taken as true.
+     * every group does. The first such page of an account is kept out (so an unreadable page
+     * cannot erase the list and the drawer); the next one of the same account that also lists
+     * nothing is taken as true.
+     *
+     * A join or leave in the app that finished after the page was read ([versionBeforeRead]
+     * is older than [listVersion]) is applied to the page's list again, in its order, so an
+     * older page never writes the old list back over it.
      */
-    private suspend fun saveOwnList(permalinks: List<String>, shouldSave: () -> Boolean): Boolean {
+    private suspend fun saveOwnList(
+        username: Username,
+        permalinks: List<String>,
+        versionBeforeRead: Int,
+        shouldSave: () -> Boolean,
+    ): Boolean {
         val store = memberships ?: return true
         return listLock.withLock {
-            val inconclusive = permalinks.isEmpty() && !store.load().isNullOrEmpty() && !emptyPageSeen
-            emptyPageSeen = inconclusive
+            val inconclusive = permalinks.isEmpty() && !store.load().isNullOrEmpty() &&
+                emptyPageFor != username.value
+            emptyPageFor = if (inconclusive) username.value else null
             if (inconclusive) {
                 AppLog.d("memberships page listed no group; saved list kept")
             } else if (shouldSave()) {
-                store.save(permalinks)
+                store.save(withChangesSince(versionBeforeRead, permalinks))
             }
             !inconclusive
         }
     }
+
+    /** [pageList] with every in-app join or leave newer than [version] applied again. */
+    private fun withChangesSince(version: Int, pageList: List<String>): List<String> =
+        listChanges.filter { it.version > version }
+            .fold(pageList) { list, change ->
+                if (change.joined) (list + change.permalink).distinct() else list - change.permalink
+            }
 
     /** [saveToMap], but a storage error is logged and dropped: the groups are in hand already. */
     private suspend fun saveToMapQuietly(found: List<Pair<String, Group>>) {
@@ -246,6 +279,7 @@ internal class GroupsApi(
             // The list is read again here: a page read may have saved a newer one meanwhile.
             listLock.withLock {
                 val list = memberships.load() ?: return
+                listChanges += ListChange(++listVersion, permalink, joined = true)
                 memberships.save((list + permalink).distinct())
             }
         } catch (e: CancellationException) {
@@ -260,6 +294,7 @@ internal class GroupsApi(
         if (memberships == null) return
         listLock.withLock {
             val list = memberships.load() ?: return
+            listChanges += ListChange(++listVersion, permalink, joined = false)
             memberships.save(list - permalink)
         }
     }
