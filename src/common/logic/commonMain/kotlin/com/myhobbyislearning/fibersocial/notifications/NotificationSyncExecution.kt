@@ -5,6 +5,8 @@ import com.myhobbyislearning.fibersocial.auth.AccountPin
 import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.groups.KeyValueGroupMapStore
+import com.myhobbyislearning.fibersocial.groups.KeyValueGroupMembershipsStore
 import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
 import com.myhobbyislearning.fibersocial.net.ravelryApiClient
 import com.myhobbyislearning.fibersocial.net.ravelryAuthRepository
@@ -32,6 +34,12 @@ class NotificationSyncStorage(open: (name: String) -> KeyValueStore) {
     val state: KeyValueStore = accountSettings.keyed(StoreNames.NOTIFICATION_STATE, pin)
     val settings: KeyValueStore = open(StoreNames.NOTIFICATION_SETTINGS)
     val blockedUsers: KeyValueStore = open(StoreNames.BLOCKED_USERS)
+
+    /** The saved group map. It is the same for every account. */
+    val groupMap: KeyValueStore = open(StoreNames.GROUP_MAP)
+
+    /** The saved permalinks of the pinned account's groups. */
+    val groupMemberships: KeyValueStore = accountSettings.keyed(StoreNames.GROUP_MEMBERSHIPS, pin)
 }
 
 /** How one sync cycle ended; each platform maps it to its own result type. */
@@ -79,7 +87,13 @@ suspend fun runNotificationSync(
         val stores = storage()
         val authRepository = ravelryAuthRepository(httpClient, tokenStorage, clientId, clientSecret)
         val runner = NotificationSyncRunner(
-            ravelryApiClient(httpClient, tokenStorage, authRepository),
+            ravelryApiClient(
+                httpClient,
+                tokenStorage,
+                authRepository,
+                groupMap = KeyValueGroupMapStore(stores.groupMap),
+                groupMemberships = KeyValueGroupMembershipsStore(stores.groupMemberships),
+            ),
             KeyValueNotificationStateStore(stores.state),
             KeyValueNotificationSettingsStore(stores.settings),
             KeyValueMutedTopicsStore(stores.state),

@@ -133,6 +133,13 @@ class FeedRepository(
     suspend fun getUserGroups(username: Username): List<Group> =
         apiClient.getUserGroups(username)
 
+    /** The signed-in account's own groups. Saves the account's list. @see RavelryApiClient.getUserGroupsResult */
+    suspend fun getUserGroupsResult(username: Username): UserGroupsResult =
+        apiClient.getUserGroupsResult(username, ownMemberships = true)
+
+    /** @see RavelryApiClient.getSavedGroups */
+    suspend fun getSavedGroups(): List<Group>? = apiClient.getSavedGroups()
+
     /** @see RavelryApiClient.searchGroups */
     suspend fun searchGroups(
         query: String = "",

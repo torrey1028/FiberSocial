@@ -44,6 +44,14 @@ is the quick pass.
       restores the first account's choice. Plain sign-out then sign back in as the
       same account: the choice is still set. Sign out with "erase settings" and sign
       in again: back to "All topics" `[agent]`
+- [ ] Saved group list (performance note D6): the drawer's groups are kept on the phone.
+      After one earlier start with the account signed in, force-stop and reopen: the
+      drawer lists the same groups in the same order as soon as the feed shows.
+      Join a group on the Ravelry website with the test account (a group the test plan
+      allows), then pull down to refresh or force-stop and reopen: after about a second
+      the drawer adds it at the end. Leave it on the website: it drops out the same
+      way. A group renamed on the website shows its new name within a few starts (one
+      saved group is checked per start, the oldest first, at most once an hour) `[agent]`
 
 ## Messages
 - [ ] Conversation list loads and shows unread state correctly
