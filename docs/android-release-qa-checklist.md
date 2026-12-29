@@ -72,7 +72,7 @@ is the quick pass.
 
 ## Group chat
 Details are in sections G and T of
-[`android-release-qa-plan.md`](android-release-qa-plan.md). Chat notifications are not built yet.
+[`android-release-qa-plan.md`](android-release-qa-plan.md).
 - [ ] The chat button on a group's feed opens the room with its history (a group with no chat
       has no button) (G1) `[agent]`
 - [ ] Send a line: it shows with your name and the box clears; a failed send keeps the text (G2)
@@ -91,14 +91,36 @@ Details are in sections G and T of
       line read from the room's history shows the clock time the Ravelry website shows
       (the account's zone, no date), so history and live lines can differ by the zone
       offset, and a line's time can change when the room is opened again (G7) `[agent]`
-- [ ] Join and Leave (G10, a debug build until chat-7e): the chat button shows a "disconnected"
+- [ ] Join and Leave (G10, a debug build): the chat button shows a "disconnected"
       mark until the room is joined; Join posts no line; with the notification permission
       refused Join says so and does not join; with "Chat messages" off Join joins and says so;
-      Leave posts "<name> has left" and "here now" drops (record the time; expected about 34 s,
-      fails only if the user is still listed after 3 minutes); Back and Home while joined do not
-      leave (no "chat leave -> sent for room" in logcat; "here now" still lists the user within
-      the first minute); sign-out while joined leaves. Only the user staying listed after the
-      first minute needs the chat-7e build `[agent]`
+      Leave posts "<name> has left" and "here now" drops (one pass rule: expected about 34 s; a
+      drop later than about 1 minute means the leave request did not work, so record the time;
+      still listed after 3 minutes is a hard fail) and logcat shows one "chat leave -> sent for
+      room" line; Back and Home while joined do not leave (no chat leave line, neither "-> sent
+      for room" nor "request failed"; "here now" still lists the user after the first minute);
+      sign-out while joined leaves `[agent]`
+- [ ] Chat notifications (G11, a debug build): while joined, a low-importance "In #<group name>"
+      notification shows "Live notifications on. Leaves after 8 hours with no activity." with
+      a Leave action and no sound; tapping it opens the room; Leave leaves and the notification
+      goes `[agent]`
+- [ ] A line from another account notifies with the title "<author> in #<group name>" and the
+      text; lines stack under one summary; tapping opens the room. Your own lines, join and leave
+      notices, blocked users, the room on screen and Settings → "Chat messages" off do not notify
+      `[agent]`
+- [ ] The group's chat button shows the count of missed lines while joined and the room is not
+      on screen (no joins, leaves, own or blocked lines); opening the room clears it `[agent]`
+- [ ] The room open on screen uses the one socket of the service: a line shows once and the user
+      is listed once in "here now" `[agent]`
+- [ ] 8 hours with no activity leave the room by themselves (debug clock or the phone's clock set
+      forward 8 h); the notification goes `[agent]`
+- [ ] Force-stop from Settings and a reboot do not rejoin: the next start shows "Join room" and
+      the "Not joined" mark `[agent]`
+- [ ] Wi-Fi off, a line sent by the other account, Wi-Fi on: the line arrives on reconnect and
+      notifies once (replay) `[agent]`
+- [ ] Swipe the persistent notification away (Android 14 and later) and record whether it goes and
+      whether the service keeps running (D1); screen off and `adb shell dumpsys deviceidle
+      force-idle`, then a line: record whether it notifies and how late (D2) `[agent]`
 - [ ] Return to the room: Back and in again, Home and back (a few seconds and about 2 minutes),
       the screen off and on, and another app on top. A line a second account sent while the
       phone was away shows with no pull to refresh, and the list is at the newest line (or keeps

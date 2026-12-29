@@ -106,7 +106,8 @@ are in section T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
 
 ## Group chat
 Steps are in sections G and T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
-Chat notifications are not built yet.
+Chat notifications are not built on iOS yet (chat-7f). The Android service of chat-7e does not
+apply here.
 - [ ] 📱 The chat button on a group's feed opens the room with its history; send a line (G1, G2)
       `[agent]`
 - [ ] 📱 Long-press (`swipe X Y X Y MS`) another member's line, its author name and a link inside
@@ -120,9 +121,10 @@ Chat notifications are not built yet.
 - [ ] 📱 Join and Leave (G10, a debug build until chat-7f): the chat button shows a "disconnected"
       mark until the room is joined; Join asks for the notification permission when it is not
       decided, and says so and does not join when it was refused; Join posts no line; Leave posts
-      "<name> has left" and "here now" drops (record the time; expected about 34 s, fails only if
-      the user is still listed after 3 minutes); Back and Home while joined do not leave ("here
-      now" still lists the user within the first minute); sign-out while joined leaves. Only the
+      "<name> has left" and "here now" drops (one pass rule: expected about 34 s; a drop later than
+      about 1 minute means the leave request did not work, so record the time; still listed after
+      3 minutes is a hard fail); Back and Home while joined do not leave (no chat leave line;
+      "here now" still lists the user within the first minute); sign-out while joined leaves. Only the
       user staying listed after the first minute needs the chat-7f build `[agent]`
 - [ ] 📱 Return to the room: Back and in again, Home and back (a few seconds and about 2 minutes),
       the screen locked and unlocked, and another app on top. A line a second account sent while

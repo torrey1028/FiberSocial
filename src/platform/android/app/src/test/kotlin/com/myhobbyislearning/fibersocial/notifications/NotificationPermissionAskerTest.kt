@@ -17,10 +17,23 @@ class NotificationPermissionAskerTest {
 
     @Test
     fun `a new activity attached while an ask waits answers it`() = runBlocking {
-        val asker = asker()
+        val first: () -> Boolean = { true }
+        val asker = NotificationPermissionAsker().also { it.attach(first) }
         val answer = async(start = CoroutineStart.UNDISPATCHED) { asker.ask() }
-        asker.detach()
+        asker.detach(first)
         asker.attach { true }
+        asker.onResult(true)
+        assertEquals(true, answer.await())
+    }
+
+    @Test
+    fun `the old activity detaching keeps the lambda of the new one`() = runBlocking {
+        val old: () -> Boolean = { true }
+        val asker = NotificationPermissionAsker().also { it.attach(old) }
+        // A rotation: the new activity attaches in onCreate, then the old one's onDestroy detaches.
+        asker.attach { true }
+        asker.detach(old)
+        val answer = async(start = CoroutineStart.UNDISPATCHED) { asker.ask() }
         asker.onResult(true)
         assertEquals(true, answer.await())
     }

@@ -180,4 +180,7 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.androidx.work.testing)
+    // MockEngine for the joined chat room's runtime test: no real Ravelry request.
+    testImplementation(libs.ktor.client.core)
+    testImplementation(libs.ktor.client.mock)
 }

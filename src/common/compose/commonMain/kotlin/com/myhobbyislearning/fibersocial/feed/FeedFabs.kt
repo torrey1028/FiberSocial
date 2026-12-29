@@ -11,11 +11,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +47,9 @@ import com.myhobbyislearning.fibersocial.ui.UiStrings
  * @param chatDisconnected True when the group's chat room is not joined: the chat button then
  *   carries a small "disconnected" mark (chat-7d). The missed-lines count that joined rooms
  *   will show comes with the live connection (chat-7e, chat-7f).
+ * @param chatMissed How many lines of the joined room arrived while its screen was not shown
+ *   (chat-7e). Above zero the chat button shows the count; zero shows nothing. Not shown with
+ *   [chatDisconnected], which means the room is not joined.
  * @param onToggleSubscribe Invoked with the group and its new subscribed state.
  */
 @Composable
@@ -55,6 +60,7 @@ internal fun FeedFabs(
     subscribedGroupIds: Set<GroupId>? = null,
     onGroupChatClick: ((Group) -> Unit)? = null,
     chatDisconnected: Boolean = false,
+    chatMissed: Int = 0,
     onToggleSubscribe: (Group, Boolean) -> Unit = { _, _ -> },
 ) {
     Column(horizontalAlignment = Alignment.End) {
@@ -107,6 +113,16 @@ internal fun FeedFabs(
                         ) {
                             Icon(AppIcons.Chat, contentDescription = "Group chat")
                         }
+                    } else if (chatMissed > 0) {
+                        BadgedBox(
+                            badge = {
+                                Badge(Modifier.testTag("ChatMissed")) {
+                                    Text(if (chatMissed > MISSED_SHOWN_MAX) "$MISSED_SHOWN_MAX+" else "$chatMissed")
+                                }
+                            },
+                        ) {
+                            Icon(AppIcons.Chat, contentDescription = "Group chat, $chatMissed missed")
+                        }
                     } else {
                         Icon(AppIcons.Chat, contentDescription = "Group chat")
                     }
@@ -123,3 +139,6 @@ internal fun FeedFabs(
         }
     }
 }
+
+/** The largest missed count the chat button shows as a number; above it the button shows "99+". */
+private const val MISSED_SHOWN_MAX = 99

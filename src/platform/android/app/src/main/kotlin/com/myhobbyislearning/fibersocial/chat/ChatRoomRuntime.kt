@@ -1,0 +1,159 @@
+package com.myhobbyislearning.fibersocial.chat
+
+import android.content.Context
+import com.myhobbyislearning.fibersocial.BuildConfig
+import com.myhobbyislearning.fibersocial.app.AppStores
+import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.net.ravelryApiClient
+import com.myhobbyislearning.fibersocial.net.ravelryAuthRepository
+import com.myhobbyislearning.fibersocial.net.ravelryHttpClient
+import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
+import com.myhobbyislearning.fibersocial.notifications.JoinedChat
+import com.myhobbyislearning.fibersocial.notifications.NotificationSettingsStore
+import com.myhobbyislearning.fibersocial.storage.AUTH_PREFS_NAME
+import com.myhobbyislearning.fibersocial.storage.StoreNames
+import com.myhobbyislearning.fibersocial.storage.encryptedKeyValueStore
+import com.myhobbyislearning.fibersocial.storage.plainKeyValueStore
+import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/** What [ChatRoomService] runs for one joined room: the socket, the poll and the frame logic. */
+internal interface ChatRoomRuntime {
+    /** Leaves the room now (stored room cleared, leave request made) and ends the runtime. */
+    suspend fun leave()
+
+    /** Stops the connection and releases the clients. It makes no leave request. */
+    fun close()
+}
+
+/** Builds the [ChatRoomRuntime] of a room. A test replaces the default with a fake. */
+internal fun interface ChatRoomRuntimeFactory {
+    /**
+     * Returns the runtime for [room], or null when the stored room is not [room] any more.
+     * [onEnded] is called once after the session left or found the room already left.
+     */
+    suspend fun create(
+        context: Context,
+        room: JoinedChat,
+        scope: CoroutineScope,
+        holder: ChatRoomHolder,
+        sink: ChatLineSink,
+        onEnded: () -> Unit,
+    ): ChatRoomRuntime?
+}
+
+/** The client graph one runtime uses: the API client and how to release it. */
+internal class ChatClientGraph(val apiClient: RavelryApiClient, val close: () -> Unit)
+
+/** The real graph: its own HTTP client, token storage and auth repository. */
+internal fun realChatClientGraph(context: Context): ChatClientGraph {
+    val httpClient = ravelryHttpClient()
+    val tokenStorage = KeyValueTokenStorage(encryptedKeyValueStore(context, AUTH_PREFS_NAME))
+    val authRepository = ravelryAuthRepository(
+        httpClient = httpClient,
+        tokenStorage = tokenStorage,
+        clientId = BuildConfig.RAVELRY_CLIENT_ID,
+        clientSecret = BuildConfig.RAVELRY_CLIENT_SECRET,
+    )
+    return ChatClientGraph(ravelryApiClient(httpClient, tokenStorage, authRepository), httpClient::close)
+}
+
+/**
+ * What [ChatRoomSession] reads about the user: the username (asked once from Ravelry, and again
+ * after a failure), the blocked list as it is on disk at the time of the frame, and the "Chat
+ * messages" switch. A failed username read gives null, so nothing notifies until it works.
+ */
+internal fun chatRoomInputs(
+    apiClient: RavelryApiClient,
+    settings: NotificationSettingsStore,
+    blocked: BlockedUsersStore,
+): ChatRoomSessionInputs {
+    var username: Username? = null
+    return ChatRoomSessionInputs(
+        username = {
+            username ?: try {
+                apiClient.getCurrentUser().username.also { username = it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.error("chat service username failed", e)
+                null
+            }
+        },
+        blockedUsernames = {
+            // The list changes on the screen: read what is on disk now.
+            blocked.load()
+            blocked.blockedUsernames.value
+        },
+        chatMessagesEnabled = { settings.load().chatMessagesEnabled },
+    )
+}
+
+/**
+ * The runtime on the real clients ([graph]): its own HTTP client and stores (the service can
+ * outlive every activity, so it cannot borrow the view model's), the one [JoinedRoomConnection]
+ * published in the holder, and the [ChatRoomSession] that turns frames into notifications.
+ */
+internal class DefaultChatRoomRuntimeFactory(
+    private val graph: (Context) -> ChatClientGraph = ::realChatClientGraph,
+) : ChatRoomRuntimeFactory {
+    override suspend fun create(
+        context: Context,
+        room: JoinedChat,
+        scope: CoroutineScope,
+        holder: ChatRoomHolder,
+        sink: ChatLineSink,
+        onEnded: () -> Unit,
+    ): ChatRoomRuntime? {
+        val app = context.applicationContext
+        val stores = AppStores { name -> plainKeyValueStore(app, name) }
+        val store = stores.newJoinedChats()
+        val stored = store.load()?.takeIf { it.chatId == room.chatId } ?: return null
+        val clients = graph(app)
+        val apiClient = clients.apiClient
+        val membership = ChatMembership(store, apiClient::leaveChat)
+        val inputs = chatRoomInputs(
+            apiClient,
+            stores.newNotificationSettings(),
+            KeyValueBlockedUsersStore(plainKeyValueStore(app, StoreNames.BLOCKED_USERS)),
+        )
+        lateinit var session: ChatRoomSession
+        val connection = JoinedRoomConnection(
+            chatId = room.chatId,
+            apiClient = apiClient,
+            scope = scope,
+            resumeFrom = stored.lastFrameId,
+            // The session is over: leave (the request fails on its own too) and stop.
+            onSessionExpired = { scope.launch { session.leave() } },
+        )
+        session = ChatRoomSession(
+            room = stored,
+            feed = connection,
+            store = store,
+            membership = membership,
+            holder = holder,
+            inputs = inputs,
+            sink = sink,
+            scope = scope,
+            onEnded = onEnded,
+        )
+        session.start()
+        holder.publish(connection)
+        connection.start()
+        return object : ChatRoomRuntime {
+            override suspend fun leave() = session.leave()
+
+            override fun close() {
+                session.stop()
+                connection.stop()
+                holder.withdraw(connection)
+                clients.close()
+            }
+        }
+    }
+}

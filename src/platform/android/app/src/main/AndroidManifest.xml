@@ -9,6 +9,9 @@
          inexact alarm and Settings offers a button to that page. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- The joined chat room's foreground service (chat-7e). Both are install-time permissions. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
 
     <application
         android:name=".FiberSocialApplication"
@@ -27,6 +30,16 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Holds the socket of the chat room the user joined. Started on Join, stopped on any
+             leave; never started by the boot receiver. -->
+        <service
+            android:name=".chat.ChatRoomService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Live group chat room the user joined"/>
+        </service>
         <receiver android:name=".notifications.ReminderReceiver" android:exported="false"/>
         <receiver android:name=".notifications.BootReceiver" android:exported="false">
             <intent-filter>

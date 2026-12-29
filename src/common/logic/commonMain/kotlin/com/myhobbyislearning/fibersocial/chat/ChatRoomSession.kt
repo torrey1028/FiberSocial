@@ -1,0 +1,167 @@
+package com.myhobbyislearning.fibersocial.chat
+
+import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.notifications.ChatLineNotification
+import com.myhobbyislearning.fibersocial.notifications.JoinedChat
+import com.myhobbyislearning.fibersocial.notifications.JoinedChatsStore
+import com.myhobbyislearning.fibersocial.notifications.chatLineNotification
+import com.myhobbyislearning.fibersocial.notifications.clearJoinedChatOnColdStart
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Where [ChatRoomSession] hands a line notification to. The platform posts it. */
+fun interface ChatLineSink {
+    fun post(notification: ChatLineNotification)
+}
+
+/** What [ChatRoomSession] reads about the user. Each call is read at the time of a frame. */
+class ChatRoomSessionInputs(
+    /** The signed-in username, or null when unknown (nothing notifies then: an own line must not). */
+    val username: suspend () -> Username?,
+    /** The blocked usernames as they are now. */
+    val blockedUsernames: suspend () -> Set<Username>,
+    /** Whether the "Chat messages" switch in Settings is on. */
+    val chatMessagesEnabled: suspend () -> Boolean,
+)
+
+/**
+ * The logic of the joined room while it is joined (chat-7e), without any Android class so that
+ * it is a JVM test: what happens to each frame, the 8 h expiry and the leave.
+ *
+ * For every frame: the frame id and the line id are stored (presence frames included, so a
+ * resume and the replay rule see the newest), the room's expiry is checked, and the line
+ * becomes a notification by the never-notify rules ([chatLineNotification]). A line that would
+ * notify counts as missed ([ChatRoomHolder.missed]); it is posted to [sink] only when the "Chat
+ * messages" switch is on, so the switch off still counts the bubble and posts nothing.
+ *
+ * The room leaves (the stored room cleared, the leave request made, [onEnded] called) when 8 h
+ * pass with no activity: checked on every frame and on a timer of [expiryCheckInterval], and
+ * when the stored room is gone or is another room.
+ *
+ * @param room The room as joined; its ids and name are fixed for the session.
+ * @param membership Makes the leave (store and request).
+ * @param onEnded Called once after the session left, or found the room already left.
+ */
+class ChatRoomSession(
+    private val room: JoinedChat,
+    private val feed: ChatRoomFeed,
+    private val store: JoinedChatsStore,
+    private val membership: ChatMembership,
+    private val holder: ChatRoomHolder,
+    private val inputs: ChatRoomSessionInputs,
+    private val sink: ChatLineSink,
+    private val scope: CoroutineScope,
+    private val onEnded: () -> Unit,
+    private val now: () -> Instant = { Clock.System.now() },
+    private val expiryCheckInterval: Duration = 5.minutes,
+) {
+    private val jobs = mutableListOf<Job>()
+    private var ended = false
+
+    /** Starts listening to [feed] and the expiry timer. */
+    fun start() {
+        jobs += scope.launch { feed.frames.collect { handleFrame(it) } }
+        jobs += scope.launch {
+            while (true) {
+                delay(expiryCheckInterval)
+                checkExpiry()
+            }
+        }
+    }
+
+    /** Stops listening. It makes no leave request and clears nothing. */
+    fun stop() {
+        jobs.forEach { it.cancel() }
+        jobs.clear()
+    }
+
+    /** Leaves the room now (the Leave button): clears it, makes the request, ends. */
+    suspend fun leave() {
+        end { membership.leave() }
+    }
+
+    /** Leaves when 8 h passed with no activity, or ends when the room is gone. */
+    suspend fun checkExpiry() {
+        val current = store.load()?.takeIf { it.chatId == room.chatId }
+        if (current == null) {
+            end { }
+        } else if (current.isExpired(now())) {
+            end { membership.leave() }
+        }
+    }
+
+    internal suspend fun handleFrame(frame: ChatLiveFrame) {
+        if (ended) return
+        val current = store.load()?.takeIf { it.chatId == room.chatId }
+        if (current == null) {
+            // Left from the screen or from another place: the session is over.
+            end { }
+            return
+        }
+        if (current.isExpired(now())) {
+            end { membership.leave() }
+            return
+        }
+        // Every frame advances both ids, presence frames and frames with no line included.
+        store.recordFrameId(room.chatId, frame.eventId)
+        store.recordLineId(room.chatId, frame.chatMessageId)
+        val line = ChatPageParser.parseLiveLine(frame)
+        if (line == null) {
+            AppLog.d("joined room frame had no line (type ${frame.messageType})")
+            return
+        }
+        val notification = chatLineNotification(
+            line = line,
+            chatId = room.chatId,
+            groupId = room.groupId,
+            groupName = current.groupName.ifEmpty { room.groupName },
+            currentUsername = inputs.username(),
+            blockedUsernames = inputs.blockedUsernames(),
+            visibleChatId = holder.visibleChatId.value,
+            newestSeenLineId = current.lastLineId,
+        ) ?: return
+        holder.addMissed()
+        if (inputs.chatMessagesEnabled()) sink.post(notification)
+    }
+
+    private suspend fun end(leave: suspend () -> Unit) {
+        if (ended) return
+        ended = true
+        // Leave first: this may run in one of the jobs that stop() cancels.
+        leave()
+        stop()
+        onEnded()
+    }
+}
+
+/**
+ * Clears a joined room left over from an earlier run, once per account per process (chat-7e,
+ * plan section 8 "Reboot and process death"). The app calls [onAccountSelected] right after the
+ * active account is selected: that is the first moment the per-account store can be read.
+ *
+ * It does nothing while a service is expected or publishes a connection (the room is really
+ * joined; this is a new screen, not a new process) and does nothing twice for the same account.
+ * A switch to another account runs it again, after the sign-out of the first account stopped
+ * its service.
+ */
+class ColdStartChatClear(
+    private val store: JoinedChatsStore,
+    private val holder: ChatRoomHolder,
+) {
+    private var clearedFor: String? = null
+
+    /** Returns the room that was cleared, or null when nothing was. */
+    suspend fun onAccountSelected(accountKey: String): JoinedChat? {
+        if (clearedFor == accountKey) return null
+        clearedFor = accountKey
+        if (holder.serviceExpected.value || holder.active.value != null) return null
+        return clearJoinedChatOnColdStart(store)
+    }
+}

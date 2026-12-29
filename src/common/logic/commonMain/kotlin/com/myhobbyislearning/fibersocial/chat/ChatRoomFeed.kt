@@ -1,0 +1,289 @@
+package com.myhobbyislearning.fibersocial.chat
+
+import com.myhobbyislearning.fibersocial.auth.ForbiddenException
+import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.debug.AppLog
+import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.notifications.JoinedChat
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.random.Random
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * The one live connection of the joined room, as the chat screen sees it (chat-7e, plan section
+ * 8 of `docs/planning/group-chat.md`: one socket per room while joined). The service that owns
+ * the socket publishes it in a [ChatRoomHolder]; the screen of that room subscribes here and
+ * opens no socket of its own, because a second subscribe is also a second presence.
+ */
+interface ChatRoomFeed {
+    /** The chat id of the room this connection holds. */
+    val chatId: Long
+
+    /** Every frame the socket delivers, in order. A subscriber sees the frames after it subscribes. */
+    val frames: SharedFlow<ChatLiveFrame>
+
+    /** Whether lines arrive (the same states as the screen's own socket). */
+    val status: StateFlow<ChatLiveStatus>
+
+    /** Who is in the room: read by the 60 s `/users` poll and after a join or leave frame. */
+    val presence: StateFlow<ChatPresence?>
+}
+
+/**
+ * Starts and stops what holds the joined room's connection: on Android the foreground service
+ * (chat-7e). iOS has none until chat-7f.
+ */
+interface ChatRoomLauncher {
+    /** [room] was joined: start holding its connection (or switch to it). */
+    fun start(room: JoinedChat)
+
+    /** The room was left: stop holding the connection. */
+    fun stop()
+
+    /** A launcher that does nothing. */
+    object None : ChatRoomLauncher {
+        override fun start(room: JoinedChat) {}
+        override fun stop() {}
+    }
+}
+
+/**
+ * What the process shares between the joined room's connection owner (on Android the foreground
+ * service) and the screens: the published [active] connection, which room is on screen, and the
+ * count of lines missed. One instance per process.
+ */
+class ChatRoomHolder {
+    private val _active = MutableStateFlow<ChatRoomFeed?>(null)
+
+    /** The connection of the joined room, or null while no service holds one. */
+    val active: StateFlow<ChatRoomFeed?> = _active.asStateFlow()
+
+    private val _visibleChatId = MutableStateFlow<Long?>(null)
+
+    /** The room whose chat screen is on screen (started and in the foreground), or null. */
+    val visibleChatId: StateFlow<Long?> = _visibleChatId.asStateFlow()
+
+    private val _missed = MutableStateFlow(0)
+
+    /**
+     * How many lines of the joined room arrived while its screen was not on screen: no join or
+     * leave notices, no own lines, no blocked users. The chat button shows it. Cleared when the
+     * room is opened ([clearMissed]), and when a connection is published or withdrawn.
+     */
+    val missed: StateFlow<Int> = _missed.asStateFlow()
+
+    private val _serviceExpected = MutableStateFlow(false)
+
+    /**
+     * True from the moment a join asks for the service until the service is asked to stop. It
+     * tells the cold-start clear that a stored room is held by a live service, and covers the
+     * gap before the service publishes its connection.
+     */
+    val serviceExpected: StateFlow<Boolean> = _serviceExpected.asStateFlow()
+
+    /** Records that the service was asked to run ([expected] true) or to stop. */
+    fun setServiceExpected(expected: Boolean) {
+        _serviceExpected.value = expected
+    }
+
+    /** Publishes [feed] as the joined room's connection. */
+    fun publish(feed: ChatRoomFeed) {
+        _missed.value = 0
+        _active.value = feed
+    }
+
+    /** Withdraws [feed] when it is still the published one. */
+    fun withdraw(feed: ChatRoomFeed) {
+        if (_active.compareAndSet(feed, null)) _missed.value = 0
+    }
+
+    /** The chat screen of [chatId] started ([chatId] set) or stopped (null). */
+    fun setVisible(chatId: Long?) {
+        _visibleChatId.value = chatId
+    }
+
+    /** One more missed line. */
+    fun addMissed() {
+        _missed.value += 1
+    }
+
+    /** The room was opened: nothing is missed any more. */
+    fun clearMissed() {
+        _missed.value = 0
+    }
+}
+
+/**
+ * The socket and the `/users` poll of the joined room (chat-7e). It is the same connection the
+ * chat screen opens for a room that is not joined (reconnect after 5 to 10 s, growing after five
+ * failures, `last_event_id` resume), moved out of the screen so that it lives as long as the
+ * service. It does not read the chat page, which can post a join line to the room.
+ *
+ * Frames go to [frames]. The owner stores the frame ids and decides about notifications
+ * ([ChatRoomSession]); this class only holds the connection.
+ *
+ * @param resumeFrom The frame id to resume from on the first connect (the stored `lastFrameId`),
+ *   or null to start at the present.
+ * @param onSessionExpired Called once when the handshake says the session is over (a 401 or a
+ *   redirect to login). The connection stops after it.
+ */
+class JoinedRoomConnection internal constructor(
+    override val chatId: Long,
+    private val liveClient: ChatLiveClient,
+    private val readUsers: suspend (chatId: Long, compare: List<Long>) -> ChatPresence?,
+    private val scope: CoroutineScope,
+    private val resumeFrom: String?,
+    private val reconnectDelayMillis: () -> Long,
+    private val onSessionExpired: () -> Unit,
+) : ChatRoomFeed {
+
+    /** The connection of [chatId] on [apiClient]'s shared client. */
+    constructor(
+        chatId: Long,
+        apiClient: RavelryApiClient,
+        scope: CoroutineScope,
+        resumeFrom: String?,
+        onSessionExpired: () -> Unit,
+    ) : this(
+        chatId,
+        apiClient.chatLiveClient(),
+        apiClient::getChatUsers,
+        scope,
+        resumeFrom,
+        { Random.nextLong(ChatViewModel.RECONNECT_MIN_MILLIS, ChatViewModel.RECONNECT_MAX_MILLIS) },
+        onSessionExpired,
+    )
+
+    private val _frames = MutableSharedFlow<ChatLiveFrame>(
+        extraBufferCapacity = FRAME_BUFFER,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    private val _status = MutableStateFlow(ChatLiveStatus.Off)
+    private val _presence = MutableStateFlow<ChatPresence?>(null)
+    private var job: Job? = null
+    private var presenceJob: Job? = null
+
+    override val frames: SharedFlow<ChatLiveFrame> = _frames.asSharedFlow()
+    override val status: StateFlow<ChatLiveStatus> = _status.asStateFlow()
+    override val presence: StateFlow<ChatPresence?> = _presence.asStateFlow()
+
+    /** Opens the socket and keeps it open, with the reconnect rules, until [stop]. */
+    fun start() {
+        if (job != null) return
+        _status.value = ChatLiveStatus.Connecting
+        job = scope.launch { run() }
+    }
+
+    /** Closes the socket and ends the poll. */
+    fun stop() {
+        job?.cancel()
+        job = null
+        presenceJob?.cancel()
+        presenceJob = null
+        _status.value = ChatLiveStatus.Off
+    }
+
+    private suspend fun run() {
+        var lastEventId = resumeFrom
+        var failures = 0
+        var attempts = 0
+        while (true) {
+            val notFirst = attempts > 0
+            attempts++
+            val resuming = lastEventId != null
+            var opened = false
+            var heartbeat: Job? = null
+            try {
+                liveClient.connect(chatId, lastEventId).collect { event ->
+                    when (event) {
+                        ChatLiveEvent.Open -> {
+                            opened = true
+                            _status.value = ChatLiveStatus.Live
+                            failures = 0
+                            heartbeat?.cancel()
+                            heartbeat = startHeartbeat()
+                            AppLog.d("joined room socket open (resume=$resuming)")
+                            // Back after a gap, or resumed by id: the list is as old as the gap.
+                            if (notFirst || resuming) refreshPresence(0L)
+                        }
+                        is ChatLiveEvent.Line -> {
+                            lastEventId = event.frame.eventId
+                            _frames.tryEmit(event.frame)
+                            if (event.frame.messageType == ChatViewModel.PRESENCE_MESSAGE_TYPE) {
+                                refreshPresence(ChatViewModel.PRESENCE_SETTLE_MILLIS)
+                            }
+                        }
+                    }
+                }
+                AppLog.d("joined room socket closed by the server")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SessionExpiredException) {
+                _status.value = ChatLiveStatus.Off
+                onSessionExpired()
+                return
+            } catch (e: ForbiddenException) {
+                AppLog.error("joined room socket forbidden", e)
+                _status.value = ChatLiveStatus.Refused
+                return
+            } catch (e: Exception) {
+                AppLog.error("joined room socket failed", e)
+            } finally {
+                heartbeat?.cancel()
+            }
+            if (resuming && !opened) {
+                // A handshake that sent an id failed before it opened: the id may be what the
+                // server refuses. Try again without it, or the room could never resume.
+                AppLog.d("joined room resume id dropped after a failed handshake")
+                lastEventId = null
+            }
+            _status.value = ChatLiveStatus.Paused
+            failures++
+            delay(chatLiveRetryDelayMillis(reconnectDelayMillis(), failures))
+        }
+    }
+
+    private fun startHeartbeat(): Job = scope.launch {
+        while (true) {
+            delay(ChatViewModel.PRESENCE_HEARTBEAT_MILLIS)
+            readPresence()
+        }
+    }
+
+    private fun refreshPresence(settleMillis: Long) {
+        presenceJob?.cancel()
+        presenceJob = scope.launch {
+            if (settleMillis > 0) delay(settleMillis)
+            readPresence()
+        }
+    }
+
+    private suspend fun readPresence() {
+        try {
+            val fresh = readUsers(chatId, _presence.value?.userIds.orEmpty())
+            // Null: the site says nothing changed, so the list stays as it is.
+            if (fresh != null) _presence.value = fresh
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SessionExpiredException) {
+            AppLog.d("joined room users poll: session expired")
+        } catch (e: Exception) {
+            AppLog.error("joined room users failed", e)
+        }
+    }
+
+    private companion object {
+        /** Frames kept for a slow subscriber. The oldest is dropped, never the socket slowed. */
+        const val FRAME_BUFFER = 64
+    }
+}

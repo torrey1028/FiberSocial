@@ -53,6 +53,7 @@ class ChatLineNotificationTest {
         assertEquals("hello there", n.body)
         assertEquals("chat_7", n.groupKey)
         assertEquals(DeepLink.Chat(7L, GroupId(3L)), n.deepLink)
+        assertEquals(100L, n.lineId)
     }
 
     @Test

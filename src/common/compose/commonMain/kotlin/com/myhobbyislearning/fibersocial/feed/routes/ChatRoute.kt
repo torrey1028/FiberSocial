@@ -59,8 +59,18 @@ internal fun ChatRoute(
     // closed when the route leaves composition and when the app stops (home, lock), and opened
     // again on start. The socket resumes from the last frame it saw; it does not read the page
     // again, because that read can post a "has joined the chat" line to the whole room.
-    LifecycleStartEffect(chatId, chatJoinEnabled) {
-        viewModel.chat.startLive(chatId)
+    // One socket per room while joined (plan section 8): the screen of the joined room shows the
+    // connection that the service holds, and opens none of its own. Any other room, or a joined
+    // room with no service running, keeps the screen's own socket. The effect restarts when the
+    // service publishes its connection (a Join on this screen) or withdraws it (a Leave).
+    val holder = viewModel.chatRoomHolder
+    val publishedFeed by holder.active.collectAsState()
+    val sharedFeed = publishedFeed?.takeIf { chatJoinEnabled && it.chatId == chatId }
+    LifecycleStartEffect(chatId, chatJoinEnabled, sharedFeed) {
+        if (sharedFeed != null) viewModel.chat.attachFeed(sharedFeed) else viewModel.chat.startLive(chatId)
+        // The room is on screen: its lines are seen, so they do not notify and the count is gone.
+        holder.setVisible(chatId)
+        if (holder.active.value?.chatId == chatId) holder.clearMissed()
         // Opening (or returning to) the joined room is activity, and an expired room is left
         // here (the leave request goes out once, in the membership).
         if (chatJoinEnabled) {
@@ -68,7 +78,10 @@ internal fun ChatRoute(
                 if (membership.onRoomShown(chatId)) notice = ChatJoinTexts.AUTO_LEFT
             }
         }
-        onStopOrDispose { viewModel.chat.stopLive() }
+        onStopOrDispose {
+            viewModel.chat.stopLive()
+            holder.setVisible(null)
+        }
     }
     // A line the user sent in this visit is activity too. The count at the start is not: the
     // opening was counted above, and a count from an earlier visit must not revive an expired room.
