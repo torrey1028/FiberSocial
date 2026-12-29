@@ -226,6 +226,7 @@ class ChatPresenceViewModelTest {
         usersStatus: HttpStatusCode = HttpStatusCode.OK,
         served: Served,
         usersBody: String = CHAT_USERS_RESPONSE,
+        usersBodyOf: () -> String = { usersBody },
         usersGate: CompletableDeferred<Unit>? = null,
     ): RavelryApiClient {
         val engine = MockEngine(
@@ -237,7 +238,7 @@ class ChatPresenceViewModelTest {
                     val html = headersOf(HttpHeaders.ContentType, ContentType.Text.Html.toString())
                     if (request.url.encodedPath.endsWith("/users")) {
                         usersGate?.await()
-                        respond(usersBody, usersStatus, html)
+                        respond(usersBodyOf(), usersStatus, html)
                     } else {
                         respond(pageHtml, HttpStatusCode.OK, html)
                     }
@@ -328,6 +329,45 @@ class ChatPresenceViewModelTest {
         assertEquals("compare=1000002,1000003", served.queries.last())
         model.stopLive()
     }
+
+    @Test
+    fun `an empty users answer keeps the list and the ids of the real answer`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val served = Served(mutableListOf(), mutableListOf())
+            val gate = CompletableDeferred<Unit>()
+            val gate2 = CompletableDeferred<Unit>()
+            var body = CHAT_USERS_RESPONSE
+            val live = ScriptedLiveClient().apply {
+                sessions += {
+                    emit(ChatLiveEvent.Open)
+                    emit(joinFrame(17076900))
+                    gate.await()
+                    emit(joinFrame(17076901))
+                    gate2.await()
+                    emit(joinFrame(17076902))
+                    awaitCancellation()
+                }
+            }
+            val model = vm(api(served = served, usersBodyOf = { body }), live)
+            model.load(25058)
+            model.startLive(25058)
+            advanceTimeBy(settle)
+            runCurrent()
+            assertEquals(listOf(1000002L), model.presence.value?.userIds)
+            // The second answer is empty: nothing changed, so list and ids stay.
+            body = ""
+            gate.complete(Unit)
+            advanceTimeBy(settle)
+            runCurrent()
+            assertEquals(listOf(Username("[REDACTED]")), model.presence.value?.users)
+            assertEquals(listOf(1000002L), model.presence.value?.userIds)
+            // The next compare still sends the ids of the real answer.
+            gate2.complete(Unit)
+            advanceTimeBy(settle)
+            runCurrent()
+            assertEquals("compare=1000002", served.queries.last())
+            model.stopLive()
+        }
 
     @Test
     fun `a frame that is no join does not read who is here`() = runTest(UnconfinedTestDispatcher()) {

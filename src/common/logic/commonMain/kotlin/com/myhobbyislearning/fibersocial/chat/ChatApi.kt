@@ -60,7 +60,9 @@ internal class ChatApi(
      *
      * An empty answer (status 200, no body, only white space) means nothing changed since
      * [compare], so the result is null and the caller keeps the list it has. The live test saw
-     * this on every poll while the room did not change.
+     * this on every poll while the room did not change. That meaning is observed only for an
+     * unchanged list: a list that becomes empty is inferred to come as `setActiveUsers([])` with
+     * an empty `<ul>` (not observed; QA check G8's two-phone join and leave check settles it).
      *
      * @return the new list, or null when the answer says nothing changed.
      * @throws ChatUnavailableException when the answer has the expected format of neither part.
