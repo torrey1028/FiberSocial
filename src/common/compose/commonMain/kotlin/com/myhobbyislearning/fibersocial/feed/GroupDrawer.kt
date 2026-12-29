@@ -354,11 +354,6 @@ internal fun GroupDrawer(
     // Dragging rewrites the custom order, so it needs the whole list in that order.
     val editAllowed = sort == DrawerSort.CUSTOM && !unreadOnly
     val filterState = drawerFilterSort(drawerSort, drawerShow)
-    val shownGroups = if (editAllowed) {
-        localGroups
-    } else {
-        drawerGroups(localGroups, sort, unreadOnly, unreadGroupForumIds, selectedGroup?.id)
-    }
     if (filterSheetOpen) {
         FilterSortSheet(
             state = filterState,
@@ -510,6 +505,14 @@ internal fun GroupDrawer(
                     state = listState,
                     modifier = Modifier.fillMaxSize().testTag("GroupList"),
                 ) {
+                    // Read here, inside the list, and not above it: the working copy changes on
+                    // every swap of a drag, and a read in the drawer's own body would recompose
+                    // the whole drawer for each swap.
+                    val shownGroups = if (editAllowed) {
+                        localGroups
+                    } else {
+                        drawerGroups(localGroups, sort, unreadOnly, unreadGroupForumIds, selectedGroup?.id)
+                    }
                     if (shownGroups.isEmpty() && groups.isNotEmpty()) {
                         item(key = "NoGroupsWithActivity") {
                             Text(

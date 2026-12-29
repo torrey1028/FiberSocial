@@ -133,6 +133,12 @@ private fun DrawerSort.label() = when (this) {
     DrawerSort.NEW_ACTIVITY -> UiStrings.NEW_ACTIVITY_FIRST
 }
 
+// The chip of "New activity first" is shorter: a chip is capped at CHIP_MAX_WIDTH.
+private fun DrawerSort.chipLabel() = when (this) {
+    DrawerSort.NEW_ACTIVITY -> UiStrings.NEW_ACTIVITY_CHIP
+    else -> label()
+}
+
 /** The id of the drawer's "Show" choice of all groups. */
 internal const val DRAWER_SHOW_ALL = "all"
 
@@ -146,7 +152,7 @@ internal fun drawerFilterSort(sort: String?, show: String?) = FilterSortState(
     sort = ChoiceGroup(
         id = SORT_GROUP,
         title = UiStrings.SORT,
-        options = DrawerSort.entries.map { ChoiceOption(it.id, it.label()) },
+        options = DrawerSort.entries.map { ChoiceOption(it.id, it.label(), it.chipLabel()) },
         selectedId = DrawerSort.fromId(sort).id,
         defaultId = DrawerSort.DEFAULT.id,
         note = UiStrings.DRAWER_SORT_NOTE,

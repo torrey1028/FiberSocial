@@ -94,6 +94,9 @@ object UiStrings {
     const val CUSTOM_ORDER = "Custom order"
     const val NAME_AZ = "Name A to Z"
     const val NEW_ACTIVITY_FIRST = "New activity first"
+
+    /** The chip for [NEW_ACTIVITY_FIRST]: short enough for the chip cap, so no ellipsis cuts it. */
+    const val NEW_ACTIVITY_CHIP = "New activity"
     const val DRAWER_SORT_NOTE =
         "Only changes how the list looks. Your custom order is kept, and the first group in it " +
             "stays your default group."

@@ -1112,6 +1112,17 @@ class GroupDrawerTest {
     }
 
     @Test
+    fun `the chip of new activity first is short so it is not cut`() {
+        val chosen = mutableListOf<Pair<String, String>>()
+        setViewDrawer(sort = "activity") { group, id -> chosen += group.id to id }
+
+        compose.onNodeWithText(UiStrings.NEW_ACTIVITY_CHIP).assertIsDisplayed()
+        compose.onNodeWithContentDescription("${UiStrings.CLEAR} ${UiStrings.NEW_ACTIVITY_CHIP}").performClick()
+
+        compose.runOnIdle { assertEquals(listOf("sort" to "custom"), chosen) }
+    }
+
+    @Test
     fun `the filter icon is off while editing and Edit stays on to finish`() {
         setViewDrawer()
 
