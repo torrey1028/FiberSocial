@@ -187,9 +187,10 @@ of chat-7e does not apply here. In the background the refresh (chat-7g) posts "N
       Xcode console shows `BGAppRefreshTask granted`; it may take hours). Expected: one banner
       "New activity in #<group name>" with no line text; a tap opens the room. A second refresh
       with no new line posts nothing. A new line later posts a new banner that replaces the
-      first. With "Chat messages" off in Settings: no banner. A join or leave of another user can
+      first (within an hour of the first banner it may not post: the page then shows hours, known limit). With "Chat messages" off in Settings: no banner. A join or leave of another user can
       also post the banner (known limit, A2). Quiet room for 30 minutes ("chat room is empty"):
-      nothing posts. In the foreground the same line shows the live banner only
+      nothing posts. After a force-quit of the app no banner posts until the user joins again (the
+      room is cleared on the next start). In the foreground the same line shows the live banner only
       `[agent]` `[person: the iPhone install needs the owner]`
 - [ ] Line times (G7): with the iPhone in a zone other than the Ravelry account's, a line that
       arrives while the room is open shows its time in the iPhone's zone. A line from the room's
