@@ -713,6 +713,22 @@ On the second start the memberships page still starts before the topic list requ
 beside it in the background and no longer blocks it. `current_user` is the only request the topic
 list waits for (D16 removes that one).
 
+**Rank 5 (D7): done.** The feed's pull-to-refresh reloads page 1 of the current group and its
+details only (`FeedViewModel.refresh()`); the drawer's pull-to-refresh and a join from group
+search call `refreshGroups()`, the old full chain. Measured on the test phone with a debug build
+in the test group (20 topics on page 1), three pulls each, from the `FeedViewModel.refresh()`
+log line to its `-> Loaded` line; requests are the `perf http` lines between them (the
+memberships page and the group search of the old path run in the background and can end after
+`Loaded`, but they start inside the window):
+
+| Build | Requests per pull | Time per pull |
+|---|---|---|
+| Before (`main`) | 23, 24, 24 (`current_user`, memberships page, 0 or 1 search, topic list, 20 details) | 1.08 s, 1.08 s, 1.47 s |
+| After | 21, 21, 21 (topic list, 20 details) | 0.89 s, 1.10 s, 0.93 s |
+
+The request count falls by 2 to 3 and the time by about 0.1 to 0.5 s. The topic list and its 20
+details are most of what is left; D3 and D4 remove those.
+
 Combined estimate for a later cold start (ranks 1 to 8), against 4.82 s to first content today
 (minified build, median of 7): first frame 0.22 s, topic list state at
 about 0.7 s (1 request), visible cards complete at about 1.0 s (about 8 details, 0 from a warm
