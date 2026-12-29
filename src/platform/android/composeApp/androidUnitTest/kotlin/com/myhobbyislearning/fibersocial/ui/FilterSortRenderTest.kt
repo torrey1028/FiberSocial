@@ -11,7 +11,17 @@ import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.myPostsFilterSort
+import com.myhobbyislearning.fibersocial.messages.Message
+import com.myhobbyislearning.fibersocial.messages.MessageListView
+import com.myhobbyislearning.fibersocial.messages.MessageThread
+import com.myhobbyislearning.fibersocial.messages.MessagesFilter
+import com.myhobbyislearning.fibersocial.messages.MessagesScreen
+import com.myhobbyislearning.fibersocial.messages.MessagesState
+import com.myhobbyislearning.fibersocial.messages.messagesFilterSort
+import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
+import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.settings.ThemeMode
+import kotlin.time.Instant
 import java.io.File
 import javax.imageio.ImageIO
 import org.junit.Assume.assumeTrue
@@ -121,4 +131,88 @@ class FilterSortRenderTest {
     @Test fun `my posts sheet before`() = render("myposts-sheet-before", ThemeMode.LIGHT, myPostsSheet(null, true))
     @Test fun `my posts sheet after`() = render("myposts-sheet-after", ThemeMode.LIGHT, myPostsSheet("started_oldest", false))
     @Test fun `my posts sheet after dark`() = render("myposts-sheet-after-dark", ThemeMode.DARK, myPostsSheet("started_oldest", false))
+
+    // Messages (step 4): "before" is main, which hides the filter icon on Messages.
+    private val friend = RavelryUser(username = Username("friend"))
+
+    private fun sock(id: Long, subject: String, unread: Boolean) = MessageThread(
+        rootId = id,
+        messages = listOf(
+            Message(
+                id = id, subject = subject, sender = friend,
+                recipient = RavelryUser(username = Username("yarnie")),
+                sentAt = Instant.parse("2026-07-03T10:00:00Z"), readMessage = !unread,
+                contentHtml = "<p>Do you have any merino left?</p>",
+            ),
+        ),
+        subject = subject, counterpart = friend, lastActivityAt = 1_780_000_000_000,
+        hasUnread = unread,
+    )
+
+    private fun messagesScreen(
+        filter: MessagesFilter?,
+        threads: List<MessageThread>,
+        sheet: Boolean = false,
+    ) = @Composable {
+        val state = filter?.let { messagesFilterSort(it, MessageListView.INBOX) }
+        Column {
+            FeedTopBar(
+                title = "Messages", selectedGroup = null, onOpenDrawer = {},
+                filterSort = state ?: FilterSortState(), showFilter = state != null,
+            )
+            if (state != null) FilterSortChips(state, onClear = { _, _ -> })
+            if (sheet && state != null) {
+                FilterSortSheetContent(state) { _, _ -> }
+            } else {
+                MessagesScreen(
+                    state = MessagesState.Loaded(threads = threads),
+                    onRefresh = {}, onRetry = {}, onLoadMore = {}, onThreadClick = {},
+                    onViewChange = {}, filter = filter ?: MessagesFilter(),
+                )
+            }
+        }
+    }
+
+    private val inboxThreads = listOf(
+        sock(1, "Merino left?", unread = true), sock(2, "Sock pattern", unread = false),
+    )
+    private val unreadFilter = MessagesFilter(unreadOnly = true)
+    private val searchFilter = MessagesFilter(searchText = "socks", query = "socks")
+
+    @Test fun `messages before`() =
+        render("messages-before", ThemeMode.LIGHT, messagesScreen(null, inboxThreads))
+    @Test fun `messages default`() =
+        render("messages-default", ThemeMode.LIGHT, messagesScreen(MessagesFilter(), inboxThreads))
+    @Test fun `messages sheet`() = render(
+        "messages-sheet-light", ThemeMode.LIGHT,
+        messagesScreen(MessagesFilter(), inboxThreads, sheet = true),
+    )
+    @Test fun `messages sheet dark`() = render(
+        "messages-sheet-dark", ThemeMode.DARK,
+        messagesScreen(MessagesFilter(), inboxThreads, sheet = true),
+    )
+    @Test fun `messages sheet unread and search`() = render(
+        "messages-sheet-active-light", ThemeMode.LIGHT,
+        messagesScreen(MessagesFilter(true, "socks", "socks"), inboxThreads, sheet = true),
+    )
+    @Test fun `messages unread`() = render(
+        "messages-unread-light", ThemeMode.LIGHT,
+        messagesScreen(unreadFilter, inboxThreads.take(1)),
+    )
+    @Test fun `messages unread dark`() = render(
+        "messages-unread-dark", ThemeMode.DARK, messagesScreen(unreadFilter, inboxThreads.take(1)),
+    )
+    @Test fun `messages unread none`() = render(
+        "messages-unread-none-light", ThemeMode.LIGHT, messagesScreen(unreadFilter, emptyList()),
+    )
+    @Test fun `messages search`() = render(
+        "messages-search-light", ThemeMode.LIGHT, messagesScreen(searchFilter, inboxThreads.drop(1)),
+    )
+    @Test fun `messages search dark`() = render(
+        "messages-search-dark", ThemeMode.DARK, messagesScreen(searchFilter, inboxThreads.drop(1)),
+    )
+    @Test fun `messages unread and search`() = render(
+        "messages-both-light", ThemeMode.LIGHT,
+        messagesScreen(MessagesFilter(true, "socks", "socks"), inboxThreads.take(1)),
+    )
 }

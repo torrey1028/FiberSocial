@@ -45,14 +45,21 @@ class FeedAndroidViewModel private constructor(private val parts: Parts) :
             clientId = BuildConfig.RAVELRY_CLIENT_ID,
             clientSecret = BuildConfig.RAVELRY_CLIENT_SECRET,
         )
-        private val apiClient = ravelryApiClient(httpClient, tokenStorage, authRepository)
+        private val stores = AppStores { name -> plainKeyValueStore(app, name) }
+        private val apiClient = ravelryApiClient(
+            httpClient,
+            tokenStorage,
+            authRepository,
+            groupMap = stores.newGroupMap(),
+            groupMemberships = stores.newGroupMemberships(),
+        )
         val models = FeedScreenModels(
             apiClient = apiClient,
             repository = FeedRepository(apiClient, messagesEnabled = FeatureFlags.messagesEnabled),
             authRepository = authRepository,
             tokenStorage = tokenStorage,
             scope = scope,
-            stores = AppStores { name -> plainKeyValueStore(app, name) },
+            stores = stores,
             sessionPlatform = AndroidSessionPlatform(app),
             readImage = { uri -> readImageForUpload(app, Uri.parse(uri)) },
             onAttendanceChanged = { EventSyncWorker.runOnce(app) },

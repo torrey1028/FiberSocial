@@ -77,7 +77,7 @@ fun MessageComposer(
 /**
  * Standard styling for an inline form/composer error line (issue #270) — used above
  * [MessageComposer], [com.myhobbyislearning.fibersocial.feed.NewTopicScreen]'s error, and
- * the post edit bar's error, so failures read identically everywhere. Callers still supply
+ * the post editor's error, so failures read identically everywhere. Callers still supply
  * their own spacing via [modifier]; only the text style and color are shared.
  */
 @Composable
@@ -93,7 +93,7 @@ fun ErrorText(text: String, modifier: Modifier = Modifier) {
 /**
  * The compact spinner shown in place of a send/confirm control while a request is in
  * flight (issue #270) — used by [MessageComposer], [com.myhobbyislearning.fibersocial.feed.NewTopicScreen]'s
- * post button, and the post edit bar's save button, so the "sending" affordance is sized
+ * post button, and the post editor's save button, so the "sending" affordance is sized
  * and spaced identically everywhere.
  */
 @Composable

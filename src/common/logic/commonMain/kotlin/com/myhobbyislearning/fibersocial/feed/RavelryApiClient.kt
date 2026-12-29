@@ -42,6 +42,8 @@ import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.UserSearchResult
 import com.myhobbyislearning.fibersocial.forum.ForumApi
 import com.myhobbyislearning.fibersocial.forum.MyPostsSort
+import com.myhobbyislearning.fibersocial.groups.GroupMapStore
+import com.myhobbyislearning.fibersocial.groups.GroupMembershipsStore
 import com.myhobbyislearning.fibersocial.groups.GroupsApi
 import com.myhobbyislearning.fibersocial.profile.ProfileApi
 import com.myhobbyislearning.fibersocial.profile.UserProfile
@@ -122,6 +124,8 @@ class RavelryApiClient(
     private val httpClient: HttpClient,
     private val tokenStorage: TokenStorage,
     private val refreshToken: (suspend () -> Unit)? = null,
+    groupMap: GroupMapStore? = null,
+    groupMemberships: GroupMembershipsStore? = null,
 ) {
     private val json = RavelryJsonTransport(httpClient, tokenStorage, refreshToken)
     private val web = RavelryWebTransport(httpClient, tokenStorage)
@@ -131,7 +135,7 @@ class RavelryApiClient(
     private val profile = ProfileApi(json)
 
     /** The groups domain (memberships, join/leave, directory search). */
-    private val groups = GroupsApi(json, web)
+    private val groups = GroupsApi(json, web, groupMap, groupMemberships)
 
     /** The forum domain (topics, posts, replies, votes, flagging, read markers). */
     private val forum = ForumApi(json, web)
@@ -190,9 +194,24 @@ class RavelryApiClient(
      * "no such group" both come back null), so a short list is ambiguous: callers that
      * would act on a group's ABSENCE (the sync pruning subscriptions, issue #510) must
      * check [UserGroupsResult.complete] first.
+     *
+     * With saved group stores, a permalink the saved map knows is not searched for. Pass
+     * `ownMemberships = true` only for the signed-in account's own groups: it saves the
+     * account's permalink list and refreshes one old map entry. [shouldSave] is asked right before
+     * the list is written (see [GroupsApi.getUserGroupsResult]).
      */
-    suspend fun getUserGroupsResult(username: Username): UserGroupsResult =
-        groups.getUserGroupsResult(username)
+    suspend fun getUserGroupsResult(
+        username: Username,
+        ownMemberships: Boolean = false,
+        shouldSave: () -> Boolean = { true },
+    ): UserGroupsResult = groups.getUserGroupsResult(username, ownMemberships, shouldSave)
+
+    /**
+     * The signed-in account's groups from the saved list and the saved group map, with no
+     * request; `null` when nothing usable is saved. Only [getUserGroupsResult] with
+     * `ownMemberships = true` saves the list. See [GroupsApi.savedGroups].
+     */
+    suspend fun getSavedGroups(): List<Group>? = groups.savedGroups()
 
     /**
      * Returns the upcoming events listed on a group's page.
@@ -757,6 +776,8 @@ class RavelryApiClient(
      *   as `0` — an absent param is unambiguously "no filter" whatever the server's
      *   boolean parsing does with "0"/"false".
      * @param full When true, request bodies inline with the list via `output_format=full`.
+     * @param search Ravelry's full-text search over the folder (`search`). Sent URL-encoded, and
+     *   OMITTED when null or blank, like [unreadOnly].
      */
     suspend fun getMessages(
         folder: MessageFolder,
@@ -764,8 +785,9 @@ class RavelryApiClient(
         pageSize: Int = DEFAULT_MESSAGES_PAGE_SIZE,
         unreadOnly: Boolean = false,
         full: Boolean = false,
+        search: String? = null,
     ): MessagesPage =
-        messages.getMessages(folder, page, pageSize, unreadOnly, full)
+        messages.getMessages(folder, page, pageSize, unreadOnly, full, search)
 
     /**
      * Returns a single private message in its full shape — the only call guaranteed to

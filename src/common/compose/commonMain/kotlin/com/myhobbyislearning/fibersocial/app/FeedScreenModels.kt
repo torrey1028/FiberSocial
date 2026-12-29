@@ -119,7 +119,8 @@ class FeedScreenModels(
     override val events = EventsViewModel(apiClient, scope)
 
     // Private-message conversation list (issue #370, epic #365).
-    override val messages = MessagesViewModel(apiClient, scope)
+    override val messages =
+        MessagesViewModel(apiClient, scope, viewStateStore = stores.newViewState())
 
     // Group chat history (chat-3 of epic #754); read-only.
     override val chat = ChatViewModel(apiClient, scope)

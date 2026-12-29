@@ -15,12 +15,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
@@ -34,10 +38,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -58,6 +64,8 @@ internal data class ChoiceGroup(
     val options: List<ChoiceOption>,
     val selectedId: String,
     val defaultId: String,
+    /** Words under the title that say what the section does, or null for none. */
+    val note: String? = null,
 ) {
     init {
         require(options.any { it.id == defaultId }) { "defaultId is not one of the options" }
@@ -72,25 +80,47 @@ internal data class ChoiceGroup(
         get() = if (currentId == defaultId) null else options.first { it.id == currentId }
 }
 
-/** What a screen passes in: the optional sections of the sheet. A null group is not shown. */
+/**
+ * The text-search section of the sheet (issue #779). [text] is what the field shows as typed;
+ * [query] is the search the list applies (the text trimmed, once typing paused), blank for
+ * none. Only a non-blank [query] is an active choice, with its own chip.
+ */
+internal data class SearchSection(
+    val title: String,
+    val label: String,
+    val text: String,
+    val query: String,
+    val note: String? = null,
+)
+
+/**
+ * What a screen passes in: the optional sections of the sheet. A null section is not shown.
+ * The text [search] comes last in the sheet.
+ */
 internal data class FilterSortState(
     val sort: ChoiceGroup? = null,
     val show: ChoiceGroup? = null,
+    val search: SearchSection? = null,
 ) {
-    /** The non-default choices, in display order: sort first, then show. */
+    /** The non-default choices of the radio sections, in display order: sort first, then show. */
     val activeChoices: List<ActiveChoice>
         get() = listOfNotNull(
             sort?.activeOption?.let { ActiveChoice(it, sort) },
             show?.activeOption?.let { ActiveChoice(it, show) },
         )
 
-    val isActive: Boolean get() = activeChoices.isNotEmpty()
+    /** The search in force, or null when there is none. */
+    val activeQuery: String? get() = search?.query?.takeIf { it.isNotBlank() }
+
+    val isActive: Boolean get() = activeChoices.isNotEmpty() || activeQuery != null
 
     /** Words for a screen reader: names every active choice, so state is not only a colour. */
     val description: String
         get() {
-            val base = if (isActive) {
-                "${UiStrings.FILTER_AND_SORT}: ${activeChoices.joinToString { it.option.label }}."
+            val names = activeChoices.map { it.option.label } +
+                listOfNotNull(activeQuery?.let { "${UiStrings.SEARCH}: $it" })
+            val base = if (names.isNotEmpty()) {
+                "${UiStrings.FILTER_AND_SORT}: ${names.joinToString()}."
             } else {
                 "${UiStrings.FILTER_AND_SORT}."
             }
@@ -109,6 +139,11 @@ internal data class ActiveChoice(val option: ChoiceOption, val group: ChoiceGrou
  * person dismisses it, so both can be set in one visit. [onDismiss] runs once for a close
  * after a choice (a second tap during the slide does not run it again). It can also run for a
  * swipe or a tap outside, so it must be safe to call more than once.
+ *
+ * A [FilterSortState.search] section adds a text field: [onSearchChange] gets every edit, and
+ * [onSearchSubmit] runs for the keyboard's search key and for the field's clear button, so the
+ * screen can apply the text at once instead of waiting for typing to pause. A sheet with a
+ * search field stays open after a choice, because the field is still to be used.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -116,13 +151,19 @@ internal fun FilterSortSheet(
     state: FilterSortState,
     onSelect: (group: ChoiceGroup, optionId: String) -> Unit,
     onDismiss: () -> Unit,
+    onSearchChange: (String) -> Unit = {},
+    onSearchSubmit: () -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        val single = listOfNotNull(state.sort, state.show).size == 1
-        FilterSortSheetContent(state) { group, optionId ->
+        val single = listOfNotNull(state.sort, state.show).size == 1 && state.search == null
+        FilterSortSheetContent(
+            state,
+            onSearchChange = onSearchChange,
+            onSearchSubmit = onSearchSubmit,
+        ) { group, optionId ->
             onSelect(group, optionId)
             // Slide the sheet away first, then tell the screen, so the close is animated.
             if (single && !closing) {
@@ -137,6 +178,8 @@ internal fun FilterSortSheet(
 @Composable
 internal fun FilterSortSheetContent(
     state: FilterSortState,
+    onSearchChange: (String) -> Unit = {},
+    onSearchSubmit: () -> Unit = {},
     onSelect: (group: ChoiceGroup, optionId: String) -> Unit,
 ) {
     // Scrolls, so a large font or a short screen cannot clip the last choices; the inset
@@ -151,7 +194,67 @@ internal fun FilterSortSheetContent(
         listOfNotNull(state.sort, state.show).forEach { group ->
             ChoiceSection(group = group, onSelect = { onSelect(group, it) })
         }
+        state.search?.let { SearchFieldSection(it, onSearchChange, onSearchSubmit) }
     }
+}
+
+@Composable
+private fun SearchFieldSection(
+    section: SearchSection,
+    onChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    Text(
+        text = section.title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp).semantics { heading() },
+    )
+    // The field keeps its own text and pushes every edit on, so a fast edit never waits for
+    // the view model's state to come back: an older value could overwrite a newer keystroke.
+    // The sheet is modal, so nothing else changes the text while it is open.
+    var typed by remember { mutableStateOf(section.text) }
+    val edit = { text: String ->
+        typed = text
+        onChange(text)
+    }
+    OutlinedTextField(
+        value = typed,
+        onValueChange = edit,
+        label = { Text(section.label) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        trailingIcon = if (typed.isEmpty()) {
+            null
+        } else {
+            {
+                // IconButton is 48 dp square, the touch target size.
+                IconButton(onClick = {
+                    edit("")
+                    onSubmit()
+                }) {
+                    Icon(Icons.Default.Close, contentDescription = UiStrings.CLEAR_SEARCH_TEXT)
+                }
+            }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = {
+            onSubmit()
+            keyboard?.hide()
+        }),
+    )
+    section.note?.let { NoteText(it) }
+}
+
+@Composable
+private fun NoteText(note: String) {
+    Text(
+        text = note,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+    )
 }
 
 @Composable
@@ -162,6 +265,7 @@ private fun ChoiceSection(group: ChoiceGroup, onSelect: (String) -> Unit) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(top = 8.dp, bottom = 4.dp).semantics { heading() },
     )
+    group.note?.let { NoteText(it) }
     Column(modifier = Modifier.selectableGroup()) {
         group.options.forEach { option ->
             Row(
@@ -194,9 +298,11 @@ internal fun FilterSortChips(
     state: FilterSortState,
     onClear: (group: ChoiceGroup, defaultId: String) -> Unit,
     modifier: Modifier = Modifier,
+    onClearSearch: () -> Unit = {},
 ) {
     val active = state.activeChoices
-    if (active.isEmpty()) return
+    val query = state.activeQuery
+    if (active.isEmpty() && query == null) return
     LazyRow(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
@@ -215,6 +321,18 @@ internal fun FilterSortChips(
                     contentDescription = "${UiStrings.CLEAR} ${choice.option.label}"
                 },
             )
+        }
+        if (query != null) {
+            item(key = "search") {
+                AssistChip(
+                    onClick = onClearSearch,
+                    label = { Text("${UiStrings.SEARCH}: $query", maxLines = 1) },
+                    trailingIcon = { Icon(Icons.Default.Close, contentDescription = null) },
+                    modifier = Modifier.semantics {
+                        contentDescription = "${UiStrings.CLEAR} ${UiStrings.SEARCH.lowercase()}: $query"
+                    },
+                )
+            }
         }
     }
 }

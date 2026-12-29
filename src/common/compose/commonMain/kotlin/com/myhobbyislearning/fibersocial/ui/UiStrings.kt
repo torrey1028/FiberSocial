@@ -27,6 +27,7 @@ object UiStrings {
     const val BLOCK = "Block"
     const val UNBLOCK = "Unblock"
     const val REPLY = "Reply"
+    const val EDIT_POST = "Edit post"
     const val SEND_FEEDBACK = "Send feedback"
     const val SIGN_OUT = "Sign out"
     const val SIGN_OUT_AND_ERASE_SETTINGS = "Sign out and erase settings"
@@ -77,6 +78,8 @@ object UiStrings {
     const val NEWEST_STARTED = "Newest started"
     const val OLDEST_STARTED = "Oldest started"
     const val CLEAR = "Clear"
+    const val SEARCH = "Search"
+    const val CLEAR_SEARCH_TEXT = "Clear search text"
 
     /** Shown when nothing on the device can open a link (no browser, no mail app). */
     const val NO_APP_FOR_LINK_MESSAGE = "No app found to open this link"
