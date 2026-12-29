@@ -127,9 +127,13 @@ fun pollCadenceLabel(cadence: PollCadence): String = when (cadence) {
  *   opt-in ([SubscribedGroupsStore]), which starts empty. That is why it can default on
  *   like its siblings without making any existing install noisier — what it actually
  *   controls is whether the per-group subscribe control is offered at all.
+ * @property chatMessagesEnabled Whether lines of a chat room the user joined notify
+ *   (chat-7). Like [groupPostsEnabled] this is a master switch only: it notifies about
+ *   nothing by itself, because the real opt-in is joining a room ([JoinedChatsStore]). Off:
+ *   lines do not notify; the service still runs while a room is joined.
  *
- * The five per-kind switches all default on and are defaulted fields, so JSON stored
- * before they existed (issues #335, #375, #510) deserializes with every kind enabled — the
+ * The six per-kind switches all default on and are defaulted fields, so JSON stored
+ * before they existed (issues #335, #375, #510, chat-7) deserializes with every kind enabled — the
  * pre-#335 behavior. They gate *what* to notify about; [pollCadence] stays orthogonal
  * (*how often* to check). See [NotificationSyncRunner] for how a disabled kind skips its scrape
  * and re-seeds silently on re-enable.
@@ -142,6 +146,7 @@ data class NotificationSettings(
     val topicRepliesEnabled: Boolean = true,
     val newMessagesEnabled: Boolean = true,
     val groupPostsEnabled: Boolean = true,
+    val chatMessagesEnabled: Boolean = true,
     // Legacy precise-hours setting, superseded by [pollCadence] (issue #113). Retained,
     // internal to this module, purely so a store holding pre-migration JSON migrates to
     // a qualitative bucket via [effectivePollCadence] instead of silently resetting to

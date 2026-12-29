@@ -58,6 +58,7 @@ class NotificationSettingsTest {
         assertEquals(true, settings.topicRepliesEnabled)
         assertEquals(true, settings.newMessagesEnabled)
         assertEquals(true, settings.groupPostsEnabled)
+        assertEquals(true, settings.chatMessagesEnabled)
     }
 
     @Test
@@ -164,5 +165,22 @@ class PollCadenceLabelTest {
         assertEquals(1, PollCadence.HOURLY.pollIntervalHours())
         assertEquals(6, PollCadence.A_FEW_TIMES_A_DAY.pollIntervalHours())
         assertEquals(24, PollCadence.ONCE_A_DAY.pollIntervalHours())
+    }
+
+    @Test
+    fun `JSON saved before the chat-messages toggle deserializes with it on`() {
+        val json = Json { ignoreUnknownKeys = true }
+        val legacy = json.decodeFromString<NotificationSettings>(
+            """{"pollCadence":"HOURLY","groupPostsEnabled":false}""",
+        )
+        assertEquals(true, legacy.chatMessagesEnabled)
+        assertEquals(false, legacy.groupPostsEnabled)
+    }
+
+    @Test
+    fun `the chat-messages toggle survives a JSON round trip`() {
+        val json = Json { ignoreUnknownKeys = true }
+        val saved = json.encodeToString(NotificationSettings.serializer(), NotificationSettings(chatMessagesEnabled = false))
+        assertEquals(false, json.decodeFromString<NotificationSettings>(saved).chatMessagesEnabled)
     }
 }
