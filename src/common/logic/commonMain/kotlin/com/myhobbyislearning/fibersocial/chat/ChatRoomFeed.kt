@@ -178,6 +178,10 @@ class JoinedRoomConnection internal constructor(
     private var job: Job? = null
     private var presenceJob: Job? = null
 
+    // The scope of the running connection job: the poll and the heartbeat are its children, so
+    // stop() cancels them with it.
+    private var connectionScope: CoroutineScope? = null
+
     override val frames: SharedFlow<ChatLiveFrame> = _frames.asSharedFlow()
     override val status: StateFlow<ChatLiveStatus> = _status.asStateFlow()
     override val presence: StateFlow<ChatPresence?> = _presence.asStateFlow()
@@ -186,13 +190,17 @@ class JoinedRoomConnection internal constructor(
     fun start() {
         if (job != null) return
         _status.value = ChatLiveStatus.Connecting
-        job = scope.launch { run() }
+        job = scope.launch {
+            connectionScope = this
+            run()
+        }
     }
 
     /** Closes the socket and ends the poll. */
     fun stop() {
         job?.cancel()
         job = null
+        connectionScope = null
         presenceJob?.cancel()
         presenceJob = null
         _status.value = ChatLiveStatus.Off
@@ -258,7 +266,7 @@ class JoinedRoomConnection internal constructor(
         }
     }
 
-    private fun startHeartbeat(): Job = scope.launch {
+    private fun startHeartbeat(): Job = (connectionScope ?: scope).launch {
         while (true) {
             delay(ChatViewModel.PRESENCE_HEARTBEAT_MILLIS)
             readPresence()
@@ -267,7 +275,9 @@ class JoinedRoomConnection internal constructor(
 
     private fun refreshPresence(settleMillis: Long) {
         presenceJob?.cancel()
-        presenceJob = scope.launch {
+        // After stop() there is no connection scope: no poll starts.
+        val parent = connectionScope ?: return
+        presenceJob = parent.launch {
             if (settleMillis > 0) delay(settleMillis)
             readPresence()
         }

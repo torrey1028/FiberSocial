@@ -198,6 +198,22 @@ class JoinedRoomConnectionTest {
     }
 
     @Test
+    fun `stopping cancels the poll that waits to settle and the heartbeat`() = runTest(UnconfinedTestDispatcher()) {
+        var reads = 0
+        val live = CountingLiveClient().apply {
+            sessions += { emit(ChatLiveEvent.Open); emit(presenceFrameEvent(11)); awaitCancellation() }
+        }
+        val connection = connection(live, readUsers = { _, _ -> reads++.let { null } })
+        connection.start()
+        connection.stop()
+        advanceTimeBy(ChatViewModel.PRESENCE_HEARTBEAT_MILLIS * 2)
+        runCurrent()
+        assertEquals(0, reads)
+        // Nothing of the connection is left running: the test scope has no active child.
+        assertEquals(emptyList(), coroutineContext[kotlinx.coroutines.Job]!!.children.toList())
+    }
+
+    @Test
     fun `an unchanged answer keeps the list and a failed read is not fatal`() = runTest(UnconfinedTestDispatcher()) {
         var call = 0
         val live = CountingLiveClient().apply { sessions += { emit(ChatLiveEvent.Open); awaitCancellation() } }

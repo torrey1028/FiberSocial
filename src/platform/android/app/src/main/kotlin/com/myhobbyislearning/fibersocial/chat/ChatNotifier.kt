@@ -50,6 +50,11 @@ internal const val CHAT_ROOM_LEAVE_LABEL = "Leave"
  */
 class ChatNotifier(private val context: Context) {
 
+    // The line ids this notifier posted per room, for the summary count. The system posts
+    // asynchronously, so reading `activeNotifications` right after a post can miss the line.
+    // A line the user dismissed still counts until the room ends.
+    private val postedLines = mutableMapOf<Long, MutableSet<Int>>()
+
     /** Creates the two channels; safe to call repeatedly. */
     fun ensureChannels() {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -89,7 +94,7 @@ class ChatNotifier(private val context: Context) {
 
     /**
      * Posts one line notification, one per line so lines of a room stack, under the room's group
-     * with a summary ("N new lines in #<group>"). Does nothing when notifications are not
+     * with a summary titled "Chat messages" ("N new lines"). Does nothing when notifications are not
      * permitted. The title, text and group come from [chatLineNotification]; the tap opens the room.
      */
     fun postLine(notification: ChatLineNotification) {
@@ -114,11 +119,9 @@ class ChatNotifier(private val context: Context) {
 
     private fun postSummary(notification: ChatLineNotification) {
         val link = notification.deepLink
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val lines = manager.activeNotifications.count {
-            it.notification.group == notification.groupKey &&
-                it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
-        }
+        val lines = postedLines.getOrPut(link.chatId) { mutableSetOf() }
+            .apply { add(lineId(notification.lineId)) }
+            .size
         val summary = NotificationCompat.Builder(context, CHANNEL_CHAT_MESSAGES)
             .setSmallIcon(R.drawable.ic_notification_message)
             .setContentTitle("Chat messages")
@@ -146,6 +149,7 @@ class ChatNotifier(private val context: Context) {
 
     /** Removes every line notification of the room [chatId], and its summary. */
     fun cancelLines(chatId: Long) {
+        postedLines.remove(chatId)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.activeNotifications
             .filter { it.tag == lineTag(chatId) || it.tag == summaryTag(chatId) }

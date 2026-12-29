@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import com.myhobbyislearning.fibersocial.BuildConfig
+import com.myhobbyislearning.fibersocial.app.AppStores
+import com.myhobbyislearning.fibersocial.storage.plainKeyValueStore
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
@@ -18,7 +20,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val EXTRA_SERVICE_CHAT_ID = "service_chat_id"
 private const val EXTRA_SERVICE_GROUP_ID = "service_group_id"
@@ -36,21 +40,29 @@ private const val EXTRA_SERVICE_GROUP_NAME = "service_group_name"
  */
 class ChatRoomService : Service() {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // The state below is read and written on the main thread only: the scope runs on it. The
+    // socket and the stores move to other threads inside the runtime.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var runtime: ChatRoomRuntime? = null
     private var starting: Job? = null
     private var room: JoinedChat? = null
+
+    // Counts the rooms this service was started for. A runtime ends the service only while its
+    // number is the latest: the end of an older room (a switch) must not stop the new one.
+    private var generation = 0
+    private var lastStartId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         DebugFlags.initDebugBuild(BuildConfig.DEBUG)
+        lastStartId = startId
         val notifier = ChatNotifier(this)
         val requested = intent?.toRoom()
         if (!chatEnabled() || (intent?.action != ACTION_LEAVE_CHAT_ROOM && requested == null)) {
             // Fail closed. A start call needs a foreground notification before it may end.
             requested?.let { startForegroundNow(notifier, it) }
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_LEAVE_CHAT_ROOM) {
@@ -58,18 +70,22 @@ class ChatRoomService : Service() {
             scope.launch {
                 starting?.join()
                 val current = runtime
-                if (current == null) stopSelf() else current.leave()
+                if (current == null) stopSelf(lastStartId) else current.leave()
             }
             return START_NOT_STICKY
         }
         val target = requested ?: return START_NOT_STICKY
         startForegroundNow(notifier, target)
-        if (room?.chatId == target.chatId && runtime != null) return START_NOT_STICKY
+        // The same room again: one runtime, one socket, whether it is built yet or still being.
+        if (room?.chatId == target.chatId && (runtime != null || starting?.isActive == true)) {
+            return START_NOT_STICKY
+        }
         // A different room (or the first one): stop the old connection, open the new one.
         starting?.cancel()
         runtime?.close()
         runtime = null
         room = target
+        val mine = ++generation
         starting = scope.launch {
             val created = try {
                 runtimeFactory.create(
@@ -78,7 +94,7 @@ class ChatRoomService : Service() {
                     scope = scope,
                     holder = ChatRoomProcess.holder,
                     sink = ChatLineSink { notifier.postLine(it) },
-                    onEnded = { stopSelf() },
+                    onEnded = { endRuntime(mine) },
                 )
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
@@ -86,9 +102,41 @@ class ChatRoomService : Service() {
                 AppLog.error("chat room service failed to start", e)
                 null
             }
-            if (created == null) stopSelf() else runtime = created
+            if (created == null) {
+                if (mine == generation) failedStart(target)
+            } else if (mine != generation || !isActive) {
+                // Another start or a stop came while this one was being built.
+                created.close()
+            } else {
+                runtime = created
+            }
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * The runtime of start number [mine] ended (a leave, or the room was already left). It stops
+     * the service only when no later start replaced it, and only up to the latest start id.
+     * Callable from any thread.
+     */
+    private fun endRuntime(mine: Int) {
+        scope.launch { if (mine == generation) stopSelf(lastStartId) }
+    }
+
+    /**
+     * The runtime could not be built: the stored room is cleared (no leave request, because no
+     * connection was ever opened, so nothing was joined on the server) and the service stops,
+     * so the screen offers "Join room" again.
+     */
+    private suspend fun failedStart(target: JoinedChat) {
+        try {
+            clearStoredRoom(this, target)
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.error("chat room service could not clear the room", e)
+        }
+        stopSelf(lastStartId)
     }
 
     private fun startForegroundNow(notifier: ChatNotifier, target: JoinedChat) {
@@ -118,6 +166,19 @@ class ChatRoomService : Service() {
          * replaces it.
          */
         internal var chatEnabled: () -> Boolean = { FeatureFlags.chatJoinEnabled }
+
+        /** The real clear: the stored room goes only when it is still [JoinedChat] `room`. */
+        internal val defaultClearStoredRoom: suspend (Context, JoinedChat) -> Unit = { context, room ->
+            withContext(Dispatchers.IO) {
+                val store = AppStores { name -> plainKeyValueStore(context.applicationContext, name) }
+                    .newJoinedChats()
+                // Only this room: another one may have been joined while this start failed.
+                if (store.load()?.chatId == room.chatId) store.leave()
+            }
+        }
+
+        /** Clears the stored room after a start that failed. Replaced by a test. */
+        internal var clearStoredRoom: suspend (Context, JoinedChat) -> Unit = defaultClearStoredRoom
 
         /** Replaced by a test. */
         internal var runtimeFactory: ChatRoomRuntimeFactory = DefaultChatRoomRuntimeFactory()
@@ -154,7 +215,16 @@ class AndroidChatRoomLauncher(private val context: Context) : ChatRoomLauncher {
     override fun start(room: JoinedChat) {
         // The flag is checked again in the service; here it only avoids a start that would stop
         // at once.
-        if (ChatRoomService.chatEnabled()) ChatRoomService.start(context, room)
+        if (!ChatRoomService.chatEnabled()) return
+        try {
+            ChatRoomService.start(context, room)
+        } catch (e: IllegalStateException) {
+            // The app went to the background before the start (ForegroundServiceStartNotAllowed
+            // is one of these from API 31): the room stays stored with no service to hold it.
+            // The service is no longer expected, so the next cold start clears it.
+            AppLog.error("chat room service start refused", e)
+            ChatRoomProcess.holder.setServiceExpected(false)
+        }
     }
 
     override fun stop() = ChatRoomService.stop(context)

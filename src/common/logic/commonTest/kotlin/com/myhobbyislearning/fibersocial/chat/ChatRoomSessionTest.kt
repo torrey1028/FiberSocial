@@ -260,15 +260,33 @@ class ChatRoomSessionTest {
     }
 
     @Test
-    fun `another room stored under the same account ends this session`() = runTest(UnconfinedTestDispatcher()) {
-        val rig = rig().also { it.join(); it.session.start() }
-        rig.store.join(JoinedChat(99L, GroupId(4L), "Other", SESSION_T0.toEpochMilliseconds(), SESSION_T0.toEpochMilliseconds()))
-        rig.feed.pushed.emit(sessionFrame(121, "Ann"))
-        assertEquals(emptyList(), rig.posted)
-        assertEquals(1, rig.ended)
-        // The other room is still joined: this session did not leave it.
-        assertEquals(99L, rig.store.load()?.chatId)
-    }
+    fun `a frame of the old room after a switch stops the session without ending the service`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig().also { it.join(); it.session.start() }
+            rig.store.join(JoinedChat(99L, GroupId(4L), "Other", SESSION_T0.toEpochMilliseconds(), SESSION_T0.toEpochMilliseconds()))
+            rig.feed.pushed.emit(sessionFrame(121, "Ann"))
+            assertEquals(emptyList(), rig.posted)
+            // A switch is not a leave: onEnded would stop the service that moves to the new room.
+            assertEquals(0, rig.ended)
+            assertEquals(emptyList(), rig.leaveRequests)
+            // The other room is still joined: this session did not leave it, and it is now deaf.
+            assertEquals(99L, rig.store.load()?.chatId)
+            rig.feed.pushed.emit(sessionFrame(122, "Ann"))
+            assertEquals(emptyList(), rig.posted)
+            assertNull(rig.store.load()?.lastLineId)
+        }
+
+    @Test
+    fun `the timer after a switch stops the session without ending the service`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig().also { it.join(); it.session.start() }
+            rig.store.join(JoinedChat(99L, GroupId(4L), "Other", SESSION_T0.toEpochMilliseconds(), SESSION_T0.toEpochMilliseconds()))
+            advanceTimeBy(5.minutes.inWholeMilliseconds + 1)
+            runCurrent()
+            assertEquals(0, rig.ended)
+            assertEquals(emptyList(), rig.leaveRequests)
+            assertEquals(99L, rig.store.load()?.chatId)
+        }
 
     @Test
     fun `a stopped session ignores later frames`() = runTest(UnconfinedTestDispatcher()) {

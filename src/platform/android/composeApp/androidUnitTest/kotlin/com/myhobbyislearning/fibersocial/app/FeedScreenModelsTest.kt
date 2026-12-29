@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.app
 
+import com.myhobbyislearning.fibersocial.auth.AccountSelection
 import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.auth.AuthRepository
 import com.myhobbyislearning.fibersocial.auth.AuthToken
@@ -136,6 +137,43 @@ class FeedScreenModelsTest {
             withTimeout(1_000) { models.sessionExpired.first() }
         }
     }
+
+    @Test
+    fun `a feed load of the same account keeps the joined room and another account resets it`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val models = models(backgroundScope)
+            val generation = AccountSelection.generation
+            assertTrue(models.onAccountKnown("42", generation))
+            models.chatMembership.join(7L, GroupId(3L), "Knitters", { true }, { true })
+            models.chatRoomHolder.addMissed()
+
+            // A feed refresh announces the same account again.
+            assertTrue(models.onAccountKnown("42", generation))
+            assertEquals(7L, models.chatMembership.joined.value?.chatId)
+            assertTrue(models.chatMembership.loaded.value)
+            assertEquals(1, models.chatRoomHolder.missed.value)
+
+            // Another account has its own store: nothing is joined there.
+            assertTrue(models.onAccountKnown("43", generation))
+            assertEquals(null, models.chatMembership.joined.value)
+            assertTrue(models.chatMembership.loaded.value)
+        }
+
+    @Test
+    fun `a service that stops with no connection makes the screen read the stored room again`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val storeMap = mutableMapOf<String, KeyValueStore>()
+            val models = models(backgroundScope, stores = storeMap)
+            assertTrue(models.onAccountKnown("42", AccountSelection.generation))
+            models.chatMembership.join(7L, GroupId(3L), "Knitters", { true }, { true })
+            assertEquals(7L, models.chatMembership.joined.value?.chatId)
+            // A start that failed clears the stored room (here: behind the screen's back), then
+            // the service goes. No connection was published, so its stop is the only sign.
+            AppStores { name -> storeMap.getOrPut(name) { MemoryStore() } }.newJoinedChats().leave()
+            assertEquals(7L, models.chatMembership.joined.value?.chatId)
+            models.chatRoomHolder.setServiceExpected(false)
+            assertEquals(null, models.chatMembership.joined.value)
+        }
 
     @Test
     fun `sign out resets the view models and clears the token`() = runTest(UnconfinedTestDispatcher()) {

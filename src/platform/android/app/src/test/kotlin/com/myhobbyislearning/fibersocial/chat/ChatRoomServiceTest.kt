@@ -10,6 +10,7 @@ import kotlin.test.assertTrue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import org.junit.After
 import org.junit.Before
@@ -43,6 +44,7 @@ class ChatRoomServiceTest {
     private val created = CopyOnWriteArrayList<FakeRuntime>()
     private var createdLatch = CountDownLatch(1)
     private var enabled = true
+    private val clearedRooms = CopyOnWriteArrayList<JoinedChat>()
 
     @Before
     fun setUp() {
@@ -55,12 +57,14 @@ class ChatRoomServiceTest {
                 createdLatch.countDown()
             }
         }
+        ChatRoomService.clearStoredRoom = { _, room -> clearedRooms += room }
     }
 
     @After
     fun tearDown() {
         ChatRoomService.chatEnabled = { com.myhobbyislearning.fibersocial.featureflags.FeatureFlags.chatJoinEnabled }
         ChatRoomService.runtimeFactory = DefaultChatRoomRuntimeFactory()
+        ChatRoomService.clearStoredRoom = ChatRoomService.defaultClearStoredRoom
         ChatRoomProcess.holder.setServiceExpected(false)
     }
 
@@ -133,17 +137,15 @@ class ChatRoomServiceTest {
         val controller = controller(room)
         val leave = Intent(app, ChatRoomService::class.java).setAction(ACTION_LEAVE_CHAT_ROOM)
         controller.get().onStartCommand(leave, 0, 1)
-        val deadline = CountDownLatch(1)
-        // The stop comes from the service scope: wait on the shadow with a bounded latch loop.
-        Thread { while (!shadowOf(controller.get()).isStoppedBySelf) Thread.yield(); deadline.countDown() }.start()
-        assertTrue(deadline.await(5, TimeUnit.SECONDS), "the service did not stop")
+        // The service scope runs on the main thread, as this test does: the stop is done.
+        assertTrue(shadowOf(controller.get()).isStoppedBySelf)
     }
 
     @Test
     fun `a Leave that comes while the runtime is being built waits for it`() {
-        val release = CountDownLatch(1)
+        val gate = CompletableDeferred<Unit>()
         ChatRoomService.runtimeFactory = ChatRoomRuntimeFactory { _, room, _: CoroutineScope, _, _, onEnded ->
-            release.await(5, TimeUnit.SECONDS)
+            gate.await()
             FakeRuntime(room, onEnded).also {
                 created += it
                 createdLatch.countDown()
@@ -153,9 +155,84 @@ class ChatRoomServiceTest {
         controller.startCommand(0, 1)
         val leave = Intent(app, ChatRoomService::class.java).setAction(ACTION_LEAVE_CHAT_ROOM)
         controller.get().onStartCommand(leave, 0, 2)
-        release.countDown()
+        assertEquals(0, created.size)
+        gate.complete(Unit)
         awaitNextCreated()
         assertTrue(created.single().left.await(5, TimeUnit.SECONDS), "the runtime did not leave")
+    }
+
+    @Test
+    fun `joining the same room twice while it is being built makes one runtime`() {
+        val gate = CompletableDeferred<Unit>()
+        var calls = 0
+        ChatRoomService.runtimeFactory = ChatRoomRuntimeFactory { _, room, _: CoroutineScope, _, _, onEnded ->
+            calls++
+            gate.await()
+            FakeRuntime(room, onEnded).also {
+                created += it
+                createdLatch.countDown()
+            }
+        }
+        val controller = controller(room)
+        controller.startCommand(0, 1)
+        controller.get().onStartCommand(startIntent(room), 0, 2)
+        gate.complete(Unit)
+        awaitNextCreated()
+        assertEquals(1, calls)
+        assertEquals(1, created.size)
+        assertEquals(false, created.single().closed)
+    }
+
+    @Test
+    fun `a build that finishes after a switch is closed and the new room keeps its runtime`() {
+        val gates = mutableMapOf<Long, CompletableDeferred<Unit>>()
+        val other = JoinedChat(99L, GroupId(4L), "Spinners")
+        gates[room.chatId] = CompletableDeferred()
+        gates[other.chatId] = CompletableDeferred()
+        ChatRoomService.runtimeFactory = ChatRoomRuntimeFactory { _, room, _: CoroutineScope, _, _, onEnded ->
+            // The real build does its disk work uncancelled, so the cancel of the switch is late.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                gates.getValue(room.chatId).await()
+            }
+            FakeRuntime(room, onEnded).also { created += it }
+        }
+        val controller = controller(room)
+        controller.startCommand(0, 1)
+        controller.get().onStartCommand(startIntent(other), 0, 2)
+        // The first build ends after the switch; the second after it.
+        gates.getValue(room.chatId).complete(Unit)
+        gates.getValue(other.chatId).complete(Unit)
+        assertEquals(listOf(room.chatId, other.chatId), created.map { it.room.chatId })
+        assertTrue(created[0].closed)
+        assertEquals(false, created[1].closed)
+    }
+
+    @Test
+    fun `the end of the old room after a switch does not stop the new room`() {
+        val controller = controller(room)
+        controller.startCommand(0, 1)
+        awaitNextCreated()
+        val other = JoinedChat(99L, GroupId(4L), "Spinners")
+        controller.get().onStartCommand(startIntent(other), 0, 2)
+        awaitNextCreated()
+        // The old session finds the other room stored and reports its end late.
+        created[0].onEnded()
+        assertEquals(false, shadowOf(controller.get()).isStoppedBySelf)
+        assertEquals(false, created[1].closed)
+        // The new room's own end still stops the service.
+        created[1].onEnded()
+        assertTrue(shadowOf(controller.get()).isStoppedBySelf)
+    }
+
+    @Test
+    fun `a runtime that fails to start clears the stored room and stops the service`() {
+        ChatRoomService.runtimeFactory = ChatRoomRuntimeFactory { _, _, _: CoroutineScope, _, _, _ ->
+            throw IllegalStateException("keystore busy")
+        }
+        val controller = controller(room)
+        controller.startCommand(0, 1)
+        assertEquals(listOf(room), clearedRooms.toList())
+        assertTrue(shadowOf(controller.get()).isStoppedBySelf)
     }
 
     @Test

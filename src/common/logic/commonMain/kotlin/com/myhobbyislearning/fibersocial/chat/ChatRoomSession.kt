@@ -43,11 +43,13 @@ class ChatRoomSessionInputs(
  *
  * The room leaves (the stored room cleared, the leave request made, [onEnded] called) when 8 h
  * pass with no activity: checked on every frame and on a timer of [expiryCheckInterval], and
- * when the stored room is gone or is another room.
+ * when the stored room is gone. When the stored room is another room (a switch, not a leave)
+ * the session stops and calls neither [onEnded] nor a leave request.
  *
  * @param room The room as joined; its ids and name are fixed for the session.
  * @param membership Makes the leave (store and request).
- * @param onEnded Called once after the session left, or found the room already left.
+ * @param onEnded Called once after the session left, or found the room already left. Not called
+ *   when it found another room stored (a switch).
  */
 class ChatRoomSession(
     private val room: JoinedChat,
@@ -89,9 +91,10 @@ class ChatRoomSession(
 
     /** Leaves when 8 h passed with no activity, or ends when the room is gone. */
     suspend fun checkExpiry() {
-        val current = store.load()?.takeIf { it.chatId == room.chatId }
+        val stored = store.load()
+        val current = stored?.takeIf { it.chatId == room.chatId }
         if (current == null) {
-            end { }
+            endNoLongerStored(stored)
         } else if (current.isExpired(now())) {
             end { membership.leave() }
         }
@@ -99,10 +102,10 @@ class ChatRoomSession(
 
     internal suspend fun handleFrame(frame: ChatLiveFrame) {
         if (ended) return
-        val current = store.load()?.takeIf { it.chatId == room.chatId }
+        val stored = store.load()
+        val current = stored?.takeIf { it.chatId == room.chatId }
         if (current == null) {
-            // Left from the screen or from another place: the session is over.
-            end { }
+            endNoLongerStored(stored)
             return
         }
         if (current.isExpired(now())) {
@@ -131,13 +134,23 @@ class ChatRoomSession(
         if (inputs.chatMessagesEnabled()) sink.post(notification)
     }
 
-    private suspend fun end(leave: suspend () -> Unit) {
+    /**
+     * This room is not the stored one. [stored] null: the room was left from the screen or from
+     * another place, so the session is over and [onEnded] runs. [stored] another room: the user
+     * switched rooms, so this session only stops listening. [onEnded] does not run, because it
+     * stops the service that is moving to the other room.
+     */
+    private suspend fun endNoLongerStored(stored: JoinedChat?) {
+        end(notifyEnded = stored == null) { }
+    }
+
+    private suspend fun end(notifyEnded: Boolean = true, leave: suspend () -> Unit) {
         if (ended) return
         ended = true
         // Leave first: this may run in one of the jobs that stop() cancels.
         leave()
         stop()
-        onEnded()
+        if (notifyEnded) onEnded()
     }
 }
 
@@ -147,7 +160,8 @@ class ChatRoomSession(
  * active account is selected: that is the first moment the per-account store can be read.
  *
  * It does nothing while a service is expected or publishes a connection (the room is really
- * joined; this is a new screen, not a new process) and does nothing twice for the same account.
+ * joined; this is a new screen, not a new process). A skip is not recorded, so a later selection
+ * tries again; a clear is, and does nothing twice for the same account.
  * A switch to another account runs it again, after the sign-out of the first account stopped
  * its service.
  */
@@ -160,8 +174,8 @@ class ColdStartChatClear(
     /** Returns the room that was cleared, or null when nothing was. */
     suspend fun onAccountSelected(accountKey: String): JoinedChat? {
         if (clearedFor == accountKey) return null
-        clearedFor = accountKey
         if (holder.serviceExpected.value || holder.active.value != null) return null
+        clearedFor = accountKey
         return clearJoinedChatOnColdStart(store)
     }
 }

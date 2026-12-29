@@ -142,15 +142,22 @@ class FeedScreenModels(
     )
     private val coldStartChatClear = ColdStartChatClear(stores.newJoinedChats(), chatRoomHolder)
 
+    // The account whose joined room [chatMembership] shows, or null before the first one and
+    // after a sign-out.
+    private var chatAccountKey: String? = null
+
     /**
      * Selects the account in the stores, then (chat-7e) clears a joined room that no service
      * holds, which is what a process death leaves behind, and reads the joined room again for the
      * screens. The clear runs once per account and process; see [ColdStartChatClear].
      */
-    private suspend fun onAccountKnown(accountKey: String, generation: Long): Boolean {
+    internal suspend fun onAccountKnown(accountKey: String, generation: Long): Boolean {
         val selected = stores.selectAccount(accountKey, generation)
         if (selected) {
-            chatMembership.reset()
+            // Only an account change forgets the joined state: a feed refresh of the same
+            // account keeps it, so the chat button keeps its count. Sign-out resets it itself.
+            if (accountKey != chatAccountKey) chatMembership.reset()
+            chatAccountKey = accountKey
             coldStartChatClear.onAccountSelected(accountKey)
             chatMembership.refresh()
         }
@@ -205,6 +212,9 @@ class FeedScreenModels(
         // The service can leave on its own (the notification's Leave, the 8 h auto-leave): read
         // the stored room again whenever its connection is published or withdrawn.
         scope.launch { chatRoomHolder.active.drop(1).collect { chatMembership.refresh() } }
+        // A service that failed to start clears the stored room and then stops: that is the only
+        // change a screen sees, because no connection was published.
+        scope.launch { chatRoomHolder.serviceExpected.drop(1).collect { chatMembership.refresh() } }
         scope.launch {
             eventDetail.attendanceChanged.collect { change ->
                 events.applyAttendanceChange(change.permalink, change.attending)
@@ -230,7 +240,10 @@ class FeedScreenModels(
             }
         },
         legacyReminders = { stores.legacyScheduledReminders() },
-        leaveJoinedChat = chatMembership::leaveForSignOut,
+        leaveJoinedChat = {
+            chatMembership.leaveForSignOut()
+            chatAccountKey = null
+        },
     )
 
     /**

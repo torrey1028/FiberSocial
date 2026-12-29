@@ -40,6 +40,17 @@ class ColdStartChatClearTest {
     }
 
     @Test
+    fun `a skipped clear is tried again at the next selection`() = runTest {
+        store.join(room)
+        holder.setServiceExpected(true)
+        assertNull(clear.onAccountSelected("42"))
+        // The service stopped (a sign-out of the first account): the next selection clears.
+        holder.setServiceExpected(false)
+        assertEquals(room, clear.onAccountSelected("42"))
+        assertNull(store.load())
+    }
+
+    @Test
     fun `a second selection of the same account clears nothing`() = runTest {
         clear.onAccountSelected("42")
         // The user joins after the start; a later feed refresh selects the same account again.

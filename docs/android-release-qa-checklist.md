@@ -107,7 +107,7 @@ Details are in sections G and T of
 - [ ] A line from another account notifies with the title "<author> in #<group name>" and the
       text; lines stack under one summary; tapping opens the room. Your own lines, join and leave
       notices, blocked users, the room on screen and Settings → "Chat messages" off do not notify
-      `[agent]`
+      (with "Chat messages" off the chat button still counts the lines) `[agent]`
 - [ ] The group's chat button shows the count of missed lines while joined and the room is not
       on screen (no joins, leaves, own or blocked lines); opening the room clears it `[agent]`
 - [ ] The room open on screen uses the one socket of the service: a line shows once and the user

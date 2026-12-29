@@ -19,8 +19,14 @@ import com.myhobbyislearning.fibersocial.storage.encryptedKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.plainKeyValueStore
 import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
 import kotlin.coroutines.cancellation.CancellationException
+import com.myhobbyislearning.fibersocial.notifications.JoinedChatsStore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /** What [ChatRoomService] runs for one joined room: the socket, the poll and the frame logic. */
 internal interface ChatRoomRuntime {
@@ -104,6 +110,28 @@ internal fun chatRoomInputs(
 internal class DefaultChatRoomRuntimeFactory(
     private val graph: (Context) -> ChatClientGraph = ::realChatClientGraph,
 ) : ChatRoomRuntimeFactory {
+    /** What [prepare] reads and builds off the main thread. */
+    private data class Prepared(
+        val store: JoinedChatsStore,
+        val stored: JoinedChat,
+        val clients: ChatClientGraph,
+        val inputs: ChatRoomSessionInputs,
+    )
+
+    private suspend fun prepare(app: Context, room: JoinedChat): Prepared? {
+        val stores = AppStores { name -> plainKeyValueStore(app, name) }
+        val store = stores.newJoinedChats()
+        val stored = store.load()?.takeIf { it.chatId == room.chatId } ?: return null
+        val clients = graph(app)
+        val inputs = chatRoomInputs(
+            clients.apiClient,
+            stores.newNotificationSettings(),
+            KeyValueBlockedUsersStore(plainKeyValueStore(app, StoreNames.BLOCKED_USERS)),
+            stored.username?.let(::Username),
+        )
+        return Prepared(store, stored, clients, inputs)
+    }
+
     override suspend fun create(
         context: Context,
         room: JoinedChat,
@@ -113,18 +141,18 @@ internal class DefaultChatRoomRuntimeFactory(
         onEnded: () -> Unit,
     ): ChatRoomRuntime? {
         val app = context.applicationContext
-        val stores = AppStores { name -> plainKeyValueStore(app, name) }
-        val store = stores.newJoinedChats()
-        val stored = store.load()?.takeIf { it.chatId == room.chatId } ?: return null
-        val clients = graph(app)
+        // The disk and Keystore work runs off the main thread, where the service scope lives. It
+        // is not cancelled half way, so that the clients it built are never lost: a cancel is
+        // seen right after it, and closes them.
+        val prepared = withContext(Dispatchers.IO + NonCancellable) { prepare(app, room) }
+            ?: return null
+        val (store, stored, clients, inputs) = prepared
+        if (!currentCoroutineContext().isActive) {
+            clients.close()
+            throw CancellationException("chat room start cancelled")
+        }
         val apiClient = clients.apiClient
         val membership = ChatMembership(store, apiClient::leaveChat)
-        val inputs = chatRoomInputs(
-            apiClient,
-            stores.newNotificationSettings(),
-            KeyValueBlockedUsersStore(plainKeyValueStore(app, StoreNames.BLOCKED_USERS)),
-            stored.username?.let(::Username),
-        )
         lateinit var session: ChatRoomSession
         val connection = JoinedRoomConnection(
             chatId = room.chatId,

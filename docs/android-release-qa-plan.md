@@ -386,14 +386,16 @@ the report goes to the developer (see E6).
   with no activity." and one action, Leave. It makes no sound. Tapping it opens the room.
   (b) Leave action: tap Leave on it. The notification goes, "Leave chat" turns back to "Join
   room", the second account sees "<name> has left", and logcat shows one "chat leave -> sent for
-  room" line. (Same timing rule as G10 (d).)
+  room" line. (Same timing rule as G10 (d).) With no network the notification stays until the
+  leave request fails (up to 30 s); the room is already left: that is not a failure.
   (c) A line from the second account, with the app in the background, posts a notification titled
   "<author> in #<group name>" with the line's text (cut to 140 characters). Lines stack under one
   summary and do not replace each other. Tapping a line opens the room, and the count on the
   chat button is gone.
   (d) These do not notify: your own line (send one from the website or another device), a
   join or leave notice, a line from a blocked user, a line while the room is on screen, and any
-  line with Settings → "Chat messages" off (the persistent notification stays then).
+  line with Settings → "Chat messages" off (the persistent notification stays then). With
+  "Chat messages" off the chat button still counts the lines (see (e)): that is not a bug.
   (e) The chat button of the joined group shows a count of the lines missed while the room was not
   on screen. Joins and leaves, your own lines and blocked users do not count. Opening the room
   clears the count. A group that is not joined shows the "Not joined" mark and no count.
