@@ -135,7 +135,7 @@ are in section T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
 ## Group chat
 Steps are in sections G and T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
 On iOS the joined room's socket is open only while the app is open (chat-7f); the Android service
-of chat-7e does not apply here. The background notice is chat-7g.
+of chat-7e does not apply here. In the background the refresh (chat-7g) posts "New activity in #<group name>".
 - [ ] 📱 The chat button on a group's feed opens the room with its history; send a line (G1, G2)
       `[agent]`
 - [ ] 📱 Long-press (`swipe X Y X Y MS`) another member's line, its author name and a link inside
@@ -176,10 +176,21 @@ of chat-7e does not apply here. The background notice is chat-7g.
       the app switcher and opened again: the chat button shows "Not joined" and no socket opens
       until a new Join (the cold-start clear). (j) With the room open on the chat screen, Home
       and back: the screen shows the one socket of the room. In the Xcode console after the
-      return: exactly one `joined room socket open (resume=true)` and no `chat live socket open`
-      (the screen's own socket); "here now" cannot tell one socket from two `[agent]` `[person: the iPhone install needs the owner]`
+      return: exactly one `joined room socket open` (`resume=false` in a quiet room, `resume=true`
+      after a line) and no `chat live socket open` (the screen's own socket); "here now" cannot
+      tell one socket from two `[agent]` `[person: the iPhone install needs the owner]`
 - [ ] 📱 Two phones: a line from the Android phone shows within a few seconds; "here now"
       follows who is in the room (T7, T8) `[agent]`
+- [ ] 📱 Background notice (chat-7g, debug build, iPhone 15 or newer, Background App Refresh on).
+      The iPhone joins the test group's room, then Home. From the second phone (the other test
+      account) send one line. Wait for a background refresh (the system decides when; the
+      Xcode console shows `BGAppRefreshTask granted`; it may take hours). Expected: one banner
+      "New activity in #<group name>" with no line text; a tap opens the room. A second refresh
+      with no new line posts nothing. A new line later posts a new banner that replaces the
+      first. With "Chat messages" off in Settings: no banner. A join or leave of another user can
+      also post the banner (known limit, A2). Quiet room for 30 minutes ("chat room is empty"):
+      nothing posts. In the foreground the same line shows the live banner only
+      `[agent]` `[person: the iPhone install needs the owner]`
 - [ ] Line times (G7): with the iPhone in a zone other than the Ravelry account's, a line that
       arrives while the room is open shows its time in the iPhone's zone. A line from the room's
       history shows the clock time the Ravelry website shows (account zone, no date), and a

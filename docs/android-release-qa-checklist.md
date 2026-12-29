@@ -142,8 +142,10 @@ Details are in sections G and T of
       a row cause no stall on screen `[agent]`
 - [ ] Chat notifications (G11 (k)): a Join refused by the system (notification permission not
       granted yet: tap Join, press Home while the dialog is open, then allow; Android 12 or
-      later). With the logcat line `chat room service start refused`: "Join room" on the screen
-      and no room notification. Without the line: record "not reproduced" `[agent]`
+      later). Search logcat for `start refused` (the launcher logs `chat room service start
+      refused`, the service logs `chat room service foreground start refused`). With either line:
+      "Join room" on the screen and no room notification. Without a line: record "not reproduced"
+      `[agent]`
 - [ ] The group's chat button shows the count of missed lines while joined and the room is not
       on screen (no joins, leaves, own or blocked lines); opening the room clears it `[agent]`
 - [ ] The room open on screen uses the one socket of the service: a line shows once and the user

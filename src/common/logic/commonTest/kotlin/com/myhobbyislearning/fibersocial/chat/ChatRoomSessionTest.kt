@@ -414,6 +414,7 @@ class ChatRoomSessionTest {
         assertEquals(emptyList(), rig.posted)
         assertNull(rig.store.load()?.lastLineId)
     }
+
     @Test
     fun `a frame that comes after the leave posts nothing and stores nothing`() =
         runTest(UnconfinedTestDispatcher()) {

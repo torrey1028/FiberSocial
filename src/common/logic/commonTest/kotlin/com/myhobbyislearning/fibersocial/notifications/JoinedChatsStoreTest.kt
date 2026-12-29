@@ -188,6 +188,35 @@ class KeyValueJoinedChatsStoreTest {
     }
 
     @Test
+    fun `the seen activity keeps the largest value`() = runTest {
+        val store = KeyValueJoinedChatsStore(FakeKeyValueStore())
+        store.join(room())
+        assertNull(store.load()?.lastSeenActivityMs)
+        store.recordSeenActivity(10L, 500L)
+        assertEquals(500L, store.load()?.lastSeenActivityMs)
+        store.recordSeenActivity(10L, 400L)
+        assertEquals(500L, store.load()?.lastSeenActivityMs)
+        store.recordSeenActivity(10L, 500L)
+        assertEquals(500L, store.load()?.lastSeenActivityMs)
+        store.recordSeenActivity(10L, 600L)
+        assertEquals(600L, store.load()?.lastSeenActivityMs)
+    }
+
+    @Test
+    fun `the seen activity of another room or with no room is ignored and a rejoin keeps it`() = runTest {
+        val backing = FakeKeyValueStore()
+        val store = KeyValueJoinedChatsStore(backing)
+        store.recordSeenActivity(10L, 5L)
+        assertTrue(backing.keysOrEmpty().isEmpty())
+        store.join(room(chatId = 10L))
+        store.recordSeenActivity(99L, 5L)
+        assertNull(store.load()?.lastSeenActivityMs)
+        store.recordSeenActivity(10L, 7L)
+        assertNull(store.join(room(chatId = 10L)))
+        assertEquals(7L, store.load()?.lastSeenActivityMs)
+    }
+
+    @Test
     fun `a line id is independent of the frame id`() = runTest {
         val store = KeyValueJoinedChatsStore(FakeKeyValueStore())
         store.join(room())

@@ -57,13 +57,16 @@ data class NotificationSyncPlan(
     val newReplyNotifications: List<NewReplyNotification> = emptyList(),
     val newMessageNotifications: List<NewMessageNotification> = emptyList(),
     val newGroupPostsNotifications: List<NewGroupPostsNotification> = emptyList(),
+    // "New activity in #<group>" for the joined chat room (chat-7g, iOS background check); at most
+    // one. A [ChatLineNotification] with an empty body: the group page has no text of lines.
+    val newChatActivityNotifications: List<ChatLineNotification> = emptyList(),
     // Legs (or parts of a leg) that failed this cycle and kept their saved baseline. For
     // logging only: a failed leg never fails the sync.
     val failedLegs: Set<SyncLeg> = emptySet(),
 )
 
 /** The independent parts of one sync cycle, for [NotificationSyncPlan.failedLegs]. */
-enum class SyncLeg { SAVED_EVENTS, GROUP_EVENTS, MY_TOPICS, CURRENT_USER, MEMBERSHIPS, MESSAGES, GROUP_POSTS }
+enum class SyncLeg { SAVED_EVENTS, GROUP_EVENTS, MY_TOPICS, CURRENT_USER, MEMBERSHIPS, MESSAGES, GROUP_POSTS, CHAT }
 
 /**
  * Pure planning logic for event notifications: given what a sync scraped and what the

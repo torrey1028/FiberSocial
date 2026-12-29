@@ -37,6 +37,7 @@ object GroupEventsParser {
             events = parseEvents(document),
             isModerator = isModerator(document),
             chatId = ChatPageParser.parseChatId(document),
+            chatBox = ChatPageParser.parseChatBox(document),
         )
     }
 

@@ -174,6 +174,10 @@ class ChatRoomSession(
         // Leave first: this may run in one of the jobs that stop() cancels. The request is not
         // cancelled with them (a background that closes the room while the request is in
         // flight must not lose it; it ends by its own timeout).
+        // Known limit: when a sign-out comes between the store clear and the request, the
+        // request is built after the cookie changed. It goes out with the old cookie or none,
+        // never the next account's (that needs a new login, which takes longer than the
+        // request timeout), and the server ignores a leave for a room the account is not in.
         withContext(NonCancellable) { leave() }
         stop()
         if (notifyEnded) onEnded()

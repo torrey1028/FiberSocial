@@ -394,6 +394,7 @@ class FeedScreenChatJoinTest {
         feed.pushed.tryEmit(frame(50, "sam", "Hello from the service"))
         compose.awaitText("Hello from the service")
     }
+
     // --- the wait for the joined room's connection (ChatRoute) --------------------------
 
     @Test

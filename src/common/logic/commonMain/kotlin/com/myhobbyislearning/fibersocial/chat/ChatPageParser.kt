@@ -35,6 +35,27 @@ internal object ChatPageParser {
         }
 
     /**
+     * The texts of a group page's chat box, or null when the page has no chat box (`div#chat`).
+     * [ChatBoxTexts.state] is the text of the link to the room (seen: "chat room is empty") and
+     * [ChatBoxTexts.lastMessage] the text after "last message:" in `div.last_message` (seen:
+     * "about 5 hours ago"), both with white space collapsed. Either is null when its element is
+     * missing or empty. [ChatBoxActivity.from] reads their meaning.
+     */
+    fun parseChatBox(document: Document): ChatBoxTexts? {
+        val box = document.selectFirst("div#chat") ?: return null
+        val state = box.select("a[href]").firstOrNull { CHAT_LINK_REGEX.containsMatchIn(it.attr("href")) }
+            ?.text()?.collapseSpaces()?.takeIf { it.isNotEmpty() }
+        val last = box.selectFirst("div.last_message")?.text()?.collapseSpaces()
+            ?.removePrefix(LAST_MESSAGE_PREFIX)?.trim()?.takeIf { it.isNotEmpty() }
+        return ChatBoxTexts(state, last)
+    }
+
+    private const val LAST_MESSAGE_PREFIX = "last message:"
+    private val WHITE_SPACE = Regex("\\s+")
+
+    private fun String.collapseSpaces(): String = trim().replace(WHITE_SPACE, " ")
+
+    /**
      * Parses a chat page into its title and log, or returns null when the page has no
      * `#talk_messages` element. An empty log is an empty list, not null. A line that has no
      * numeric id or neither a message nor a status block is skipped.

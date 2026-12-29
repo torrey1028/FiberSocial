@@ -47,6 +47,10 @@ fun isJoinExpired(lastActivity: Instant, now: Instant): Boolean =
  * @property lastLineId The id of the newest chat line seen (`chatMessageId`, a number that
  *   grows), or null when none was seen yet. It is for the never-notify replay rule (a replayed
  *   line is not new; plan section 10), not the frame id.
+ * @property lastSeenActivityMs The estimated time of the newest activity the iOS background check
+ *   saw in the room, in epoch milliseconds, or null when it saw none yet (chat-7g). It is the
+ *   time the group page's "last message" text pointed at, so it is rounded (see
+ *   [ChatActivityPlanner]). The check notifies only for activity later than this.
  * @property username The signed-in username as of the join, or null when it was not known. The
  *   service uses it for the never-notify rule of own lines, so it does not need a Ravelry
  *   request of its own to learn who is signed in. A room joined by an older build has none.
@@ -60,6 +64,7 @@ data class JoinedChat(
     val lastActivityMs: Long = 0L,
     val lastFrameId: String? = null,
     val lastLineId: Long? = null,
+    val lastSeenActivityMs: Long? = null,
     val username: String? = null,
 ) {
     /** [lastActivityMs] as an [Instant]. */
@@ -111,6 +116,14 @@ interface JoinedChatsStore {
      */
     suspend fun recordLineId(chatId: Long, lineId: Long)
 
+    /**
+     * Records [atMs] (epoch milliseconds) as the estimated time of the newest activity the
+     * background check saw in the room [chatId] ([JoinedChat.lastSeenActivityMs]). Keeps the
+     * larger value: a value that is not larger than the stored one changes nothing. Does
+     * nothing when another room, or none, is joined.
+     */
+    suspend fun recordSeenActivity(chatId: Long, atMs: Long)
+
     /** Leaves: clears the joined room and returns it, or null when none was joined. */
     suspend fun leave(): JoinedChat?
 }
@@ -158,6 +171,15 @@ class KeyValueJoinedChatsStore(store: KeyValueStore) : JoinedChatsStore, Account
         update(chatId) { current ->
             if (current.lastLineId.let { it == null || lineId > it }) {
                 current.copy(lastLineId = lineId)
+            } else {
+                current
+            }
+        }
+
+    override suspend fun recordSeenActivity(chatId: Long, atMs: Long) =
+        update(chatId) { current ->
+            if (current.lastSeenActivityMs.let { it == null || atMs > it }) {
+                current.copy(lastSeenActivityMs = atMs)
             } else {
                 current
             }

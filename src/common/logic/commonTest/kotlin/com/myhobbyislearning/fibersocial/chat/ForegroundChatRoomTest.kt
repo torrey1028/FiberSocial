@@ -48,9 +48,17 @@ class ForegroundChatRoomTest {
     /** A store whose read waits for [gate] while one is set (a read that really suspends). */
     private class GatedStore(private val inner: JoinedChatsStore) : JoinedChatsStore by inner {
         var gate: CompletableDeferred<Unit>? = null
+
+        /** Runs once, right after the next read returned (a write that lands between two reads). */
+        var afterNextLoad: (suspend () -> Unit)? = null
         override suspend fun load(): JoinedChat? {
             gate?.await()
-            return inner.load()
+            val room = inner.load()
+            afterNextLoad?.let {
+                afterNextLoad = null
+                it()
+            }
+            return room
         }
     }
 
@@ -316,6 +324,7 @@ class ForegroundChatRoomTest {
         assertNull(rig.holder.active.value)
         assertEquals(false, rig.holder.serviceExpected.value)
     }
+
     // --- an open that is overtaken while it reads the store -------------------------------
 
     @Test
@@ -413,6 +422,25 @@ class ForegroundChatRoomTest {
             rig.leaveGate!!.complete(Unit)
             runCurrent()
             assertNull(rig.holder.active.value)
+        }
+
+    @Test
+    fun `a room used while the expiry is checked is published and not left`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            rig.live.sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+            rig.join(room())
+            runCurrent()
+            rig.foreground.value = false
+            runCurrent()
+            rig.store.recordActivity(7L, kotlin.time.Instant.fromEpochMilliseconds(nowMs - 9 * 3_600_000L))
+            // The open reads the room as expired. A line is sent before the expiry check reads again.
+            rig.gated.afterNextLoad = { rig.store.recordActivity(7L, kotlin.time.Instant.fromEpochMilliseconds(nowMs)) }
+            rig.foreground.value = true
+            runCurrent()
+            assertEquals(emptyList<Long>(), rig.leaveRequests)
+            assertEquals(7L, rig.holder.active.value?.chatId)
+            assertEquals(7L, rig.store.load()?.chatId)
         }
 
     // --- a session that ends after its open was closed -----------------------------------

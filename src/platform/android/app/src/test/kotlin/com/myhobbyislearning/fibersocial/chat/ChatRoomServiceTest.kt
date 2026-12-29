@@ -338,6 +338,7 @@ class ChatRoomServiceTest {
         assertEquals(android.app.Service.START_NOT_STICKY, result)
         awaitNextCreated()
     }
+
     @Test
     fun `a refusal of the foreground start clears the stored room and stops the service`() {
         ChatRoomService.foregroundStarter = { _, _, _ -> throw IllegalStateException("not allowed") }

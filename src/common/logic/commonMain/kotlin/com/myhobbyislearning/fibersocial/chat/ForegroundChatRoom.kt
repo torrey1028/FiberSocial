@@ -171,7 +171,9 @@ class ForegroundChatRoom internal constructor(
                 // An expired room leaves here, with its request, and ends this open. Its
                 // connection is never published.
                 session.checkExpiry()
-                return@launch
+                // The check reads the store again. When the room was used in the meantime (a
+                // line sent) it is not expired any more and did not end: this open goes on.
+                if (live !== running) return@launch
             }
             holder.publish(connection)
             connection.start()

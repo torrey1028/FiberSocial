@@ -89,8 +89,14 @@ object NotificationSync {
         BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(REFRESH_TASK_IDENTIFIER)
     }
 
-    /** One sync cycle; returns false on failure. Skips (successfully) when logged out. */
-    private suspend fun syncNow(): Boolean {
+    /**
+     * One sync cycle; returns false on failure. Skips (successfully) when logged out.
+     *
+     * [chatActivity] runs the chat leg for the joined room (chat-7g): only the background refresh
+     * sets it. In the foreground the live socket delivers the lines, so a sync then would only
+     * repeat them as "New activity". Behind [FeatureFlags.chatJoinEnabled], like the rest of chat.
+     */
+    private suspend fun syncNow(chatActivity: Boolean = false): Boolean {
         AppLog.d("NotificationSync starting")
         var cyclePin: AccountPin? = null
         val outcome = runNotificationSync(
@@ -101,6 +107,7 @@ object NotificationSync {
                 NotificationSyncStorage(::NsUserDefaultsKeyValueStore).also { cyclePin = it.pin }
             },
             messagesEnabled = FeatureFlags.messagesEnabled,
+            chatActivityEnabled = chatActivity && FeatureFlags.chatJoinEnabled,
             now = Clock.System.now(),
             timeZone = TimeZone.currentSystemDefault(),
         ) { plan ->
@@ -137,6 +144,7 @@ object NotificationSync {
         // conversation into a single banner (see IosSyncNotifier.showNewMessages).
         if (FeatureFlags.messagesEnabled) notifier.showNewMessages(plan.newMessageNotifications)
         plan.newGroupPostsNotifications.forEach { notifier.showGroupPosts(it) }
+        plan.newChatActivityNotifications.forEach { notifier.showChatActivity(it) }
         plan.remindersToCancel.forEach { notifier.cancelReminder(it) }
         // Re-arm every future reminder (see remindersToArm); re-adding an identical pending
         // request is idempotent.
@@ -162,7 +170,7 @@ object NotificationSync {
         // so a crash mid-sync doesn't silently end all future background refreshes.
         scheduleBackgroundRefresh()
         val job = scope.launch {
-            val ok = syncNow()
+            val ok = syncNow(chatActivity = true)
             task.setTaskCompletedWithSuccess(ok)
         }
         task.expirationHandler = {
