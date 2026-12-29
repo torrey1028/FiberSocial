@@ -175,7 +175,32 @@ class SavedGroupsFeedTest {
         }
 
     @Test
-    fun `a pull to refresh reads the memberships page once and searches for nothing`() =
+    fun `the drawer pull to refresh reads the memberships page once and searches for nothing`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val g1 = group(1)
+            val server = Server({ listOf("g1") }, searchJson(g1))
+            server.membershipsGate.complete(Unit)
+            val vm = FeedViewModel(
+                repo(server, savedMap(g1), FakeGroupMembershipsStore(listOf("g1"))),
+                this,
+                FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(),
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            server.paths.clear()
+
+            vm.refreshGroups()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(1, server.paths.count { it.contains("memberships") })
+            assertEquals(1, server.paths.count { it.contains("/current_user") })
+            assertEquals(0, server.searches)
+            assertIs<FeedState.Loaded>(vm.state.value)
+        }
+
+    @Test
+    fun `a feed pull to refresh reloads page 1 of the current group and nothing else`() =
         runTest(UnconfinedTestDispatcher()) {
             val g1 = group(1)
             val server = Server({ listOf("g1") }, searchJson(g1))
@@ -193,9 +218,42 @@ class SavedGroupsFeedTest {
             vm.refresh()
             awaitChildren(coroutineContext[Job]!!)
 
-            assertEquals(1, server.paths.count { it.contains("memberships") })
+            assertEquals(0, server.paths.count { it.contains("/current_user") })
+            assertEquals(0, server.paths.count { it.contains("memberships") })
             assertEquals(0, server.searches)
-            assertIs<FeedState.Loaded>(vm.state.value)
+            assertEquals(1, server.paths.count { it.contains("/forums/") })
+            val loaded = assertIs<FeedState.Loaded>(vm.state.value)
+            assertEquals(g1, loaded.selectedGroup)
+            assertEquals(listOf("g1"), loaded.groups.map { it.permalink })
+        }
+
+    @Test
+    fun `a group joined elsewhere shows after the drawer pull and not after a feed pull`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val g1 = group(1)
+            val g2 = group(2)
+            var listing = listOf("g1")
+            val server = Server({ listing }, searchJson(g1, g2))
+            server.membershipsGate.complete(Unit)
+            val vm = FeedViewModel(
+                repo(server, savedMap(g1), FakeGroupMembershipsStore(listOf("g1"))),
+                this,
+                FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(),
+            )
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+
+            listing = listOf("g1", "g2")
+            vm.refresh()
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(listOf("g1"), assertIs<FeedState.Loaded>(vm.state.value).groups.map { it.permalink })
+
+            // The join from group search calls this same method.
+            vm.refreshGroups()
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(listOf("g1", "g2"), assertIs<FeedState.Loaded>(vm.state.value).groups.map { it.permalink })
+            assertEquals(1, server.searches)
         }
 
     @Test
