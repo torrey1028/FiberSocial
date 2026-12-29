@@ -201,7 +201,7 @@ link to. The claims a store answer must agree with:
 
 - no FiberSocial server, no analytics or tracking SDK, no data shared with a third party other
   than Ravelry;
-- messages are kept in memory only; the notification state is a number and a time;
+- messages and chat lines are kept in memory only; the notification state is a number and a time;
 - tokens never move through a backup; preferences and the block list can;
 - no access to contacts, camera, microphone or location (the web view can ask on iOS);
 - feedback is posted publicly to a Ravelry group, with device details the user can edit;
