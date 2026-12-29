@@ -366,6 +366,7 @@ class SettingsScreenTest {
         compose.onNodeWithText("New group events").assertDoesNotExist()
         compose.onNodeWithText("Replies to your topics").assertDoesNotExist()
         compose.onNodeWithText("New messages").assertDoesNotExist()
+        compose.onNodeWithText("Chat messages").assertDoesNotExist()
     }
 
     @Test
@@ -379,7 +380,7 @@ class SettingsScreenTest {
         compose.onNodeWithText("Event reminders").assertIsDisplayed()
         compose.onNodeWithText("New group events").assertIsDisplayed()
         compose.onNodeWithText("Replies to your topics").assertIsDisplayed()
-        compose.onNodeWithText("New messages").assertIsDisplayed()
+        compose.onNodeWithText("New messages").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("New posts in subscribed groups").assertIsDisplayed()
     }
 
@@ -465,7 +466,7 @@ class SettingsScreenTest {
                 onNewMessagesEnabledChange = { messages = it },
             )
         }
-        compose.onNodeWithText("New messages").performClick()
+        compose.onNodeWithText("New messages").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(false, messages) }
     }
 
@@ -478,7 +479,7 @@ class SettingsScreenTest {
                 newMessagesEnabled = false,
             )
         }
-        compose.onNodeWithText("New messages").assertIsOff()
+        compose.onNodeWithText("New messages").performScrollTo().assertIsOff()
     }
 
     // App Store guideline 5.1.1(v) — the rejection of 1.0 (3001) on 2026-08-07. The row

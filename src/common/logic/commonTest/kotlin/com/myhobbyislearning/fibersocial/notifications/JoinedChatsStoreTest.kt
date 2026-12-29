@@ -1,6 +1,9 @@
 package com.myhobbyislearning.fibersocial.notifications
 
+import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.storage.KeyValueStore
+import com.myhobbyislearning.fibersocial.storage.StoreNames
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,6 +14,18 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
+
+/** A [FakeKeyValueStore] that counts its writes. */
+private class CountingStore(private val inner: FakeKeyValueStore = FakeKeyValueStore()) :
+    KeyValueStore by inner {
+    var writes = 0
+        private set
+
+    override suspend fun putString(key: String, value: String) {
+        writes++
+        inner.putString(key, value)
+    }
+}
 
 private val T0 = Instant.fromEpochMilliseconds(1_800_000_000_000L)
 
@@ -76,11 +91,32 @@ class KeyValueJoinedChatsStoreTest {
     }
 
     @Test
-    fun `joining the same room again replaces nothing`() = runTest {
+    fun `joining the same room again replaces nothing and keeps its state`() = runTest {
         val store = KeyValueJoinedChatsStore(FakeKeyValueStore())
         store.join(room())
-        assertNull(store.join(room().copy(joinedAtMs = 5L)))
-        assertEquals(5L, store.load()?.joinedAtMs)
+        store.recordFrameId(10L, "1800000100:2")
+        store.recordLineId(10L, 55L)
+
+        val again = room(name = "Renamed").copy(
+            joinedAtMs = 5L,
+            lastActivityMs = (T0 + 1.hours).toEpochMilliseconds(),
+        )
+        assertNull(store.join(again))
+
+        val joined = store.load()
+        assertEquals("1800000100:2", joined?.lastFrameId)
+        assertEquals(55L, joined?.lastLineId)
+        assertEquals(T0.toEpochMilliseconds(), joined?.joinedAtMs)
+        assertEquals("Renamed", joined?.groupName)
+        assertEquals(T0 + 1.hours, joined?.lastActivity)
+    }
+
+    @Test
+    fun `joining the same room again never moves the last activity back`() = runTest {
+        val store = KeyValueJoinedChatsStore(FakeKeyValueStore())
+        store.join(room().copy(lastActivityMs = (T0 + 2.hours).toEpochMilliseconds()))
+        store.join(room())
+        assertEquals(T0 + 2.hours, store.load()?.lastActivity)
     }
 
     @Test
@@ -100,6 +136,126 @@ class KeyValueJoinedChatsStoreTest {
         store.join(room())
         store.recordFrameId(10L, "1800000100:2")
         assertEquals("1800000100:2", store.load()?.lastFrameId)
+    }
+
+    @Test
+    fun `an older frame id leaves the newer one`() = runTest {
+        val store = KeyValueJoinedChatsStore(FakeKeyValueStore())
+        store.join(room())
+        store.recordFrameId(10L, "1800000100:2")
+        store.recordFrameId(10L, "1800000050:9")
+        assertEquals("1800000100:2", store.load()?.lastFrameId)
+        store.recordFrameId(10L, "1800000100:1")
+        assertEquals("1800000100:2", store.load()?.lastFrameId)
+        store.recordFrameId(10L, "1800000100:2")
+        assertEquals("1800000100:2", store.load()?.lastFrameId)
+    }
+
+    @Test
+    fun `a newer frame id replaces the stored one`() = runTest {
+        val store = KeyValueJoinedChatsStore(FakeKeyValueStore())
+        store.join(room())
+        store.recordFrameId(10L, "1800000100:2")
+        store.recordFrameId(10L, "1800000100:3")
+        assertEquals("1800000100:3", store.load()?.lastFrameId)
+        store.recordFrameId(10L, "1800000101:0")
+        assertEquals("1800000101:0", store.load()?.lastFrameId)
+    }
+
+    @Test
+    fun `frame ids compare as numbers not as text`() = runTest {
+        val store = KeyValueJoinedChatsStore(FakeKeyValueStore())
+        store.join(room())
+        store.recordFrameId(10L, "1800000100:9")
+        store.recordFrameId(10L, "1800000100:10")
+        assertEquals("1800000100:10", store.load()?.lastFrameId)
+        store.recordFrameId(10L, "999999999:5")
+        assertEquals("1800000100:10", store.load()?.lastFrameId)
+    }
+
+    @Test
+    fun `a newer line id replaces and a smaller one never does`() = runTest {
+        val store = KeyValueJoinedChatsStore(FakeKeyValueStore())
+        store.join(room())
+        assertNull(store.load()?.lastLineId)
+        store.recordLineId(10L, 50L)
+        assertEquals(50L, store.load()?.lastLineId)
+        store.recordLineId(10L, 49L)
+        store.recordLineId(10L, 50L)
+        assertEquals(50L, store.load()?.lastLineId)
+        store.recordLineId(10L, 51L)
+        assertEquals(51L, store.load()?.lastLineId)
+    }
+
+    @Test
+    fun `a line id is independent of the frame id`() = runTest {
+        val store = KeyValueJoinedChatsStore(FakeKeyValueStore())
+        store.join(room())
+        store.recordFrameId(10L, "1800000100:2")
+        store.recordLineId(10L, 7L)
+        val joined = store.load()
+        assertEquals("1800000100:2", joined?.lastFrameId)
+        assertEquals(7L, joined?.lastLineId)
+    }
+
+    @Test
+    fun `a line id of another room or with no room is ignored`() = runTest {
+        val backing = FakeKeyValueStore()
+        val store = KeyValueJoinedChatsStore(backing)
+        store.recordLineId(10L, 5L)
+        assertTrue(backing.keysOrEmpty().isEmpty())
+        store.join(room(chatId = 10L))
+        store.recordLineId(99L, 5L)
+        assertEquals(room(chatId = 10L), store.load())
+    }
+
+    @Test
+    fun `a malformed frame id is ignored`() = runTest {
+        val store = KeyValueJoinedChatsStore(FakeKeyValueStore())
+        store.join(room())
+        store.recordFrameId(10L, "1800000100:2")
+        for (bad in listOf("", "abc", "1800000200", "1800000200:x", "x:1", "1:2:3", ":")) {
+            store.recordFrameId(10L, bad)
+        }
+        assertEquals("1800000100:2", store.load()?.lastFrameId)
+    }
+
+    @Test
+    fun `a malformed frame id is not stored when none was seen`() = runTest {
+        val store = KeyValueJoinedChatsStore(FakeKeyValueStore())
+        store.join(room())
+        store.recordFrameId(10L, "nonsense")
+        assertNull(store.load()?.lastFrameId)
+    }
+
+    @Test
+    fun `a frame id replaces a stored one that does not parse`() = runTest {
+        val backing = FakeKeyValueStore(
+            mapOf("joined_chat" to """{"chatId":10,"groupId":1,"lastFrameId":"junk"}"""),
+        )
+        val store = KeyValueJoinedChatsStore(backing)
+        store.recordFrameId(10L, "1800000100:2")
+        assertEquals("1800000100:2", store.load()?.lastFrameId)
+    }
+
+    @Test
+    fun `recording a value that changes nothing does not write`() = runTest {
+        val backing = CountingStore()
+        val store = KeyValueJoinedChatsStore(backing)
+        store.join(room())
+        store.recordFrameId(10L, "1800000100:2")
+        store.recordActivity(10L, T0 + 1.hours)
+        store.recordLineId(10L, 5L)
+        val writes = backing.writes
+
+        store.recordFrameId(10L, "1800000100:2")
+        store.recordActivity(10L, T0 + 1.hours)
+        store.recordLineId(10L, 5L)
+        store.recordLineId(10L, 4L)
+        assertEquals(writes, backing.writes)
+
+        store.recordFrameId(10L, "1800000100:3")
+        assertEquals(writes + 1, backing.writes)
     }
 
     @Test
@@ -149,12 +305,30 @@ class KeyValueJoinedChatsStoreTest {
         val backing = FakeKeyValueStore(mapOf("joined_chat" to """{"chatId":7,"groupId":3}"""))
         val joined = KeyValueJoinedChatsStore(backing).load()
         assertEquals(JoinedChat(chatId = 7L, groupId = GroupId(3L)), joined)
+        assertNull(joined?.lastLineId)
     }
 
     @Test
     fun `the cold start clears the joined room and returns it`() = runTest {
         val store = KeyValueJoinedChatsStore(FakeKeyValueStore())
         store.join(room())
+        assertEquals(room(), clearJoinedChatOnColdStart(store))
+        assertNull(store.load())
+    }
+
+    @Test
+    fun `the cold start with no active account does nothing`() = runTest {
+        val stores = mutableMapOf<String, FakeKeyValueStore>()
+        val accounts = AccountSettings { name -> stores.getOrPut(name) { FakeKeyValueStore() } }
+        val store = KeyValueJoinedChatsStore(accounts.keyed(StoreNames.NOTIFICATION_STATE))
+        accounts.select("alice")
+        store.join(room())
+
+        accounts.detachAccount()
+        assertNull(clearJoinedChatOnColdStart(store))
+
+        accounts.select("alice")
+        assertEquals(room(), store.load())
         assertEquals(room(), clearJoinedChatOnColdStart(store))
         assertNull(store.load())
     }

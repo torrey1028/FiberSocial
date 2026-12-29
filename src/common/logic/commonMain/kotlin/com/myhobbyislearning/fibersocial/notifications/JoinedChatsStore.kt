@@ -36,11 +36,16 @@ fun isJoinExpired(lastActivity: Instant, now: Instant): Boolean =
  * @property chatId The chat id of the room.
  * @property groupId The group the room belongs to.
  * @property groupName The group name as the app shows it.
- * @property joinedAtMs When the user joined, in epoch milliseconds.
+ * @property joinedAtMs When the user joined, in epoch milliseconds (`*Ms` values are epoch
+ *   milliseconds).
  * @property lastActivityMs The last activity of the user in the room (see [isJoinExpired]),
  *   in epoch milliseconds.
- * @property lastFrameId The id of the newest live frame seen (`<seconds>:<n>`), or null when
- *   none was seen yet.
+ * @property lastFrameId The id of the newest live frame seen, or null when none was seen
+ *   yet. It is the server's id, `<seconds>:<n>`: seconds since the epoch (not milliseconds),
+ *   then a counter within that second. It is for the socket resume only.
+ * @property lastLineId The id of the newest chat line seen (`chatMessageId`, a number that
+ *   grows), or null when none was seen yet. It is for the never-notify replay rule (a replayed
+ *   line is not new; plan section 10), not the frame id.
  */
 @Serializable
 data class JoinedChat(
@@ -50,6 +55,7 @@ data class JoinedChat(
     val joinedAtMs: Long = 0L,
     val lastActivityMs: Long = 0L,
     val lastFrameId: String? = null,
+    val lastLineId: Long? = null,
 ) {
     /** [lastActivityMs] as an [Instant]. */
     val lastActivity: Instant get() = Instant.fromEpochMilliseconds(lastActivityMs)
@@ -67,6 +73,10 @@ interface JoinedChatsStore {
      * Joins [chat] and replaces any other joined room. Returns the room that was replaced,
      * or null when none was joined or the same room (same chat id) was joined again. The
      * caller leaves the replaced room (the store only says which one it was).
+     *
+     * Joining the room that is already joined keeps the stored [JoinedChat.lastFrameId] and
+     * [JoinedChat.lastLineId] and [JoinedChat.joinedAtMs], so a resume does not forget which lines were seen. It takes
+     * the group name of [chat] and the later of the two [JoinedChat.lastActivityMs] values.
      */
     suspend fun join(chat: JoinedChat): JoinedChat?
 
@@ -77,10 +87,19 @@ interface JoinedChatsStore {
     suspend fun recordActivity(chatId: Long, at: Instant)
 
     /**
-     * Records [frameId] as the newest seen live frame of the room [chatId]. Does nothing
-     * when another room, or none, is joined.
+     * Records [frameId] as the newest seen live frame of the room [chatId]. Keeps the
+     * newest id: an id that is not newer than the stored one (a replay) changes nothing, and
+     * an id that is not `<seconds>:<n>` with two numbers is ignored. Ids compare as numbers,
+     * seconds first, then the counter. Does nothing when another room, or none, is joined.
      */
     suspend fun recordFrameId(chatId: Long, frameId: String)
+
+    /**
+     * Records [lineId] as the newest seen chat line of the room [chatId]. Keeps the newest
+     * id: an id that is not larger than the stored one (a replay) changes nothing. Does
+     * nothing when another room, or none, is joined.
+     */
+    suspend fun recordLineId(chatId: Long, lineId: Long)
 
     /** Leaves: clears the joined room and returns it, or null when none was joined. */
     suspend fun leave(): JoinedChat?
@@ -98,15 +117,40 @@ class KeyValueJoinedChatsStore(store: KeyValueStore) : JoinedChatsStore, Account
 
     override suspend fun join(chat: JoinedChat): JoinedChat? = mutex.withLock {
         val previous = entry.load()
-        entry.save(chat)
-        previous?.takeIf { it.chatId != chat.chatId }
+        if (previous != null && previous.chatId == chat.chatId) {
+            entry.save(
+                previous.copy(
+                    groupName = chat.groupName,
+                    lastActivityMs = maxOf(previous.lastActivityMs, chat.lastActivityMs),
+                ),
+            )
+            null
+        } else {
+            entry.save(chat)
+            previous
+        }
     }
 
     override suspend fun recordActivity(chatId: Long, at: Instant) =
         update(chatId) { it.copy(lastActivityMs = at.toEpochMilliseconds()) }
 
     override suspend fun recordFrameId(chatId: Long, frameId: String) =
-        update(chatId) { it.copy(lastFrameId = frameId) }
+        update(chatId) { current ->
+            if (isNewerFrameId(frameId, current.lastFrameId)) {
+                current.copy(lastFrameId = frameId)
+            } else {
+                current
+            }
+        }
+
+    override suspend fun recordLineId(chatId: Long, lineId: Long) =
+        update(chatId) { current ->
+            if (current.lastLineId.let { it == null || lineId > it }) {
+                current.copy(lastLineId = lineId)
+            } else {
+                current
+            }
+        }
 
     override suspend fun leave(): JoinedChat? = mutex.withLock {
         val previous = entry.load()
@@ -132,9 +176,32 @@ class KeyValueJoinedChatsStore(store: KeyValueStore) : JoinedChatsStore, Account
     }
 }
 
+/** A frame id `<seconds>:<n>` as two numbers, or null when it has another form. */
+private fun parseFrameId(id: String): Pair<Long, Long>? {
+    val parts = id.split(':')
+    if (parts.size != 2) return null
+    val seconds = parts[0].toLongOrNull() ?: return null
+    val counter = parts[1].toLongOrNull() ?: return null
+    return seconds to counter
+}
+
+/**
+ * True when [candidate] parses and is newer than [stored]. A [stored] id that is null or does
+ * not parse counts as older than any id that parses.
+ */
+private fun isNewerFrameId(candidate: String, stored: String?): Boolean {
+    val new = parseFrameId(candidate) ?: return false
+    val old = stored?.let(::parseFrameId) ?: return true
+    return new.first > old.first || (new.first == old.first && new.second > old.second)
+}
+
 /**
  * Clears a joined room left over from an earlier run. The app start calls it once per cold
  * start, on both platforms, before anything reads the joined room.
+ *
+ * It needs an active account: the store is keyed by account and does nothing while no
+ * account is active. Call it after the active account is selected, and again for the new
+ * account on an account switch. Called earlier, it clears nothing.
  *
  * A stored room with no running connection means the process died (a kill, a reboot, the
  * Task Manager's Stop), and the room is not rejoined by itself. Android needs this because

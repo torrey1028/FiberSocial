@@ -133,10 +133,11 @@ fun pollCadenceLabel(cadence: PollCadence): String = when (cadence) {
  *   lines do not notify; the service still runs while a room is joined.
  *
  * The six per-kind switches all default on and are defaulted fields, so JSON stored
- * before they existed (issues #335, #375, #510, chat-7) deserializes with every kind enabled — the
- * pre-#335 behavior. They gate *what* to notify about; [pollCadence] stays orthogonal
- * (*how often* to check). See [NotificationSyncRunner] for how a disabled kind skips its scrape
- * and re-seeds silently on re-enable.
+ * before they existed (issues #335, #375, #510, chat-7) deserializes with every kind
+ * enabled — the pre-#335 behavior. They gate *what* to notify about; [pollCadence] stays
+ * orthogonal (*how often* to check). See [NotificationSyncRunner] for how a disabled kind
+ * skips its scrape and re-seeds silently on re-enable. The chat switch is the exception:
+ * the live connection reads it, not [NotificationSyncRunner], and it has no scrape.
  */
 @Serializable
 data class NotificationSettings(

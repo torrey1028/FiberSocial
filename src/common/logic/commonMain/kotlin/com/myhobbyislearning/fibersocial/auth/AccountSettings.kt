@@ -116,6 +116,8 @@ class AccountSettings(private val open: (name: String) -> KeyValueStore) : Accou
         /**
          * Every setting that belongs to an account, as (store name, plain key). One entry for
          * each key an [AccountDataStore] writes. A test checks the list against the stores.
+         * Stores that never wrote an unprefixed key (the joined chat room) are not listed:
+         * there is nothing to move.
          */
         internal val LEGACY_KEYS: List<Pair<String, String>> = listOf(
             StoreNames.NOTIFICATION_STATE to "state",
