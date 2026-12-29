@@ -71,6 +71,9 @@ Later releases decide which of these stay.
 - Login token kept in memory (#798); decoding and parsing moved off the main
   thread (#803). No visible change. Covered by F1, F4, F5, F6 and M1.
 - Message body spinner stays on while another backfill runs (#778). Covered by M2.
+- Saved group list: the drawer and the last group show from a list kept on the phone, the
+  memberships page is read behind it, and a group is searched for only when it is new.
+  Covered by F12.
 - Upgrade from the store's first version: GitHub v0.3.3 is the same build as the
   App Store's "1.0.0" (#392/#700). Covered by U1 and U3 here, and by the iOS device
   checklist.
@@ -261,7 +264,10 @@ restore that if the owner wants it.
 ### F — Feed, groups, topics
 
 - F1 Feed loads, scrolls through several pages (load-more), pull-to-refresh
-  (#703) works and shows its indicator. After the speed changes (#798, #803) text,
+  (#703) works and shows its indicator. A pull on the feed reloads the topics fast (one
+  topic list request and its details; no `current_user`, memberships or `/groups/search`).
+  A group joined on the website shows after the drawer's pull or a restart, not after a
+  feed pull, and a group left on the website stays selected until then (expected). After the speed changes (#798, #803) text,
   quotes, images and links render as before here and in F4, F5 and M1. #798 keeps
   the token in memory: sign out, sign in as the other test account, and open
   Messages and My Posts: they show the new account's data; after a token refresh
@@ -341,6 +347,19 @@ restore that if the owner wants it.
   icon is greyed out while editing. The first group in the custom order stays the default
   group (Back from another group goes to it) in every view. The choices survive a
   force-quit, are per account and are erased with "erase settings". `[agent]`
+- F15 Saved group list (D6): after one start with the account signed in, force-stop and
+  start twice. From logcat (debug build) count the requests that begin before the topic list
+  request: `current_user` and the memberships page (the page begins before the topic list
+  request but does not block it), and no `/groups/search`. The drawer lists the same groups in
+  the same order as soon as the feed shows. Join a group on the website (test account, only a
+  group the plan allows), then start or pull the drawer's group list down: the group is added at the end of
+  the drawer after about a second, with one search for it. Leave it on the website: it
+  drops out the same way; if it was the selected group, it stays selected until the drawer's pull or a restart,
+  not a feed pull (expected). Leaving every group on the website shows after the drawer's pull, not after a force-stop alone (the first empty page is not believed) (expected). A group the page still lists never drops out when a search fails. A
+  failed memberships read (airplane mode during the background read) keeps the drawer's
+  groups. Sign out with erase settings and sign in again: the first start searches again for
+  every group that the shared map does not know (the map is kept; the account's list is
+  not). `[agent]`
 
 ### M — Messages
 

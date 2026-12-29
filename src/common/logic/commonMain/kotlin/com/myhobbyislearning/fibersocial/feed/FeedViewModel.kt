@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import kotlin.time.TimeSource
@@ -911,6 +913,8 @@ class FeedViewModel(
         switchFallbackChoices = null
         drawerUnreadJob?.cancel()
         drawerUnreadJob = null
+        groupReconcileJob?.cancel()
+        groupReconcileJob = null
         _state.value = FeedState.Loading
         _joinState.value = JoinState.Idle
         _leavingGroupId.value = null
@@ -1103,16 +1107,82 @@ class FeedViewModel(
     }
 
     /**
-     * Reloads the feed while keeping the current group filter.
-     * No-ops if the feed is not in [FeedState.Loaded].
+     * Reloads the topic list of the current group (page 1 and its details) in the group feed's
+     * chosen view (a sort or Show other than the default reads `discuss/browse`), and nothing else:
+     * no `current_user`, no memberships page and no group search (performance note D7). The
+     * group list, the user and the group order stay as they are. Callers: the feed's
+     * pull-to-refresh, a reply or a new topic written in the app, a deleted topic and a
+     * repeated tap on a notification.
+     *
+     * The My Posts feed (it spans all groups) and a user without groups take the full path,
+     * [refreshGroups]. No-ops if the feed is not in [FeedState.Loaded].
      */
     fun refresh() {
+        val current = _state.value as? FeedState.Loaded ?: return
+        val group = current.selectedGroup
+        if (current.myPosts || group == null) {
+            refreshGroups()
+            return
+        }
+        val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
+        switchJob = scope.launch {
+            if (generation != sessionGeneration) return@launch
+            AppLog.d("FeedViewModel.refresh() topic page only")
+            _state.value = FeedState.Refreshing(current)
+            val result: FeedState = try {
+                markGroupViewed(group)
+                val page = repository.getFeedItemsPage(group, page = 1, view = groupView)
+                AppLog.d("fetched ${page.items.size} feed items")
+                // Build on the state as it is now, not on the one read at the pull's start: a
+                // leave or a join that finished during the pull changed the group list. If it
+                // also changed the selection, the page belongs to another group: drop it.
+                val latest = (_state.value as? FeedState.Loaded)
+                    ?: (_state.value as? FeedState.Refreshing)?.stale
+                    ?: current
+                if (latest.myPosts || latest.selectedGroup?.id != group.id) {
+                    latest
+                } else {
+                    latest.copy(
+                        items = page.items,
+                        hasMore = page.hasMore,
+                        loadingMore = false,
+                        nextPage = 2,
+                        fallbackNote = page.fallbackNote,
+                        view = page.view,
+                    )
+                }
+            } catch (e: SessionExpiredException) {
+                AppLog.d("refresh session expired — navigating to login")
+                if (generation == sessionGeneration) sessionExpirySignal.signal(expiryToken)
+                FeedState.Loading
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.error("refresh error", e)
+                FeedState.Error(e.message ?: "Failed to load feed")
+            }
+            if (generation != sessionGeneration) return@launch
+            _state.value = result
+            AppLog.d("FeedViewModel.refresh() -> ${_state.value::class.simpleName}")
+        }
+    }
+
+    /**
+     * Reloads the user, the group list and the current feed, keeping the current group filter
+     * (the same chain as a start, minus the restored destination). Used by the drawer's
+     * pull-to-refresh and after a join from group search, so a membership change shows in the
+     * drawer; the feed's own pull-to-refresh is [refresh]. The saved group list shows at once
+     * and the memberships page is read behind it ([reconcileGroupsInBackground]).
+     * No-ops if the feed is not in [FeedState.Loaded].
+     */
+    fun refreshGroups() {
         val current = _state.value as? FeedState.Loaded ?: return
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
         switchJob = scope.launch {
             if (generation != sessionGeneration) return@launch
-            AppLog.d("FeedViewModel.refresh()")
+            AppLog.d("FeedViewModel.refreshGroups()")
             _state.value = FeedState.Refreshing(current)
             val result = fetchFeed(
                 selectedGroupId = current.selectedGroup?.id,
@@ -1122,7 +1192,7 @@ class FeedViewModel(
             )
             if (generation != sessionGeneration) return@launch
             _state.value = result
-            AppLog.d("FeedViewModel.refresh() -> ${_state.value::class.simpleName}")
+            AppLog.d("FeedViewModel.refreshGroups() -> ${_state.value::class.simpleName}")
         }
     }
 
@@ -1544,6 +1614,65 @@ class FeedViewModel(
         }
     }
 
+    // The background read of the memberships page that follows a start from the saved groups.
+    private var groupReconcileJob: Job? = null
+
+    /**
+     * Reads the memberships page behind a feed that showed the saved groups, and brings the
+     * loaded feed's groups up to date: a group the page no longer lists leaves the drawer, a
+     * newly listed one is added at the end (see [reconcileGroupOrder]). An incomplete result
+     * (a search failed, or the page was not conclusive) adds and updates groups but removes
+     * none, and the order is saved without any removal. A failure leaves the saved groups on
+     * screen too. The saved list is written by the read itself (see
+     * `GroupsApi.getUserGroupsResult`), unless the account was reset meanwhile.
+     *
+     * It waits for the first [FeedState.Loaded] at or after the call, so the result is not lost
+     * under a state that is replaced a moment later. That holds for a start, a refresh and a
+     * reload, which show `Loading` or `Refreshing` first. [joinSupportGroup] and [leaveGroup]
+     * call [fetchFeed] with the old `Loaded` still current, so there the result may be applied
+     * to the old state first; the new state, built from the saved list, then replaces it, and
+     * the next load picks up a change made on the website in between. Each fetch cancels the
+     * one before it.
+     */
+    private fun reconcileGroupsInBackground(user: RavelryUser, generation: Int) {
+        groupReconcileJob?.cancel()
+        groupReconcileJob = scope.launch {
+            val result = try {
+                repository.getUserGroupsResult(user.username) { generation == sessionGeneration }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A dead session shows on the next request that matters; this one is optional.
+                AppLog.error("group reconcile failed", e)
+                return@launch
+            }
+            _state.first { it is FeedState.Loaded }
+            if (generation != sessionGeneration) return@launch
+            var changed: List<GroupId>? = null
+            _state.update { state ->
+                if (state !is FeedState.Loaded) return@update state
+                val groups = if (result.complete) {
+                    reconcileGroupOrder(result.groups, state.groups.map { it.id })
+                } else {
+                    // Add and update only: a group missing from an incomplete result may
+                    // still be a member.
+                    val fresh = result.groups.associateBy { it.id }
+                    val known = state.groups.map { it.id }.toSet()
+                    state.groups.map { fresh[it.id] ?: it } + result.groups.filter { it.id !in known }
+                }
+                if (groups == state.groups) return@update state
+                changed = groups.map { it.id }
+                state.copy(
+                    groups = groups,
+                    selectedGroup = state.selectedGroup?.let { selected ->
+                        groups.firstOrNull { it.id == selected.id } ?: selected
+                    },
+                )
+            }
+            changed?.let { groupOrderStore.save(it) }
+        }
+    }
+
     /**
      * @param selectedGroupId Id of the group to show (a refresh's current selection, or
      *   issue #381's restored destination), or `null` to open the default group — the
@@ -1578,14 +1707,27 @@ class FeedViewModel(
         // must be in memory when the feed first renders, or the feed shows once unfiltered.
         // Skipped when the account was reset meanwhile, so the old account cannot be selected.
         if (prefetched == null) announceUser(user, generation, selectionGeneration)
-        val fetched = repository.getUserGroups(user.username)
-        AppLog.d("fetched ${fetched.size} groups: ${fetched.map { it.name }}")
+        // The saved groups show at once; the memberships page is read behind them. With
+        // nothing saved (the first start of an account) the groups are resolved here.
+        val saved = repository.getSavedGroups()
+        val resolution = if (saved != null) {
+            UserGroupsResult(saved, complete = true)
+        } else {
+            repository.getUserGroupsResult(user.username) { generation == sessionGeneration }
+        }
+        val fetched = resolution.groups
+        if (saved != null) reconcileGroupsInBackground(user, generation)
+        AppLog.d("fetched ${fetched.size} groups (saved: ${saved != null}): ${fetched.map { it.name }}")
         val storedOrder = groupOrderStore.load()
         val groups = reconcileGroupOrder(fetched, storedOrder)
         // Persisting the reconciled result seeds the order on first run and applies the
-        // issue #97 maintenance rules (joined groups appended, left groups pruned).
+        // issue #97 maintenance rules (joined groups appended, left groups pruned). An
+        // incomplete resolution saves nothing: a group that did not resolve may still be a
+        // member, and its place in the stored order must stay.
         val reconciledIds = groups.map { it.id }
-        if (reconciledIds != storedOrder && generation == sessionGeneration) groupOrderStore.save(reconciledIds)
+        if (resolution.complete && reconciledIds != storedOrder && generation == sessionGeneration) {
+            groupOrderStore.save(reconciledIds)
+        }
         if (myPosts && !(myPostsNeedsGroups && groups.isEmpty())) {
             val page = repository.getMyPostsPage(groups, page = 1, view = myPostsViewFor(groups))
             AppLog.d("fetched ${page.items.size} my-posts items")

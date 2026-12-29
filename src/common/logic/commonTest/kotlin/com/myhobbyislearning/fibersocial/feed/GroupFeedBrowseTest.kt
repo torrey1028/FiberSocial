@@ -553,6 +553,27 @@ class GroupFeedBrowseTest {
     }
 
     @Test
+    fun `a feed pull in a browse view reloads that view and keeps its order`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = Server(pinToTestScheduler())
+            server.pages = mapOf(1 to listOf(104L, 103L), 2 to listOf(102L))
+            val vm = viewModel(TestDevice(), server)
+            open(vm)
+            vm.setFeedSortChoice("started")
+            awaitChildren(coroutineContext[Job]!!)
+            server.pages = mapOf(1 to listOf(105L, 104L), 2 to listOf(102L))
+
+            vm.refresh()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(listOf("started", "started"), server.sorts)
+            assertEquals(listOf(900L, 105L, 104L), vm.ids())
+            assertEquals(view(sort = BrowseSort.STARTED_NEWEST), vm.loaded().view)
+            assertTrue(vm.loaded().hasMore)
+            assertEquals(2, vm.loaded().nextPage)
+        }
+
+    @Test
     fun `choosing the same view again reloads nothing`() = runTest(UnconfinedTestDispatcher()) {
         val server = Server(pinToTestScheduler())
         val vm = viewModel(TestDevice(), server)

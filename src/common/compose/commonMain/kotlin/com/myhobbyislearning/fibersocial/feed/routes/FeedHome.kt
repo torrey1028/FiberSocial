@@ -240,7 +240,7 @@ internal fun FeedHome(
                 onFindGroups = onFindGroups,
                 isRefreshing = state is FeedState.Refreshing,
                 onRefresh = {
-                    viewModel.feed.refresh()
+                    viewModel.feed.refreshGroups()
                     // Re-check the unread dots on a drawer pull-to-refresh (unread indicators).
                     viewModel.feed.refreshDrawerUnread()
                 },

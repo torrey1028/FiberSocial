@@ -18,9 +18,23 @@ device-only.
       token after an account change: sign out, sign in as the other test account, and
       open Messages and My Posts: they show the new account's data. Then force a token
       refresh (or wait for one): requests still work `[agent]`
+- [ ] Feed pull-to-refresh (performance note D7): a pull on a group's feed reloads its topics
+      fast, with no group list read. A group joined on the website shows after the drawer's
+      pull or a restart, not after a feed pull, and a group left on the website stays selected
+      until then (expected).
 - [ ] Edit a post: the field fills the screen between the top bar and the keyboard;
       selecting text puts the Copy toolbar below the top bar; Back closes the editor
       and keeps the reply draft and the scroll position
+- [ ] Saved group list (performance note D6): the drawer's groups are kept on the phone.
+      After one earlier start with the account signed in, force-stop and reopen: the
+      drawer lists the same groups in the same order as soon as the feed shows.
+      Join a group on the Ravelry website with the test account (a group the test plan
+      allows), then pull the drawer's group list down or force-stop and reopen: after about a second
+      the drawer adds it at the end. Leave it on the website: it drops out the same
+      way. If it was the selected group, it stays selected until the drawer's pull or a restart,
+      not a feed pull (expected; the drawer no longer lists it). Leaving every group on the website shows after the drawer's pull, not after a force-stop alone (the first empty page is not believed) (expected).
+      A group renamed on the website shows its new name within a few starts (one
+      saved group is checked per start, the oldest first, at most once an hour) `[agent]`
 
 - [ ] 📱 **Upgrade test (mandatory, #392/#700):** the App Store's first version
       ("1.0.0") is the same build as GitHub v0.3.3. On a device with that build

@@ -81,7 +81,7 @@ class FeedScreenModels(
     override val groupSearch = GroupSearchViewModel(
         repository,
         scope,
-        onGroupsChanged = { feed.refresh() },
+        onGroupsChanged = { feed.refreshGroups() },
     )
     override val groupPreview = GroupPreviewViewModel(repository, scope)
     override val topicDetail = TopicDetailViewModel(apiClient, scope)

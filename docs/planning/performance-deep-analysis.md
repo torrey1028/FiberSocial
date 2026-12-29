@@ -697,6 +697,38 @@ P1 to P9 are the proposals of #786. D1 to D21 are the findings above. "Stance" c
 | - | P4: raise detail concurrency from 4 to 8 | About 1.1 s of the detail stage today (2.31 s to about 1.2 s); about 0 after rank 4 | Medium | S | Yes | Disagree: see section 7 |
 | - | P9: summary and starter from the list request | n/a | n/a | n/a | n/a | Answered: no Ravelry list has the summary (section 3.1) |
 
+**Rank 3 (D6, with P2): done.** The saved group map and the account's saved group list are in
+(`groups/SavedGroups.kt`, `GroupsApi`). Measured on the test phone with a debug build, 15
+groups, before (`main`) and after, from the perf lines of logcat (one run each, so the numbers
+carry the usual spread of a single network run):
+
+| Start | Requests before the topic list request | Topic list request begins | `feed.load` |
+|---|---|---|---|
+| Before, first | 17 (`current_user`, memberships page, 15 searches) | 1.93 s | 2.86 s |
+| Before, second | 17 (the same) | 1.68 s | 2.57 s |
+| After, first (empty map) | 17 (the same; the map is filled) | 2.11 s | 3.44 s |
+| After, second | 2 (`current_user`, memberships page; 0 searches) | 0.56 s | 1.75 s |
+
+On the second start the memberships page still starts before the topic list request, but it runs
+beside it in the background and no longer blocks it. `current_user` is the only request the topic
+list waits for (D16 removes that one).
+
+**Rank 5 (D7): done.** The feed's pull-to-refresh reloads page 1 of the current group and its
+details only (`FeedViewModel.refresh()`); the drawer's pull-to-refresh and a join from group
+search call `refreshGroups()`, the old full chain. Measured on the test phone with a debug build
+in the test group (20 topics on page 1), three pulls each, from the `FeedViewModel.refresh()`
+log line to its `-> Loaded` line; requests are the `perf http` lines between them (the
+memberships page and the group search of the old path run in the background and can end after
+`Loaded`, but they start inside the window):
+
+| Build | Requests per pull | Time per pull |
+|---|---|---|
+| Before (`main`) | 23, 24, 24 (`current_user`, memberships page, 0 or 1 search, topic list, 20 details) | 1.08 s, 1.08 s, 1.47 s |
+| After | 21, 21, 21 (topic list, 20 details) | 0.89 s, 1.10 s, 0.93 s |
+
+The request count falls by 2 to 3 and the median time from 1.08 s to 0.93 s. The topic list and its 20
+details are most of what is left; D3 and D4 remove those.
+
 Combined estimate for a later cold start (ranks 1 to 8), against 4.82 s to first content today
 (minified build, median of 7): first frame 0.22 s, topic list state at
 about 0.7 s (1 request), visible cards complete at about 1.0 s (about 8 details, 0 from a warm

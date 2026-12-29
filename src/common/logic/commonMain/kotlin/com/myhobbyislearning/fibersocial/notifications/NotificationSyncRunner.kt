@@ -158,7 +158,7 @@ class NotificationSyncRunner(
             settings.topicRepliesEnabled ||
             groupPostsWanted
         val userGroupsResult = if (currentUser != null && groupsWanted) {
-            isolated("memberships") { apiClient.getUserGroupsResult(currentUser.username) }
+            isolated("memberships") { apiClient.getUserGroupsResult(currentUser.username, ownMemberships = true) }
         } else {
             Result.success(UserGroupsResult(emptyList(), complete = true))
         }
