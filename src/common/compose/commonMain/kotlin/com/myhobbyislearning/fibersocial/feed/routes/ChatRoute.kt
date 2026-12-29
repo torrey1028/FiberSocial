@@ -66,8 +66,20 @@ internal fun ChatRoute(
     val holder = viewModel.chatRoomHolder
     val publishedFeed by holder.active.collectAsState()
     val sharedFeed = publishedFeed?.takeIf { chatJoinEnabled && it.chatId == chatId }
-    LifecycleStartEffect(chatId, chatJoinEnabled, sharedFeed) {
-        if (sharedFeed != null) viewModel.chat.attachFeed(sharedFeed) else viewModel.chat.startLive(chatId)
+    // A joined room whose connection is on its way (the service is starting on Android; on iOS
+    // the app just came back to the foreground and the holder opens the room in the same turn)
+    // waits for it: the screen's own socket in that gap would be a second presence. The wait ends
+    // when the connection is published, or when the join ends (a failed start or an expired room
+    // sets the flag false).
+    val serviceExpected by holder.serviceExpected.collectAsState()
+    val waitForFeed = chatJoinEnabled && sharedFeed == null && serviceExpected &&
+        joinedChat?.chatId == chatId
+    LifecycleStartEffect(chatId, chatJoinEnabled, sharedFeed, waitForFeed) {
+        if (sharedFeed != null) {
+            viewModel.chat.attachFeed(sharedFeed)
+        } else if (!waitForFeed) {
+            viewModel.chat.startLive(chatId)
+        }
         // The room is on screen: its lines are seen, so they do not notify and the count is gone.
         holder.setVisible(chatId)
         if (holder.active.value?.chatId == chatId) holder.clearMissed()

@@ -1,6 +1,11 @@
 package com.myhobbyislearning.fibersocial.app
 
 import com.myhobbyislearning.fibersocial.auth.AuthViewModel
+import com.myhobbyislearning.fibersocial.chat.ChatLineSink
+import com.myhobbyislearning.fibersocial.chat.ChatRoomHolder
+import com.myhobbyislearning.fibersocial.chat.ChatRoomSessionInputs
+import com.myhobbyislearning.fibersocial.chat.ForegroundChatRoom
+import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.auth.RavelryAuthManager
 import com.myhobbyislearning.fibersocial.debug.DebugLog
@@ -12,10 +17,12 @@ import com.myhobbyislearning.fibersocial.net.ravelryApiClient
 import com.myhobbyislearning.fibersocial.net.ravelryAuthRepository
 import com.myhobbyislearning.fibersocial.net.ravelryHttpClient
 import com.myhobbyislearning.fibersocial.notifications.IosSessionPlatform
+import com.myhobbyislearning.fibersocial.notifications.IosSyncNotifier
 import com.myhobbyislearning.fibersocial.notifications.NotificationSync
 import com.myhobbyislearning.fibersocial.storage.AUTH_STORE_NAME
 import com.myhobbyislearning.fibersocial.storage.KeychainKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.NsUserDefaultsKeyValueStore
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -85,16 +92,51 @@ class IosFeedModel private constructor(private val parts: Parts) : FeedScreenMod
             clientSecret = ravelryClientSecret(),
         )
         private val apiClient = ravelryApiClient(httpClient, tokenStorage, authRepository)
+        private val stores = AppStores(::NsUserDefaultsKeyValueStore)
+
+        // One holder for the process: the joined room's connection, the room on screen and the
+        // missed count (chat-7f). The same instance goes to the models and to the launcher.
+        private val chatRoomHolder = ChatRoomHolder()
+        private val chatRoom = ForegroundChatRoom(
+            store = stores.newJoinedChats(),
+            apiClient = apiClient,
+            holder = chatRoomHolder,
+            inputs = ChatRoomSessionInputs(
+                // The room stores the username at the join; this is the fallback when it has none.
+                username = {
+                    try {
+                        apiClient.getCurrentUser().username
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AppLog.error("chat room username failed", e)
+                        null
+                    }
+                },
+                blockedUsernames = {
+                    // The list changes on the screen: read what is on disk now.
+                    stores.blockedUsers.load()
+                    stores.blockedUsers.blockedUsernames.value
+                },
+                chatMessagesEnabled = { stores.newNotificationSettings().load().chatMessagesEnabled },
+            ),
+            sink = ChatLineSink { IosSyncNotifier().showChatLine(it) },
+            scope = scope,
+            enabled = { FeatureFlags.chatJoinEnabled },
+            foreground = AppForeground.active,
+        )
         val models = FeedScreenModels(
             apiClient = apiClient,
             repository = FeedRepository(apiClient, messagesEnabled = FeatureFlags.messagesEnabled),
             authRepository = authRepository,
             tokenStorage = tokenStorage,
             scope = scope,
-            stores = AppStores(::NsUserDefaultsKeyValueStore),
+            stores = stores,
             sessionPlatform = IosSessionPlatform(),
             readImage = ::readPickedImage,
             onAttendanceChanged = { NotificationSync.runOnce() },
+            chatRoomHolder = chatRoomHolder,
+            chatRoomLauncher = chatRoom,
         )
     }
 

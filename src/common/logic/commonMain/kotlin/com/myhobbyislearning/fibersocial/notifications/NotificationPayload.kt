@@ -71,6 +71,12 @@ object NotificationPayload {
         NotificationPayloadKeys.MESSAGE_ID to conversation.newest.messageId.toString(),
     )
 
+    /** The room and its group, for a chat line notification (chat-7f). */
+    fun chatLine(notification: ChatLineNotification): Map<Any?, String> = mapOf(
+        NotificationPayloadKeys.CHAT_ID to notification.deepLink.chatId.toString(),
+        NotificationPayloadKeys.GROUP_ID to notification.deepLink.groupId.value.toString(),
+    )
+
     /**
      * Reads a tapped notification's destination, most-specific first. The bare My Posts
      * key is honoured last so a reply notification from a pre-#351 build keeps working.
@@ -85,6 +91,7 @@ object NotificationPayload {
         groupId = payload.long(NotificationPayloadKeys.GROUP_ID)?.let(::GroupId),
         openMessages = false,
         openMyPosts = payload[NotificationPayloadKeys.OPEN_MY_POSTS] != null,
+        chatId = payload.long(NotificationPayloadKeys.CHAT_ID),
     )
 
     private fun Map<*, *>.long(key: String): Long? = (this[key] as? String)?.toLongOrNull()

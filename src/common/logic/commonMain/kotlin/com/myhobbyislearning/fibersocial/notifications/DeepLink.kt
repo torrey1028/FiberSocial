@@ -87,8 +87,8 @@ sealed interface DeepLink {
      * user has left that group, as for [Group].
      *
      * Android's chat notifications (chat-7e) carry both ids as intent extras
-     * ([NotificationPayloadKeys.CHAT_ID] and [NotificationPayloadKeys.GROUP_ID]); chat-7f puts
-     * them into the iOS payload.
+     * ([NotificationPayloadKeys.CHAT_ID] and [NotificationPayloadKeys.GROUP_ID]); iOS (chat-7f)
+     * carries them as strings in the notification's `userInfo` ([NotificationPayload.chatLine]).
      */
     data class Chat(val chatId: Long, val groupId: GroupId) : DeepLink
 }
