@@ -1,15 +1,13 @@
 package com.myhobbyislearning.fibersocial.feed.routes
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettings
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,12 +15,6 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class SettingsRouteTest {
-    @Before
-    fun debugBuildOn() = DebugFlags.initDebugBuild(true)
-
-    @After
-    fun debugBuildOff() = DebugFlags.initDebugBuild(false)
-
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -67,7 +59,7 @@ class SettingsRouteTest {
     fun `the chat switch shows the stored value`() {
         val updates = mutableListOf<(NotificationSettings) -> NotificationSettings>()
         show(NotificationSettings(chatMessagesEnabled = false), updates)
-        compose.onNodeWithText("Chat messages").performScrollTo().performClick()
+        compose.onNodeWithText("Chat messages").performScrollTo().assertIsOff().performClick()
         compose.runOnIdle {
             val turnedOn = updates.single()(NotificationSettings(chatMessagesEnabled = false))
             assertEquals(true, turnedOn.chatMessagesEnabled)

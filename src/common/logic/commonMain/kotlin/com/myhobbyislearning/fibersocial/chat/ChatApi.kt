@@ -92,6 +92,33 @@ internal class ChatApi(
     }
 
     /**
+     * Tells the site that the user leaves the room (`GET /chats/<chatId>/leave_onunload`), the
+     * call the site's page is inferred to make when it unloads. The request goes out with the
+     * session cookie and the XHR headers of [users]. The site may post a "has left" line into
+     * the room for it (the owner accepted that, 2026-12-29), and drops the user from "here now"
+     * sooner than its own timeout of 1.5 to 2.6 minutes (inference; checked on the device).
+     *
+     * It is best effort and never throws, except for cancellation: a failure (no network, an
+     * expired session, a refused or missing room, any status that is not a 2xx) is logged with
+     * [AppLog.error] and the caller leaves locally all the same. The answer body is not read.
+     */
+    suspend fun leave(chatId: Long) {
+        try {
+            web.scrapeHtml(
+                RavelryEndpoints.chatLeave(chatId),
+                RavelryEndpoints.CHATS_GUARD,
+                "Chat leave $chatId",
+                ajax = true,
+            )
+            AppLog.d("chat leave -> sent for room $chatId")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.error("chat leave request failed", e)
+        }
+    }
+
+    /**
      * Posts one line to the room (`POST /chats/<chatId>/talk`). The text goes only in the form
      * body, next to `message_ts` and the session's `authenticity_token`. The line is not
      * returned: the site pushes it back over the live socket, so a caller reads the history

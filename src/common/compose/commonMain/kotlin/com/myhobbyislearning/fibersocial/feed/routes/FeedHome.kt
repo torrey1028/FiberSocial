@@ -114,6 +114,8 @@ internal fun FeedHome(
     onSendFeedback: () -> Unit,
     onNewMessage: () -> Unit,
     onNewTopic: () -> Unit,
+    // The chat button shows a "disconnected" mark for a room not joined (chat-7d).
+    chatJoinEnabled: Boolean = false,
 ) {
     val groups = loaded?.groups ?: emptyList()
     val user = loaded?.user
@@ -123,6 +125,9 @@ internal fun FeedHome(
     val messagesState by viewModel.messages.state.collectAsState()
     val eventsState by viewModel.events.state.collectAsState()
     val joinState by viewModel.feed.joinState.collectAsState()
+    val joinedChat by viewModel.chatMembership.joined.collectAsState()
+    // The store is per account: read it when the home shows, so the mark is true for this account.
+    if (chatJoinEnabled) LaunchedEffect(Unit) { viewModel.chatMembership.refresh() }
     val leavingGroupId by viewModel.feed.leavingGroupId.collectAsState()
     val leaveError by viewModel.feed.leaveError.collectAsState()
     val drawerUnread by viewModel.feed.drawerUnread.collectAsState()
@@ -338,6 +343,8 @@ internal fun FeedHome(
                         onGroupChatClick = selectedChatId?.let { chatId ->
                             { group -> onOpenGroupChat(group, chatId) }
                         },
+                        chatDisconnected = chatJoinEnabled && selectedChatId != null &&
+                            joinedChat?.chatId != selectedChatId,
                         onNewTopicClick = onNewTopic,
                     )
                 }

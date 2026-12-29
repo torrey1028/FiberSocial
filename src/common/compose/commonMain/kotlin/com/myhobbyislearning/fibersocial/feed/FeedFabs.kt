@@ -4,10 +4,12 @@ import com.myhobbyislearning.fibersocial.ui.UiStrings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Icon
@@ -35,6 +37,9 @@ import com.myhobbyislearning.fibersocial.ui.AppIcons
  *   disabled one: with the kind off the toggle would record a preference nothing acts on.
  * @param onGroupChatClick Opens the group's chat. Null hides the chat button: the group has no
  *   chat (the group page showed no chat box).
+ * @param chatDisconnected True when the group's chat room is not joined: the chat button then
+ *   carries a small "disconnected" mark (chat-7d). The missed-lines count that joined rooms
+ *   will show comes with the live connection (chat-7e, chat-7f).
  * @param onToggleSubscribe Invoked with the group and its new subscribed state.
  */
 @Composable
@@ -44,6 +49,7 @@ internal fun FeedFabs(
     onNewTopicClick: () -> Unit,
     subscribedGroupIds: Set<GroupId>? = null,
     onGroupChatClick: ((Group) -> Unit)? = null,
+    chatDisconnected: Boolean = false,
     onToggleSubscribe: (Group, Boolean) -> Unit = { _, _ -> },
 ) {
     Column(horizontalAlignment = Alignment.End) {
@@ -74,7 +80,21 @@ internal fun FeedFabs(
                     onClick = { onGroupChatClick(group) },
                     modifier = Modifier.testTag("ChatFab"),
                 ) {
-                    Icon(AppIcons.Chat, contentDescription = "Group chat")
+                    if (chatDisconnected) {
+                        BadgedBox(
+                            badge = {
+                                Icon(
+                                    AppIcons.CloudOff,
+                                    contentDescription = "Not joined",
+                                    modifier = Modifier.size(14.dp).testTag("ChatDisconnected"),
+                                )
+                            },
+                        ) {
+                            Icon(AppIcons.Chat, contentDescription = "Group chat")
+                        }
+                    } else {
+                        Icon(AppIcons.Chat, contentDescription = "Group chat")
+                    }
                 }
                 Spacer(Modifier.height(16.dp))
             }

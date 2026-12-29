@@ -16,6 +16,7 @@ import com.myhobbyislearning.fibersocial.notifications.NotificationPermissionPro
 import com.myhobbyislearning.fibersocial.notifications.SyncNotifier
 import com.myhobbyislearning.fibersocial.notifications.launchIfStarted
 import com.myhobbyislearning.fibersocial.notifications.toDeepLink
+import kotlinx.coroutines.CompletableDeferred
 
 class MainActivity : ComponentActivity() {
 
@@ -26,7 +27,10 @@ class MainActivity : ComponentActivity() {
         AndroidAppHost(
             applicationContext,
             authVm,
-            NotificationPermissionPrompt(applicationContext) {
+            NotificationPermissionPrompt(
+                applicationContext,
+                launchForResult = ::askForNotificationPermission,
+            ) {
                 launchIfStarted(lifecycle) {
                     notificationPermissionRequest.launch(NotificationPermissionPrompt.PERMISSION)
                 }
@@ -34,8 +38,36 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    // The answer a Join is waiting for, or null. The first-launch ask has no waiter.
+    private var permissionAnswer: CompletableDeferred<Boolean>? = null
+
     private val notificationPermissionRequest =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            permissionAnswer?.complete(granted)
+            permissionAnswer = null
+        }
+
+    /** Shows the permission dialog for a Join and waits for the answer; false when it cannot show. */
+    private suspend fun askForNotificationPermission(): Boolean {
+        if (permissionAnswer != null) return false
+        val answer = CompletableDeferred<Boolean>()
+        permissionAnswer = answer
+        val launched = launchIfStarted(lifecycle) {
+            notificationPermissionRequest.launch(NotificationPermissionPrompt.PERMISSION)
+        }
+        if (!launched) {
+            permissionAnswer = null
+            return false
+        }
+        return answer.await()
+    }
+
+    override fun onDestroy() {
+        // A Join that is still waiting must not wait for an activity that is gone.
+        permissionAnswer?.complete(false)
+        permissionAnswer = null
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

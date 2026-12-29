@@ -286,6 +286,13 @@ class RavelryApiClient(
         chat.users(chatId, compare)
 
     /**
+     * Tells the site that the user leaves the chat room [chatId] (`GET /chats/{chatId}/leave_onunload`).
+     * Best effort: it never throws except for cancellation, and a failure is logged. Call it once,
+     * on an explicit leave only (see [ChatApi.leave]).
+     */
+    suspend fun leaveChat(chatId: Long) = chat.leave(chatId)
+
+    /**
      * The live socket of a chat room, on a client derived from the shared one (it shares the
      * engine and is never closed). [com.myhobbyislearning.fibersocial.chat.ChatViewModel] uses it.
      */

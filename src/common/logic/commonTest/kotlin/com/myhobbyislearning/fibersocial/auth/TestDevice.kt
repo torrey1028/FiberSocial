@@ -32,11 +32,12 @@ class TestDevice(val files: MutableMap<String, FakeKeyValueStore> = mutableMapOf
     val groupOrder = KeyValueGroupOrderStore(keyed(StoreNames.GROUP_ORDER))
     val lastViewed = KeyValueGroupLastViewedStore(keyed(StoreNames.GROUP_LAST_VIEWED))
     val viewState = KeyValueViewStateStore(keyed(StoreNames.VIEW_STATE))
+    val joinedChats = KeyValueJoinedChatsStore(keyed(StoreNames.NOTIFICATION_STATE))
     val blocked = KeyValueBlockedUsersStore(raw(StoreNames.BLOCKED_USERS))
 
     /** The stores a sign-out and erase clears. */
     val accountStores: List<AccountDataStore> =
-        listOf(state, muted, subscribed, lastDestination, groupOrder, lastViewed, viewState, throttle)
+        listOf(state, muted, subscribed, joinedChats, lastDestination, groupOrder, lastViewed, viewState, throttle)
 
     val scopedStores: List<AccountScopedStore> = listOf(blocked, accounts)
 

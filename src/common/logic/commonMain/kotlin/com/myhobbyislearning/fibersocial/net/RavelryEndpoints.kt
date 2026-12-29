@@ -99,6 +99,13 @@ internal object RavelryEndpoints {
         "$RAVELRY_WWW_URL/chats/$chatId/users?compare=${compare.joinToString(",")}"
 
     /**
+     * The leave call (`GET /chats/<chatId>/leave_onunload`). The name says the site's page makes
+     * it when it unloads (inference: no caller is in the site's script). The app makes it once,
+     * on an explicit leave only.
+     */
+    fun chatLeave(chatId: Long) = "$RAVELRY_WWW_URL/chats/$chatId/leave_onunload"
+
+    /**
      * The Nchan WebSocket that pushes a room's new lines (`wss://websocket2.ravelry.com/nchan/sub`
      * with the channel `chat<chatId>`). [lastEventId] is the id of the last frame seen, which the
      * site's own script adds as `last_event_id` on a reconnect.

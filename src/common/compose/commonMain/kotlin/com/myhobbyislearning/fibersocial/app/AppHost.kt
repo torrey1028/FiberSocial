@@ -54,6 +54,15 @@ interface AppHost {
     suspend fun onAuthenticated(pollCadence: PollCadence)
 
     /**
+     * Makes sure the app may post notifications, asking the user when it does not yet (Join on the
+     * chat screen calls it). Android asks for `POST_NOTIFICATIONS` at run time on Android 13 and
+     * later (below that it is granted), iOS asks for the notification authorization. Returns
+     * whether notifications are allowed now: false when the user refuses, or when a refusal made
+     * earlier stops the system from asking again.
+     */
+    suspend fun ensureNotificationPermission(): Boolean
+
+    /**
      * The user changed the poll cadence in Settings. Android registers the periodic sync again.
      * iOS only moves the next background refresh request, because iOS treats the cadence as a floor.
      */

@@ -98,6 +98,7 @@ class AppTest {
         override fun buildAuthUrl() = "https://example.test/authorize"
         override fun handleAuthCode(code: String, state: String?, sessionCookie: String) {}
         override suspend fun onAuthenticated(pollCadence: PollCadence) { authenticatedCadence = pollCadence }
+        override suspend fun ensureNotificationPermission() = true
         override fun onPollCadenceChanged(pollCadence: PollCadence) {}
         override fun runNotificationSync() {}
     }
