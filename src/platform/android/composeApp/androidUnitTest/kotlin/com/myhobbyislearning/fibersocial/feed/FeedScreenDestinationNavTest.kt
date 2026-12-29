@@ -963,6 +963,8 @@ class FeedScreenDestinationNavTest {
         start()
         linkTo(DeepLink.Chat(NAV_CHAT_ID, GroupId(10)))
         compose.awaitState { model.chat.state.value is ChatState.Loaded }
+        // Only the chat screen shows the chat page's line: the room is on screen, not just loaded.
+        compose.awaitText("Hello knitters")
         compose.runOnIdle { assertNull(deepLink) }
     }
 

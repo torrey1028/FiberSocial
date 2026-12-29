@@ -502,6 +502,9 @@ fun FeedScreen(
             AppLog.d("group or chat deep link -> the group is no longer joined")
         }
         plan.openChat?.let { (chatId, groupId) ->
+            // The router sets openChat only for a group in this same list, so the lookup
+            // cannot miss here; a group the user has left never reaches this point
+            // (groupNotJoined, tested in DeepLinkRouterTest).
             groups.firstOrNull { it.id == groupId }?.let { group ->
                 // Same as onOpenGroupChat: a fresh Loading state for the room.
                 viewModel.chat.load(chatId)

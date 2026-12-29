@@ -161,6 +161,7 @@ class DeepLinkRouterTest {
         val plan = route(DeepLink.Chat(5L, GroupId(99L)))
         assertTrue(plan.consume)
         assertTrue(plan.groupNotJoined)
+        assertTrue(plan.clearNavigation)
         assertNull(plan.openChat)
     }
 

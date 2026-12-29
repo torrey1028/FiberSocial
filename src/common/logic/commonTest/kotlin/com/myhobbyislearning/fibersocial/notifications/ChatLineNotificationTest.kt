@@ -88,8 +88,8 @@ class ChatLineNotificationTest {
     }
 
     @Test
-    fun `a line notifies when nobody is signed in`() {
-        assertNotNull(notify(line(), me = null))
+    fun `a line does not notify when nobody is signed in`() {
+        assertNull(notify(line(), me = null))
     }
 
     @Test

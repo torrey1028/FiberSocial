@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.chat.ChatMessage
 import com.myhobbyislearning.fibersocial.chat.ChatMessageKind
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.feed.models.sameUsername
 import com.myhobbyislearning.fibersocial.messages.flattenPreview
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
 
@@ -31,9 +32,10 @@ fun chatGroupKey(chatId: Long): String = "chat_$chatId"
 /**
  * The notification for [line], or null when it must not notify.
  *
- * Null for: a line of the signed-in user ([currentUsername], compared with
- * [containsUsername] against the line's author from the markup, not the frame's
- * `options.user_id`); a join or leave notice ([ChatMessageKind.Presence]); a line of a blocked
+ * Null for: a line when nobody is signed in ([currentUsername] is null: an own line must never
+ * notify, and a joined room needs a session anyway, so failing closed costs nothing); a line of
+ * the signed-in user ([currentUsername], compared with [sameUsername] against the line's
+ * author from the markup, not the frame's `options.user_id`); a join or leave notice ([ChatMessageKind.Presence]); a line of a blocked
  * user; a line of the room on screen ([visibleChatId]); a replayed line
  * ([newestSeenLineId] is at or above its id); and a line that has no author, because the
  * title needs one.
@@ -42,7 +44,13 @@ fun chatGroupKey(chatId: Long): String = "chat_$chatId"
  * number that increases over time. A frame's `eventId` (`<epoch seconds>:<tag>`) is a text
  * and does not compare with it, so [newestSeenLineId] is the `chatMessageId` of the newest
  * frame already seen, not its `eventId`. A caller that stores the `eventId` for the
- * `last_event_id` resume stores this number next to it.
+ * `last_event_id` resume stores this number next to it. The caller advances it for every frame,
+ * presence frames included, even though this function returns null for them.
+ *
+ * **Assumptions.** Line ids increase over time (seen in one test room only). An edited line is
+ * assumed to keep its id (none was observed), so it is not notified again. A presence notice is
+ * recognised by its markup (`div.status_message`, as `ChatPageParser.parseLine` does), not by
+ * the frame's `messageType`.
  *
  * Text after flattening that is empty gives a title with an empty body, not null: the line
  * still arrived (for example a line that holds only an image).
@@ -60,8 +68,9 @@ fun chatLineNotification(
     newestSeenLineId: Long?,
 ): ChatLineNotification? {
     val author = line.authorUsername ?: return null
+    if (currentUsername == null) return null
     val skip = line.kind == ChatMessageKind.Presence ||
-        setOfNotNull(currentUsername).containsUsername(author) ||
+        sameUsername(currentUsername, author) ||
         blockedUsernames.containsUsername(author) ||
         visibleChatId == chatId ||
         (newestSeenLineId != null && line.id <= newestSeenLineId)

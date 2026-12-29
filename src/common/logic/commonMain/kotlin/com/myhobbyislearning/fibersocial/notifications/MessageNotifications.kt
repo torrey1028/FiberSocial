@@ -266,4 +266,3 @@ private fun previewOf(message: Message): String {
  */
 internal fun cutPreview(text: String): String =
     if (text.length <= PREVIEW_MAX_CHARS) text else text.take(PREVIEW_MAX_CHARS - 1).trimEnd() + "…"
-
