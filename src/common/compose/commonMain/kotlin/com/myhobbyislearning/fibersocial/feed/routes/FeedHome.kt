@@ -49,7 +49,7 @@ import com.myhobbyislearning.fibersocial.feed.browse.BrowseStatus
 import com.myhobbyislearning.fibersocial.feed.groupFeedFilterSort
 import com.myhobbyislearning.fibersocial.feed.shouldAutoLoadMore
 import com.myhobbyislearning.fibersocial.feed.UnreadFilterEmptyState
-import com.myhobbyislearning.fibersocial.feed.MY_POSTS_SORT_GROUP
+import com.myhobbyislearning.fibersocial.feed.SORT_GROUP
 import com.myhobbyislearning.fibersocial.feed.feedFilterSort
 import com.myhobbyislearning.fibersocial.feed.myPostsFilterSort
 import com.myhobbyislearning.fibersocial.forum.MyPostsSort
@@ -271,11 +271,11 @@ internal fun FeedHome(
         val applyFilterChoice = { group: ChoiceGroup, optionId: String ->
             if (showingMessages) {
                 viewModel.messages.setUnreadOnly(optionId == MESSAGES_SHOW_UNREAD)
-            } else if (showingMyPosts && group.id == MY_POSTS_SORT_GROUP) {
+            } else if (showingMyPosts && group.id == SORT_GROUP) {
                 onMyPostsSortChange(optionId)
             } else if (showingMyPosts) {
                 onShowUnreadOnlyChange(optionId == FEED_SHOW_UNREAD)
-            } else if (group.id == MY_POSTS_SORT_GROUP) {
+            } else if (group.id == SORT_GROUP) {
                 onFeedSortChange(optionId)
             } else {
                 onFeedShowChange(optionId)
@@ -479,12 +479,12 @@ internal fun FeedHome(
                                 "You have not started a topic here"
                             else -> null
                         }
-                        // The short-list rule of Q5 for a list with no card to scroll: load up to
+                        // The Q5 rule for a list with no card to scroll (an empty list only): load up to
                         // MAX_AUTO_LOAD_PAGES by itself, then wait for the "Load more" button.
                         var autoLoaded by remember(serverFiltered, groupShow, feedSort) { mutableStateOf(0) }
                         LaunchedEffect(displayedItems.size, loaded.hasMore, loaded.loadingMore, autoLoaded) {
                             if (serverFiltered && displayedItems.isEmpty() &&
-                                shouldAutoLoadMore(0, loaded.hasMore, loaded.loadingMore, autoLoaded)
+                                shouldAutoLoadMore(loaded.hasMore, loaded.loadingMore, autoLoaded)
                             ) {
                                 autoLoaded++
                                 viewModel.feed.loadMore()

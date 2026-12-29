@@ -157,7 +157,7 @@ class FeedFilterSheetTest {
     }
 
     @Test
-    fun `a browse page that fails shows the plain list and a note, and the choice stays on its chip`() {
+    fun `a browse page that fails shows the plain list and a note and the choice stays on its chip`() {
         browseDown = true
         showFeed()
 

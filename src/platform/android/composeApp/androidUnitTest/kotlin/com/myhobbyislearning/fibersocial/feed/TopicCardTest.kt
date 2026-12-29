@@ -280,5 +280,7 @@ class TopicCardTest {
             )
         }
         compose.onNodeWithText("Started today by @yarnie").assertDoesNotExist()
+        compose.onNodeWithText("Started 3h ago by @yarnie").assertIsDisplayed()
+        compose.onNodeWithText("Last post 1h ago").assertIsDisplayed()
     }
 }

@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.debug.PerfLog
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.browse.BrowseLayoutException
+import com.myhobbyislearning.fibersocial.feed.browse.BrowsePage
 import com.myhobbyislearning.fibersocial.feed.browse.BrowseRow
 import com.myhobbyislearning.fibersocial.feed.browse.BrowseStatus
 import com.myhobbyislearning.fibersocial.feed.browse.GroupFeedView
@@ -34,13 +35,16 @@ import kotlinx.coroutines.sync.withPermit
  *
  * @property hasMore Whether requesting the next page would return further items.
  * @property fallbackNote Set when the sort or filter that was asked for could not be read from
- *   Ravelry and [items] is the plain list of the group (the order of the JSON list) instead:
- *   the words to show the user. Later pages of such a feed come from the plain list too.
+ *   Ravelry and [items] is the plain list of the group (in the order of the normal list's page 1)
+ *   instead: the words to show the user. Later pages of such a feed come from the plain list too.
+ * @property view The group feed view that [items] were built with. The default view for the plain
+ *   list, also when a fallback gave it, so the next page of the feed comes from the same source.
  */
 data class FeedItemsPage(
     val items: List<FeedItem>,
     val hasMore: Boolean,
     val fallbackNote: String? = null,
+    val view: GroupFeedView = GroupFeedView.DEFAULT,
 )
 
 /** The note a feed shows when it fell back to the plain list (issue #779). */
@@ -388,7 +392,7 @@ class FeedRepository(
         return coroutineScope {
             PerfLog.timed("feed.browse.page.$page") {
                 if (page == 1) fetchBrowseFirstPage(group, view) else fetchBrowsePage(group, view, page, pinnedIds)
-            }
+            }.let { if (it.fallbackNote == null) it.copy(view = view) else it }
         }
     }
 
@@ -408,38 +412,54 @@ class FeedRepository(
     }
 
     private suspend fun CoroutineScope.fetchBrowseFirstPage(group: Group, view: GroupFeedView): FeedItemsPage {
+        // The browse read starts with the JSON list request, not after it. It never throws out of
+        // the job: the outcome is read below, where a session expiry can cancel the details.
+        val browseRead = async {
+            try {
+                BrowseRead(page = apiClient.getBrowsePage(group.forumId, view.show, view.sort, 1))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                BrowseRead(error = e)
+            }
+        }
         val list = apiClient.getGroupTopics(group.forumId, page = 1)
         // The details of the JSON list serve both outcomes: they say which topics are pinned, and
         // they are the cards of the fallback list.
         val details = async { fetchDetails(list.topics, group) }
-        val browse = try {
-            apiClient.getBrowsePage(group.forumId, view.show, view.sort, 1).also {
-                // Rows are expected where the group has topics and every topic is asked for.
-                if (it.rows.isEmpty() && view.show == BrowseStatus.ANY && list.topics.isNotEmpty()) {
-                    throw BrowseLayoutException("No rows for a group that has topics")
-                }
-            }
-        } catch (e: SessionExpiredException) {
+        val read = browseRead.await()
+        val error = read.error
+        if (error is SessionExpiredException) {
             details.cancel()
-            throw e
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
+            throw error
+        }
+        val browse = read.page?.takeUnless {
+            // Rows are expected where the group has topics and every topic is asked for.
+            it.rows.isEmpty() && view.show == BrowseStatus.ANY && list.topics.isNotEmpty()
+        }
+        if (browse == null) {
             // A 403 (ForbiddenException) lands here too, and is never treated as session expiry.
-            AppLog.error("getFeedItemsPage: browse view ${view.show.param}/${view.sort.param} unavailable", e)
-            null
+            AppLog.error(
+                "getFeedItemsPage: browse view ${view.show.param}/${view.sort.param} unavailable",
+                error ?: BrowseLayoutException("No rows for a group that has topics"),
+            )
+            // The plain list in the order of the normal list's page 1.
+            return FeedItemsPage(
+                details.await().sortedWith(feedOrder),
+                hasMore = list.hasMore,
+                fallbackNote = FEED_FALLBACK_NOTE,
+            )
         }
         val cards = details.await()
-        if (browse == null) {
-            // The JSON list's own order, with no sort on the client.
-            return FeedItemsPage(cards, hasMore = list.hasMore, fallbackNote = FEED_FALLBACK_NOTE)
-        }
         val pinned = cards.filter { it.sticky }
             .sortedByDescending { it.lastPostAt?.toEpochMilliseconds() ?: Long.MIN_VALUE }
         val pinnedIds = pinned.map { it.id }.toSet()
         val rows = browse.rows.filter { it.topicId !in pinnedIds }.map { it.toFeedItem(group) }
         return FeedItemsPage(items = pinned + rows, hasMore = browse.hasMore)
     }
+
+    // The outcome of a browse page read: the page, or why there is none.
+    private class BrowseRead(val page: BrowsePage? = null, val error: Exception? = null)
 
     private suspend fun CoroutineScope.fetchDetails(topics: List<Topic>, group: Group): List<FeedItem> =
         topics
@@ -583,10 +603,7 @@ class FeedRepository(
             }
             .awaitAll()
             .also { PerfLog.event("feed.page.$page.details-done ${it.size}") }
-            .sortedWith(
-                compareByDescending<FeedItem> { it.sticky }
-                    .thenByDescending { it.lastPostAt?.toEpochMilliseconds() ?: Long.MIN_VALUE },
-            )
+            .sortedWith(feedOrder)
         return FeedItemsPage(items = items, hasMore = topicsPage.hasMore)
     }
 
@@ -627,6 +644,11 @@ class FeedRepository(
     }
 
 }
+
+// The order of the normal list's page: sticky topics first, then the newest last post first.
+private val feedOrder: Comparator<FeedItem> =
+    compareByDescending<FeedItem> { it.sticky }
+        .thenByDescending { it.lastPostAt?.toEpochMilliseconds() ?: Long.MIN_VALUE }
 
 // The browse page words a started time as `Today`, `Yesterday` or a date. A word reads as
 // "Started today by"; a date as "Started on July 6, 2026 by".

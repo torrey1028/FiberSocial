@@ -33,12 +33,15 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 
 /**
@@ -68,6 +71,12 @@ class GroupFeedBrowseTest {
         val jsonRequests = mutableListOf<Url>()
         var jsonFailing = false
 
+        /** When set, the list request waits for it. */
+        var listGate: CompletableDeferred<Unit>? = null
+
+        /** Completes when the browse page is asked for. */
+        val browseSeen = CompletableDeferred<Unit>()
+
         /** The topic ids of each browse page, by page number. */
         var pages: Map<Int, List<Long>> = mapOf(1 to listOf(102L, 900L, 101L))
 
@@ -95,11 +104,15 @@ class GroupFeedBrowseTest {
                             path == "/login" -> respond("<html>Log in</html>", HttpStatusCode.OK)
                             path == "/discuss/browse" -> {
                                 browseRequests += url
+                                browseSeen.complete(Unit)
                                 val a = answer(url)
                                 val headers = a.location?.let { headersOf(HttpHeaders.Location, it) } ?: headersOf()
                                 respond(a.body, a.status, headers)
                             }
-                            else -> respond(json(url), HttpStatusCode.OK, jsonHeaders)
+                            else -> {
+                                if (path.contains("/forums/")) listGate?.await()
+                                respond(json(url), HttpStatusCode.OK, jsonHeaders)
+                            }
                         }
                     }
                 },
@@ -356,7 +369,7 @@ class GroupFeedBrowseTest {
         val page = server.repository().getFeedItemsPage(group, 1, view(sort = BrowseSort.STARTED_NEWEST))
 
         assertEquals(FEED_FALLBACK_NOTE, page.fallbackNote)
-        assertEquals(listOf(101L, 900L, 102L), page.items.map { it.id.value })
+        assertEquals(listOf(900L, 102L, 101L), page.items.map { it.id.value })
     }
 
     // ---- The reader: the two failure branches ----
@@ -389,20 +402,46 @@ class GroupFeedBrowseTest {
         val page = server.repository().getFeedItemsPage(group, 1, view(BrowseStatus.MINE))
 
         assertEquals(FEED_FALLBACK_NOTE, page.fallbackNote)
-        assertEquals(listOf(101L, 900L, 102L), page.items.map { it.id.value })
+        assertEquals(listOf(900L, 102L, 101L), page.items.map { it.id.value })
     }
 
     @Test
-    fun `a 500 falls back to the JSON list in its own order with the note`() = runTest {
+    fun `a 500 falls back to the plain list in the order of its page 1 with the note`() = runTest {
         val server = Server(pinToTestScheduler())
         server.answer = { Answer(HttpStatusCode.InternalServerError) }
 
         val page = server.repository().getFeedItemsPage(group, 1, view(sort = BrowseSort.STARTED_NEWEST))
 
         assertEquals(FEED_FALLBACK_NOTE, page.fallbackNote)
-        // No client re-sort: the sticky topic stays where the JSON list has it.
-        assertEquals(listOf(101L, 900L, 102L), page.items.map { it.id.value })
+        // The order of the normal list's page 1: sticky first, then the newest last post.
+        assertEquals(listOf(900L, 102L, 101L), page.items.map { it.id.value })
         assertTrue(page.hasMore)
+    }
+
+    @Test
+    fun `the fallback list has the order of the normal list's page 1`() = runTest {
+        val server = Server(pinToTestScheduler())
+        server.answer = { Answer(HttpStatusCode.InternalServerError) }
+        val repository = server.repository()
+
+        val fallback = repository.getFeedItemsPage(group, 1, view(sort = BrowseSort.STARTED_NEWEST))
+        val normal = repository.getFeedItemsPage(group, 1)
+
+        assertEquals(normal.items.map { it.id.value }, fallback.items.map { it.id.value })
+    }
+
+    @Test
+    fun `the browse page is asked for while the list request is still waiting`() = runTest {
+        val server = Server(pinToTestScheduler())
+        // The list request answers only after the browse page was asked for.
+        server.listGate = server.browseSeen
+
+        val page = withTimeout(5.seconds) {
+            server.repository().getFeedItemsPage(group, 1, view(sort = BrowseSort.STARTED_NEWEST))
+        }
+
+        assertNull(page.fallbackNote)
+        assertEquals(listOf(900L, 102L, 101L), page.items.map { it.id.value })
     }
 
     @Test
@@ -429,7 +468,7 @@ class GroupFeedBrowseTest {
         val page = server.repository().getFeedItemsPage(group, 1, view(sort = BrowseSort.STARTED_NEWEST))
 
         assertEquals(FEED_FALLBACK_NOTE, page.fallbackNote)
-        assertEquals(listOf(101L, 900L, 102L), page.items.map { it.id.value })
+        assertEquals(listOf(900L, 102L, 101L), page.items.map { it.id.value })
     }
 
     @Test
@@ -574,7 +613,7 @@ class GroupFeedBrowseTest {
             awaitChildren(coroutineContext[Job]!!)
 
             assertEquals(FEED_FALLBACK_NOTE, vm.loaded().fallbackNote)
-            assertEquals(listOf(101L, 900L, 102L), vm.ids())
+            assertEquals(listOf(900L, 102L, 101L), vm.ids())
             assertEquals("started", vm.feedSortChoice.value)
 
             vm.loadMore()
@@ -583,7 +622,7 @@ class GroupFeedBrowseTest {
             // Page 2 of the JSON list, not a second browse request.
             assertEquals(1, server.browseRequests.size)
             assertEquals("2", server.jsonRequests.last().parameters["page"])
-            assertEquals(listOf(101L, 900L, 102L, 103L), vm.ids())
+            assertEquals(listOf(900L, 102L, 101L, 103L), vm.ids())
         }
 
     @Test
@@ -639,6 +678,76 @@ class GroupFeedBrowseTest {
             assertNull(vm.feedSortChoice.value)
             assertNull(device.viewState.load("feed", "sort"))
         }
+
+    @Test
+    fun `two quick view changes and a failed reload put both choices back and page the plain list`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val server = Server(pinToTestScheduler())
+            val vm = viewModel(device, server)
+            open(vm)
+            val before = vm.ids()
+            server.jsonFailing = true
+
+            vm.setFeedSortChoice("started")
+            vm.setShowChoice("unread")
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(before, vm.ids())
+            assertNull(vm.feedSortChoice.value)
+            assertNull(vm.showChoice.value)
+            assertNull(device.viewState.load("feed", "sort"))
+            assertNull(device.viewState.load(KeyValueViewStateStore.FEED_SCREEN, KeyValueViewStateStore.SHOW_CHOICE))
+            assertEquals(GroupFeedView.DEFAULT, vm.loaded().view)
+
+            server.jsonFailing = false
+            val browseBefore = server.browseRequests.size
+            vm.loadMore()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(browseBefore, server.browseRequests.size)
+            assertEquals("2", server.jsonRequests.last().parameters["page"])
+            assertEquals(before + 103L, vm.ids())
+        }
+
+    @Test
+    fun `a view change and a group switch that fails put the choice back and page the plain list`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = Server(pinToTestScheduler())
+            val vm = viewModel(TestDevice(), server)
+            open(vm)
+            val before = vm.ids()
+            server.jsonFailing = true
+
+            vm.setFeedSortChoice("started")
+            vm.selectGroup(Group(id = GroupId(11L), name = "Other", permalink = "other", forumId = ForumId(43L)))
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertNull(vm.feedSortChoice.value)
+            assertEquals(group, vm.loaded().selectedGroup)
+            assertEquals(before, vm.ids())
+
+            server.jsonFailing = false
+            val browseBefore = server.browseRequests.size
+            vm.loadMore()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(browseBefore, server.browseRequests.size)
+            assertEquals(before + 103L, vm.ids())
+        }
+
+    @Test
+    fun `the list keeps the view it was built with`() = runTest(UnconfinedTestDispatcher()) {
+        val server = Server(pinToTestScheduler())
+        server.pages = mapOf(1 to listOf(104L), 2 to listOf(103L))
+        val vm = viewModel(TestDevice(), server)
+        open(vm)
+
+        vm.setFeedSortChoice("started")
+        awaitChildren(coroutineContext[Job]!!)
+
+        assertEquals(view(sort = BrowseSort.STARTED_NEWEST), vm.loaded().view)
+    }
 
     @Test
     fun `a reset clears the sort so the next account does not see it`() = runTest(UnconfinedTestDispatcher()) {

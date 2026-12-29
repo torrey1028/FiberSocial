@@ -67,25 +67,19 @@ internal fun filterUnread(items: List<FeedItem>, showUnreadOnly: Boolean): List<
 internal fun filterBlocked(items: List<FeedItem>, blockedUsernames: Set<Username>): List<FeedItem> =
     items.filterNot { blockedUsernames.containsUsername(it.author.username) }
 
-/** How many extra pages one tap loads on its own while the list shows too few cards (owner answer Q5). */
+/** How many extra pages one tap loads on its own while the list is empty (owner answer Q5). */
 internal const val MAX_AUTO_LOAD_PAGES = 2
 
-/** The number of cards that fill a screen, so a list with that many needs no more pages loaded for it. */
-internal const val AUTO_LOAD_SCREENFUL = 4
-
 /**
- * Whether the feed should load another page by itself (issue #779, owner answer Q5): while
- * fewer than [screenful] cards show and more pages exist, at most [MAX_AUTO_LOAD_PAGES] pages
- * after the tap that started it, one at a time. After that the "Load more" button is the only
+ * Whether the feed should load another page by itself (issue #779, owner answer Q5), for a list
+ * that shows no card: more pages exist, none is loading, and fewer than [MAX_AUTO_LOAD_PAGES]
+ * loaded this way after the tap that started it. After that the "Load more" button is the only
  * way to continue. [autoLoaded] counts the pages loaded this way since the last tap or change.
+ * The caller asks only for an empty list: with server-side filters a page is empty only when
+ * the client's blocked-user filter hid all of it.
  */
-internal fun shouldAutoLoadMore(
-    shown: Int,
-    hasMore: Boolean,
-    loading: Boolean,
-    autoLoaded: Int,
-    screenful: Int = AUTO_LOAD_SCREENFUL,
-): Boolean = hasMore && !loading && shown < screenful && autoLoaded < MAX_AUTO_LOAD_PAGES
+internal fun shouldAutoLoadMore(hasMore: Boolean, loading: Boolean, autoLoaded: Int): Boolean =
+    hasMore && !loading && autoLoaded < MAX_AUTO_LOAD_PAGES
 
 /** Visible-item slack before the end of the list that triggers [onLoadMore]. */
 private const val LOAD_MORE_THRESHOLD = 5

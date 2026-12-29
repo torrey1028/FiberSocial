@@ -37,7 +37,8 @@ internal fun feedFilterSort(showUnreadOnly: Boolean) = FilterSortState(
  */
 internal fun feedShowsUnreadOnly(savedId: String?): Boolean = savedId == FEED_SHOW_UNREAD
 
-internal const val MY_POSTS_SORT_GROUP = "sort"
+/** The id of the "Sort" group of the shared sheet, for My Posts and the group feed. */
+internal const val SORT_GROUP = "sort"
 
 private fun MyPostsSort.label() = when (this) {
     MyPostsSort.LAST_ACTIVITY -> UiStrings.NEWEST_ACTIVITY
@@ -54,7 +55,7 @@ internal fun myPostsFilterSort(showUnreadOnly: Boolean, sort: String?): FilterSo
     val shown = MyPostsSort.fromId(sort)
     return feedFilterSort(showUnreadOnly).copy(
         sort = ChoiceGroup(
-            id = MY_POSTS_SORT_GROUP,
+            id = SORT_GROUP,
             title = UiStrings.SORT,
             options = MyPostsSort.entries.map { ChoiceOption(it.id, it.label()) },
             selectedId = shown.id,
@@ -84,7 +85,7 @@ private fun BrowseStatus.label() = when (this) {
  */
 internal fun groupFeedFilterSort(show: String?, sort: String?) = FilterSortState(
     sort = ChoiceGroup(
-        id = MY_POSTS_SORT_GROUP,
+        id = SORT_GROUP,
         title = UiStrings.SORT,
         options = BrowseSort.entries.map { ChoiceOption(it.id, it.label()) },
         selectedId = BrowseSort.fromId(sort).id,

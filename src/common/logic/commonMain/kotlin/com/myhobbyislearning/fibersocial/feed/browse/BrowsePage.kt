@@ -2,6 +2,8 @@ package com.myhobbyislearning.fibersocial.feed.browse
 
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
+import com.fleeksoft.ksoup.nodes.Node
+import com.fleeksoft.ksoup.nodes.TextNode
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
 /**
@@ -155,6 +157,11 @@ object BrowsePageParser {
         val table = doc.selectFirst("table#newest_topics")
             ?: throw BrowseLayoutException("No topic table on the page")
         val rows = table.select("tr[id^=topic_row_]").map { parseRow(it) }
+        // Rows in the table body of which none has a topic row id: the id changed, so zero rows
+        // would read as an empty list.
+        if (rows.isEmpty() && table.select("tbody tr").isNotEmpty()) {
+            throw BrowseLayoutException("The table has rows but none is a topic row")
+        }
         val (page, lastPage) = parsePager(doc, requestedPage)
         return BrowsePage(rows = rows, page = page, lastPage = maxOf(lastPage, page))
     }
@@ -164,7 +171,7 @@ object BrowsePageParser {
             ?: throw BrowseLayoutException("A row has no topic id")
         val cells = tr.children().filter { it.tagName() == "td" }
         if (cells.size < 7) throw BrowseLayoutException("A row has ${cells.size} cells")
-        val title = cells[1].selectFirst("a")?.text()?.let(::clean)?.takeIf { it.isNotEmpty() }
+        val title = cells[1].selectFirst("a")?.let(::titleText)?.let(::clean)?.takeIf { it.isNotEmpty() }
             ?: throw BrowseLayoutException("A row has no title")
         val groupHref = cells[0].selectFirst("a")?.attr("href").orEmpty()
         val groupSlug = Regex("/discuss/([^/?#]+)").find(groupHref)?.groupValues?.get(1)
@@ -192,11 +199,32 @@ object BrowsePageParser {
         )
     }
 
+    // The link's text, where an emoji image counts as its alt (or title) text, as in the JSON title.
+    private fun titleText(link: Element): String = buildString {
+        fun walk(node: Node) {
+            when {
+                node is TextNode -> append(node.text())
+                node is Element && node.tagName() == "img" ->
+                    append(node.attr("alt").ifBlank { node.attr("title") })
+                else -> node.childNodes().forEach(::walk)
+            }
+        }
+        link.childNodes().forEach(::walk)
+    }
+
     private fun clean(text: String) = text.replace(whitespace, " ").trim()
 
     // The page number and the last page. No pager block at all means one page.
     private fun parsePager(doc: Element, requested: Int): Pair<Int, Int> {
-        val pagination = doc.selectFirst("div.page_links div.pagination") ?: return 1 to 1
+        val pagination = doc.selectFirst("div.page_links div.pagination")
+        if (pagination == null) {
+            // A pager outside the wrapper the reader knows: the wrapper changed, so "no pager"
+            // would end a long list after one page without a word.
+            if (doc.selectFirst(".pagination__last_page, .page_bar__page") != null) {
+                throw BrowseLayoutException("A pager outside the known wrapper")
+            }
+            return 1 to 1
+        }
         val current = pagination.selectFirst(".page_bar__current")?.text()?.trim()?.toIntOrNull() ?: requested
         val label = pagination.selectFirst(".pagination__last_page")?.text()
             ?.let { ofLast.find(it.trim())?.groupValues?.get(1)?.toIntOrNull() }

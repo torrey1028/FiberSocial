@@ -143,7 +143,7 @@ No controls (Q7; for the thread and events Ravelry offers no sort or filter). Gr
 2. **Default feed sort:** last activity (as recommended).
 3. **If Ravelry cannot sort that way:** "If Ravelry can't sort that way then we don't provide the filter, have an agent investigate what is possible." Applied in section 2.3: no client sort or filter over loaded pages.
 4. **Pinned topics:** "always leave pinned as is." No toggle.
-5. **Auto-load while a filter shows few rows:** as recommended: cap 2 extra pages per tap, stop earlier once a screenful shows, then a visible "Load more". With server-side filters (Q3, Q6) this only applies where a filter still leaves a short page.
+5. **Auto-load while a filter shows few rows:** as recommended: cap 2 extra pages per tap, then a visible "Load more". As built, the auto-load is for the empty list only (no screenful rule): with server-side filters (Q3, Q6) a page is empty only when the client's blocked-user filter hid all of it.
 6. **Unread state:** "we should be synchronizing state w/ Ravelry." Unread and filters come from Ravelry (server side), not from a filter over loaded rows.
 7. **Extras:** as recommended: Topics I started, drawer sorts (name / new activity), Messages search. Dropped: hide muted, has attachments, Messages oldest-first, thread sort, event filters, group-search sorts, drawer "most recent activity".
 8. **Drawer "Unread first":** label "New activity first".

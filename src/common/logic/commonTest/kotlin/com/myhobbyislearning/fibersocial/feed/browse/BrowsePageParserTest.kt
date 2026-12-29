@@ -150,6 +150,30 @@ class BrowsePageParserTest {
     }
 
     @Test
+    fun `a table body with rows but no topic row id is a layout failure`() {
+        val html = """<table id="newest_topics"><tbody>""" +
+            row(5).replace("""id="topic_row_5"""", """id="row_5"""") + "</tbody></table>"
+        assertFailsWith<BrowseLayoutException> { parse(html) }
+    }
+
+    @Test
+    fun `a pager outside the known wrapper is a layout failure`() {
+        val pager = """<div class="paging"><span class="pagination__last_page">of 43</span></div>"""
+        assertFailsWith<BrowseLayoutException> { parse(BrowsePageFixtures.TEST_GROUP_UNREAD + pager) }
+        val links = """<div class="paging"><a class="page_bar__page" href="?page=2">2</a></div>"""
+        assertFailsWith<BrowseLayoutException> { parse(BrowsePageFixtures.TEST_GROUP_UNREAD + links) }
+    }
+
+    @Test
+    fun `an emoji image in a title keeps its alt text`() {
+        val html = """<table id="newest_topics"><tbody>""" + row(5).replace(
+            "Topic 5</a>",
+            """Sock <img alt=":yarn:" title="yarn" src="/e.png"> party</a>""",
+        ) + "</tbody></table>"
+        assertEquals("Sock :yarn: party", parse(html).rows.single().title)
+    }
+
+    @Test
     fun `a row with no post count fails the whole page`() {
         val broken = BrowsePageFixtures.TEST_GROUP_UNREAD.replaceFirst(
             """<td class="numeric">1</td>
