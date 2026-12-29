@@ -499,7 +499,17 @@ fun FeedScreen(
         if (plan.groupNotJoined) {
             // Left the group since the notification was posted; there is no row to land
             // on, so the tap just opens the app where it already was.
-            AppLog.d("group deep link -> ${(link as DeepLink.Group).groupId} is no longer joined")
+            AppLog.d("group or chat deep link -> the group is no longer joined")
+        }
+        plan.openChat?.let { (chatId, groupId) ->
+            // The router sets openChat only for a group in this same list, so the lookup
+            // cannot miss here; a group the user has left never reaches this point
+            // (groupNotJoined, tested in DeepLinkRouterTest).
+            groups.firstOrNull { it.id == groupId }?.let { group ->
+                // Same as onOpenGroupChat: a fresh Loading state for the room.
+                viewModel.chat.load(chatId)
+                stack.push(Screen.Chat(group, chatId))
+            }
         }
         plan.parkTopicId?.let { pendingDeepLinkTopicId = it }
         plan.openEventPermalink?.let { permalink ->

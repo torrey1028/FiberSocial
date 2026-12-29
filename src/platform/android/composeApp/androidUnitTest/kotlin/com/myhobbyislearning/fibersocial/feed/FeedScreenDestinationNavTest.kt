@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import com.myhobbyislearning.fibersocial.chat.ChatState
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.events.EventDetailState
 import com.myhobbyislearning.fibersocial.events.EventsState
@@ -955,6 +956,16 @@ class FeedScreenDestinationNavTest {
         linkTo(DeepLink.Group(GroupId(10)))
         assertOnFeed()
         compose.awaitState { (model.feed.state.value as? FeedState.Loaded)?.selectedGroup?.id == GroupId(10L) }
+    }
+
+    @Test
+    fun `a chat deep link opens that room`() {
+        start()
+        linkTo(DeepLink.Chat(NAV_CHAT_ID, GroupId(10)))
+        compose.awaitState { model.chat.state.value is ChatState.Loaded }
+        // Only the chat screen shows the chat page's line: the room is on screen, not just loaded.
+        compose.awaitText("Hello knitters")
+        compose.runOnIdle { assertNull(deepLink) }
     }
 
     @Test

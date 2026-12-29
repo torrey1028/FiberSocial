@@ -243,7 +243,7 @@ object MessageNotificationContent {
 }
 
 /** Max characters of body text carried into a notification preview. */
-private const val PREVIEW_MAX_CHARS = 140
+internal const val PREVIEW_MAX_CHARS = 140
 
 /**
  * A one-line plain-text preview of [message]'s body, or empty when it has none.
@@ -256,5 +256,13 @@ private fun previewOf(message: Message): String {
     // No read limit: collapsing whitespace can shrink the text below the budget, and a limit
     // applied before the collapse could cut the text without an ellipsis.
     val text = messagePreviewText(message.contentHtml, maxLength = Int.MAX_VALUE)
-    return if (text.length <= PREVIEW_MAX_CHARS) text else text.take(PREVIEW_MAX_CHARS - 1).trimEnd() + "…"
+    return cutPreview(text)
 }
+
+/**
+ * [text] cut to [PREVIEW_MAX_CHARS] characters: a longer text keeps its first
+ * `PREVIEW_MAX_CHARS - 1` characters (trailing spaces removed) and ends with an ellipsis.
+ * Shared by message and chat line notifications.
+ */
+internal fun cutPreview(text: String): String =
+    if (text.length <= PREVIEW_MAX_CHARS) text else text.take(PREVIEW_MAX_CHARS - 1).trimEnd() + "…"
