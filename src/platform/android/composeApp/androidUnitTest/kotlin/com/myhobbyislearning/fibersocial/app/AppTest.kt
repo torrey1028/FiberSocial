@@ -192,7 +192,7 @@ class AppTest {
 
         compose.awaitText("Topic 100")
         compose.awaitDescription("Select group")
-        compose.waitUntil(5_000) { f.host.authenticatedCadence != null }
+        compose.awaitState { f.host.authenticatedCadence != null }
     }
 
     @Test
@@ -276,7 +276,7 @@ class AppTest {
 
         gate.complete(Unit)
         compose.awaitText("Topic 100")
-        compose.waitUntil(5_000) { f.host.authenticatedCadence != null }
+        compose.awaitState { f.host.authenticatedCadence != null }
     }
 
     @Test
