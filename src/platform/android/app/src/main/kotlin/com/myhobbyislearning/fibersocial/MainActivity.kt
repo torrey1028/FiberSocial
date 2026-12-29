@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import com.myhobbyislearning.fibersocial.app.App
@@ -38,13 +39,13 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private val permissionAsker = NotificationPermissionAsker {
+    private val permissionAsker: NotificationPermissionAsker = NotificationPermissionAsker {
         launchIfStarted(lifecycle) {
             notificationPermissionRequest.launch(NotificationPermissionPrompt.PERMISSION)
         }
     }
 
-    private val notificationPermissionRequest =
+    private val notificationPermissionRequest: ActivityResultLauncher<String> =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             permissionAsker.onResult(granted)
         }
