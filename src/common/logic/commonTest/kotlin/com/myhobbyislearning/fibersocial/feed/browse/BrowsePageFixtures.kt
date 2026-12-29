@@ -2150,7 +2150,7 @@ started by
 </tr>
 <tr class="clickable" id="topic_row_4428591">
 <td><a href="https://www.ravelry.com/discuss/yarn/topics">Yarn</a></td>
-<td class="preferred"><a href="/discuss/yarn/4428591">How to Find Your Dream Yarn (and Your Favorite Shop!) on Yarn Search Shelf <img alt="sparkles" title=":sparkles:" class="emo" src="https://style-cdn.ravelrycache.com/images/twemoji/2728.png" srcset="https://style-cdn.ravelrycache.com/images/twemoji/svg/2728.svg 1.5x"></a></td>
+<td class="preferred"><a href="/discuss/yarn/4428591">Topic 147</a></td>
 <td><a href="https://www.ravelry.com/people/user44">user44</a></td>
 <td class="nowrap">December  8, 2026</td>
 <td class="nowrap">20 days ago</td>
@@ -3614,7 +3614,7 @@ started by
 </tr>
 <tr class="clickable" id="topic_row_4428591">
 <td><a href="https://www.ravelry.com/discuss/yarn/topics">Yarn</a></td>
-<td class="preferred"><a href="/discuss/yarn/4428591">How to Find Your Dream Yarn (and Your Favorite Shop!) on Yarn Search Shelf <img alt="sparkles" title=":sparkles:" class="emo" src="https://style-cdn.ravelrycache.com/images/twemoji/2728.png" srcset="https://style-cdn.ravelrycache.com/images/twemoji/svg/2728.svg 1.5x"></a></td>
+<td class="preferred"><a href="/discuss/yarn/4428591">Topic 147</a></td>
 <td><a href="https://www.ravelry.com/people/user44">user44</a></td>
 <td class="nowrap">December  8, 2026</td>
 <td class="nowrap">20 days ago</td>
@@ -4870,7 +4870,7 @@ started by
 </tr>
 <tr class="clickable" id="topic_row_4427774">
 <td><a href="https://www.ravelry.com/discuss/malabrigo-junkies/topics">Malabrigo Junkies</a></td>
-<td class="preferred"><a href="/discuss/malabrigo-junkies/4427774"><img alt="gift" title=":gift:" class="emo" src="https://style-cdn.ravelrycache.com/images/twemoji/1f381.png" srcset="https://style-cdn.ravelrycache.com/images/twemoji/svg/1f381.svg 1.5x"> Wrap it up December!  </a></td>
+<td class="preferred"><a href="/discuss/malabrigo-junkies/4427774">Topic 148</a></td>
 <td><a href="https://www.ravelry.com/people/user111">user111</a></td>
 <td class="nowrap">December  1, 2026</td>
 <td class="nowrap">3 hours ago</td>
@@ -4926,7 +4926,7 @@ started by
 </tr>
 <tr class="clickable" id="topic_row_4424012">
 <td><a href="https://www.ravelry.com/discuss/indie-design-gift-a-long/topics">Indie Design Gift-A-Long</a></td>
-<td class="preferred"><a href="/discuss/indie-design-gift-a-long/4424012">GAL2026 DESIGNER HUNT <img alt="detective" title=":detective:" class="emo" src="https://style-cdn.ravelrycache.com/images/twemoji/1f575.png" srcset="https://style-cdn.ravelrycache.com/images/twemoji/svg/1f575.svg 1.5x"> <img alt="mag_right" title=":mag_right:" class="emo" src="https://style-cdn.ravelrycache.com/images/twemoji/1f50e.png" srcset="https://style-cdn.ravelrycache.com/images/twemoji/svg/1f50e.svg 1.5x"></a></td>
+<td class="preferred"><a href="/discuss/indie-design-gift-a-long/4424012">Topic 149</a></td>
 <td><a href="https://www.ravelry.com/people/user98">user98</a></td>
 <td class="nowrap">October 28, 2026</td>
 <td class="nowrap">4 hours ago</td>
