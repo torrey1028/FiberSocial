@@ -12,11 +12,11 @@ import com.myhobbyislearning.fibersocial.app.ForegroundActivations
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.feed.FeedAndroidViewModel
 import com.myhobbyislearning.fibersocial.login.AuthAndroidViewModel
+import com.myhobbyislearning.fibersocial.notifications.NotificationPermissionAsker
 import com.myhobbyislearning.fibersocial.notifications.NotificationPermissionPrompt
 import com.myhobbyislearning.fibersocial.notifications.SyncNotifier
 import com.myhobbyislearning.fibersocial.notifications.launchIfStarted
 import com.myhobbyislearning.fibersocial.notifications.toDeepLink
-import kotlinx.coroutines.CompletableDeferred
 
 class MainActivity : ComponentActivity() {
 
@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
             authVm,
             NotificationPermissionPrompt(
                 applicationContext,
-                launchForResult = ::askForNotificationPermission,
+                launchForResult = permissionAsker::ask,
             ) {
                 launchIfStarted(lifecycle) {
                     notificationPermissionRequest.launch(NotificationPermissionPrompt.PERMISSION)
@@ -38,34 +38,20 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    // The answer a Join is waiting for, or null. The first-launch ask has no waiter.
-    private var permissionAnswer: CompletableDeferred<Boolean>? = null
+    private val permissionAsker = NotificationPermissionAsker {
+        launchIfStarted(lifecycle) {
+            notificationPermissionRequest.launch(NotificationPermissionPrompt.PERMISSION)
+        }
+    }
 
     private val notificationPermissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            permissionAnswer?.complete(granted)
-            permissionAnswer = null
+            permissionAsker.onResult(granted)
         }
-
-    /** Shows the permission dialog for a Join and waits for the answer; false when it cannot show. */
-    private suspend fun askForNotificationPermission(): Boolean {
-        if (permissionAnswer != null) return false
-        val answer = CompletableDeferred<Boolean>()
-        permissionAnswer = answer
-        val launched = launchIfStarted(lifecycle) {
-            notificationPermissionRequest.launch(NotificationPermissionPrompt.PERMISSION)
-        }
-        if (!launched) {
-            permissionAnswer = null
-            return false
-        }
-        return answer.await()
-    }
 
     override fun onDestroy() {
         // A Join that is still waiting must not wait for an activity that is gone.
-        permissionAnswer?.complete(false)
-        permissionAnswer = null
+        permissionAsker.cancel()
         super.onDestroy()
     }
 
