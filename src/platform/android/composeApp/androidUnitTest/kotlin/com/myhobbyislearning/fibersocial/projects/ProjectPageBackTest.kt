@@ -8,13 +8,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import com.myhobbyislearning.fibersocial.feed.FakeFeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.FeedScreen
 import com.myhobbyislearning.fibersocial.feed.MemoryTokens
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.feed.awaitState
+import com.myhobbyislearning.fibersocial.feed.awaitText
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -124,33 +125,27 @@ class ProjectPageBackTest {
             val model = FakeFeedScreenModel(RavelryApiClient(mockClient(), MemoryTokens()), scope)
             val vm = model.projectPage
             compose.setContent { MaterialTheme { FeedScreen(viewModel = model, onLogout = {}) } }
-            fun awaitText(text: String) = compose.waitUntil(10_000) {
-                compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-            }
 
             vm.open(linkA)
-            awaitText("Comment number 30")
+            compose.awaitText("Comment number 30")
             compose.onNodeWithText("Comment number 30").performScrollTo()  // A, to the bottom
             compose.waitForIdle()
 
             vm.open(linkB)
-            awaitText("Granny Blanket")
-            // This wait reads view model state, not the UI. The comments arrive as a post to the
-            // main looper, so the wait lets the looper run on each poll (as a text wait does).
-            compose.waitUntil(10_000) {
-                compose.waitForIdle()
+            compose.awaitText("Granny Blanket")
+            compose.awaitState {
                 (vm.commentsState.value as? ProjectCommentsState.Loaded)?.comments?.isEmpty() == true
             }
             vm.open(linkA)                                                 // A again, a new page
-            awaitText("Comment number 5")
+            compose.awaitText("Comment number 5")
             compose.onNodeWithText("Comment number 30").assertIsNotDisplayed() // A' starts at the top
             compose.onNodeWithText("Comment number 5").performScrollTo()       // a little way down
             compose.waitForIdle()
 
             vm.dismiss()
-            awaitText("Granny Blanket")
+            compose.awaitText("Granny Blanket")
             vm.dismiss()
-            awaitText("Autumn Socks")
+            compose.awaitText("Autumn Socks")
             compose.waitForIdle()
 
             compose.onNodeWithText("Comment number 30").assertIsDisplayed()
