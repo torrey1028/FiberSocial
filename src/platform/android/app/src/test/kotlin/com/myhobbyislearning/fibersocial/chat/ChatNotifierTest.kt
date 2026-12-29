@@ -156,6 +156,7 @@ class ChatNotifierTest {
         val left = shadowOf(manager).allNotifications.map { assertNotNull(it.group) }.toSet()
         assertEquals(setOf("chat_99"), left)
     }
+
     @Test
     fun `markRead makes the next summary count the new lines only and keeps the posted ones`() {
         notifier.postLine(line(100))

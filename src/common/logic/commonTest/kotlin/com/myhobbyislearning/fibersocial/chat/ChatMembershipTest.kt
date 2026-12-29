@@ -20,6 +20,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
 
@@ -196,6 +197,24 @@ class ChatMembershipTest {
             chatMessagesEnabled = { true },
         )
         assertEquals(false, storedWhenAsked)
+    }
+
+    @Test
+    fun `a slow permission prompt does not leave the join time before the prompt`() = runTest {
+        membership.join(
+            10,
+            GroupId(1),
+            "Knit Along",
+            askPermission = {
+                clock = T0 + 90.seconds
+                true
+            },
+            chatMessagesEnabled = { true },
+        )
+        // Stamped after the prompt. The join sends no request of its own: the room's own join line
+        // comes from the socket subscribe that onJoined starts, after this stamp.
+        assertEquals((T0 + 90.seconds).toEpochMilliseconds(), store.load()?.joinedAtMs)
+        assertEquals((T0 + 90.seconds).toEpochMilliseconds(), store.load()?.lastActivityMs)
     }
 
     @Test

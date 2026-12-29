@@ -210,6 +210,33 @@ class IosSyncNotifier(
     }
 
     /**
+     * Shows "New activity in #<group>" for the joined chat room, posted by the background refresh
+     * (chat-7g). It has no line text: the group page the check reads has none. The identifier is
+     * per room, so a later check replaces the banner of the room instead of stacking one per
+     * check; `threadIdentifier` is the room's group key, the same as the banners of lines. The tap
+     * payload carries the chat and group ids.
+     */
+    fun showChatActivity(notification: ChatLineNotification) {
+        val content = UNMutableNotificationContent().apply {
+            setTitle(notification.title)
+            setSound(UNNotificationSound.defaultSound)
+            setUserInfo(NotificationPayload.chatLine(notification))
+            setThreadIdentifier(notification.groupKey)
+        }
+        val identifier = IosNotificationIds.chatActivity(notification.deepLink.chatId)
+        val request = UNNotificationRequest.requestWithIdentifier(
+            identifier,
+            content = content,
+            trigger = null, // deliver now
+        )
+        center.replaceDelivered(identifier)
+        center.addNotificationRequest(request) { error ->
+            // No title in the log: it holds the group name.
+            error?.let { AppLog.d("showChatActivity(${notification.deepLink.chatId}) failed: ${it.localizedDescription}") }
+        }
+    }
+
+    /**
      * Clears an already-delivered banner with [identifier] so the request that follows
      * lands as a genuine replacement.
      *

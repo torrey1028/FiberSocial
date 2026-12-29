@@ -95,3 +95,17 @@ addDOMLoadEvent(function() { R.chat.initialize(25058, '[REDACTED]'); });
 //]]>
 </script>
 """.trimIndent()
+
+/**
+ * The group page's chat box of the test group with [state] as the room link text and [lastMessage]
+ * as the "last message" line, or no such line when it is null (capture checks A1 to A3, 2026-12-29).
+ */
+internal fun groupPageChatBox(state: String, lastMessage: String?): String = """
+<div class="box" id="chat" style="margin-top: 10px;">
+<div class="box_title">chat room</div>
+<div class="box_contents" style="padding-left: 12px;">
+<div class="status"><a href="https://www.ravelry.com/chats/25058">$state</a></div>
+${if (lastMessage == null) "" else "<div class=\"last_message\">\nlast message:\n$lastMessage\nago\n</div>"}
+</div>
+</div>
+""".trimIndent()

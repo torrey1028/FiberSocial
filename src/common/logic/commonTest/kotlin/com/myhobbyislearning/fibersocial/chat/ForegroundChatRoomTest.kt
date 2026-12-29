@@ -14,6 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -48,9 +49,17 @@ class ForegroundChatRoomTest {
     /** A store whose read waits for [gate] while one is set (a read that really suspends). */
     private class GatedStore(private val inner: JoinedChatsStore) : JoinedChatsStore by inner {
         var gate: CompletableDeferred<Unit>? = null
+
+        /** Runs once, right after the next read returned (a write that lands between two reads). */
+        var afterNextLoad: (suspend () -> Unit)? = null
         override suspend fun load(): JoinedChat? {
             gate?.await()
-            return inner.load()
+            val room = inner.load()
+            afterNextLoad?.let {
+                afterNextLoad = null
+                it()
+            }
+            return room
         }
     }
 
@@ -64,6 +73,7 @@ class ForegroundChatRoomTest {
         var leaveGate: CompletableDeferred<Unit>? = null
         val live = RecordingLiveClient()
         val holder = ChatRoomHolder()
+        val joinedHere = JoinedInProcess()
         val foreground = MutableStateFlow(true)
         val posted = mutableListOf<ChatLineNotification>()
         val leaveRequests = mutableListOf<Long>()
@@ -84,6 +94,7 @@ class ForegroundChatRoomTest {
                 JoinedRoomConnection(chatId, live, { _, _ -> null }, scope, resume, { 7_000L }, expired)
             },
             workContext = EmptyCoroutineContext,
+            joinedHere = joinedHere,
         )
 
         /** Joins [room] as the app does: the store first, then the launcher hook. */
@@ -203,7 +214,7 @@ class ForegroundChatRoomTest {
         rig.foreground.value = false
         runCurrent()
         // 8 h pass with no activity while the app is away.
-        rig.store.recordActivity(7L, kotlin.time.Instant.fromEpochMilliseconds(nowMs - 9 * 3_600_000L))
+        rig.store.recordActivity(7L, Instant.fromEpochMilliseconds(nowMs - 9 * 3_600_000L))
         rig.foreground.value = true
         runCurrent()
         assertEquals(listOf(7L), rig.leaveRequests)
@@ -316,6 +327,72 @@ class ForegroundChatRoomTest {
         assertNull(rig.holder.active.value)
         assertEquals(false, rig.holder.serviceExpected.value)
     }
+
+    // --- the room joined in this process (chat-7g) ----------------------------------------
+
+    @Test
+    fun `a join marks the room as joined in this process and a leave clears it`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            assertEquals(false, rig.joinedHere.isJoinedHere(7L))
+            rig.join(room())
+            runCurrent()
+            assertEquals(true, rig.joinedHere.isJoinedHere(7L))
+            // The background closes the socket, and the room is still joined.
+            rig.foreground.value = false
+            runCurrent()
+            assertEquals(true, rig.joinedHere.isJoinedHere(7L))
+            rig.chatRoom.stop()
+            assertEquals(false, rig.joinedHere.isJoinedHere(7L))
+        }
+
+    @Test
+    fun `a stored room that nobody joined in this process is not marked`() = runTest(UnconfinedTestDispatcher()) {
+        val rig = rig()
+        // What a kill leaves behind: the stored room, and a new process that was never told.
+        rig.store.join(room())
+        rig.foreground.value = false
+        rig.foreground.value = true
+        runCurrent()
+        assertEquals(false, rig.joinedHere.isJoinedHere(7L))
+    }
+
+    @Test
+    fun `another room replaces the mark and an ended room clears it`() = runTest(UnconfinedTestDispatcher()) {
+        val rig = rig()
+        rig.join(room(7L))
+        runCurrent()
+        rig.join(room(8L))
+        runCurrent()
+        assertEquals(false, rig.joinedHere.isJoinedHere(7L))
+        assertEquals(true, rig.joinedHere.isJoinedHere(8L))
+        // The session ends (it expires on the server): nothing is joined any more.
+        rig.live.sessions += { throw SessionExpiredException("expired") }
+        rig.foreground.value = false
+        runCurrent()
+        rig.foreground.value = true
+        runCurrent()
+        assertEquals(false, rig.joinedHere.isJoinedHere(8L))
+    }
+
+    @Test
+    fun `a session that ended by finding another stored room is never published`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            rig.store.join(JoinedChat(7L, GroupId(3L), "Knitters", nowMs, nowMs - 9 * 3_600_000L, username = "Me"))
+            // The expiry check reads the store a second time: another room was stored by then.
+            var reads = 0
+            rig.gated.afterNextLoad = {
+                reads++
+                rig.store.join(room(8L))
+            }
+            rig.chatRoom.start(room(7L))
+            runCurrent()
+            assertEquals(1, reads)
+            assertEquals(emptyList<Pair<Long, String?>>(), rig.live.connects)
+            assertNull(rig.holder.active.value)
+        }
+
     // --- an open that is overtaken while it reads the store -------------------------------
 
     @Test
@@ -386,7 +463,7 @@ class ForegroundChatRoomTest {
         runCurrent()
         rig.foreground.value = false
         runCurrent()
-        rig.store.recordActivity(7L, kotlin.time.Instant.fromEpochMilliseconds(nowMs - 9 * 3_600_000L))
+        rig.store.recordActivity(7L, Instant.fromEpochMilliseconds(nowMs - 9 * 3_600_000L))
         seen.clear()
         rig.foreground.value = true
         runCurrent()
@@ -403,7 +480,7 @@ class ForegroundChatRoomTest {
             runCurrent()
             rig.foreground.value = false
             runCurrent()
-            rig.store.recordActivity(7L, kotlin.time.Instant.fromEpochMilliseconds(nowMs - 9 * 3_600_000L))
+            rig.store.recordActivity(7L, Instant.fromEpochMilliseconds(nowMs - 9 * 3_600_000L))
             rig.leaveGate = CompletableDeferred()
             rig.foreground.value = true
             runCurrent()
@@ -413,6 +490,25 @@ class ForegroundChatRoomTest {
             rig.leaveGate!!.complete(Unit)
             runCurrent()
             assertNull(rig.holder.active.value)
+        }
+
+    @Test
+    fun `a room used while the expiry is checked is published and not left`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            rig.live.sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+            rig.join(room())
+            runCurrent()
+            rig.foreground.value = false
+            runCurrent()
+            rig.store.recordActivity(7L, Instant.fromEpochMilliseconds(nowMs - 9 * 3_600_000L))
+            // The open reads the room as expired. A line is sent before the expiry check reads again.
+            rig.gated.afterNextLoad = { rig.store.recordActivity(7L, Instant.fromEpochMilliseconds(nowMs)) }
+            rig.foreground.value = true
+            runCurrent()
+            assertEquals(emptyList<Long>(), rig.leaveRequests)
+            assertEquals(7L, rig.holder.active.value?.chatId)
+            assertEquals(7L, rig.store.load()?.chatId)
         }
 
     // --- a session that ends after its open was closed -----------------------------------

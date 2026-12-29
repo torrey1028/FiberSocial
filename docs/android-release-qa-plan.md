@@ -443,7 +443,8 @@ the report goes to the developer (see E6).
   permission is not granted yet: tap Join, press Home while the permission dialog is open, then
   allow the permission (the start of a foreground service from the background is refused when the
   app is no longer in front). Evidence: logcat (debug build) shows `chat room service start
-  refused`. With that line: the app shows "Join room" when opened again, and no room
+  refused`; the service itself logs `chat room service foreground start refused`, so search for
+  `start refused`. With either line: the app shows "Join room" when opened again, and no room
   notification was posted (the stored room was cleared, nothing is joined). Without that line
   the start was not refused: record "not reproduced" (not a pass, not a failure). `[agent]`
 

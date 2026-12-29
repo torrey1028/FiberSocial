@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.chat.ChatBoxTexts
 import kotlinx.datetime.LocalDateTime
 
 /**
@@ -33,9 +34,12 @@ data class EventSummary(
  *
  * @property chatId The id of the group's chat room (the number in the chat box's `/chats/<id>`
  *   link), or null when the page shows no chat box.
+ * @property chatBox The two texts of the chat box (its state and its "last message" line), or
+ *   null when the page shows no chat box. It is for the iOS background check (chat-7g).
  */
 data class GroupPageInfo(
     val events: List<EventSummary>,
     val isModerator: Boolean,
     val chatId: Long? = null,
+    val chatBox: ChatBoxTexts? = null,
 )

@@ -6,6 +6,8 @@ import com.myhobbyislearning.fibersocial.auth.AccountSettings
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.chat.ChatBoxActivity
+import com.myhobbyislearning.fibersocial.chat.JoinedInProcess
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.events.GroupEvent
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
@@ -53,6 +55,14 @@ class NotificationSyncRunner(
     // Platform feature flag (on in every build). When false, the messages leg never runs, so
     // no `/messages/list.json` call is made even though the setting defaults to on.
     private val messagesEnabled: Boolean,
+    // The joined chat room of the account (chat-7g). With [chatActivityEnabled] the cycle reads the
+    // group page of that room and notifies "New activity in #<group>". iOS runs it in the
+    // background refresh only; Android has the foreground service instead. Null: no such leg.
+    private val joinedChatsStore: JoinedChatsStore? = null,
+    private val chatActivityEnabled: Boolean = false,
+    // True when the room was joined in this process. After a kill the stored room is left over (the
+    // cold-start clear needs a screen, which a background launch has not), so it notifies nothing.
+    private val joinedInProcess: (chatId: Long) -> Boolean = JoinedInProcess.shared::isJoinedHere,
 ) {
 
     // Background sync fans out one request per group plus one per saved event; a user
@@ -87,6 +97,13 @@ class NotificationSyncRunner(
         }
         val settings = settingsStore.load()
         val messagesWanted = messagesEnabled && settings.newMessagesEnabled
+        // The joined room, when the chat leg runs: switched on, "Chat messages" on, a room stored
+        // and not expired. The account is selected above, so the store is the account's.
+        val chatRoom: JoinedChat? = if (chatActivityEnabled && settings.chatMessagesEnabled) {
+            joinedChatsStore?.load()?.takeIf { !it.isExpired(now) && joinedInProcess(it.chatId) }
+        } else {
+            null
+        }
         // Reminders need each RSVP'd event's page for its start time; skip the whole
         // fetch when reminders are off (empty saved -> planner desires no reminders ->
         // any pending ones are cancelled).
@@ -144,7 +161,7 @@ class NotificationSyncRunner(
             Result.success(resolvedUser)
         } else if (
             settings.newGroupEventsEnabled || settings.topicRepliesEnabled ||
-            messagesWanted || groupPostsWanted
+            messagesWanted || groupPostsWanted || chatRoom != null
         ) {
             isolated("current user") { apiClient.getCurrentUser() }
         } else {
@@ -156,7 +173,7 @@ class NotificationSyncRunner(
         // fetch them only when at least one of those kinds is on.
         val groupsWanted = settings.newGroupEventsEnabled ||
             settings.topicRepliesEnabled ||
-            groupPostsWanted
+            groupPostsWanted || chatRoom != null
         val userGroupsResult = if (currentUser != null && groupsWanted) {
             isolated("memberships") { apiClient.getUserGroupsResult(currentUser.username, ownMemberships = true) }
         } else {
@@ -173,31 +190,33 @@ class NotificationSyncRunner(
         // announced as new when the page works again.
         val loadedEventGroupIds = mutableSetOf<GroupId>()
         val failedEventGroupIds = mutableSetOf<GroupId>()
-        val upcomingByGroup: List<Pair<GroupId, List<GroupEvent>>> = if (settings.newGroupEventsEnabled) {
-            groups
-                .map { group ->
-                    async {
-                        scrapeConcurrency.withPermit {
-                            group.id to isolated("group events") {
-                                apiClient.getGroupEvents(group.permalink).map { GroupEvent(group, it) }
-                            }
-                        }
+        // One request per group page serves both legs: the events and the chat box. The pages read
+        // are the groups of the new-event leg and, for the chat leg, the group of the joined room.
+        val chatGroup = chatRoom?.let { room -> groups.firstOrNull { it.id == room.groupId } }
+        val eventGroups = if (settings.newGroupEventsEnabled) groups else emptyList()
+        val eventGroupIds = eventGroups.mapTo(mutableSetOf()) { it.id }
+        val pageResults = (eventGroups + listOfNotNull(chatGroup))
+            .distinctBy { it.id }
+            .map { group ->
+                async {
+                    scrapeConcurrency.withPermit {
+                        Triple(group.id, group, isolated("group page") { apiClient.getGroupPage(group.permalink) })
                     }
                 }
-                .awaitAll()
-                .mapNotNull { (groupId, result) ->
-                    if (result.isFailure) {
-                        failedLegs += SyncLeg.GROUP_EVENTS
-                        failedEventGroupIds += groupId
-                        null
-                    } else {
-                        loadedEventGroupIds += groupId
-                        groupId to result.getOrThrow()
-                    }
+            }
+            .awaitAll()
+        val upcomingByGroup: List<Pair<GroupId, List<GroupEvent>>> = pageResults
+            .filter { (groupId) -> groupId in eventGroupIds }
+            .mapNotNull { (groupId, group, result) ->
+                if (result.isFailure) {
+                    failedLegs += SyncLeg.GROUP_EVENTS
+                    failedEventGroupIds += groupId
+                    null
+                } else {
+                    loadedEventGroupIds += groupId
+                    groupId to result.getOrThrow().events.map { GroupEvent(group, it) }
                 }
-        } else {
-            emptyList()
-        }
+            }
         val upcoming: List<GroupEvent> = upcomingByGroup
             .flatMap { it.second }
             .distinctBy { it.event.permalink }
@@ -435,7 +454,28 @@ class NotificationSyncRunner(
             // Cleared, not frozen — same re-enable-seeds-silently rule as the other kinds.
             GroupPostsPlan(notifications = emptyList(), newKnownGroups = emptyMap())
         }
+        // The chat leg: the box of the joined room's group page (read above) says whether there is
+        // new activity. A failed page keeps the recorded baseline, like the other legs.
+        val chatPlan = if (chatRoom == null) {
+            ChatActivityPlan.NONE
+        } else {
+            val pageResult = pageResults.firstOrNull { it.first == chatRoom.groupId }?.third
+            if (pageResult == null) {
+                // The room's group is not among the memberships: unknown this cycle, or left.
+                if (SyncLeg.MEMBERSHIPS !in failedLegs && SyncLeg.CURRENT_USER !in failedLegs) {
+                    AppLog.d("NotificationSyncRunner: the joined room's group is not a membership")
+                }
+                ChatActivityPlan.NONE
+            } else if (pageResult.isFailure) {
+                failedLegs += SyncLeg.CHAT
+                ChatActivityPlan.NONE
+            } else {
+                val info = pageResult.getOrThrow()
+                ChatActivityPlanner.plan(chatRoom, info.chatId, ChatBoxActivity.from(info.chatBox), now)
+            }
+        }
         val plan = eventPlan.copy(
+            newChatActivityNotifications = listOfNotNull(chatPlan.notification),
             newReplyNotifications = myPostsPlan.notifications,
             newMessageNotifications = messagesPlan.notifications,
             newGroupPostsNotifications = groupPostsPlan.notifications,
@@ -460,6 +500,11 @@ class NotificationSyncRunner(
         // saved for, and nothing is posted for, the account that signed out.
         if (AccountSelection.generation != cycleGeneration) return@coroutineScope NO_ACCOUNT_PLAN
         stateStore.save(plan.newState)
+        // What the chat leg saw is recorded with the state, before anything is posted: a crash
+        // while posting drops a notification and never repeats one.
+        if (chatRoom != null && chatPlan.seenAtMs != null) {
+            joinedChatsStore?.recordSeenActivity(chatRoom.chatId, chatPlan.seenAtMs)
+        }
         AppLog.d(
             "NotificationSyncRunner -> ${plan.newEventNotifications.size} new events, " +
                 "${plan.remindersToSchedule.size} reminders to schedule, " +
@@ -467,6 +512,7 @@ class NotificationSyncRunner(
                 "${plan.newReplyNotifications.size} topics with new replies, " +
                 "${plan.newMessageNotifications.size} new messages, " +
                 "${plan.newGroupPostsNotifications.size} groups with new posts, " +
+                "${plan.newChatActivityNotifications.size} chat rooms with new activity, " +
                 "${plan.failedLegs.size} legs failed",
         )
         plan

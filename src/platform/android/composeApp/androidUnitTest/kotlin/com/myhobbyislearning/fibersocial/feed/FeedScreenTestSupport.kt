@@ -76,6 +76,9 @@ class MemoryJoinedChats : JoinedChatsStore {
     }
     override suspend fun recordFrameId(chatId: Long, frameId: String) = Unit
     override suspend fun recordLineId(chatId: Long, lineId: Long) = Unit
+    override suspend fun recordSeenActivity(chatId: Long, atMs: Long) {
+        room = room?.takeIf { it.chatId == chatId }?.copy(lastSeenActivityMs = atMs) ?: room
+    }
     override suspend fun leave(): JoinedChat? = room.also { room = null }
 }
 

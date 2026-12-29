@@ -228,6 +228,30 @@ class ChatRoomSessionTest {
     }
 
     @Test
+    fun `every frame records its time as seen activity`() = runTest(UnconfinedTestDispatcher()) {
+        val rig = rig().also { it.join(); it.session.start() }
+        rig.now = SESSION_T0 + 5.minutes
+        rig.feed.pushed.emit(sessionFrame(100, "Ann"))
+        assertEquals((SESSION_T0 + 5.minutes).toEpochMilliseconds(), rig.store.load()?.lastSeenActivityMs)
+        // A join notice, the own line and a frame with no line count too: the user sees them all.
+        rig.now = SESSION_T0 + 6.minutes
+        rig.feed.pushed.emit(sessionFrame(101, "Me", presence = true))
+        assertEquals((SESSION_T0 + 6.minutes).toEpochMilliseconds(), rig.store.load()?.lastSeenActivityMs)
+        rig.now = SESSION_T0 + 7.minutes
+        rig.feed.pushed.emit(sessionFrame(102, "Me"))
+        assertEquals((SESSION_T0 + 7.minutes).toEpochMilliseconds(), rig.store.load()?.lastSeenActivityMs)
+        rig.session.stop()
+    }
+
+    @Test
+    fun `a frame after the room was left records nothing`() = runTest(UnconfinedTestDispatcher()) {
+        val rig = rig().also { it.join(); it.session.start() }
+        rig.store.leave()
+        rig.feed.pushed.emit(sessionFrame(100, "Ann"))
+        assertNull(rig.store.load())
+    }
+
+    @Test
     fun `a join notice posts nothing counts nothing and still advances both ids`() = runTest(UnconfinedTestDispatcher()) {
         val rig = rig().also { it.join(); it.session.start() }
         rig.feed.pushed.emit(sessionFrame(101, "Ann", presence = true))
@@ -414,6 +438,7 @@ class ChatRoomSessionTest {
         assertEquals(emptyList(), rig.posted)
         assertNull(rig.store.load()?.lastLineId)
     }
+
     @Test
     fun `a frame that comes after the leave posts nothing and stores nothing`() =
         runTest(UnconfinedTestDispatcher()) {
