@@ -390,8 +390,10 @@ the report goes to the developer (see E6).
   leave request fails (up to 30 s); the room is already left: that is not a failure.
   (c) A line from the second account, with the app in the background, posts a notification titled
   "<author> in #<group name>" with the line's text (cut to 140 characters). Lines stack under one
-  summary and do not replace each other. Tapping a line opens the room, and the count on the
-  chat button is gone.
+  summary and do not replace each other; the summary says "N new lines" and N counts every line
+  posted since the join, also one that was swiped away. Tapping a line opens the room, and the
+  count on the chat button is gone. A burst of lines (the second account sends five in a row)
+  shows no stall of the app on screen: the per-frame work runs off the main thread.
   (d) These do not notify: your own line (send one from the website or another device), a
   join or leave notice, a line from a blocked user, a line while the room is on screen, and any
   line with Settings → "Chat messages" off (the persistent notification stays then). With
@@ -416,6 +418,11 @@ the report goes to the developer (see E6).
   and whether the service keeps running (a second line still notifies). D2: screen off and
   `adb shell dumpsys deviceidle force-idle`, then a line: record whether it notifies and how
   late. `[agent]`
+  (k) A Join that the system refuses: join, then press Home at once, on Android 12 or later (the
+  start of a foreground service from the background is refused when the app is no longer in
+  front; it may not reproduce on every device). Open the app again: the room shows "Join room"
+  (the stored room was cleared, nothing is joined and no notification shows). If the start was
+  not refused, the join worked as in (a): that is not a failure. `[agent]`
 
 ### M — Messages
 

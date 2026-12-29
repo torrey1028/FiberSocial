@@ -19,6 +19,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
@@ -198,18 +199,23 @@ class JoinedRoomConnectionTest {
     }
 
     @Test
-    fun `stopping cancels the poll that waits to settle and the heartbeat`() = runTest(UnconfinedTestDispatcher()) {
+    fun `a stop made by a frame subscriber leaves no poll behind`() = runTest(UnconfinedTestDispatcher()) {
         var reads = 0
         val live = CountingLiveClient().apply {
-            sessions += { emit(ChatLiveEvent.Open); emit(presenceFrameEvent(11)); awaitCancellation() }
+            // The frame comes after start() returned, so that stop() finds the running job.
+            sessions += { emit(ChatLiveEvent.Open); delay(1_000); emit(presenceFrameEvent(11)); awaitCancellation() }
         }
         val connection = connection(live, readUsers = { _, _ -> reads++.let { null } })
+        // The subscriber runs inline in the socket's collector (an unconfined dispatcher), so the
+        // stop comes before the socket's own code that follows the frame starts the poll.
+        val subscriber = launch { connection.frames.collect { connection.stop() } }
         connection.start()
-        connection.stop()
+        advanceTimeBy(1_000)
         advanceTimeBy(ChatViewModel.PRESENCE_HEARTBEAT_MILLIS * 2)
         runCurrent()
         assertEquals(0, reads)
-        // Nothing of the connection is left running: the test scope has no active child.
+        subscriber.cancel()
+        // Nothing of the connection is left running (the subscriber is cancelled above).
         assertEquals(emptyList(), coroutineContext[kotlinx.coroutines.Job]!!.children.toList())
     }
 

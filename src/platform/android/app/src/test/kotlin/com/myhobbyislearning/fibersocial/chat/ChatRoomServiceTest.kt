@@ -12,6 +12,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -21,6 +22,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+
+/** A context whose foreground start is refused with [error], as the system does in the background. */
+private class RefusingContext(base: android.content.Context, private val error: RuntimeException) :
+    android.content.ContextWrapper(base) {
+    override fun startForegroundService(service: Intent?): android.content.ComponentName? = throw error
+}
 
 /** Start and stop of the foreground service, on a fake runtime (the real one opens a socket). */
 @RunWith(RobolectricTestRunner::class)
@@ -222,6 +229,62 @@ class ChatRoomServiceTest {
         // The new room's own end still stops the service.
         created[1].onEnded()
         assertTrue(shadowOf(controller.get()).isStoppedBySelf)
+    }
+
+    @Test
+    fun `the end of the room stops the service up to the latest start id only`() {
+        val controller = controller(room)
+        controller.startCommand(0, 1)
+        awaitNextCreated()
+        // A repeated Join of the same room is a new start command with a newer id.
+        controller.get().onStartCommand(startIntent(room), 0, 5)
+        created.single().onEnded()
+        assertTrue(shadowOf(controller.get()).isStoppedBySelf)
+        assertEquals(5, shadowOf(controller.get()).stopSelfId)
+    }
+
+    @Test
+    fun `a refused start clears the stored room before the screen is told and leaves no service`() {
+        val seenExpected = mutableListOf<Boolean>()
+        ChatRoomService.clearStoredRoom = { _, room ->
+            seenExpected += ChatRoomProcess.holder.serviceExpected.value
+            clearedRooms += room
+        }
+        ChatRoomProcess.holder.setServiceExpected(true)
+        val launcher = AndroidChatRoomLauncher(RefusingContext(app, IllegalStateException("background")), CoroutineScope(Dispatchers.Unconfined))
+        launcher.start(room)
+        assertEquals(listOf(room), clearedRooms.toList())
+        // The room was cleared while the service was still expected, then the flag dropped.
+        assertEquals(listOf(true), seenExpected)
+        assertEquals(false, ChatRoomProcess.holder.serviceExpected.value)
+    }
+
+    @Test
+    fun `a start refused for a missing permission is handled the same way`() {
+        ChatRoomProcess.holder.setServiceExpected(true)
+        val launcher = AndroidChatRoomLauncher(RefusingContext(app, SecurityException("no permission")), CoroutineScope(Dispatchers.Unconfined))
+        launcher.start(room)
+        assertEquals(listOf(room), clearedRooms.toList())
+        assertEquals(false, ChatRoomProcess.holder.serviceExpected.value)
+    }
+
+    @Test
+    fun `a clear that fails after a refused start still drops the expected flag`() {
+        ChatRoomService.clearStoredRoom = { _, _ -> throw IllegalStateException("disk") }
+        ChatRoomProcess.holder.setServiceExpected(true)
+        val launcher = AndroidChatRoomLauncher(RefusingContext(app, IllegalStateException("background")), CoroutineScope(Dispatchers.Unconfined))
+        launcher.start(room)
+        assertEquals(false, ChatRoomProcess.holder.serviceExpected.value)
+    }
+
+    @Test
+    fun `with the switch off the launcher starts nothing`() {
+        enabled = false
+        ChatRoomProcess.holder.setServiceExpected(true)
+        val launcher = AndroidChatRoomLauncher(RefusingContext(app, IllegalStateException("never")), CoroutineScope(Dispatchers.Unconfined))
+        launcher.start(room)
+        assertEquals(emptyList(), clearedRooms.toList())
+        assertEquals(true, ChatRoomProcess.holder.serviceExpected.value)
     }
 
     @Test

@@ -108,6 +108,11 @@ Details are in sections G and T of
       text; lines stack under one summary; tapping opens the room. Your own lines, join and leave
       notices, blocked users, the room on screen and Settings → "Chat messages" off do not notify
       (with "Chat messages" off the chat button still counts the lines) `[agent]`
+- [ ] Chat notifications (G11 (c)): the summary says "N new lines" with N every line posted since
+      the join; five lines in a row cause no stall on screen `[agent]`
+- [ ] Chat notifications (G11 (k)): a Join refused by the system (Join, then Home at once, Android
+      12 or later; may not reproduce) leaves "Join room" on the screen and no notification
+      `[agent]`
 - [ ] The group's chat button shows the count of missed lines while joined and the room is not
       on screen (no joins, leaves, own or blocked lines); opening the room clears it `[agent]`
 - [ ] The room open on screen uses the one socket of the service: a line shows once and the user

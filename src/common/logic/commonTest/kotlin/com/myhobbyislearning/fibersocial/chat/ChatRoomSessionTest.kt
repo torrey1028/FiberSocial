@@ -13,7 +13,12 @@ import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.ContinuationInterceptor
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -55,7 +60,7 @@ internal fun sessionFrame(id: Long, author: String, text: String = "hello", pres
 /** What [ChatRoomSession] does to a frame, the store, the holder and the sink. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatRoomSessionTest {
-    private class Rig(scope: TestScope) {
+    private class Rig(scope: TestScope, workContext: CoroutineContext = EmptyCoroutineContext) {
         var now = SESSION_T0
         val feed = PushFeed()
         val store = KeyValueJoinedChatsStore(FakeKeyValueStore())
@@ -65,6 +70,8 @@ class ChatRoomSessionTest {
         var ended = 0
         var blocked = emptySet<Username>()
         var me: Username? = Username("Me")
+        var onUsernameRead: suspend () -> Unit = {}
+        val inputContexts = mutableListOf<ContinuationInterceptor?>()
         var enabled = true
         val membership = ChatMembership(store, { leaveRequests += it }, now = { now })
         val session = ChatRoomSession(
@@ -73,12 +80,21 @@ class ChatRoomSessionTest {
             store = store,
             membership = membership,
             holder = holder,
-            inputs = ChatRoomSessionInputs({ me }, { blocked }, { enabled }),
+            inputs = ChatRoomSessionInputs(
+                {
+                    inputContexts += currentCoroutineContext()[ContinuationInterceptor]
+                    onUsernameRead()
+                    me
+                },
+                { blocked },
+                { enabled },
+            ),
             sink = ChatLineSink { posted += it },
             scope = scope,
             onEnded = { ended++ },
             now = { now },
             expiryCheckInterval = 5.minutes,
+            workContext = workContext,
         )
 
         suspend fun join() {
@@ -86,7 +102,7 @@ class ChatRoomSessionTest {
         }
     }
 
-    private fun TestScope.rig() = Rig(this)
+    private fun TestScope.rig(workContext: CoroutineContext = EmptyCoroutineContext) = Rig(this, workContext)
 
     @Test
     fun `a line from another user posts one notification and counts as missed`() = runTest(UnconfinedTestDispatcher()) {
@@ -98,6 +114,82 @@ class ChatRoomSessionTest {
         assertEquals(1, rig.holder.missed.value)
         rig.session.stop()
     }
+
+    @Test
+    fun `the reads of a frame run on the work context and the post stays with the caller`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val work = UnconfinedTestDispatcher(testScheduler)
+            val rig = rig(work).also { it.join(); it.session.start() }
+            rig.feed.pushed.emit(sessionFrame(100, "Ann", "hi all"))
+            assertEquals(listOf("hi all"), rig.posted.map { it.body })
+            assertEquals(1, rig.holder.missed.value)
+            assertEquals(listOf<ContinuationInterceptor?>(work), rig.inputContexts.distinct())
+            rig.session.stop()
+        }
+
+    // The tests below run the session on a real background dispatcher, as the app does: the
+    // work of a frame suspends and resumes on another thread.
+
+    @Test
+    fun `on a background dispatcher a line posts one notification and counts as missed`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig(Dispatchers.Default).also { it.join() }
+            rig.session.handleFrame(sessionFrame(100, "Ann", "hi all"))
+            assertEquals(listOf("hi all"), rig.posted.map { it.body })
+            assertEquals(1, rig.holder.missed.value)
+            assertEquals(100L, rig.store.load()?.lastLineId)
+        }
+
+    @Test
+    fun `on a background dispatcher a join notice and a muted switch post nothing`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig(Dispatchers.Default).also { it.join() }
+            rig.session.handleFrame(sessionFrame(101, "Ann", presence = true))
+            rig.enabled = false
+            rig.session.handleFrame(sessionFrame(102, "Ann", "hi"))
+            assertEquals(emptyList(), rig.posted)
+            // The muted line still counts for the chat button.
+            assertEquals(1, rig.holder.missed.value)
+            assertEquals(102L, rig.store.load()?.lastLineId)
+        }
+
+    @Test
+    fun `on a background dispatcher an expired room leaves and another stored room only stops`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val expired = rig(Dispatchers.Default).also { it.join() }
+            expired.now = SESSION_T0 + 8.hours
+            expired.session.handleFrame(sessionFrame(100, "Ann"))
+            assertEquals(listOf(ROOM), expired.leaveRequests)
+            assertEquals(1, expired.ended)
+
+            val switched = rig(Dispatchers.Default).also { it.join() }
+            switched.store.join(JoinedChat(99L, GroupId(4L), "Other", SESSION_T0.toEpochMilliseconds(), SESSION_T0.toEpochMilliseconds()))
+            switched.session.handleFrame(sessionFrame(100, "Ann"))
+            assertEquals(0, switched.ended)
+            assertEquals(emptyList(), switched.leaveRequests)
+        }
+
+    @Test
+    fun `on a background dispatcher the timer check leaves an expired room`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig(Dispatchers.Default).also { it.join() }
+            rig.now = SESSION_T0 + 8.hours
+            rig.session.checkExpiry()
+            assertEquals(listOf(ROOM), rig.leaveRequests)
+            assertEquals(1, rig.ended)
+        }
+
+    @Test
+    fun `a leave that comes while a frame is being read stops that frame from posting`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig(Dispatchers.Default).also { it.join() }
+            // The username is read during the work of the frame: the Leave button comes then.
+            rig.onUsernameRead = { rig.session.leave() }
+            rig.session.handleFrame(sessionFrame(100, "Ann", "hi all"))
+            assertEquals(emptyList(), rig.posted)
+            assertEquals(0, rig.holder.missed.value)
+            assertEquals(1, rig.ended)
+        }
 
     @Test
     fun `every frame stores the frame id and the line id`() = runTest(UnconfinedTestDispatcher()) {
