@@ -36,7 +36,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -147,8 +149,17 @@ class FeedScreenModelsTest {
             models.chatMembership.join(7L, GroupId(3L), "Knitters", { true }, { true })
             models.chatRoomHolder.addMissed()
 
-            // A feed refresh announces the same account again.
+            // A feed refresh announces the same account again. The screen must never see the room
+            // as gone or unread, not even for a moment while the store is read again.
+            val seen = mutableListOf<Pair<Long?, Boolean>>()
+            backgroundScope.launch {
+                combine(models.chatMembership.joined, models.chatMembership.loaded) { joined, loaded ->
+                    joined?.chatId to loaded
+                }.collect { seen += it }
+            }
+            seen.clear()
             assertTrue(models.onAccountKnown("42", generation))
+            assertEquals(emptyList(), seen.filter { it != (7L to true) })
             assertEquals(7L, models.chatMembership.joined.value?.chatId)
             assertTrue(models.chatMembership.loaded.value)
             assertEquals(1, models.chatRoomHolder.missed.value)

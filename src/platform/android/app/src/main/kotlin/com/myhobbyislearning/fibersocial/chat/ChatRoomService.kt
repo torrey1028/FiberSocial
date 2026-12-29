@@ -41,7 +41,8 @@ private const val EXTRA_SERVICE_GROUP_NAME = "service_group_name"
 class ChatRoomService : Service() {
 
     // The state below is read and written on the main thread only: the scope runs on it. The
-    // socket and the stores move to other threads inside the runtime.
+    // socket runs on its engine threads, and the session reads and parses each frame on
+    // Dispatchers.Default (ChatRoomSession); only the result comes back here.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var runtime: ChatRoomRuntime? = null
     private var starting: Job? = null
@@ -210,8 +211,14 @@ class ChatRoomService : Service() {
     }
 }
 
-/** Starts and stops [ChatRoomService] for the shared models (the launcher of [ChatMembership]). */
-class AndroidChatRoomLauncher(private val context: Context) : ChatRoomLauncher {
+/**
+ * Starts and stops [ChatRoomService] for the shared models (the launcher of [ChatMembership]).
+ * [scope] runs the clear of a room whose service start was refused.
+ */
+class AndroidChatRoomLauncher(
+    private val context: Context,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+) : ChatRoomLauncher {
     override fun start(room: JoinedChat) {
         // The flag is checked again in the service; here it only avoids a start that would stop
         // at once.
@@ -219,10 +226,29 @@ class AndroidChatRoomLauncher(private val context: Context) : ChatRoomLauncher {
         try {
             ChatRoomService.start(context, room)
         } catch (e: IllegalStateException) {
-            // The app went to the background before the start (ForegroundServiceStartNotAllowed
-            // is one of these from API 31): the room stays stored with no service to hold it.
-            // The service is no longer expected, so the next cold start clears it.
-            AppLog.error("chat room service start refused", e)
+            refused(room, e)
+        } catch (e: SecurityException) {
+            refused(room, e)
+        }
+    }
+
+    /**
+     * The system refused the start (the app went to the background first, which is a
+     * ForegroundServiceStartNotAllowedException from API 31, or a permission is missing). No
+     * service will hold the room, and no socket was opened, so there is nothing to leave on the
+     * server: the stored room is cleared (only while it is still [room]) and then the screen is
+     * told, so that it reads the store and offers "Join room" again.
+     */
+    private fun refused(room: JoinedChat, e: RuntimeException) {
+        AppLog.error("chat room service start refused", e)
+        scope.launch {
+            try {
+                ChatRoomService.clearStoredRoom(context, room)
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.error("chat room could not be cleared after a refused start", e)
+            }
             ChatRoomProcess.holder.setServiceExpected(false)
         }
     }
