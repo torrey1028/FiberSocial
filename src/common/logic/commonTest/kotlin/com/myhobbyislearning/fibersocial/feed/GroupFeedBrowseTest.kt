@@ -737,6 +737,57 @@ class GroupFeedBrowseTest {
         }
 
     @Test
+    fun `a failed change puts back a saved choice and the one that was never saved`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val server = Server(pinToTestScheduler())
+            val vm = viewModel(device, server)
+            open(vm)
+            vm.setFeedSortChoice("started")
+            awaitChildren(coroutineContext[Job]!!)
+            server.jsonFailing = true
+
+            vm.setShowChoice("unread")
+            vm.setFeedSortChoice("started_oldest")
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals("started", vm.feedSortChoice.value)
+            assertNull(vm.showChoice.value)
+            assertEquals("started", device.viewState.load("feed", "sort"))
+            assertNull(device.viewState.load(KeyValueViewStateStore.FEED_SCREEN, KeyValueViewStateStore.SHOW_CHOICE))
+        }
+
+    @Test
+    fun `a failed change puts back two saved choices`() = runTest(UnconfinedTestDispatcher()) {
+        val device = TestDevice()
+        val server = Server(pinToTestScheduler())
+        val vm = viewModel(device, server)
+        open(vm)
+        vm.setShowChoice("unread")
+        vm.setFeedSortChoice("started")
+        awaitChildren(coroutineContext[Job]!!)
+        server.jsonFailing = true
+
+        vm.setShowChoice("mine")
+        vm.setFeedSortChoice("replied")
+        awaitChildren(coroutineContext[Job]!!)
+
+        assertEquals("unread", vm.showChoice.value)
+        assertEquals("started", vm.feedSortChoice.value)
+        assertEquals("started", device.viewState.load("feed", "sort"))
+    }
+
+    @Test
+    fun `a later page with no rows throws so the list on screen stays`() = runTest {
+        val server = Server(pinToTestScheduler())
+        server.pages = mapOf(1 to listOf(102L), 2 to emptyList())
+
+        assertFailsWith<com.myhobbyislearning.fibersocial.feed.browse.BrowseLayoutException> {
+            server.repository().getFeedItemsPage(group, 2, view(sort = BrowseSort.STARTED_NEWEST))
+        }
+    }
+
+    @Test
     fun `the list keeps the view it was built with`() = runTest(UnconfinedTestDispatcher()) {
         val server = Server(pinToTestScheduler())
         server.pages = mapOf(1 to listOf(104L), 2 to listOf(103L))

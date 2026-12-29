@@ -174,6 +174,15 @@ class BrowsePageParserTest {
     }
 
     @Test
+    fun `an emoji image with no alt keeps its title and a nested tag keeps its text`() {
+        val html = """<table id="newest_topics"><tbody>""" + row(5).replace(
+            "Topic 5</a>",
+            """<b>Hi</b> <img title=":wool:" src="/e.png"></a>""",
+        ) + "</tbody></table>"
+        assertEquals("Hi :wool:", parse(html).rows.single().title)
+    }
+
+    @Test
     fun `a row with no post count fails the whole page`() {
         val broken = BrowsePageFixtures.TEST_GROUP_UNREAD.replaceFirst(
             """<td class="numeric">1</td>
