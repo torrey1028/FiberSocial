@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -47,6 +48,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+
+/** The widest a choice chip grows; a longer label is cut with an ellipsis. */
+private val CHIP_MAX_WIDTH = 260.dp
 
 /** One choice in a [ChoiceGroup]: a stable [id] for state and storage, and its visible [label]. */
 internal data class ChoiceOption(val id: String, val label: String)
@@ -320,7 +324,8 @@ internal fun FilterSortChips(
                 trailingIcon = { Icon(Icons.Default.Close, contentDescription = null) },
                 // The chip's own clickable merges label and icon into one node; this only
                 // sets the words a screen reader says for it.
-                modifier = Modifier.semantics {
+                // A long label (a group name) ends in an ellipsis, so the clear icon stays on screen.
+                modifier = Modifier.widthIn(max = CHIP_MAX_WIDTH).semantics {
                     contentDescription = "${UiStrings.CLEAR} ${choice.option.label}"
                 },
             )
