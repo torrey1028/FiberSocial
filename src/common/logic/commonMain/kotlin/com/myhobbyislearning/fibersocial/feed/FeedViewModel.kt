@@ -208,6 +208,28 @@ class FeedViewModel(
     private var myPostsShowSet = false
     private var myPostsGroupSet = false
 
+    private val _drawerSortChoice = MutableStateFlow<String?>(null)
+
+    /**
+     * The id of the drawer's saved "Sort" choice (a [DrawerSort.id]), or null when none was saved
+     * (or no account is known yet). An id that no [DrawerSort] has counts as the custom order.
+     * Only a view: it never changes the stored group order. Filled from the store once the
+     * account is known, and cleared by [reset].
+     */
+    val drawerSortChoice: StateFlow<String?> = _drawerSortChoice.asStateFlow()
+
+    private val _drawerShowChoice = MutableStateFlow<String?>(null)
+
+    /**
+     * The drawer's saved "Show" choice: [DRAWER_SHOW_UNREAD] for the groups with the unread dot
+     * only, or null (any other id counts as all groups). Filled like [drawerSortChoice].
+     */
+    val drawerShowChoice: StateFlow<String?> = _drawerShowChoice.asStateFlow()
+
+    // True once the user picked a drawer choice in this session (see [myPostsSortSet]).
+    private var drawerSortSet = false
+    private var drawerShowSet = false
+
     private val _feedSortChoice = MutableStateFlow<String?>(null)
 
     /**
@@ -435,6 +457,28 @@ class FeedViewModel(
         )
     }
 
+    /** Sets the drawer's sort to [optionId] (a [DrawerSort.id]) and saves it for the account. */
+    fun setDrawerSortChoice(optionId: String) {
+        drawerSortSet = true
+        _drawerSortChoice.value = optionId
+        saveDrawerChoice(KeyValueViewStateStore.SORT_CHOICE, optionId)
+    }
+
+    /** Sets the drawer's Show choice to [optionId] (see [drawerShowChoice]) and saves it. */
+    fun setDrawerShowChoice(optionId: String) {
+        drawerShowSet = true
+        _drawerShowChoice.value = optionId
+        saveDrawerChoice(KeyValueViewStateStore.SHOW_CHOICE, optionId)
+    }
+
+    private fun saveDrawerChoice(choice: String, optionId: String) {
+        val store = viewStateStore ?: return
+        val generation = sessionGeneration
+        scope.launch {
+            if (generation == sessionGeneration) store.save(KeyValueViewStateStore.DRAWER_SCREEN, choice, optionId)
+        }
+    }
+
     /**
      * Sets My Posts' sort to the option [optionId] (a [MyPostsSort.id]) and saves it for the
      * signed-in account. See [changeMyPostsChoice] for what a change does to the list.
@@ -591,7 +635,24 @@ class FeedViewModel(
         val savedFeedSort = store.load(KeyValueViewStateStore.FEED_SCREEN, KeyValueViewStateStore.SORT_CHOICE)
         val savedMyPostsShow = store.load(KeyValueViewStateStore.MY_POSTS_SCREEN, KeyValueViewStateStore.SHOW_CHOICE)
         val savedMyPostsGroup = store.load(KeyValueViewStateStore.MY_POSTS_SCREEN, KeyValueViewStateStore.GROUP_CHOICE)
+        val savedDrawerSort = store.load(KeyValueViewStateStore.DRAWER_SCREEN, KeyValueViewStateStore.SORT_CHOICE)
+        val savedDrawerShow = store.load(KeyValueViewStateStore.DRAWER_SCREEN, KeyValueViewStateStore.SHOW_CHOICE)
         if (generation != sessionGeneration) return
+        if (drawerSortSet) {
+            // Chosen before the account was known: that write was dropped, keep it now.
+            _drawerSortChoice.value?.let {
+                store.save(KeyValueViewStateStore.DRAWER_SCREEN, KeyValueViewStateStore.SORT_CHOICE, it)
+            }
+        } else {
+            _drawerSortChoice.value = savedDrawerSort
+        }
+        if (drawerShowSet) {
+            _drawerShowChoice.value?.let {
+                store.save(KeyValueViewStateStore.DRAWER_SCREEN, KeyValueViewStateStore.SHOW_CHOICE, it)
+            }
+        } else {
+            _drawerShowChoice.value = savedDrawerShow
+        }
         if (feedSortSet) {
             _feedSortChoice.value?.let {
                 store.save(KeyValueViewStateStore.FEED_SCREEN, KeyValueViewStateStore.SORT_CHOICE, it)
@@ -872,6 +933,10 @@ class FeedViewModel(
         myPostsGroupSet = false
         _feedSortChoice.value = null
         feedSortSet = false
+        _drawerSortChoice.value = null
+        drawerSortSet = false
+        _drawerShowChoice.value = null
+        drawerShowSet = false
         viewStateLoaded = false
     }
 

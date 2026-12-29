@@ -14,6 +14,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
@@ -33,6 +35,8 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.ui.ChoiceGroup
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -1004,5 +1008,116 @@ class GroupDrawerTest {
             )
         }
         compose.onNodeWithText("Account").assertIsDisplayed()
+    }
+
+    // ---- Sort and unread only (issue #779) ----
+
+    private val viewGroups = listOf(
+        Group(id = GroupId(1L), name = "Mohair", permalink = "m", forumId = ForumId(41L)),
+        Group(id = GroupId(2L), name = "apple", permalink = "a", forumId = ForumId(42L)),
+        Group(id = GroupId(3L), name = "Zebra", permalink = "z", forumId = ForumId(43L)),
+    )
+
+    private fun setViewDrawer(
+        sort: String? = null,
+        show: String? = null,
+        unread: Set<ForumId> = setOf(ForumId(43L)),
+        selected: Group? = viewGroups.first(),
+        onChoice: (ChoiceGroup, String) -> Unit = { _, _ -> },
+    ) {
+        compose.setContent {
+            GroupDrawer(
+                groups = viewGroups,
+                selectedGroup = selected,
+                unreadGroupForumIds = unread,
+                drawerSort = sort,
+                drawerShow = show,
+                onDrawerChoice = onChoice,
+                eventCounts = emptyMap(),
+                user = user,
+                onGroupSelected = {},
+                onGroupEventsClick = {},
+                onSettingsClick = {},
+            )
+        }
+    }
+
+    private fun rowOrder(vararg names: String) =
+        names.sortedBy { compose.onNodeWithText(it).topInRoot() }
+
+    @Test
+    fun `the default view lists the groups in custom order and Edit works`() {
+        setViewDrawer()
+
+        assertEquals(listOf("Mohair", "apple", "Zebra"), rowOrder("Zebra", "apple", "Mohair"))
+        compose.onNodeWithText("Edit").assertIsEnabled()
+        compose.onNodeWithTag("DrawerEditNote").assertDoesNotExist()
+        compose.onNodeWithTag("DrawerChips").assertDoesNotExist()
+    }
+
+    @Test
+    fun `name order lists by name and Edit says why it is off`() {
+        setViewDrawer(sort = "name")
+
+        assertEquals(listOf("apple", "Mohair", "Zebra"), rowOrder("Zebra", "apple", "Mohair"))
+        compose.onNodeWithText("Edit").assertIsNotEnabled()
+        compose.onNodeWithText(UiStrings.EDIT_CUSTOM_ORDER_ONLY).assertIsDisplayed()
+    }
+
+    @Test
+    fun `new activity first puts the groups with a dot first`() {
+        setViewDrawer(sort = "activity")
+
+        assertEquals(listOf("Zebra", "Mohair", "apple"), rowOrder("Zebra", "apple", "Mohair"))
+    }
+
+    @Test
+    fun `unread only lists the groups with a dot and the selected group`() {
+        setViewDrawer(show = "unread")
+
+        compose.onNodeWithText("Zebra").assertIsDisplayed()
+        compose.onNodeWithText("Mohair").assertIsDisplayed()
+        compose.onNodeWithText("apple").assertDoesNotExist()
+        compose.onNodeWithText("Edit").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `unread only with no dot and no selected group says there is nothing`() {
+        setViewDrawer(show = "unread", unread = emptySet(), selected = null)
+
+        compose.onNodeWithText(UiStrings.NO_GROUPS_WITH_ACTIVITY).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the filter icon opens the sheet and a choice reports its group and id`() {
+        val chosen = mutableListOf<Pair<String, String>>()
+        setViewDrawer { group, id -> chosen += group.id to id }
+
+        compose.onNodeWithTag("DrawerFilterButton").performClick()
+        compose.onNodeWithText(UiStrings.NAME_AZ).performClick()
+        compose.onNodeWithText(UiStrings.UNREAD_ONLY).performClick()
+
+        compose.runOnIdle { assertEquals(listOf("sort" to "name", "show" to "unread"), chosen) }
+    }
+
+    @Test
+    fun `a chip names the active view and clears it to the default`() {
+        val chosen = mutableListOf<Pair<String, String>>()
+        setViewDrawer(sort = "name", show = "unread") { group, id -> chosen += group.id to id }
+
+        compose.onNodeWithContentDescription("${UiStrings.CLEAR} ${UiStrings.NAME_AZ}").performClick()
+        compose.onNodeWithContentDescription("${UiStrings.CLEAR} ${UiStrings.UNREAD_ONLY}").performClick()
+
+        compose.runOnIdle { assertEquals(listOf("sort" to "custom", "show" to "all"), chosen) }
+    }
+
+    @Test
+    fun `the filter icon is off while editing and Edit stays on to finish`() {
+        setViewDrawer()
+
+        compose.onNodeWithText("Edit").performClick()
+
+        compose.onNodeWithTag("DrawerFilterButton").assertIsNotEnabled()
+        compose.onNodeWithText("Done").assertIsEnabled()
     }
 }

@@ -847,7 +847,7 @@ class MyPostsBrowseTest {
         }
 
     @Test
-    fun `a login redirect that answers after a reset signals nothing and changes nothing`() =
+    fun `a reset cancels a My Posts change that waits for its page so no expiry is signalled`() =
         runTest(UnconfinedTestDispatcher()) {
             val server = Server(pinToTestScheduler())
             val vm = viewModel(TestDevice(), server)

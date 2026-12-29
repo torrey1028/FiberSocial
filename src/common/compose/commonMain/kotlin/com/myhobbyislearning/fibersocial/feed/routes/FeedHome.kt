@@ -139,6 +139,8 @@ internal fun FeedHome(
     val leavingGroupId by viewModel.feed.leavingGroupId.collectAsState()
     val leaveError by viewModel.feed.leaveError.collectAsState()
     val drawerUnread by viewModel.feed.drawerUnread.collectAsState()
+    val drawerSort by viewModel.feed.drawerSortChoice.collectAsState()
+    val drawerShow by viewModel.feed.drawerShowChoice.collectAsState()
 
     // Per-group upcoming-event counts for the drawer badges. Events listed by several
     // groups are attributed to the first group that listed them (see EventsViewModel).
@@ -224,6 +226,12 @@ internal fun FeedHome(
                     viewModel.feed.selectGroup(group)
                 },
                 onReorder = { viewModel.feed.reorderGroups(it) },
+                drawerSort = drawerSort,
+                drawerShow = drawerShow,
+                onDrawerChoice = { group, optionId ->
+                    if (group.id == SORT_GROUP) viewModel.feed.setDrawerSortChoice(optionId)
+                    else viewModel.feed.setDrawerShowChoice(optionId)
+                },
                 onFindGroups = onFindGroups,
                 isRefreshing = state is FeedState.Refreshing,
                 onRefresh = {

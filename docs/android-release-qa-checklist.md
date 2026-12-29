@@ -68,10 +68,24 @@ is the quick pass.
       "Unread only" chip; the sheet says Ravelry lists all your unread topics, not only the
       ones you posted in, so topics of groups you never posted in can show. Choose both: the
       chip reads "Unread in group" (the sheet option reads "Unread topics in this group"),
-      both chips fit on one screen width, and the sheet says Ravelry lists the unread topics
-      of the group, not only the ones you posted in. Scroll to the end of a long view: the next 50 continue the order with no repeated
+      both chips show their clear icon on a 360 dp screen, also with a long group name
+      (the name is cut with an ellipsis; with a third chip the row scrolls), and the sheet
+      says Ravelry lists the unread topics of the group, not only the ones you posted in.
+      Scroll to the end of a long view: the next 50 continue the order with no repeated
       topic. Each chip clears its own choice. These choices are apart from the group feed's
       `[agent]`
+- [ ] Drawer sort and unread only (#779): in the drawer, the filter icon next to "Edit"
+      opens a sheet with "Sort by" (Custom order, Name A to Z, New activity first) and "Show"
+      (All groups, Unread only). Name A to Z lists the groups by name, ignoring case. New
+      activity first puts the groups with the unread dot first, the others after them, each
+      part in your custom order. Unread only lists the groups with a dot, and the group you
+      are in stays in the list even without a dot. A choice other than the default shows as
+      a chip that clears it. Back to Custom order: the list is the order you had before, not
+      the name order. With another sort or Unread only, "Edit" is greyed out and a line says
+      it works in custom order with all groups shown; the filter icon is greyed out while
+      you edit. The first group in your custom order is still the default group (Back from
+      another group goes to it) whatever the view. The choices survive a force-quit and
+      relaunch, per account, and a plain sign-out keeps them `[agent]`
 - [ ] My Posts empty results and fallback (#779): a group where you have not posted shows
       "You have no posts in this group"; "Unread only" with nothing unread shows "No unread
       topics", and with a group "No unread topics in this group". They show no note about an

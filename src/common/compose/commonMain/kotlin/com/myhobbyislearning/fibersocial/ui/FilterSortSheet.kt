@@ -49,8 +49,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-/** The widest a choice chip grows; a longer label is cut with an ellipsis. */
-private val CHIP_MAX_WIDTH = 260.dp
+/**
+ * The widest a choice chip grows; a longer label is cut with an ellipsis. Two chips of this
+ * width and the 8 dp gap between them fill a 360 dp screen inside the row's 16 dp padding, so
+ * two chips (for example "Unread in group" and a group with a long name) show their clear icons
+ * without a swipe. With three chips the row scrolls.
+ */
+internal val CHIP_MAX_WIDTH = 160.dp
 
 /**
  * One choice in a [ChoiceGroup]: a stable [id] for state and storage, and its visible [label].

@@ -3293,6 +3293,79 @@ class FeedViewModelTest {
             device.assertAliceLastViewedKept()
         }
 
+    // ---- Saved drawer choices (issue #779) ----
+
+    @Test
+    fun `a new view model restores the saved drawer choices of the account`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val first = accountFeed(device, accountRepo(CURRENT_USER_JSON))
+            first.load()
+            awaitChildren(coroutineContext[Job]!!)
+            assertNull(first.drawerSortChoice.value)
+            assertNull(first.drawerShowChoice.value)
+            first.setDrawerSortChoice("name")
+            first.setDrawerShowChoice("unread")
+            awaitChildren(coroutineContext[Job]!!)
+            device.accounts.detachAccount()
+
+            val second = accountFeed(device, accountRepo(CURRENT_USER_JSON))
+            second.load()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals("name", second.drawerSortChoice.value)
+            assertEquals("unread", second.drawerShowChoice.value)
+        }
+
+    @Test
+    fun `a drawer choice made before the account is known is kept for the account`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val vm = accountFeed(device, accountRepo(CURRENT_USER_JSON))
+            vm.setDrawerSortChoice("activity")
+            vm.setDrawerShowChoice("unread")
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals("activity", vm.drawerSortChoice.value)
+            assertEquals("unread", vm.drawerShowChoice.value)
+            assertEquals("activity", device.viewState.load("drawer", "sort"))
+            assertEquals("unread", device.viewState.load("drawer", "show"))
+        }
+
+    @Test
+    fun `a reset clears the drawer choices so the next account does not see them`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val vm = accountFeed(device, accountRepo(CURRENT_USER_JSON))
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            vm.setDrawerSortChoice("name")
+            vm.setDrawerShowChoice("unread")
+
+            vm.resetSession()
+
+            assertNull(vm.drawerSortChoice.value)
+            assertNull(vm.drawerShowChoice.value)
+        }
+
+    @Test
+    fun `a drawer choice changes no list and never touches the group order`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val vm = accountFeed(device, accountRepo(CURRENT_USER_JSON))
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+            val before = assertIs<FeedState.Loaded>(vm.state.value).groups
+
+            vm.setDrawerSortChoice("name")
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertEquals(before, assertIs<FeedState.Loaded>(vm.state.value).groups)
+        }
+
     // ---- Saved Show choice (issue #779) ----
 
     @Test
