@@ -68,6 +68,9 @@ Later releases decide which of these stay.
 - Login token kept in memory (#798); decoding and parsing moved off the main
   thread (#803). No visible change. Covered by F1, F4, F5, F6 and M1.
 - Message body spinner stays on while another backfill runs (#778). Covered by M2.
+- Saved group list: the drawer and the last group show from a list kept on the phone, the
+  memberships page is read behind it, and a group is searched for only when it is new.
+  Covered by F12.
 - Upgrade from the store's first version: GitHub v0.3.3 is the same build as the
   App Store's "1.0.0" (#392/#700). Covered by U1 and U3 here, and by the iOS device
   checklist.
@@ -297,6 +300,19 @@ restore that if the owner wants it.
   relaunch: still set. Switch account: the other account has its own choice;
   switching back restores the first. Plain sign-out and back in as the same
   account: kept. Sign out with erase: back to "All topics". `[agent]`
+- F12 Saved group list (D6): after one start with the account signed in, force-stop and
+  start twice. From logcat (debug build) count the requests that begin before the topic list
+  request: `current_user` and the memberships page (the page begins before the topic list
+  request but does not block it), and no `/groups/search`. The drawer lists the same groups in
+  the same order as soon as the feed shows. Join a group on the website (test account, only a
+  group the plan allows), then start or pull to refresh: the group is added at the end of
+  the drawer after about a second, with one search for it. Leave it on the website: it
+  drops out the same way; if it was the selected group, it stays selected until the next
+  load (expected). Leaving every group on the website shows after a pull to refresh, not after a force-stop alone (the first empty page is not believed) (expected). A group the page still lists never drops out when a search fails. A
+  failed memberships read (airplane mode during the background read) keeps the drawer's
+  groups. Sign out with erase settings and sign in again: the first start searches again for
+  every group that the shared map does not know (the map is kept; the account's list is
+  not). `[agent]`
 
 ### M — Messages
 
