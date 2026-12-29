@@ -10,6 +10,7 @@ import com.myhobbyislearning.fibersocial.feed.KeyValueLastDestinationStore
 import com.myhobbyislearning.fibersocial.feed.KeyValueViewStateStore
 import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
 import com.myhobbyislearning.fibersocial.notifications.ForegroundSyncThrottle
+import com.myhobbyislearning.fibersocial.notifications.KeyValueJoinedChatsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationSettingsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
@@ -68,6 +69,7 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
     fun newNotificationState() = KeyValueNotificationStateStore(accountSettings.keyed(StoreNames.NOTIFICATION_STATE))
     fun newMutedTopics() = KeyValueMutedTopicsStore(accountSettings.keyed(StoreNames.NOTIFICATION_STATE))
     fun newSubscribedGroups() = KeyValueSubscribedGroupsStore(accountSettings.keyed(StoreNames.NOTIFICATION_STATE))
+    fun newJoinedChats() = KeyValueJoinedChatsStore(accountSettings.keyed(StoreNames.NOTIFICATION_STATE))
     fun newForegroundSyncThrottle() = ForegroundSyncThrottle(accountSettings.keyed(StoreNames.NOTIFICATION_STATE))
     fun newLastDestination() = KeyValueLastDestinationStore(accountSettings.keyed(StoreNames.LAST_DESTINATION))
     fun newGroupOrder() = KeyValueGroupOrderStore(accountSettings.keyed(StoreNames.GROUP_ORDER))
@@ -91,6 +93,7 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
         newNotificationState(),
         newMutedTopics(),
         newSubscribedGroups(),
+        newJoinedChats(),
         newLastDestination(),
         newGroupOrder(),
         newGroupLastViewed(),

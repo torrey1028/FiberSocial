@@ -74,6 +74,9 @@ device-only.
       opens with a quote (#797); tapping it opens that conversation `[agent]` (open
       the shade with a swipe, read it with `elements`/`ui`)
 - [ ] Settings → "New messages" switch: off stops those notifications, on restores them
+- [ ] Settings → "Chat messages" switch ("Lines in a chat room you joined") is shown, starts
+      on, and keeps its state after leaving and reopening Settings. It notifies about
+      nothing by itself: the opt-in is joining a room (chat-7)
 
 ## Feed filter
 
