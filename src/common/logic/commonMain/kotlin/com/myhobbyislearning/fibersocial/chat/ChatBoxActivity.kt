@@ -49,7 +49,9 @@ sealed interface ChatBoxActivity {
          * and 60 min "about 1 hour ago", 90 min "about 2 hours ago"):
          * - "less than a minute": age 0, resolution 1 minute.
          * - "1 minute", "N minutes": N minutes, resolution 1 minute.
-         * - "about 1 hour": 60 minutes, resolution 45 minutes (Rails uses it from 45 to 89).
+         * - "about 1 hour": 60 minutes, resolution 1 hour (Rails uses it from 45 to 89 minutes, so
+         *   two reads of one event differ by up to 45 minutes; the extra 15 keep a few seconds of
+         *   request time from tipping a read over the edge).
          * - "about N hours": N hours, resolution 1 hour.
          * - "1 day", "N days": N days, resolution 1 day.
          *
@@ -64,7 +66,7 @@ sealed interface ChatBoxActivity {
             if (text == "less than a minute") return Ago(Duration.ZERO, 1.minutes)
             fun number(regex: Regex): Long? = regex.matchEntire(text)?.groupValues?.get(1)?.toLongOrNull()
             number(MINUTES)?.let { return Ago(it.minutes, 1.minutes) }
-            number(HOURS)?.let { return Ago(it.hours, if (it == 1L) 45.minutes else 1.hours) }
+            number(HOURS)?.let { return Ago(it.hours, 1.hours) }
             number(DAYS)?.let { return Ago(it.days, 1.days) }
             return Unknown
         }

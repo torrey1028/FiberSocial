@@ -75,6 +75,9 @@ class ChatRoomSession(
     private val jobs = mutableListOf<Job>()
     private var ended = false
 
+    /** True once the session ended (left, found its room gone or found another room stored). */
+    internal val isEnded: Boolean get() = ended
+
     /** Starts listening to [feed] and the expiry timer. */
     fun start() {
         jobs += scope.launch { feed.frames.collect { handleFrame(it) } }
@@ -140,6 +143,10 @@ class ChatRoomSession(
         // Every frame advances both ids, presence frames and frames with no line included.
         store.recordFrameId(room.chatId, frame.eventId)
         store.recordLineId(room.chatId, frame.chatMessageId)
+        // Whatever the frame is, the user can see it now (a line, a join or a leave notice of
+        // anybody, their own join line on a return). The iOS background check must not notify
+        // for it again later (chat-7g), so its time counts as seen.
+        store.recordSeenActivity(room.chatId, now().toEpochMilliseconds())
         val line = ChatPageParser.parseLiveLine(frame)
         if (line == null) {
             AppLog.d("joined room frame had no line (type ${frame.messageType})")

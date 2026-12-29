@@ -60,7 +60,7 @@ class ChatBoxActivityTest {
         // Check A3, 2026-12-29: 15.5 min, 30 min, 45 and 60 min, 90 min after the last event.
         assertEquals(ChatBoxActivity.Ago(16.minutes, 1.minutes), age("16 minutes ago"))
         assertEquals(ChatBoxActivity.Ago(30.minutes, 1.minutes), age("30 minutes ago"))
-        assertEquals(ChatBoxActivity.Ago(60.minutes, 45.minutes), age("about 1 hour ago"))
+        assertEquals(ChatBoxActivity.Ago(60.minutes, 1.hours), age("about 1 hour ago"))
         assertEquals(ChatBoxActivity.Ago(2.hours, 1.hours), age("about 2 hours ago"))
     }
 

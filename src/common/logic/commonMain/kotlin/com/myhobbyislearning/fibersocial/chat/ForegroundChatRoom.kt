@@ -56,6 +56,7 @@ class ForegroundChatRoom internal constructor(
     private val connect: (chatId: Long, resumeFrom: String?, onSessionExpired: () -> Unit) -> JoinedRoomConnection,
     private val now: () -> Instant = { Clock.System.now() },
     private val workContext: CoroutineContext = Dispatchers.Default,
+    private val joinedHere: JoinedInProcess = JoinedInProcess.shared,
 ) : ChatRoomLauncher {
 
     /** The real connection on [apiClient]'s shared client. */
@@ -103,12 +104,14 @@ class ForegroundChatRoom internal constructor(
     /** [room] was joined (or the same room joined again): hold its connection while open. */
     override fun start(room: JoinedChat) {
         this.room = room
+        joinedHere.set(room.chatId)
         reconcile()
     }
 
     /** The room was left (the button, sign-out or the expiry): close the connection. */
     override fun stop() {
         room = null
+        joinedHere.clear()
         reconcile()
     }
 
@@ -173,7 +176,9 @@ class ForegroundChatRoom internal constructor(
                 session.checkExpiry()
                 // The check reads the store again. When the room was used in the meantime (a
                 // line sent) it is not expired any more and did not end: this open goes on.
-                if (live !== running) return@launch
+                // A session that ended without telling (another room was stored) is over too, but
+                // `live` still names it: ask the session.
+                if (live !== running || session.isEnded) return@launch
             }
             holder.publish(connection)
             connection.start()
@@ -202,11 +207,13 @@ class ForegroundChatRoom internal constructor(
         if (mine != generation) {
             if (room?.chatId == chatId && live == null && wanted == null) {
                 room = null
+                joinedHere.clear()
                 holder.setServiceExpected(false)
             }
             return
         }
         room = null
+        joinedHere.clear()
         close()
         holder.setServiceExpected(false)
     }

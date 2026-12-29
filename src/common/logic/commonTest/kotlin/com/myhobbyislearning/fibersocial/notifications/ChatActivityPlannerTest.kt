@@ -1,11 +1,14 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.chat.ChatBoxActivity
+import com.myhobbyislearning.fibersocial.chat.ChatBoxTexts
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -55,11 +58,11 @@ class ChatActivityPlannerTest {
         // Ten minutes later the same event reads "20 minutes".
         val later = now + 10.minutes
         assertEquals(ChatActivityPlan.NONE, ChatActivityPlanner.plan(seen, 25058L, minutesAgo(20), later))
-        // And an hour on it reads "about 1 hour" (45 minutes of resolution), still the same event.
+        // And an hour on it reads "about 1 hour" (1 hour of resolution), still the same event.
         val muchLater = now + 50.minutes
         assertEquals(
             ChatActivityPlan.NONE,
-            ChatActivityPlanner.plan(seen, 25058L, ChatBoxActivity.Ago(60.minutes, 45.minutes), muchLater),
+            ChatActivityPlanner.plan(seen, 25058L, ChatBoxActivity.Ago(60.minutes, 1.hours), muchLater),
         )
     }
 
@@ -98,5 +101,65 @@ class ChatActivityPlannerTest {
         val plan = ChatActivityPlanner.plan(room(name = ""), 25058L, minutesAgo(1), now)
         assertEquals("New activity in your chat room", plan.notification?.title)
         assertNull(ChatActivityPlan.NONE.seenAtMs)
+    }
+
+    /** The text Rails `distance_of_time_in_words` shows for [ageMs] (minutes rounded, 45 to 89 is an hour). */
+    private fun railsText(ageMs: Long): String {
+        val minutes = (ageMs / 60_000.0).roundToLong()
+        return when {
+            minutes == 0L -> "less than a minute"
+            minutes == 1L -> "1 minute"
+            minutes < 45 -> "$minutes minutes"
+            minutes < 90 -> "about 1 hour"
+            minutes < 1440 -> "about ${(minutes / 60.0).roundToLong()} hours"
+            minutes < 2520 -> "1 day"
+            else -> "${(minutes / 1440.0).roundToLong()} days"
+        }
+    }
+
+    private fun activityAt(ageMs: Long) =
+        ChatBoxActivity.from(ChatBoxTexts("1 person here", railsText(ageMs)))
+
+    @Test
+    fun `one event read twice at any ages does not notify twice`() {
+        val eventMs = nowMs
+        val thirtySeconds = 30_000L
+        // Every age where the text changes, and one step each side of it.
+        val grid = (0L..(4 * 24 * 120)).map { it * thirtySeconds / 2 }
+        val edges = grid.filterIndexed { i, age -> i > 0 && railsText(age) != railsText(grid[i - 1]) }
+            .flatMap { listOf(it - thirtySeconds / 2, it, it + thirtySeconds / 2) }
+        assertTrue(edges.size > 50)
+        var checked = 0
+        for (first in edges) {
+            val firstNow = Instant.fromEpochMilliseconds(eventMs + first)
+            val plan = ChatActivityPlanner.plan(
+                room(lastActivity = 0L), 25058L, activityAt(first), firstNow,
+            )
+            val seen = room(lastActivity = 0L, lastSeen = plan.seenAtMs)
+            for (second in grid.filter { it >= first }) {
+                val secondNow = Instant.fromEpochMilliseconds(eventMs + second)
+                assertNull(
+                    ChatActivityPlanner.plan(seen, 25058L, activityAt(second), secondNow).notification,
+                    "read at ${first / 1000} s then at ${second / 1000} s",
+                )
+                checked++
+            }
+        }
+        assertTrue(checked > 100_000)
+    }
+
+    @Test
+    fun `the about 1 hour step keeps a margin over the 45 minutes it spans`() {
+        // Rails shows "about 1 hour" from 44.5 to 89.5 minutes: reads 45 minutes apart.
+        val eventMs = nowMs
+        val early = 44 * 60_000L + 31_000L
+        val late = 89 * 60_000L + 29_000L
+        assertEquals("about 1 hour", railsText(early))
+        assertEquals("about 1 hour", railsText(late))
+        val first = ChatActivityPlanner.plan(room(lastActivity = 0L), 25058L, activityAt(early), Instant.fromEpochMilliseconds(eventMs + early))
+        val seen = room(lastActivity = 0L, lastSeen = first.seenAtMs)
+        // Ten seconds of request time on top of the span still reads as the same event.
+        val lateNow = Instant.fromEpochMilliseconds(eventMs + late + 10_000L)
+        assertNull(ChatActivityPlanner.plan(seen, 25058L, activityAt(late), lateNow).notification)
     }
 }

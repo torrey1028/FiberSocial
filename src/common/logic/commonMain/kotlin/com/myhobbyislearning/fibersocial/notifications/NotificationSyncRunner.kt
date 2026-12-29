@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.chat.ChatBoxActivity
+import com.myhobbyislearning.fibersocial.chat.JoinedInProcess
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.events.GroupEvent
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
@@ -59,6 +60,9 @@ class NotificationSyncRunner(
     // background refresh only; Android has the foreground service instead. Null: no such leg.
     private val joinedChatsStore: JoinedChatsStore? = null,
     private val chatActivityEnabled: Boolean = false,
+    // True when the room was joined in this process. After a kill the stored room is left over (the
+    // cold-start clear needs a screen, which a background launch has not), so it notifies nothing.
+    private val joinedInProcess: (chatId: Long) -> Boolean = JoinedInProcess.shared::isJoinedHere,
 ) {
 
     // Background sync fans out one request per group plus one per saved event; a user
@@ -96,7 +100,7 @@ class NotificationSyncRunner(
         // The joined room, when the chat leg runs: switched on, "Chat messages" on, a room stored
         // and not expired. The account is selected above, so the store is the account's.
         val chatRoom: JoinedChat? = if (chatActivityEnabled && settings.chatMessagesEnabled) {
-            joinedChatsStore?.load()?.takeIf { !it.isExpired(now) }
+            joinedChatsStore?.load()?.takeIf { !it.isExpired(now) && joinedInProcess(it.chatId) }
         } else {
             null
         }
@@ -190,6 +194,7 @@ class NotificationSyncRunner(
         // are the groups of the new-event leg and, for the chat leg, the group of the joined room.
         val chatGroup = chatRoom?.let { room -> groups.firstOrNull { it.id == room.groupId } }
         val eventGroups = if (settings.newGroupEventsEnabled) groups else emptyList()
+        val eventGroupIds = eventGroups.mapTo(mutableSetOf()) { it.id }
         val pageResults = (eventGroups + listOfNotNull(chatGroup))
             .distinctBy { it.id }
             .map { group ->
@@ -201,7 +206,7 @@ class NotificationSyncRunner(
             }
             .awaitAll()
         val upcomingByGroup: List<Pair<GroupId, List<GroupEvent>>> = pageResults
-            .filter { (groupId) -> eventGroups.any { it.id == groupId } }
+            .filter { (groupId) -> groupId in eventGroupIds }
             .mapNotNull { (groupId, group, result) ->
                 if (result.isFailure) {
                     failedLegs += SyncLeg.GROUP_EVENTS
