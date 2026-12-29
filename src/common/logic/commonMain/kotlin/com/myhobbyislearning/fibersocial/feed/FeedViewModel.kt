@@ -799,16 +799,79 @@ class FeedViewModel(
     }
 
     /**
-     * Reloads the feed while keeping the current group filter.
-     * No-ops if the feed is not in [FeedState.Loaded].
+     * Reloads the topic list of the current group (page 1 and its details), and nothing else:
+     * no `current_user`, no memberships page and no group search (performance note D7). The
+     * group list, the user and the group order stay as they are. Callers: the feed's
+     * pull-to-refresh, a reply or a new topic written in the app, a deleted topic and a
+     * repeated tap on a notification.
+     *
+     * The My Posts feed (it spans all groups) and a user without groups take the full path,
+     * [refreshGroups]. No-ops if the feed is not in [FeedState.Loaded].
      */
     fun refresh() {
+        val current = _state.value as? FeedState.Loaded ?: return
+        val group = current.selectedGroup
+        if (current.myPosts || group == null) {
+            refreshGroups()
+            return
+        }
+        val generation = sessionGeneration
+        val expiryToken = sessionExpirySignal.token()
+        switchJob = scope.launch {
+            if (generation != sessionGeneration) return@launch
+            AppLog.d("FeedViewModel.refresh() topic page only")
+            _state.value = FeedState.Refreshing(current)
+            val result: FeedState = try {
+                markGroupViewed(group)
+                val page = repository.getFeedItemsPage(group, page = 1)
+                AppLog.d("fetched ${page.items.size} feed items")
+                // Build on the state as it is now, not on the one read at the pull's start: a
+                // leave or a join that finished during the pull changed the group list. If it
+                // also changed the selection, the page belongs to another group: drop it.
+                val latest = (_state.value as? FeedState.Loaded)
+                    ?: (_state.value as? FeedState.Refreshing)?.stale
+                    ?: current
+                if (latest.myPosts || latest.selectedGroup?.id != group.id) {
+                    latest
+                } else {
+                    latest.copy(
+                        items = page.items,
+                        hasMore = page.hasMore,
+                        loadingMore = false,
+                        nextPage = 2,
+                    )
+                }
+            } catch (e: SessionExpiredException) {
+                AppLog.d("refresh session expired — navigating to login")
+                if (generation == sessionGeneration) sessionExpirySignal.signal(expiryToken)
+                FeedState.Loading
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.error("refresh error", e)
+                FeedState.Error(e.message ?: "Failed to load feed")
+            }
+            if (generation != sessionGeneration) return@launch
+            _state.value = result
+            AppLog.d("FeedViewModel.refresh() -> ${_state.value::class.simpleName}")
+        }
+    }
+
+    /**
+     * Reloads the user, the group list and the current feed, keeping the current group filter
+     * (the same chain as a start, minus the restored destination). Used by the drawer's
+     * pull-to-refresh and after a join from group search, so a membership change shows in the
+     * drawer; the feed's own pull-to-refresh is [refresh]. The saved group list shows at once
+     * and the memberships page is read behind it ([reconcileGroupsInBackground]).
+     * No-ops if the feed is not in [FeedState.Loaded].
+     */
+    fun refreshGroups() {
         val current = _state.value as? FeedState.Loaded ?: return
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
         switchJob = scope.launch {
             if (generation != sessionGeneration) return@launch
-            AppLog.d("FeedViewModel.refresh()")
+            AppLog.d("FeedViewModel.refreshGroups()")
             _state.value = FeedState.Refreshing(current)
             val result = fetchFeed(
                 selectedGroupId = current.selectedGroup?.id,
@@ -818,7 +881,7 @@ class FeedViewModel(
             )
             if (generation != sessionGeneration) return@launch
             _state.value = result
-            AppLog.d("FeedViewModel.refresh() -> ${_state.value::class.simpleName}")
+            AppLog.d("FeedViewModel.refreshGroups() -> ${_state.value::class.simpleName}")
         }
     }
 
