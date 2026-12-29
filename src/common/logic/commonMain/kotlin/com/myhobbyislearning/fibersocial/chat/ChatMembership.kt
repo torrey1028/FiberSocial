@@ -38,11 +38,17 @@ sealed class JoinResult {
  * @param leaveRequest Makes the leave request for a chat id. It may throw; [ChatMembership]
  *   logs and ignores that.
  * @param now The clock.
+ * @param onJoined Called after [join] stored a room, every time (also when the same room is joined
+ *   again). The platform starts the service that holds the room's socket here (chat-7e).
+ * @param onLeft Called after a leave cleared the stored room by [leave], [leaveForSignOut] or the
+ *   8 h auto-leave of [onRoomShown]. The platform stops the service here.
  */
 class ChatMembership(
     private val store: JoinedChatsStore,
     private val leaveRequest: suspend (chatId: Long) -> Unit,
     private val now: () -> Instant = { Clock.System.now() },
+    private val onJoined: (JoinedChat) -> Unit = {},
+    private val onLeft: () -> Unit = {},
 ) {
     private val _joined = MutableStateFlow<JoinedChat?>(null)
     private val _loaded = MutableStateFlow(false)
@@ -75,7 +81,8 @@ class ChatMembership(
      * and returns whether notifications are allowed. When not, nothing is joined and the result is
      * [JoinResult.PermissionRefused]. Otherwise the room is stored with the join time and the
      * activity time both [now]. A different room that was joined is left, with its leave request.
-     * [chatMessagesEnabled] only decides [JoinResult.Joined.chatMessagesOff].
+     * [chatMessagesEnabled] only decides [JoinResult.Joined.chatMessagesOff]. [username] is the
+     * signed-in username, kept in the stored room for the service's own-line rule.
      */
     suspend fun join(
         chatId: Long,
@@ -83,19 +90,21 @@ class ChatMembership(
         groupName: String,
         askPermission: suspend () -> Boolean,
         chatMessagesEnabled: suspend () -> Boolean,
+        username: String? = null,
     ): JoinResult {
         if (!askPermission()) return JoinResult.PermissionRefused
         val at = now().toEpochMilliseconds()
-        val replaced = store.join(
-            JoinedChat(
-                chatId = chatId,
-                groupId = groupId,
-                groupName = groupName,
-                joinedAtMs = at,
-                lastActivityMs = at,
-            ),
+        val chat = JoinedChat(
+            chatId = chatId,
+            groupId = groupId,
+            groupName = groupName,
+            joinedAtMs = at,
+            lastActivityMs = at,
+            username = username,
         )
+        val replaced = store.join(chat)
         publish(store.load())
+        onJoined(chat)
         replaced?.let { request(it.chatId) }
         AppLog.d("chat joined room $chatId")
         return JoinResult.Joined(chatMessagesOff = !chatMessagesEnabled())
@@ -105,6 +114,7 @@ class ChatMembership(
     suspend fun leave() {
         val room = store.leave()
         publish(null)
+        onLeft()
         room?.let { request(it.chatId) }
     }
 
@@ -113,7 +123,20 @@ class ChatMembership(
      * session is still valid, whatever the feature switch says (a stored room must not outlive
      * the sign-out).
      */
-    suspend fun leaveForSignOut() = leave()
+    suspend fun leaveForSignOut() {
+        leave()
+        reset()
+    }
+
+    /**
+     * Forgets what was read: [joined] is null and [loaded] is false until the next [refresh].
+     * Sign-out and an account switch call it, because the stored room belongs to an account and
+     * this state must not show the previous account's room (or "no room") to the next one.
+     */
+    fun reset() {
+        _joined.value = null
+        _loaded.value = false
+    }
 
     /** Records the user's activity (a line sent, or the room opened) in the room [chatId]. */
     suspend fun recordActivity(chatId: Long) {

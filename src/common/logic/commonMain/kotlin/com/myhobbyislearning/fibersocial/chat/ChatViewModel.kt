@@ -342,6 +342,7 @@ class ChatViewModel internal constructor(
      * same room was stopped before, the first connect reads the room again, like a reconnect.
      */
     fun startLive(chatId: Long) {
+        detachFeed()
         liveJob?.cancel()
         liveLines.clear()
         liveChatId = chatId
@@ -359,6 +360,7 @@ class ChatViewModel internal constructor(
      * for the lines of the gap.
      */
     fun stopLive() {
+        detachFeed()
         if (liveJob != null) AppLog.d("chat live socket stopped")
         liveJob?.cancel()
         liveJob = null
@@ -382,6 +384,40 @@ class ChatViewModel internal constructor(
         stoppedLiveChatId = liveChatId
         liveChatId = null
         _liveStatus.value = ChatLiveStatus.Off
+    }
+
+    private var feedJob: Job? = null
+
+    /**
+     * Shows the joined room's lines from [feed], the one connection the service holds, instead of
+     * opening a socket of this screen (plan section 8: one socket per room while joined; a
+     * second subscribe is also a second presence). Replaces this screen's own socket and any
+     * earlier feed. [stopLive] (also called by [startLive]) detaches it. Frames, the live
+     * status and who is in the room follow the feed.
+     */
+    fun attachFeed(feed: ChatRoomFeed) {
+        detachFeed()
+        liveJob?.cancel()
+        liveJob = null
+        presenceJob?.cancel()
+        presenceJob = null
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+        liveLines.clear()
+        liveChatId = feed.chatId
+        stoppedLiveChatId = null
+        _liveStatus.value = feed.status.value
+        feedJob = scope.launch {
+            launch { feed.frames.collect { applyLiveFrame(feed.chatId, it) } }
+            launch { feed.status.collect { _liveStatus.value = it } }
+            launch { feed.presence.collect { fresh -> if (fresh != null) _presence.value = fresh } }
+        }
+    }
+
+    private fun detachFeed() {
+        val job = feedJob ?: return
+        job.cancel()
+        feedJob = null
     }
 
     private suspend fun runLive(chatId: Long, generation: Int, refetchOnOpen: Boolean) {
@@ -526,12 +562,7 @@ class ChatViewModel internal constructor(
     }
 
     /** The wait before the next try: the site's delay, growing after [FAILURES_BEFORE_BACKOFF] failures. */
-    private fun retryDelayMillis(failures: Int): Long {
-        val base = reconnectDelayMillis()
-        val steps = failures - FAILURES_BEFORE_BACKOFF
-        if (steps < 0) return base
-        return minOf(base shl minOf(steps + 1, BACKOFF_MAX_SHIFT), BACKOFF_MAX_MILLIS)
-    }
+    private fun retryDelayMillis(failures: Int): Long = chatLiveRetryDelayMillis(reconnectDelayMillis(), failures)
 
     private fun applyLiveFrame(chatId: Long, frame: ChatLiveFrame) {
         val line = ChatPageParser.parseLiveLine(frame)
@@ -624,25 +655,25 @@ class ChatViewModel internal constructor(
             )
 
         /** The site's reconnect delay is a random 5000 to 9999 ms. */
-        private const val RECONNECT_MIN_MILLIS = 5_000L
-        private const val RECONNECT_MAX_MILLIS = 10_000L
+        internal const val RECONNECT_MIN_MILLIS = 5_000L
+        internal const val RECONNECT_MAX_MILLIS = 10_000L
 
         /** How long after a resumed socket opens the debug log counts the frames that arrived. */
         private const val REPLAY_WINDOW_MILLIS = 2_000L
 
         /** The `messageType` of a frame that announces a join or a leave. */
-        private const val PRESENCE_MESSAGE_TYPE = 1
+        internal const val PRESENCE_MESSAGE_TYPE = 1
 
         /** How long after the last join or leave frame the users call is sent (one call per burst). */
-        private const val PRESENCE_SETTLE_MILLIS = 500L
+        internal const val PRESENCE_SETTLE_MILLIS = 500L
 
         /** The site's page asks the users call this often while it is open. */
-        private const val PRESENCE_HEARTBEAT_MILLIS = 60_000L
+        internal const val PRESENCE_HEARTBEAT_MILLIS = 60_000L
 
         /** Failures in a row (no socket opened between them) after which the waits grow. */
-        private const val FAILURES_BEFORE_BACKOFF = 5
-        private const val BACKOFF_MAX_SHIFT = 3
-        private const val BACKOFF_MAX_MILLIS = 60_000L
+        internal const val FAILURES_BEFORE_BACKOFF = 5
+        internal const val BACKOFF_MAX_SHIFT = 3
+        internal const val BACKOFF_MAX_MILLIS = 60_000L
 
         /** Shown while [ChatLiveStatus.Refused]. */
         const val CHAT_LIVE_REFUSED_MESSAGE = "Live updates aren't available for this chat"
@@ -679,3 +710,14 @@ class ChatViewModel internal constructor(
  * harmless.
  */
 private const val RESUME_CLOCK_MARGIN_SECONDS = 60L
+
+/**
+ * The wait before the next socket try after [failures] failures in a row: the site's random
+ * [base] delay, growing after [ChatViewModel.FAILURES_BEFORE_BACKOFF] failures up to one minute.
+ * The chat screen's own socket and the joined room's socket share this rule.
+ */
+internal fun chatLiveRetryDelayMillis(base: Long, failures: Int): Long {
+    val steps = failures - ChatViewModel.FAILURES_BEFORE_BACKOFF
+    if (steps < 0) return base
+    return minOf(base shl minOf(steps + 1, ChatViewModel.BACKOFF_MAX_SHIFT), ChatViewModel.BACKOFF_MAX_MILLIS)
+}

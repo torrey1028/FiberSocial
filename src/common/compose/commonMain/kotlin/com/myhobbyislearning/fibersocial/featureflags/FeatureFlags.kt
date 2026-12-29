@@ -33,11 +33,13 @@ object FeatureFlags {
         get() = DebugFlags.debugToolsAvailable
 
     /**
-     * Join and Leave on the chat screen, and the "disconnected" mark on the group's chat button
-     * (chat-7d of epic #754). On in debug builds, off in release until the service of chat-7e
-     * (Android) and the live holder of chat-7f (iOS) give a joined room its notifications: until
-     * then joining stores the room and does nothing else. The leave on sign-out does not read
-     * this flag: a stored room must not outlive a sign-out.
+     * Join and Leave on the chat screen, the "disconnected" mark and the missed-lines count on the
+     * group's chat button (chat-7d, chat-7e of epic #754), and the whole Android service path: the
+     * foreground service of a joined room reads this flag too, so with it off the service stops at
+     * once. On in debug builds, off in release. On Android, joining starts the service that holds
+     * the room's socket and posts its notifications; on iOS joining only stores the room until
+     * chat-7f gives it a live holder. The leave on sign-out does not read this flag: a stored room
+     * must not outlive a sign-out.
      */
     val chatJoinEnabled: Boolean
         get() = DebugFlags.debugToolsAvailable

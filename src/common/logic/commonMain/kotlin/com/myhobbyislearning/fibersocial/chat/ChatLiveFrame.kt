@@ -18,7 +18,7 @@ import kotlinx.serialization.json.longOrNull
  * @property messageType The `messageType` of the frame's `options` (1 is a join or leave notice),
  *   or null when `options` has none.
  */
-internal data class ChatLiveFrame(
+data class ChatLiveFrame(
     val eventId: String,
     val chatMessageId: Long,
     val messageHtml: String,

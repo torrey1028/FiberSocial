@@ -38,13 +38,20 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    // The lambda this activity attached, so onDestroy drops only its own (a newer activity's stays).
+    private val showPermissionDialog: () -> Boolean = {
+        launchIfStarted(lifecycle) {
+            notificationPermissionRequest.launch(NotificationPermissionPrompt.PERMISSION)
+        }
+    }
+
     private val notificationPermissionRequest: ActivityResultLauncher<String> =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             feedVm.permissionAsker.onResult(granted)
         }
 
     override fun onDestroy() {
-        feedVm.permissionAsker.detach()
+        feedVm.permissionAsker.detach(showPermissionDialog)
         // A rotation keeps a waiting Join: the new activity's callback answers it. Only an
         // activity that is going away for good ends the ask.
         if (isFinishing) feedVm.permissionAsker.cancel()
@@ -53,11 +60,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        feedVm.permissionAsker.attach {
-            launchIfStarted(lifecycle) {
-                notificationPermissionRequest.launch(NotificationPermissionPrompt.PERMISSION)
-            }
-        }
+        feedVm.permissionAsker.attach(showPermissionDialog)
         // Before anything can log: DebugFlags defaults to "not a debug build", so a
         // missed call here fails closed (nothing sensitive logged) rather than open
         // (issue #395). Same signal that gates the debug panel below.

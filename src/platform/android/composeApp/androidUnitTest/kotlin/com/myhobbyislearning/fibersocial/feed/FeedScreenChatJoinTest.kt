@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.feed
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -10,11 +11,16 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.myhobbyislearning.fibersocial.chat.ChatJoinTexts
+import com.myhobbyislearning.fibersocial.chat.ChatLiveFrame
+import com.myhobbyislearning.fibersocial.chat.ChatLiveStatus
+import com.myhobbyislearning.fibersocial.chat.ChatPresence
+import com.myhobbyislearning.fibersocial.chat.ChatRoomFeed
 import com.myhobbyislearning.fibersocial.events.EventsState
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.notifications.JoinedChat
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettings
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettingsStore
+import java.util.Collections
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.hours
@@ -24,6 +30,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -44,7 +54,7 @@ class FeedScreenChatJoinTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val requests = java.util.Collections.synchronizedList(mutableListOf<String>())
+    private val requests = Collections.synchronizedList(mutableListOf<String>())
     private val settingsStore = FakeSettings()
 
     private class FakeSettings(var settings: NotificationSettings = NotificationSettings()) :
@@ -122,7 +132,7 @@ class FeedScreenChatJoinTest {
     fun `the chat button has no mark when the room is joined`() {
         start(joined = room())
         compose.waitUntil(10_000) {
-            compose.onAllNodes(androidx.compose.ui.test.hasTestTag("ChatDisconnected"), useUnmergedTree = true)
+            compose.onAllNodes(hasTestTag("ChatDisconnected"), useUnmergedTree = true)
                 .fetchSemanticsNodes().isEmpty()
         }
     }
@@ -136,11 +146,11 @@ class FeedScreenChatJoinTest {
     @Test
     fun `the chat button has no mark until the stored room is read`() {
         val gate = CompletableDeferred<Unit>()
-        start(joined = room(), loadGate = gate)
+        val model = start(joined = room(), loadGate = gate)
         compose.onNodeWithTag("ChatDisconnected", useUnmergedTree = true).assertDoesNotExist()
         gate.complete(Unit)
-        // The read is done and the room is joined: still no mark.
-        compose.waitForIdle()
+        // Wait for the read to finish: only then is "still no mark" a statement about a joined room.
+        compose.awaitState { model.chatMembership.loaded.value }
         compose.onNodeWithTag("ChatDisconnected", useUnmergedTree = true).assertDoesNotExist()
     }
 
@@ -151,7 +161,7 @@ class FeedScreenChatJoinTest {
         compose.onNodeWithTag("ChatDisconnected", useUnmergedTree = true).assertDoesNotExist()
         gate.complete(Unit)
         compose.awaitState {
-            compose.onAllNodes(androidx.compose.ui.test.hasTestTag("ChatDisconnected"), useUnmergedTree = true)
+            compose.onAllNodes(hasTestTag("ChatDisconnected"), useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -308,5 +318,79 @@ class FeedScreenChatJoinTest {
         openChat()
         assertEquals(NAV_CHAT_ID, model.joinedChats.room?.chatId)
         assertEquals(0, leaveRequests().size)
+    }
+
+    // --- the missed-lines count and the joined room's one connection (chat-7e) -----------
+
+    private class TestFeed(override val chatId: Long) : ChatRoomFeed {
+        val pushed = MutableSharedFlow<ChatLiveFrame>(extraBufferCapacity = 8)
+        override val frames: SharedFlow<ChatLiveFrame> = pushed
+        override val status: StateFlow<ChatLiveStatus> = MutableStateFlow(ChatLiveStatus.Live)
+        override val presence: StateFlow<ChatPresence?> = MutableStateFlow(null)
+    }
+
+    private fun frame(id: Long, who: String, text: String) = ChatLiveFrame(
+        eventId = "1798322000:$id",
+        chatMessageId = id,
+        messageHtml = """<div class="chat_message" id="chat_message_$id"><div class="message">""" +
+            """<span class="message_title"><div class="name">$who</div></span>""" +
+            """<div class="time"> 5:00 PM</div>""" +
+            """<div class="message_body markdown"><p>$text</p></div></div></div>""",
+        messageType = 0,
+    )
+
+    @Test
+    fun `the chat button shows the count of missed lines while the room is joined`() {
+        val model = start(joined = room())
+        repeat(3) { model.chatRoomHolder.addMissed() }
+        compose.awaitState {
+            compose.onAllNodes(hasTestTag("ChatMissed"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("3", useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Group chat, 3 missed", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("ChatDisconnected", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a count above 99 shows as 99 plus`() {
+        val model = start(joined = room())
+        repeat(120) { model.chatRoomHolder.addMissed() }
+        compose.awaitState {
+            compose.onAllNodes(hasTestTag("ChatMissed"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("99+", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `no count shows for a room that is not joined`() {
+        val model = start()
+        repeat(3) { model.chatRoomHolder.addMissed() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("ChatMissed", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("ChatDisconnected", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `opening the joined room clears the count and marks the room as shown`() {
+        val model = start(joined = room())
+        model.chatRoomHolder.publish(TestFeed(NAV_CHAT_ID))
+        repeat(2) { model.chatRoomHolder.addMissed() }
+        compose.awaitDescription("Group chat, 2 missed")
+        // The button's own description carries the count, so open the room through it.
+        compose.onNodeWithContentDescription("Group chat, 2 missed").performClick()
+        compose.awaitText("Hello knitters")
+        compose.awaitState { model.chatRoomHolder.missed.value == 0 }
+        assertEquals(NAV_CHAT_ID, model.chatRoomHolder.visibleChatId.value)
+    }
+
+    @Test
+    fun `the open joined room shows the lines of the service connection with no socket of its own`() {
+        val model = start(joined = room())
+        val feed = TestFeed(NAV_CHAT_ID)
+        model.chatRoomHolder.publish(feed)
+        openChat()
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Live }
+        feed.pushed.tryEmit(frame(50, "sam", "Hello from the service"))
+        compose.awaitText("Hello from the service")
     }
 }

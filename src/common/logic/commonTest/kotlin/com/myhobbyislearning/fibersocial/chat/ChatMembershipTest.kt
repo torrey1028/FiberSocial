@@ -97,12 +97,17 @@ class ChatMembershipTest {
     private val leaves = mutableListOf<Long>()
     private var failLeave = false
 
+    private val started = mutableListOf<Long>()
+    private var stops = 0
+
     private val membership = ChatMembership(
         store,
         leaveRequest = { id ->
             leaves += id
             if (failLeave) error("offline")
         },
+        onJoined = { started += it.chatId },
+        onLeft = { stops++ },
         now = { clock },
     )
 
@@ -120,6 +125,47 @@ class ChatMembershipTest {
         assertEquals(T0.toEpochMilliseconds(), room?.lastActivityMs)
         assertEquals(10L, membership.joined.value?.chatId)
         assertEquals(emptyList(), leaves)
+    }
+
+    @Test
+    fun `join starts the service for the room and a refused join starts nothing`() = runTest {
+        join(allowed = false)
+        assertEquals(emptyList(), started)
+        join(chatId = 10)
+        join(chatId = 20)
+        assertEquals(listOf(10L, 20L), started)
+    }
+
+    @Test
+    fun `a leave stops the service once and a sign-out leave resets what was read`() = runTest {
+        join(chatId = 10)
+        membership.leave()
+        assertEquals(1, stops)
+        join(chatId = 10)
+        membership.leaveForSignOut()
+        assertEquals(2, stops)
+        assertNull(membership.joined.value)
+        assertEquals(false, membership.loaded.value)
+    }
+
+    @Test
+    fun `reset forgets the room and the loaded state until the next refresh`() = runTest {
+        join(chatId = 10)
+        membership.reset()
+        assertNull(membership.joined.value)
+        assertEquals(false, membership.loaded.value)
+        membership.refresh()
+        assertEquals(10L, membership.joined.value?.chatId)
+        assertEquals(true, membership.loaded.value)
+    }
+
+    @Test
+    fun `join keeps the signed-in username in the stored room`() = runTest {
+        membership.join(10, GroupId(1), "Knit Along", askPermission = { true }, chatMessagesEnabled = { true }, username = "Yarnie")
+        assertEquals("Yarnie", store.load()?.username)
+        // Joining the same room again with no username keeps the stored one.
+        membership.join(10, GroupId(1), "Knit Along", askPermission = { true }, chatMessagesEnabled = { true })
+        assertEquals("Yarnie", store.load()?.username)
     }
 
     @Test

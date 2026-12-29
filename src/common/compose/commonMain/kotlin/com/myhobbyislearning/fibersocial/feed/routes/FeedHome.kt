@@ -127,6 +127,7 @@ internal fun FeedHome(
     val joinState by viewModel.feed.joinState.collectAsState()
     val joinedChat by viewModel.chatMembership.joined.collectAsState()
     val joinedChatLoaded by viewModel.chatMembership.loaded.collectAsState()
+    val chatMissed by viewModel.chatRoomHolder.missed.collectAsState()
     // The store is per account: read it when the home shows, so the mark is true for this account.
     if (chatJoinEnabled) LaunchedEffect(Unit) { viewModel.chatMembership.refresh() }
     val leavingGroupId by viewModel.feed.leavingGroupId.collectAsState()
@@ -346,6 +347,9 @@ internal fun FeedHome(
                         },
                         chatDisconnected = chatJoinEnabled && joinedChatLoaded && selectedChatId != null &&
                             joinedChat?.chatId != selectedChatId,
+                        // Missed lines are counted for the joined room only, so another group's
+                        // button shows none.
+                        chatMissed = chatMissed.takeIf { chatJoinEnabled && joinedChat?.chatId == selectedChatId } ?: 0,
                         onNewTopicClick = onNewTopic,
                     )
                 }

@@ -6,6 +6,8 @@ import androidx.lifecycle.AndroidViewModel
 import com.myhobbyislearning.fibersocial.BuildConfig
 import com.myhobbyislearning.fibersocial.app.AppStores
 import com.myhobbyislearning.fibersocial.app.FeedScreenModels
+import com.myhobbyislearning.fibersocial.chat.AndroidChatRoomLauncher
+import com.myhobbyislearning.fibersocial.chat.ChatRoomProcess
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.net.ravelryApiClient
@@ -54,6 +56,9 @@ class FeedAndroidViewModel private constructor(private val parts: Parts) :
             sessionPlatform = AndroidSessionPlatform(app),
             readImage = { uri -> readImageForUpload(app, Uri.parse(uri)) },
             onAttendanceChanged = { EventSyncWorker.runOnce(app) },
+            // The service and the screens meet in one holder per process (chat-7e).
+            chatRoomHolder = ChatRoomProcess.holder,
+            chatRoomLauncher = AndroidChatRoomLauncher(app),
         )
     }
 

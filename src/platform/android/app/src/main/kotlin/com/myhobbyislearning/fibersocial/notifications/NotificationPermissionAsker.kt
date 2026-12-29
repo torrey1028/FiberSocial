@@ -23,9 +23,13 @@ class NotificationPermissionAsker {
         this.show = show
     }
 
-    /** Drops the activity's [show] so a gone activity is not kept alive. A waiting ask stays. */
-    fun detach() {
-        show = null
+    /**
+     * Drops [show], the lambda the gone activity attached, so that activity is not kept alive. A
+     * newer activity's lambda stays: the new activity attaches in `onCreate` before the old one's
+     * `onDestroy` runs when a rotation recreates it. A waiting ask stays.
+     */
+    fun detach(show: () -> Boolean) {
+        if (this.show === show) this.show = null
     }
 
     /** Shows the dialog and waits. False at once when an ask is pending or the dialog cannot show. */

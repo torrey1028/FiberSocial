@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.chat.ChatMembership
+import com.myhobbyislearning.fibersocial.chat.ChatRoomHolder
 import com.myhobbyislearning.fibersocial.chat.ChatViewModel
 import com.myhobbyislearning.fibersocial.events.EventDetailViewModel
 import com.myhobbyislearning.fibersocial.events.EventsViewModel
@@ -29,6 +30,8 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.Json
@@ -58,7 +61,7 @@ class MemoryJoinedChats : JoinedChatsStore {
     var room: JoinedChat? = null
 
     /** While set, [load] waits for it: the room is "not read yet". */
-    var loadGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    var loadGate: CompletableDeferred<Unit>? = null
     override suspend fun load(): JoinedChat? {
         loadGate?.await()
         return room
@@ -81,7 +84,7 @@ class FakeFeedScreenModel(
     scope: CoroutineScope,
     messagesEnabled: Boolean = true,
     val joinedChats: MemoryJoinedChats = MemoryJoinedChats(),
-    now: () -> kotlin.time.Instant = { kotlin.time.Clock.System.now() },
+    now: () -> Instant = { Clock.System.now() },
 ) : FeedScreenModel {
     private val repository = FeedRepository(api, messagesEnabled = messagesEnabled)
     override val feed = FeedViewModel(repository, scope, MemoryOrder(), MemoryLastViewed())
@@ -103,6 +106,7 @@ class FakeFeedScreenModel(
     // A socket that never fails: no retry, and so no page read after five failures, in the test.
     override val chat = ChatViewModel.withIdleLiveClient(api, scope)
     override val chatMembership = ChatMembership(joinedChats, api::leaveChat, now)
+    override val chatRoomHolder = ChatRoomHolder()
     override val persistenceScope: CoroutineScope = scope
 
     override fun attachNewTopicImage(uri: String) = Unit

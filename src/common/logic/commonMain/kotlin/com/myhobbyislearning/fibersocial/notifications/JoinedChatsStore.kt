@@ -47,6 +47,9 @@ fun isJoinExpired(lastActivity: Instant, now: Instant): Boolean =
  * @property lastLineId The id of the newest chat line seen (`chatMessageId`, a number that
  *   grows), or null when none was seen yet. It is for the never-notify replay rule (a replayed
  *   line is not new; plan section 10), not the frame id.
+ * @property username The signed-in username as of the join, or null when it was not known. The
+ *   service uses it for the never-notify rule of own lines, so it does not need a Ravelry
+ *   request of its own to learn who is signed in. A room joined by an older build has none.
  */
 @Serializable
 data class JoinedChat(
@@ -57,6 +60,7 @@ data class JoinedChat(
     val lastActivityMs: Long = 0L,
     val lastFrameId: String? = null,
     val lastLineId: Long? = null,
+    val username: String? = null,
 ) {
     /** [lastActivityMs] as an [Instant]. */
     val lastActivity: Instant get() = Instant.fromEpochMilliseconds(lastActivityMs)
@@ -77,8 +81,8 @@ interface JoinedChatsStore {
      *
      * Joining the room that is already joined keeps the stored [JoinedChat.lastFrameId],
      * [JoinedChat.lastLineId] and [JoinedChat.joinedAtMs], so a resume does not forget which
-     * lines were seen. It takes the group name of [chat] and the later of the two
-     * [JoinedChat.lastActivityMs] values.
+     * lines were seen. It takes the group name and the username of [chat] (the stored username when [chat]
+     * has none) and the later of the two [JoinedChat.lastActivityMs] values.
      *
      * The store does not check expiry: a stored room that is [JoinedChat.isExpired] stays
      * stored until the caller leaves it. Checking is the caller's job (the chat screen, the
@@ -127,6 +131,7 @@ class KeyValueJoinedChatsStore(store: KeyValueStore) : JoinedChatsStore, Account
             entry.save(
                 previous.copy(
                     groupName = chat.groupName,
+                    username = chat.username ?: previous.username,
                     lastActivityMs = maxOf(previous.lastActivityMs, chat.lastActivityMs),
                 ),
             )
