@@ -121,6 +121,27 @@ class ChatNotifierTest {
     }
 
     @Test
+    fun `the summary counts the lines this notifier posted even when one is gone from the shade`() {
+        notifier.postLine(line(100))
+        notifier.postLine(line(101))
+        // The user swiped the first line away, or the system had not listed it yet.
+        manager.cancel("chat-25058", 100)
+        notifier.postLine(line(102))
+        val summary = shadowOf(manager).allNotifications.single { it.flags and Notification.FLAG_GROUP_SUMMARY != 0 }
+        assertEquals("3 new lines", shadowOf(summary).contentText)
+    }
+
+    @Test
+    fun `a line posted again keeps the count and cancelLines starts it again`() {
+        notifier.postLine(line(100))
+        notifier.postLine(line(100))
+        notifier.cancelLines(25058L)
+        notifier.postLine(line(101))
+        val summary = shadowOf(manager).allNotifications.single { it.flags and Notification.FLAG_GROUP_SUMMARY != 0 }
+        assertEquals("1 new line", shadowOf(summary).contentText)
+    }
+
+    @Test
     fun `without the permission nothing posts`() {
         shadowOf(app).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         notifier.postLine(line(100))

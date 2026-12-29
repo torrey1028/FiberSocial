@@ -29,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -124,6 +125,28 @@ class ChatRoomRuntimeTest {
         assertNull(holder.active.value)
         assertEquals(1, closed)
         assertEquals(emptyList(), requests.filter { it.contains("leave_onunload") })
+    }
+
+    @Test
+    fun `a start cancelled while the clients are built closes them`() = runBlocking {
+        val building = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val factory = DefaultChatRoomRuntimeFactory {
+            building.countDown()
+            release.await(5, TimeUnit.SECONDS)
+            ChatClientGraph(api()) { closed++ }
+        }
+        val holder = ChatRoomHolder()
+        val start = launch(Dispatchers.Default) {
+            factory.create(app, room, scope, holder, ChatLineSink { }) { }
+        }
+        assertTrue(building.await(5, TimeUnit.SECONDS), "the build did not start")
+        // The service cancels the start (a switch or a stop) while the build runs uncancelled.
+        start.cancel()
+        release.countDown()
+        start.join()
+        assertEquals(1, closed)
+        assertNull(holder.active.value)
     }
 
     @Test

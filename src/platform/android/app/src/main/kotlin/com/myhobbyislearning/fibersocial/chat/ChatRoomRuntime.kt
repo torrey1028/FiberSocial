@@ -22,8 +22,6 @@ import kotlin.coroutines.cancellation.CancellationException
 import com.myhobbyislearning.fibersocial.notifications.JoinedChatsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -142,15 +140,16 @@ internal class DefaultChatRoomRuntimeFactory(
     ): ChatRoomRuntime? {
         val app = context.applicationContext
         // The disk and Keystore work runs off the main thread, where the service scope lives. It
-        // is not cancelled half way, so that the clients it built are never lost: a cancel is
-        // seen right after it, and closes them.
-        val prepared = withContext(Dispatchers.IO + NonCancellable) { prepare(app, room) }
-            ?: return null
+        // is not cancelled half way. When the start is cancelled meanwhile, withContext throws
+        // on its way back and drops the value, so the clients are kept here and closed then.
+        var built: Prepared? = null
+        val prepared = try {
+            withContext(Dispatchers.IO + NonCancellable) { prepare(app, room).also { built = it } }
+        } catch (e: CancellationException) {
+            built?.clients?.close()
+            throw e
+        } ?: return null
         val (store, stored, clients, inputs) = prepared
-        if (!currentCoroutineContext().isActive) {
-            clients.close()
-            throw CancellationException("chat room start cancelled")
-        }
         val apiClient = clients.apiClient
         val membership = ChatMembership(store, apiClient::leaveChat)
         lateinit var session: ChatRoomSession

@@ -11,10 +11,13 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Where [ChatRoomSession] hands a line notification to. The platform posts it. */
 fun interface ChatLineSink {
@@ -48,6 +51,9 @@ class ChatRoomSessionInputs(
  *
  * @param room The room as joined; its ids and name are fixed for the session.
  * @param membership Makes the leave (store and request).
+ * @param workContext Where the disk reads and writes, the frame parse and the reads of [inputs]
+ *   run, so that a burst of frames does not hold the thread of [scope] (on Android the main
+ *   thread). The state of the session is changed on the caller only.
  * @param onEnded Called once after the session left, or found the room already left. Not called
  *   when it found another room stored (a switch).
  */
@@ -63,6 +69,7 @@ class ChatRoomSession(
     private val onEnded: () -> Unit,
     private val now: () -> Instant = { Clock.System.now() },
     private val expiryCheckInterval: Duration = 5.minutes,
+    private val workContext: CoroutineContext = Dispatchers.Default,
 ) {
     private val jobs = mutableListOf<Job>()
     private var ended = false
@@ -91,7 +98,7 @@ class ChatRoomSession(
 
     /** Leaves when 8 h passed with no activity, or ends when the room is gone. */
     suspend fun checkExpiry() {
-        val stored = store.load()
+        val stored = withContext(workContext) { store.load() }
         val current = stored?.takeIf { it.chatId == room.chatId }
         if (current == null) {
             endNoLongerStored(stored)
@@ -102,23 +109,40 @@ class ChatRoomSession(
 
     internal suspend fun handleFrame(frame: ChatLiveFrame) {
         if (ended) return
+        // The store reads and writes, the parse and the reads of the inputs run on [workContext];
+        // what changes state here (ended, the missed count, the sink) runs on the caller.
+        val outcome = withContext(workContext) { readFrame(frame) }
+        if (ended) return
+        when (outcome) {
+            is FrameOutcome.NoLongerStored -> endNoLongerStored(outcome.stored)
+            FrameOutcome.Expired -> end { membership.leave() }
+            FrameOutcome.Quiet -> Unit
+            is FrameOutcome.Notify -> {
+                holder.addMissed()
+                if (outcome.post) sink.post(outcome.notification)
+            }
+        }
+    }
+
+    private sealed interface FrameOutcome {
+        data class NoLongerStored(val stored: JoinedChat?) : FrameOutcome
+        data object Expired : FrameOutcome
+        data object Quiet : FrameOutcome
+        data class Notify(val notification: ChatLineNotification, val post: Boolean) : FrameOutcome
+    }
+
+    private suspend fun readFrame(frame: ChatLiveFrame): FrameOutcome {
         val stored = store.load()
         val current = stored?.takeIf { it.chatId == room.chatId }
-        if (current == null) {
-            endNoLongerStored(stored)
-            return
-        }
-        if (current.isExpired(now())) {
-            end { membership.leave() }
-            return
-        }
+        if (current == null) return FrameOutcome.NoLongerStored(stored)
+        if (current.isExpired(now())) return FrameOutcome.Expired
         // Every frame advances both ids, presence frames and frames with no line included.
         store.recordFrameId(room.chatId, frame.eventId)
         store.recordLineId(room.chatId, frame.chatMessageId)
         val line = ChatPageParser.parseLiveLine(frame)
         if (line == null) {
             AppLog.d("joined room frame had no line (type ${frame.messageType})")
-            return
+            return FrameOutcome.Quiet
         }
         val notification = chatLineNotification(
             line = line,
@@ -129,9 +153,8 @@ class ChatRoomSession(
             blockedUsernames = inputs.blockedUsernames(),
             visibleChatId = holder.visibleChatId.value,
             newestSeenLineId = current.lastLineId,
-        ) ?: return
-        holder.addMissed()
-        if (inputs.chatMessagesEnabled()) sink.post(notification)
+        ) ?: return FrameOutcome.Quiet
+        return FrameOutcome.Notify(notification, post = inputs.chatMessagesEnabled())
     }
 
     /**
