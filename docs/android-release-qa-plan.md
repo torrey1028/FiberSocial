@@ -307,7 +307,8 @@ the report goes to the developer (see E6).
 - G1 Open the chat from the chat button on the group feed: the room shows its recent lines,
   oldest at the top and newest at the bottom, with the author, the time and the text of each line,
   and the group's join and leave notices as small centred text. A group with no chat has no
-  button. Rotate (Android), or press Home and `am kill` the app and come back: the room comes back. `[agent]`
+  button. Rotate (Android), or press Home and `am kill` the app and come back: the room comes
+  back. `[agent]`
 - G2 Send a line from the box at the bottom: the line shows in the room with the account's own
   name and the box clears. With the network cut, the send fails with a message and the typed text
   stays in the box; retry after the network is back sends once. `[agent]` (the cut: on the iPhone
@@ -321,8 +322,8 @@ the report goes to the developer (see E6).
   line, "Report to Ravelry on the web" and "Report to app developer", and "Also block this user".
   Ravelry's website choice opens its contact page (stop there). The developer choice opens a
   mail draft with the group, chat link, line ID, author and time, and no text of the line (do
-  not send it). With "Also block this user" ticked, the author's lines leave the room. `[agent]` up to the browser and the draft;
-  `[person: judging the browser page and the mail draft]`
+  not send it). With "Also block this user" ticked, the author's lines leave the room. `[agent]`
+  up to the browser and the draft; `[person: judging the browser page and the mail draft]`
 - G5 Block: "Block @name" asks to confirm; after Confirm the member's lines and notices leave the
   room, the room shows no "New messages" chip for it, and the name is gone from the "here now"
   sheet. The posts and messages of that member are hidden as well (T4). Settings → Blocked
@@ -488,11 +489,13 @@ judgement and judging a browser page need a person.
   come back: the dialog is still open with its target, not empty or closed.
   `[agent]`
 - T7 Chat line, both ways: A sends a line in the test group's chat room. B has the room open:
-  the line shows within a few seconds with no refresh, and does not raise a "New messages" chip when B
-  is at the bottom (it does when B has scrolled up). Then B sends a line and A sees it the same way.
+  the line shows within a few seconds with no refresh, and does not raise a "New messages" chip
+  when B is at the bottom (it does when B has scrolled up). Then B sends a line and A sees it the
+  same way.
   `[agent]`
-- T8 Chat presence: B opens the room: A's "here now" count rises by one within a few seconds after the join notice shows
-  (the 60 s heartbeat is the fallback) and the sheet lists B; B leaves the room: the count drops again. A join notice shows in the log.
+- T8 Chat presence: B opens the room: A's "here now" count rises by one within a few seconds
+  after the join notice shows (the 60 s heartbeat is the fallback) and the sheet lists B; B
+  leaves the room: the count drops again.
   `[agent]`
 - T9 Chat block: A blocks B from a line in the room (G5). B sends a line: it does not show on A (no
   chip), and B's phone is unchanged. A unblocks in Settings → Blocked users: B's earlier lines
