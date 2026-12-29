@@ -53,11 +53,11 @@ class ChatRoomService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_LEAVE_CHAT_ROOM) {
-            val current = runtime
-            if (current == null) {
-                stopSelf()
-            } else {
-                scope.launch { current.leave() }
+            // A Leave that comes while the runtime is still being built waits for it.
+            scope.launch {
+                starting?.join()
+                val current = runtime
+                if (current == null) stopSelf() else current.leave()
             }
             return START_NOT_STICKY
         }

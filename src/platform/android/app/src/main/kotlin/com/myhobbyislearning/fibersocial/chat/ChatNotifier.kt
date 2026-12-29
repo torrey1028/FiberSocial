@@ -58,7 +58,11 @@ class ChatNotifier(private val context: Context) {
                 .apply { description = "Shows while you are joined to a group chat room" },
         )
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_CHAT_MESSAGES, "Chat messages", NotificationManager.IMPORTANCE_DEFAULT)
+            NotificationChannel(
+                CHANNEL_CHAT_MESSAGES,
+                "Chat messages",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            )
                 .apply { description = "New lines in the group chat room you joined" },
         )
     }

@@ -129,6 +129,36 @@ class ChatRoomServiceTest {
     }
 
     @Test
+    fun `a Leave with no runtime stops the service`() {
+        val controller = controller(room)
+        val leave = Intent(app, ChatRoomService::class.java).setAction(ACTION_LEAVE_CHAT_ROOM)
+        controller.get().onStartCommand(leave, 0, 1)
+        val deadline = CountDownLatch(1)
+        // The stop comes from the service scope: wait on the shadow with a bounded latch loop.
+        Thread { while (!shadowOf(controller.get()).isStoppedBySelf) Thread.yield(); deadline.countDown() }.start()
+        assertTrue(deadline.await(5, TimeUnit.SECONDS), "the service did not stop")
+    }
+
+    @Test
+    fun `a Leave that comes while the runtime is being built waits for it`() {
+        val release = CountDownLatch(1)
+        ChatRoomService.runtimeFactory = ChatRoomRuntimeFactory { _, room, _: CoroutineScope, _, _, onEnded ->
+            release.await(5, TimeUnit.SECONDS)
+            FakeRuntime(room, onEnded).also {
+                created += it
+                createdLatch.countDown()
+            }
+        }
+        val controller = controller(room)
+        controller.startCommand(0, 1)
+        val leave = Intent(app, ChatRoomService::class.java).setAction(ACTION_LEAVE_CHAT_ROOM)
+        controller.get().onStartCommand(leave, 0, 2)
+        release.countDown()
+        awaitNextCreated()
+        assertTrue(created.single().left.await(5, TimeUnit.SECONDS), "the runtime did not leave")
+    }
+
+    @Test
     fun `the runtime ending stops the service`() {
         val controller = controller(room)
         controller.startCommand(0, 1)

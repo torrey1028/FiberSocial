@@ -64,10 +64,10 @@ internal fun realChatClientGraph(context: Context): ChatClientGraph {
 }
 
 /**
- * What [ChatRoomSession] reads about the user: the username (the one stored at the join, else
- * asked from Ravelry, and again after a failure), the blocked list as it is on disk at the time of the frame, and the "Chat
- * messages" switch. The username is the one stored at the join ([knownUsername]); a room joined
- * with none asks Ravelry once, and a failed read gives null, so nothing notifies until it works.
+ * What [ChatRoomSession] reads about the user: the username (the one stored at the join,
+ * [knownUsername]; a room joined with none asks Ravelry once, and a failed read gives null, so
+ * nothing notifies until it works), the blocked list as it is on disk at the time of the frame,
+ * and the "Chat messages" switch.
  */
 internal fun chatRoomInputs(
     apiClient: RavelryApiClient,

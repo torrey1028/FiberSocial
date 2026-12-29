@@ -117,7 +117,8 @@ internal fun FeedFabs(
                         BadgedBox(
                             badge = {
                                 Badge(Modifier.testTag("ChatMissed")) {
-                                    Text(if (chatMissed > MISSED_SHOWN_MAX) "$MISSED_SHOWN_MAX+" else "$chatMissed")
+                                    val shown = if (chatMissed > MISSED_SHOWN_MAX) "$MISSED_SHOWN_MAX+" else "$chatMissed"
+                                    Text(shown)
                                 }
                             },
                         ) {

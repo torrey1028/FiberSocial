@@ -349,7 +349,7 @@ internal fun FeedHome(
                             joinedChat?.chatId != selectedChatId,
                         // Missed lines are counted for the joined room only, so another group's
                         // button shows none.
-                        chatMissed = if (chatJoinEnabled && joinedChat?.chatId == selectedChatId) chatMissed else 0,
+                        chatMissed = chatMissed.takeIf { chatJoinEnabled && joinedChat?.chatId == selectedChatId } ?: 0,
                         onNewTopicClick = onNewTopic,
                     )
                 }
