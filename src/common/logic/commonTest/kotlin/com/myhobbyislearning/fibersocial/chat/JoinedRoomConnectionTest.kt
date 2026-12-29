@@ -90,6 +90,26 @@ class JoinedRoomConnectionTest {
     }
 
     @Test
+    fun `a subscriber that comes late gets the recent frames and no more than 64`() = runTest(UnconfinedTestDispatcher()) {
+        val live = CountingLiveClient().apply {
+            sessions += {
+                emit(ChatLiveEvent.Open)
+                for (id in 1L..70L) emit(frameEvent(id))
+                awaitCancellation()
+            }
+        }
+        val connection = connection(live)
+        connection.start()
+        val late = mutableListOf<Long>()
+        val job = launch { connection.frames.collect { late += it.chatMessageId } }
+        assertEquals(64, late.size)
+        assertEquals(7L, late.first())
+        assertEquals(70L, late.last())
+        job.cancel()
+        connection.stop()
+    }
+
+    @Test
     fun `a dropped socket reconnects after the delay from the newest frame id`() = runTest(UnconfinedTestDispatcher()) {
         val live = CountingLiveClient().apply {
             sessions += { emit(ChatLiveEvent.Open); emit(frameEvent(10)) }

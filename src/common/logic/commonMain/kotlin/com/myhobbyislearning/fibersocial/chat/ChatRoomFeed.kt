@@ -29,7 +29,12 @@ interface ChatRoomFeed {
     /** The chat id of the room this connection holds. */
     val chatId: Long
 
-    /** Every frame the socket delivers, in order. A subscriber sees the frames after it subscribes. */
+    /**
+     * Every frame the socket delivers, in order. A new subscriber first gets the most recent
+     * frames (up to 64), so a screen that comes back from the background sees the lines that
+     * arrived while it was away. A frame can reach a subscriber twice; the screen merges lines by
+     * id, and the service's session skips a line it has already seen.
+     */
     val frames: SharedFlow<ChatLiveFrame>
 
     /** Whether lines arrive (the same states as the screen's own socket). */
@@ -165,7 +170,7 @@ class JoinedRoomConnection internal constructor(
     )
 
     private val _frames = MutableSharedFlow<ChatLiveFrame>(
-        extraBufferCapacity = FRAME_BUFFER,
+        replay = FRAME_BUFFER,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
     private val _status = MutableStateFlow(ChatLiveStatus.Off)
@@ -283,7 +288,7 @@ class JoinedRoomConnection internal constructor(
     }
 
     private companion object {
-        /** Frames kept for a slow subscriber. The oldest is dropped, never the socket slowed. */
+        /** Frames kept for a subscriber that comes late. The oldest is dropped, never the socket slowed. */
         const val FRAME_BUFFER = 64
     }
 }

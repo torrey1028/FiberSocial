@@ -64,16 +64,18 @@ internal fun realChatClientGraph(context: Context): ChatClientGraph {
 }
 
 /**
- * What [ChatRoomSession] reads about the user: the username (asked once from Ravelry, and again
- * after a failure), the blocked list as it is on disk at the time of the frame, and the "Chat
- * messages" switch. A failed username read gives null, so nothing notifies until it works.
+ * What [ChatRoomSession] reads about the user: the username (the one stored at the join, else
+ * asked from Ravelry, and again after a failure), the blocked list as it is on disk at the time of the frame, and the "Chat
+ * messages" switch. The username is the one stored at the join ([knownUsername]); a room joined
+ * with none asks Ravelry once, and a failed read gives null, so nothing notifies until it works.
  */
 internal fun chatRoomInputs(
     apiClient: RavelryApiClient,
     settings: NotificationSettingsStore,
     blocked: BlockedUsersStore,
+    knownUsername: Username? = null,
 ): ChatRoomSessionInputs {
-    var username: Username? = null
+    var username: Username? = knownUsername
     return ChatRoomSessionInputs(
         username = {
             username ?: try {
@@ -121,6 +123,7 @@ internal class DefaultChatRoomRuntimeFactory(
             apiClient,
             stores.newNotificationSettings(),
             KeyValueBlockedUsersStore(plainKeyValueStore(app, StoreNames.BLOCKED_USERS)),
+            stored.username?.let(::Username),
         )
         lateinit var session: ChatRoomSession
         val connection = JoinedRoomConnection(

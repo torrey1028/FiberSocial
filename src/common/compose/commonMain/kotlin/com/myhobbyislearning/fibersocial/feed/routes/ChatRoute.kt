@@ -109,6 +109,7 @@ internal fun ChatRoute(
                             chatMessagesEnabled = {
                                 notificationSettingsStore?.load()?.chatMessagesEnabled ?: true
                             },
+                            username = currentUsername?.value,
                         )
                         notice = when (result) {
                             JoinResult.PermissionRefused -> ChatJoinTexts.PERMISSION_REFUSED

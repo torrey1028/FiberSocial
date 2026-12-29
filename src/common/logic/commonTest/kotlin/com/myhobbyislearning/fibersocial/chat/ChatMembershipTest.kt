@@ -160,6 +160,15 @@ class ChatMembershipTest {
     }
 
     @Test
+    fun `join keeps the signed-in username in the stored room`() = runTest {
+        membership.join(10, GroupId(1), "Knit Along", askPermission = { true }, chatMessagesEnabled = { true }, username = "Yarnie")
+        assertEquals("Yarnie", store.load()?.username)
+        // Joining the same room again with no username keeps the stored one.
+        membership.join(10, GroupId(1), "Knit Along", askPermission = { true }, chatMessagesEnabled = { true })
+        assertEquals("Yarnie", store.load()?.username)
+    }
+
+    @Test
     fun `join with the permission refused stores nothing and makes no request`() = runTest {
         assertEquals(JoinResult.PermissionRefused, join(allowed = false))
         assertNull(store.load())

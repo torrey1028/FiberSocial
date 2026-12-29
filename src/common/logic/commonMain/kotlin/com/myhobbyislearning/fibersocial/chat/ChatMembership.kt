@@ -81,7 +81,8 @@ class ChatMembership(
      * and returns whether notifications are allowed. When not, nothing is joined and the result is
      * [JoinResult.PermissionRefused]. Otherwise the room is stored with the join time and the
      * activity time both [now]. A different room that was joined is left, with its leave request.
-     * [chatMessagesEnabled] only decides [JoinResult.Joined.chatMessagesOff].
+     * [chatMessagesEnabled] only decides [JoinResult.Joined.chatMessagesOff]. [username] is the
+     * signed-in username, kept in the stored room for the service's own-line rule.
      */
     suspend fun join(
         chatId: Long,
@@ -89,6 +90,7 @@ class ChatMembership(
         groupName: String,
         askPermission: suspend () -> Boolean,
         chatMessagesEnabled: suspend () -> Boolean,
+        username: String? = null,
     ): JoinResult {
         if (!askPermission()) return JoinResult.PermissionRefused
         val at = now().toEpochMilliseconds()
@@ -98,6 +100,7 @@ class ChatMembership(
             groupName = groupName,
             joinedAtMs = at,
             lastActivityMs = at,
+            username = username,
         )
         val replaced = store.join(chat)
         publish(store.load())

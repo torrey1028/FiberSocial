@@ -135,6 +135,18 @@ class ChatRoomRuntimeTest {
     }
 
     @Test
+    fun `a username stored at the join needs no request`() = runBlocking {
+        val inputs = chatRoomInputs(
+            api(),
+            KeyValueNotificationSettingsStore(plainKeyValueStore(app, "settings")),
+            blocked(),
+            Username("yarnie"),
+        )
+        assertEquals(Username("yarnie"), inputs.username())
+        assertEquals(0, requests.count { it.contains("/current_user") })
+    }
+
+    @Test
     fun `a failed username read gives null and is tried again`() = runBlocking {
         currentUserStatus = HttpStatusCode.InternalServerError
         val inputs = chatRoomInputs(api(), KeyValueNotificationSettingsStore(plainKeyValueStore(app, "settings")), blocked())
