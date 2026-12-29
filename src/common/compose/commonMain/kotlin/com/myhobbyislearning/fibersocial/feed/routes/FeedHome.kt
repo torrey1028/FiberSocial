@@ -50,7 +50,6 @@ import com.myhobbyislearning.fibersocial.feed.myPostsFilterSort
 import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.feed.backGoesToDefault
 import com.myhobbyislearning.fibersocial.feed.filterBlocked
-import com.myhobbyislearning.fibersocial.feed.filterBlockedThreads
 import com.myhobbyislearning.fibersocial.feed.filterUnread
 import com.myhobbyislearning.fibersocial.ui.ChoiceGroup
 import com.myhobbyislearning.fibersocial.ui.FilterSortChips
@@ -60,7 +59,10 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feedback.SupportGroup
 import com.myhobbyislearning.fibersocial.messages.MessagesScreen
+import com.myhobbyislearning.fibersocial.messages.MESSAGES_SHOW_UNREAD
 import com.myhobbyislearning.fibersocial.messages.MessagesState
+import com.myhobbyislearning.fibersocial.messages.messagesFilterSort
+import com.myhobbyislearning.fibersocial.messages.withoutBlockedThreads
 import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 import com.myhobbyislearning.fibersocial.moderation.ModerationViewModel
 import com.myhobbyislearning.fibersocial.notifications.NotificationSettings
@@ -119,6 +121,8 @@ internal fun FeedHome(
     val subscribedGroupIds by subscribedGroupsStore?.subscribedGroupIds?.collectAsState()
         ?: remember { mutableStateOf(emptySet<GroupId>()) }
     val messagesState by viewModel.messages.state.collectAsState()
+    val messagesFilter by viewModel.messages.filter.collectAsState()
+    val messagesView by viewModel.messages.currentView.collectAsState()
     val eventsState by viewModel.events.state.collectAsState()
     val joinState by viewModel.feed.joinState.collectAsState()
     val leavingGroupId by viewModel.feed.leavingGroupId.collectAsState()
@@ -245,14 +249,20 @@ internal fun FeedHome(
         }
         // The shared filter-and-sort sheet (#779). It replaces the old two-item dropdown.
         // FeedScreen owns the unread flag, from the saved Show choice, shared across groups.
-        val filterSort = if (showingMyPosts) {
+        val filterSort = if (showingMessages) {
+            messagesFilterSort(messagesFilter, messagesView)
+        } else if (showingMyPosts) {
             myPostsFilterSort(showUnreadOnly, myPostsSort)
         } else {
             feedFilterSort(showUnreadOnly)
         }
         var filterSheetOpen by remember { mutableStateOf(false) }
+        // Which screen's sheet was last composed, to close a sheet left open across the switch.
+        var sheetForMessages by remember { mutableStateOf(showingMessages) }
         val applyFilterChoice = { group: ChoiceGroup, optionId: String ->
-            if (group.id == MY_POSTS_SORT_GROUP) {
+            if (showingMessages) {
+                viewModel.messages.setUnreadOnly(optionId == MESSAGES_SHOW_UNREAD)
+            } else if (group.id == MY_POSTS_SORT_GROUP) {
                 onMyPostsSortChange(optionId)
             } else {
                 onShowUnreadOnlyChange(optionId == FEED_SHOW_UNREAD)
@@ -267,15 +277,32 @@ internal fun FeedHome(
                 feedListState.scrollToItem(0)
             }
         }
-        val filterAvailable = !showingMessages &&
+        // A new filter or search starts at the top: the list reloads from page 1.
+        // Only a real change scrolls: FeedHome also composes again after a conversation closes.
+        val messagesFilterKey = messagesFilter.unreadOnly to messagesFilter.query
+        var shownMessagesFilterKey by remember { mutableStateOf(messagesFilterKey) }
+        LaunchedEffect(messagesFilterKey) {
+            if (messagesFilterKey != shownMessagesFilterKey) {
+                shownMessagesFilterKey = messagesFilterKey
+                messagesListState.scrollToItem(0)
+            }
+        }
+        val filterAvailable = showingMessages ||
             !(loaded != null && groups.isEmpty() && !showingMyPosts)
-        // A sheet left open must not come back by itself when the filter returns.
-        LaunchedEffect(filterAvailable) { if (!filterAvailable) filterSheetOpen = false }
+        // A sheet left open must not come back by itself when the filter returns. Messages has
+        // its own choices, so a sheet open on the feed closes when Messages comes up, and the
+        // other way round.
+        LaunchedEffect(filterAvailable, showingMessages) {
+            if (!filterAvailable || showingMessages != sheetForMessages) filterSheetOpen = false
+            sheetForMessages = showingMessages
+        }
         if (filterSheetOpen && filterAvailable) {
             FilterSortSheet(
                 state = filterSort,
                 onSelect = applyFilterChoice,
                 onDismiss = { filterSheetOpen = false },
+                onSearchChange = { viewModel.messages.setSearchText(it) },
+                onSearchSubmit = { viewModel.messages.applySearch() },
             )
         }
         Scaffold(
@@ -291,16 +318,19 @@ internal fun FeedHome(
                         },
                         filterSort = filterSort,
                         onOpenFilterSheet = { filterSheetOpen = true },
-                        // The unread filter acts on the topic feed, which isn't what's on screen
-                        // while Messages is up — leaving it there would offer a control that
-                        // silently does nothing. Same while the no-groups onboarding is up:
+                        // Messages has its own choices in the same sheet (unread only and a
+                        // search). While the no-groups onboarding is up the filter is hidden:
                         // there are no topics to filter yet, and the onboarding deliberately
                         // wins over the filter's empty state below.
                         showFilter = filterAvailable,
                     )
                     // An active choice is never hidden: its chip stays under the bar (#779).
                     if (filterAvailable) {
-                        FilterSortChips(state = filterSort, onClear = applyFilterChoice)
+                        FilterSortChips(
+                            state = filterSort,
+                            onClear = applyFilterChoice,
+                            onClearSearch = { viewModel.messages.clearSearch() },
+                        )
                     }
                 }
             },
@@ -339,13 +369,7 @@ internal fun FeedHome(
             // blocked is dropped entirely from the mailbox, reactively — see
             // filterBlockedThreads.
             val displayedMessagesState = remember(messagesState, blockedUsernames) {
-                val snapshot = messagesState
-                when (snapshot) {
-                    is MessagesState.Loaded -> snapshot.copy(
-                        threads = filterBlockedThreads(snapshot.threads, blockedUsernames),
-                    )
-                    else -> snapshot
-                }
+                withoutBlockedThreads(messagesState, blockedUsernames)
             }
             if (showingMessages) MessagesScreen(
                 state = displayedMessagesState,
@@ -372,6 +396,7 @@ internal fun FeedHome(
                 modifier = Modifier.padding(padding),
                 listState = messagesListState,
                 onViewChange = { viewModel.messages.showView(it) },
+                filter = messagesFilter,
                 actionsFor = { thread -> messageThreadActions(viewModel, thread, moderation) },
             )
             else when (val s = state) {

@@ -58,8 +58,12 @@ class KeyValueViewStateStore(private val store: KeyValueStore) : ViewStateStore,
         const val MY_POSTS_SCREEN = "myposts"
         const val SORT_CHOICE = "sort"
 
+        /** Messages' "Show" choice: all messages, or unread only. Search text is not saved. */
+        const val MESSAGES_SCREEN = "messages"
+
         private val KNOWN_KEYS = listOf(
             "$FEED_SCREEN.$SHOW_CHOICE",
+            "$MESSAGES_SCREEN.$SHOW_CHOICE",
             "$MY_POSTS_SCREEN.$SORT_CHOICE",
         )
     }

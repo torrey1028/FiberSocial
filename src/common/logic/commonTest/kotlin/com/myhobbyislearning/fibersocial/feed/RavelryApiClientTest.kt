@@ -3415,6 +3415,26 @@ class RavelryApiClientTest {
     }
 
     @Test
+    fun `getMessages sends search encoded and omits it when blank`() = runTest {
+        var url: io.ktor.http.Url? = null
+        val client = routingApiClientCapturing(onRequest = { url = it }) { MESSAGES_LIST_JSON }
+
+        client.getMessages(MessageFolder.INBOX)
+        assertNull(url?.parameters?.get("search"))
+        client.getMessages(MessageFolder.INBOX, search = "  ")
+        assertNull(url?.parameters?.get("search"))
+        client.getMessages(MessageFolder.INBOX, search = null)
+        assertNull(url?.parameters?.get("search"))
+
+        client.getMessages(MessageFolder.ARCHIVED, search = " a b&c=d ñ ")
+        assertEquals(listOf("a b&c=d ñ"), url?.parameters?.getAll("search"))
+        assertEquals("archived", url?.parameters?.get("folder"))
+        // The reserved characters are escaped on the wire: one `search` parameter, no stray `c`.
+        assertNull(url?.parameters?.get("c"))
+        assertTrue("%26" in url!!.encodedQuery)
+    }
+
+    @Test
     fun `getMessages asks for full bodies via output_format and never sends Rails-reserved format`() = runTest {
         // #366: the docs' table says output_format, their example says format. A live
         // check (#474, 2026-08-06) found output_format delivers bodies and format is

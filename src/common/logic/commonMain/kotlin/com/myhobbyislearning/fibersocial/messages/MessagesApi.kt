@@ -31,6 +31,7 @@ internal class MessagesApi(
         pageSize: Int = DEFAULT_MESSAGES_PAGE_SIZE,
         unreadOnly: Boolean = false,
         full: Boolean = false,
+        search: String? = null,
     ): MessagesPage {
         val raw = withMessageReadScopeMessage {
             // Only `output_format` — NOT `format`, which is Rails-reserved.
@@ -41,6 +42,9 @@ internal class MessagesApi(
                 append("page", page.toString())
                 append("page_size", pageSize.toString())
                 if (unreadOnly) append("unread_only", "1")
+                // Free text goes through the parameters builder, which encodes it; it is
+                // never joined into the URL by hand. A blank query is no filter at all.
+                search?.trim()?.takeIf { it.isNotEmpty() }?.let { append("search", it) }
                 if (full) append("output_format", "full")
             }
         }
