@@ -1131,4 +1131,76 @@ class GroupDrawerTest {
         compose.onNodeWithTag("DrawerFilterButton").assertIsNotEnabled()
         compose.onNodeWithText("Done").assertIsEnabled()
     }
+
+    // The drawer with a sort the test can change while it is shown, like a saved choice that
+    // arrives after Edit was tapped.
+    private fun setSwitchableDrawer(sort: androidx.compose.runtime.MutableState<String?>, onReorder: (List<Group>) -> Unit) {
+        compose.setContent {
+            GroupDrawer(
+                groups = viewGroups,
+                selectedGroup = viewGroups.first(),
+                drawerSort = sort.value,
+                eventCounts = emptyMap(),
+                user = user,
+                onGroupSelected = {},
+                onGroupEventsClick = {},
+                onSettingsClick = {},
+                onReorder = onReorder,
+            )
+        }
+    }
+
+    private fun handleCount(name: String) = compose.onAllNodes(
+        androidx.compose.ui.test.hasContentDescription("Reorder $name"),
+        useUnmergedTree = true,
+    ).fetchSemanticsNodes().size
+
+    @Test
+    fun `edit mode ends when the sort changes to a view and no move can reach the custom order`() {
+        val sort = mutableStateOf<String?>(null)
+        val reordered = mutableListOf<List<Group>>()
+        setSwitchableDrawer(sort) { reordered += it }
+        compose.onNodeWithText("Edit").performClick()
+        compose.runOnIdle {
+            assertEquals(1, handleCount("Mohair"))
+            assertEquals(listOf("Move down"), compose.onNodeWithText("Mohair").customActionLabels())
+        }
+
+        sort.value = "name"
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Edit").assertIsNotEnabled()
+        compose.runOnIdle {
+            assertEquals(0, handleCount("Mohair"))
+            assertEquals(emptyList(), compose.onNodeWithText("Mohair").customActionLabels())
+            assertEquals(emptyList(), reordered)
+        }
+        // Back to custom order: the drawer does not come back in edit mode.
+        sort.value = null
+        compose.waitForIdle()
+        compose.onNodeWithText("Edit").assertIsEnabled()
+        compose.runOnIdle { assertEquals(0, handleCount("Mohair")) }
+    }
+
+    @Test
+    fun `a drag after switching from name back to custom commits the custom order with the move`() {
+        val sort = mutableStateOf<String?>("name")
+        var reordered: List<Group>? = null
+        setSwitchableDrawer(sort) { reordered = it }
+        sort.value = null
+        compose.waitForIdle()
+        compose.onNodeWithText("Edit").performClick()
+        val rowHeight = compose.onNodeWithText("Mohair").fetchSemanticsNode().size.height
+
+        compose.onNodeWithContentDescription("Reorder Mohair", useUnmergedTree = true)
+            .performTouchInput {
+                down(center)
+                repeat(8) { moveBy(Offset(0f, rowHeight * 0.12f)) }
+                up()
+            }
+
+        compose.runOnIdle {
+            assertEquals(listOf(GroupId(2L), GroupId(1L), GroupId(3L)), reordered?.map { it.id })
+        }
+    }
 }

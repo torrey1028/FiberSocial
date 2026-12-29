@@ -52,6 +52,7 @@ import com.myhobbyislearning.fibersocial.feed.groupFeedFilterSort
 import com.myhobbyislearning.fibersocial.feed.shouldAutoLoadMore
 import com.myhobbyislearning.fibersocial.feed.UnreadFilterEmptyState
 import com.myhobbyislearning.fibersocial.feed.SORT_GROUP
+import com.myhobbyislearning.fibersocial.feed.routeDrawerChoice
 import com.myhobbyislearning.fibersocial.feed.myPostsFilterSort
 import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.feed.backGoesToDefault
@@ -229,8 +230,12 @@ internal fun FeedHome(
                 drawerSort = drawerSort,
                 drawerShow = drawerShow,
                 onDrawerChoice = { group, optionId ->
-                    if (group.id == SORT_GROUP) viewModel.feed.setDrawerSortChoice(optionId)
-                    else viewModel.feed.setDrawerShowChoice(optionId)
+                    routeDrawerChoice(
+                        group,
+                        optionId,
+                        onSort = viewModel.feed::setDrawerSortChoice,
+                        onShow = viewModel.feed::setDrawerShowChoice,
+                    )
                 },
                 onFindGroups = onFindGroups,
                 isRefreshing = state is FeedState.Refreshing,

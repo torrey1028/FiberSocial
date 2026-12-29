@@ -3110,8 +3110,12 @@ class FeedViewModelTest {
         }
 
     // The stores of one phone and a feed that selects the account like the app does.
-    private fun kotlinx.coroutines.CoroutineScope.accountFeed(device: TestDevice, repo: FeedRepository) = FeedViewModel(
-        repo, this, FakeGroupOrderStore(), device.lastViewed, device.lastDestination,
+    private fun kotlinx.coroutines.CoroutineScope.accountFeed(
+        device: TestDevice,
+        repo: FeedRepository,
+        orderStore: FakeGroupOrderStore = FakeGroupOrderStore(),
+    ) = FeedViewModel(
+        repo, this, orderStore, device.lastViewed, device.lastDestination,
         viewStateStore = device.viewState,
         onUserKnown = { user, _ -> device.logIn(user.accountKey) },
     )
@@ -3355,15 +3359,21 @@ class FeedViewModelTest {
     fun `a drawer choice changes no list and never touches the group order`() =
         runTest(UnconfinedTestDispatcher()) {
             val device = TestDevice()
-            val vm = accountFeed(device, accountRepo(CURRENT_USER_JSON))
+            val orderStore = FakeGroupOrderStore()
+            val vm = accountFeed(device, accountRepo(CURRENT_USER_JSON), orderStore)
             vm.load()
             awaitChildren(coroutineContext[Job]!!)
             val before = assertIs<FeedState.Loaded>(vm.state.value).groups
+            val savedBefore = orderStore.stored
+            val savesBefore = orderStore.saveCount
 
             vm.setDrawerSortChoice("name")
+            vm.setDrawerShowChoice("unread")
             awaitChildren(coroutineContext[Job]!!)
 
             assertEquals(before, assertIs<FeedState.Loaded>(vm.state.value).groups)
+            assertEquals(savedBefore, orderStore.stored)
+            assertEquals(savesBefore, orderStore.saveCount)
         }
 
     // ---- Saved Show choice (issue #779) ----

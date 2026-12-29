@@ -169,3 +169,16 @@ internal fun drawerFilterSort(sort: String?, show: String?) = FilterSortState(
         note = UiStrings.DRAWER_SHOW_NOTE,
     ),
 )
+
+/**
+ * Sends a choice of the drawer's sheet to its saved value: the sort group to [onSort], any
+ * other group (the show group) to [onShow].
+ */
+internal fun routeDrawerChoice(
+    group: ChoiceGroup,
+    optionId: String,
+    onSort: (String) -> Unit,
+    onShow: (String) -> Unit,
+) {
+    if (group.id == SORT_GROUP) onSort(optionId) else onShow(optionId)
+}

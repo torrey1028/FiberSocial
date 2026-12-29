@@ -265,7 +265,16 @@ internal fun GroupDrawer(
     // Reordering is an explicit mode (issue #97): outside it the list is locked; inside
     // it each row grows a drag handle, row taps are disabled, and rows can be dragged —
     // immediately from the handle, or via long-press anywhere on the row.
-    var reorderMode by remember { mutableStateOf(false) }
+    var editRequested by remember { mutableStateOf(false) }
+    val sort = DrawerSort.fromId(drawerSort)
+    val unreadOnly = drawerShow == DRAWER_SHOW_UNREAD
+    // Dragging rewrites the custom order, so it needs the whole list in that order.
+    val editAllowed = sort == DrawerSort.CUSTOM && !unreadOnly
+    // Edit mode only exists while the list is the custom order, whole. A saved sort or show
+    // choice restored after Edit was tapped ends it, so no handle, leave button or move
+    // action can touch the custom order through a list the view has arranged.
+    val reorderMode = editRequested && editAllowed
+    LaunchedEffect(editAllowed) { if (!editAllowed) editRequested = false }
     var filterSheetOpen by remember { mutableStateOf(false) }
 
     // Rows move live in a local working copy so the list follows the finger; the new
@@ -335,6 +344,7 @@ internal fun GroupDrawer(
     // Move up/down for screen readers: the same working-copy move the drag makes, then
     // the same upstream commit endDrag makes at drop (which persists the order).
     fun moveRowBy(id: GroupId, delta: Int): Boolean {
+        if (!editAllowed) return false
         val from = localGroups.indexOfFirst { it.id == id }
         val to = from + delta
         if (from < 0 || to !in localGroups.indices) return false
@@ -349,10 +359,6 @@ internal fun GroupDrawer(
         localGroups = latestGroups
     }
 
-    val sort = DrawerSort.fromId(drawerSort)
-    val unreadOnly = drawerShow == DRAWER_SHOW_UNREAD
-    // Dragging rewrites the custom order, so it needs the whole list in that order.
-    val editAllowed = sort == DrawerSort.CUSTOM && !unreadOnly
     val filterState = drawerFilterSort(drawerSort, drawerShow)
     if (filterSheetOpen) {
         FilterSortSheet(
@@ -463,8 +469,8 @@ internal fun GroupDrawer(
                     )
                 }
                 TextButton(
-                    onClick = { reorderMode = !reorderMode },
-                    enabled = editAllowed || reorderMode,
+                    onClick = { editRequested = !editRequested },
+                    enabled = editAllowed,
                 ) {
                     Text(if (reorderMode) "Done" else "Edit")
                 }
