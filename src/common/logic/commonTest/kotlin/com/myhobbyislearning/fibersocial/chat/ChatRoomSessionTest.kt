@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.notifications.ChatLineNotification
 import com.myhobbyislearning.fibersocial.notifications.JoinedChat
+import com.myhobbyislearning.fibersocial.notifications.JoinedChatsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueJoinedChatsStore
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import kotlin.test.Test
@@ -78,6 +79,13 @@ class ChatRoomSessionTest {
         var leaveGate: CompletableDeferred<Unit>? = null
         val leaveFinished = mutableListOf<Long>()
         var enabled = true
+        var loads = 0
+        private val counting = object : JoinedChatsStore by store {
+            override suspend fun load(): JoinedChat? {
+                loads++
+                return store.load()
+            }
+        }
         val membership = ChatMembership(store, {
             leaveRequests += it
             leaveGate?.await()
@@ -86,7 +94,7 @@ class ChatRoomSessionTest {
         val session = ChatRoomSession(
             room = JoinedChat(ROOM, GroupId(3L), "Knitters", SESSION_T0.toEpochMilliseconds(), SESSION_T0.toEpochMilliseconds()),
             feed = feed,
-            store = store,
+            store = counting,
             membership = membership,
             holder = holder,
             inputs = ChatRoomSessionInputs(
@@ -411,7 +419,10 @@ class ChatRoomSessionTest {
         runTest(UnconfinedTestDispatcher()) {
             val rig = rig().also { it.join() }
             rig.session.leave()
+            val loadsAfterLeave = rig.loads
             rig.session.handleFrame(sessionFrame(130, "Ann", "too late"))
+            // The frame is dropped before any read of the store.
+            assertEquals(loadsAfterLeave, rig.loads)
             assertEquals(emptyList(), rig.posted)
             assertEquals(0, rig.holder.missed.value)
             assertEquals(1, rig.ended)

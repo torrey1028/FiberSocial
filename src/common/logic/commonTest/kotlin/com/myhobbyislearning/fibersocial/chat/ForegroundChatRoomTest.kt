@@ -395,6 +395,26 @@ class ForegroundChatRoomTest {
         assertEquals(emptyList<ChatRoomFeed?>(), seen.filterNotNull())
     }
 
+    @Test
+    fun `an expired room is not published while its leave request is in flight`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            rig.join(room())
+            runCurrent()
+            rig.foreground.value = false
+            runCurrent()
+            rig.store.recordActivity(7L, kotlin.time.Instant.fromEpochMilliseconds(nowMs - 9 * 3_600_000L))
+            rig.leaveGate = CompletableDeferred()
+            rig.foreground.value = true
+            runCurrent()
+            // The request is out and not answered yet: the screen must not see a dead connection.
+            assertEquals(listOf(7L), rig.leaveRequests)
+            assertNull(rig.holder.active.value)
+            rig.leaveGate!!.complete(Unit)
+            runCurrent()
+            assertNull(rig.holder.active.value)
+        }
+
     // --- a session that ends after its open was closed -----------------------------------
 
     @Test
