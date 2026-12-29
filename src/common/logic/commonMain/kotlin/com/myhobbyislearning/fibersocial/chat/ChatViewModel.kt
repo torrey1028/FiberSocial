@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlin.random.Random
+import kotlin.time.Clock
 
 /** The state of the chat screen, as emitted by [ChatViewModel]. */
 sealed class ChatState {
@@ -102,6 +103,7 @@ enum class ChatLiveStatus {
  *   user can pull to refresh. On: the old behaviour, a read on every reconnect. While the socket
  *   is live the model asks the site's users call every [PRESENCE_HEARTBEAT_MILLIS], as the site's
  *   page does, because that call may be what keeps the user in the room. It posts no line.
+ * @param nowSeconds The clock, in Unix seconds. It dates a page read (see [stopLive]).
  */
 class ChatViewModel internal constructor(
     private val apiClient: RavelryApiClient,
@@ -109,6 +111,7 @@ class ChatViewModel internal constructor(
     private val liveClient: ChatLiveClient,
     private val reconnectDelayMillis: () -> Long,
     private val refetchOnReconnect: Boolean = false,
+    private val nowSeconds: () -> Long = { Clock.System.now().epochSeconds },
 ) : SessionScoped {
 
     constructor(apiClient: RavelryApiClient, scope: CoroutineScope) :
@@ -150,6 +153,14 @@ class ChatViewModel internal constructor(
      */
     private var resumeEventId: String? = null
     private var resumeEventRoom: Long? = null
+
+    /**
+     * The second the last full page read of [readRoom] began. [stopLive] uses it as the resume
+     * id of a room that no frame has set one for, so a return asks the socket for every line
+     * since the read.
+     */
+    private var readStartedAt: Long? = null
+    private var readRoom: Long? = null
 
     private val _presence = MutableStateFlow<ChatPresence?>(null)
     private var presenceJob: Job? = null
@@ -198,7 +209,8 @@ class ChatViewModel internal constructor(
      *   [ChatState.Loading]. Session expiry leaves the state at [ChatState.Loading] and emits
      *   [sessionExpired]. Cancellation is never shown as an error. A load that is not a
      *   refresh also drops the draft and the send state, so a line typed in one room is never
-     *   sent to another.
+     *   sent to another. A load that is not a refresh also notes the second its read began, for
+     *   [stopLive].
      */
     fun load(chatId: Long, refresh: Boolean = false) {
         if (!refresh) {
@@ -215,6 +227,7 @@ class ChatViewModel internal constructor(
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
         val load = ++loadCounter
+        val readStartedAtSeconds = nowSeconds()
         val stale = if (refresh) {
             when (val current = _state.value) {
                 is ChatState.Loaded -> current.takeIf { it.history.chatId == chatId }
@@ -253,7 +266,13 @@ class ChatViewModel internal constructor(
             }
             if (generation != sessionGeneration || load != loadCounter) return@launch
             _state.value = result
-            if (result is ChatState.Loaded) _presence.value = presenceOf(result.history)
+            if (result is ChatState.Loaded) {
+                _presence.value = presenceOf(result.history)
+                if (!refresh) {
+                    readStartedAt = readStartedAtSeconds
+                    readRoom = chatId
+                }
+            }
         }
     }
 
@@ -330,7 +349,11 @@ class ChatViewModel internal constructor(
         liveJob = scope.launch { runLive(chatId, generation, refetchOnOpen) }
     }
 
-    /** Ends the live socket. Call it when the chat screen closes or the app stops. */
+    /**
+     * Ends the live socket. Call it when the chat screen closes or the app stops. When no frame
+     * has set the room's resume id, the second its page read began becomes the id, so the next
+     * [startLive] asks for the lines of the gap.
+     */
     fun stopLive() {
         if (liveJob != null) AppLog.d("chat live socket stopped")
         liveJob?.cancel()
@@ -340,6 +363,18 @@ class ChatViewModel internal constructor(
         heartbeatJob?.cancel()
         heartbeatJob = null
         liveLines.clear()
+        // Left before any frame arrived: the list is as old as the page read. Without an id the
+        // next socket would start "now" and every line sent in the gap would be missing until a
+        // pull to refresh. The id has the form of the site's own (`<Unix seconds>:0`); a line
+        // that the read already showed is not added twice.
+        val room = liveChatId
+        val readAt = readStartedAt
+        if (room != null && readAt != null && readRoom == room &&
+            (resumeEventId == null || resumeEventRoom != room)
+        ) {
+            resumeEventId = "$readAt:0"
+            resumeEventRoom = room
+        }
         stoppedLiveChatId = liveChatId
         liveChatId = null
         _liveStatus.value = ChatLiveStatus.Off
@@ -558,6 +593,8 @@ class ChatViewModel internal constructor(
         stopLive()
         resumeEventId = null
         resumeEventRoom = null
+        readStartedAt = null
+        readRoom = null
         _presence.value = null
         _state.value = ChatState.Loading
         sendGeneration++

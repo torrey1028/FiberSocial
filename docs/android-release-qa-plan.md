@@ -338,6 +338,14 @@ the report goes to the developer (see E6).
   "here now" list does not empty and keeps the names that are in the room, and a debug build's
   logcat has no "chat users" "unexpected format" line. A second account joining or leaving
   still changes the list. `[agent]`
+- G9 Return to the room (each kind): open the room and send nothing. Leave it by (a) Back to
+  the group and in again, (b) Home and back after a few seconds, (c) Home and back after about
+  2 minutes, (d) the screen off and on, (e) another app on top and back. For (b) to (e) a second
+  account sends "FiberSocial QA - please ignore" while the phone is away. Each time the list
+  shows the line sent in the gap (no pull to refresh) and is at the newest line when you were at
+  the bottom. Repeat (b) with the list scrolled up: it stays at your place and "New messages"
+  shows. Do (b) once before any line has arrived since you opened the room, and once after a
+  live line has arrived. `[agent]`
 
 ### M — Messages
 

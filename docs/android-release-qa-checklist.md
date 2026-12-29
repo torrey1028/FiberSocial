@@ -88,6 +88,11 @@ Details are in sections G and T of
       line read from the room's history shows the clock time the Ravelry website shows
       (the account's zone, no date), so history and live lines can differ by the zone
       offset, and a line's time can change when the room is opened again (G7) `[agent]`
+- [ ] Return to the room: Back and in again, Home and back (a few seconds and about 2 minutes),
+      the screen off and on, and another app on top. A line a second account sent while the
+      phone was away shows with no pull to refresh, and the list is at the newest line (or keeps
+      your place with "New messages" when scrolled up). Do it once before any live line has
+      arrived and once after one has (G9) `[agent]`
 - [ ] "Here now" after a quiet period: with the room open for 5 minutes and no line sent, the
       list does not empty and a debug build logs no "unexpected format" line for the users
       call (G8) `[agent]`
