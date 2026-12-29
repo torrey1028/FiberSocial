@@ -37,6 +37,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -84,6 +85,9 @@ class MyPostsBrowseTest {
         /** When set, the group topic list request waits for it. */
         var groupGate: CompletableDeferred<Unit>? = null
 
+        /** When set, the browse page request waits for it. */
+        var browseGate: CompletableDeferred<Unit>? = null
+
         /** The browse page body for a request. */
         var answer: (Url) -> Answer = { Answer(HttpStatusCode.OK, BrowsePageFixtures.MY_POSTS_ALL_GROUPS) }
 
@@ -103,6 +107,7 @@ class MyPostsBrowseTest {
                             path == "/login" -> respond("<html>Log in</html>", HttpStatusCode.OK)
                             path == "/discuss/browse" -> {
                                 browseRequests += url
+                                browseGate?.await()
                                 val a = answer(url)
                                 val headers = a.location?.let { headersOf(HttpHeaders.Location, it) } ?: headersOf()
                                 respond(a.body, a.status, headers)
@@ -570,8 +575,6 @@ class MyPostsBrowseTest {
         vm.setMyPostsShowChoice("unread")
         awaitChildren(coroutineContext[Job]!!)
         assertTrue(vm.loaded().hasMore)
-        // A choice that was changed after the list was built must not decide the next page.
-        server.answer = { Answer(HttpStatusCode.OK, BrowsePageFixtures.UNREAD_ALL_GROUPS_PAGE_1) }
 
         vm.loadMore()
         awaitChildren(coroutineContext[Job]!!)
@@ -743,5 +746,124 @@ class MyPostsBrowseTest {
 
             assertNull(vm.myPostsShowChoice.value)
             assertNull(vm.myPostsGroupChoice.value)
+        }
+
+    @Test
+    fun `a show and a group chosen before the account is known are kept for the account`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            val server = Server(pinToTestScheduler())
+            server.answer = { Answer(HttpStatusCode.OK, twoRows) }
+            val vm = viewModel(device, server)
+            vm.setMyPostsShowChoice("unread")
+            vm.setMyPostsGroupChoice("42")
+            awaitChildren(coroutineContext[Job]!!)
+
+            openMyPosts(vm)
+
+            assertEquals("unread", vm.myPostsShowChoice.value)
+            assertEquals("42", vm.myPostsGroupChoice.value)
+            assertEquals("unread", device.viewState.load("myposts", "show"))
+            assertEquals("42", device.viewState.load("myposts", "group"))
+            assertEquals(listOf("unread"), server.statuses)
+            assertEquals(listOf("42"), server.forums)
+        }
+
+    @Test
+    fun `all groups chosen before the account is known removes the stored group of the account`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            device.logIn("42")
+            device.viewState.save("myposts", "group", "42")
+            device.accounts.detachAccount()
+            val server = Server(pinToTestScheduler())
+            val vm = viewModel(device, server)
+            vm.setMyPostsGroupChoice(MY_POSTS_ALL_GROUPS)
+            awaitChildren(coroutineContext[Job]!!)
+
+            openMyPosts(vm)
+
+            assertNull(vm.myPostsGroupChoice.value)
+            assertNull(device.viewState.load("myposts", "group"))
+            assertTrue(server.browseRequests.isEmpty())
+            assertEquals(MyPostsView.DEFAULT, vm.loaded().myPostsView)
+        }
+
+    @Test
+    fun `a saved group id that is not a number counts as every group`() = runTest(UnconfinedTestDispatcher()) {
+        val device = TestDevice()
+        device.logIn("42")
+        device.viewState.save("myposts", "group", "kal-hub")
+        device.viewState.save("myposts", "show", "unread")
+        device.accounts.detachAccount()
+        val server = Server(pinToTestScheduler())
+        server.answer = { Answer(HttpStatusCode.OK, twoRows) }
+        val vm = viewModel(device, server)
+
+        openMyPosts(vm)
+
+        assertEquals(listOf("unread"), server.statuses)
+        assertEquals(listOf<String?>(null), server.forums)
+        assertEquals(view(unread = true), vm.loaded().myPostsView)
+    }
+
+    @Test
+    fun `a browse page that fails when My Posts opens shows the plain list with the note`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            device.logIn("42")
+            device.viewState.save("myposts", "show", "unread")
+            device.accounts.detachAccount()
+            val server = Server(pinToTestScheduler())
+            server.answer = { Answer(HttpStatusCode.InternalServerError) }
+            val vm = viewModel(device, server)
+
+            openMyPosts(vm)
+
+            assertEquals(FEED_FALLBACK_NOTE, vm.loaded().fallbackNote)
+            assertEquals(MyPostsView.DEFAULT, vm.loaded().myPostsView)
+            assertEquals(listOf(302L, 301L), vm.ids())
+        }
+
+    @Test
+    fun `a browse page that fails when My Posts is restored shows the plain list with the note`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val device = TestDevice()
+            device.logIn("42")
+            device.viewState.save("myposts", "group", "42")
+            device.lastDestination.save(LastDestination.MyPosts)
+            device.accounts.detachAccount()
+            val server = Server(pinToTestScheduler())
+            server.answer = { Answer(HttpStatusCode.InternalServerError) }
+            val vm = viewModel(device, server)
+
+            vm.load()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertTrue(vm.loaded().myPosts)
+            assertEquals(FEED_FALLBACK_NOTE, vm.loaded().fallbackNote)
+            assertEquals(MyPostsView.DEFAULT, vm.loaded().myPostsView)
+            assertEquals(listOf("42"), server.forums)
+        }
+
+    @Test
+    fun `a login redirect that answers after a reset signals nothing and changes nothing`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = Server(pinToTestScheduler())
+            val vm = viewModel(TestDevice(), server)
+            openMyPosts(vm)
+            val signals = mutableListOf<Unit>()
+            backgroundScope.launch { vm.sessionExpired.collect { signals += it } }
+            val gate = CompletableDeferred<Unit>()
+            server.browseGate = gate
+            server.answer = { Answer(HttpStatusCode.Found, location = "https://www.ravelry.com/login") }
+
+            vm.setMyPostsShowChoice("unread")
+            vm.resetSession()
+            gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertTrue(signals.isEmpty())
+            assertIs<FeedState.Loading>(vm.state.value)
         }
 }

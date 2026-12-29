@@ -480,7 +480,7 @@ internal fun FeedHome(
                         val emptyMessage = when {
                             loaded.fallbackNote != null -> null
                             showingMyPosts -> myPostsEmptyMessage(loaded.myPostsView)
-                            groupShow == BrowseStatus.UNREAD -> "No unread topics"
+                            groupShow == BrowseStatus.UNREAD -> UiStrings.NO_UNREAD_TOPICS
                             groupShow == BrowseStatus.MINE -> "You have not started a topic here"
                             else -> null
                         }

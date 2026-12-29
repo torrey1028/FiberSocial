@@ -116,9 +116,10 @@ device-only.
 - [ ] My Posts group filter and unread only (#779): the My Posts sheet has "Sort by",
       "Show" (All posts / Unread only) and "Group" (All groups, then each of your groups).
       A group lists the topics you posted in there, in the chosen sort, with a chip.
-      "Unread only" lists unread topics. Both together read "Unread topics in this group"
-      on the chip, and the sheet says Ravelry lists the unread topics of the group, not only
-      the ones you posted in. The next page continues the order with no repeated topic.
+      "Unread only" lists all your unread topics, also those you did not post in, and the
+      sheet says so. Both together read "Unread in group" on the chip (both chips fit on one
+      screen width), and the sheet says Ravelry lists the unread topics of the group, not
+      only the ones you posted in. The next page continues the order with no repeated topic.
       Each chip clears its own choice `[agent]`
 - [ ] My Posts empty results and fallback (#779): a group where you have not posted says
       "You have no posts in this group"; "Unread only" with nothing unread says "No unread

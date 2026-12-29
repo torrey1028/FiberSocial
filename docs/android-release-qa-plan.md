@@ -317,8 +317,11 @@ restore that if the owner wants it.
 - F13 My Posts on Ravelry's browse page (#779): the My Posts sheet has "Sort by", "Show"
   (All posts / Unread only) and "Group" (All groups, then each of your groups). A group
   lists your topics there ("posting" on the website), "Unread only" the unread topics of
-  all groups, and both together the unread topics of that group, including topics you did
-  not post in: the chip reads "Unread topics in this group" and the sheet says so. Each
+  all groups, including topics you did not post in (the sheet says so: "Ravelry lists all
+  your unread topics, not only the ones you posted in"), and both together the unread topics
+  of that group, also including topics you did not post in: the chip reads "Unread in
+  group", the sheet option "Unread topics in this group", and the sheet says so. Both chips
+  fit on one screen width. Each
   view lists the topics in the order of the same view on the Ravelry website; the next 50
   continue the order with no repeated topic; the card shows title, group, starter, post
   count and unread count, no summary. Empty results say "You have no posts in this group",

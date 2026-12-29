@@ -12,7 +12,8 @@ import com.myhobbyislearning.fibersocial.ui.UiStrings
 
 internal const val FEED_SHOW_GROUP = "show"
 internal const val FEED_SHOW_ALL = "all"
-internal const val FEED_SHOW_UNREAD = "unread"
+/** The same id as My Posts' saved choice, so the sheet and the saved value cannot drift. */
+internal const val FEED_SHOW_UNREAD = MY_POSTS_SHOW_UNREAD
 internal const val FEED_SHOW_MINE = "mine"
 
 /** The id of the "Sort" group of the shared sheet, for My Posts and the group feed. */
@@ -32,13 +33,20 @@ internal const val MY_POSTS_GROUP_SECTION = "group"
  * [MyPostsSort]), "Show" (all posts or unread only, which Ravelry's browse page filters) and
  * "Group" (all groups, or one of [groups]). [sort], [show] and [group] are the saved ids; an id
  * that names no option counts as the default, so a stored id from another release, or of a group
- * the user left, is harmless. The defaults get no chip. With a group chosen, the unread choice
- * and its chip say that it lists the unread topics of that group, because Ravelry takes one
- * status and does not narrow them to the user's own posts.
+ * the user left, is harmless. The defaults get no chip. The unread choice lists what Ravelry's
+ * `status=unread` lists, which is not limited to the topics the user posted in, because Ravelry
+ * takes one status: the note under "Show" says so, with a group chosen (the group's unread
+ * topics, and the option and its chip name the group) and without one (all unread topics).
+ * Known difference from the plain list: the unread view also keeps the rows of groups the user
+ * is not in (the plain list drops those, #458), because the browse page has no pin flag.
  */
 internal fun myPostsFilterSort(show: String?, group: String?, sort: String?, groups: List<Group>): FilterSortState {
     val chosen = group?.toLongOrNull()?.let { id -> groups.firstOrNull { it.forumId.value == id } }
-    val unreadLabel = if (chosen != null) UiStrings.UNREAD_IN_GROUP else UiStrings.UNREAD_ONLY
+    val unreadOption = if (chosen != null) {
+        ChoiceOption(FEED_SHOW_UNREAD, UiStrings.UNREAD_IN_GROUP, UiStrings.UNREAD_IN_GROUP_CHIP)
+    } else {
+        ChoiceOption(FEED_SHOW_UNREAD, UiStrings.UNREAD_ONLY)
+    }
     return FilterSortState(
         sort = ChoiceGroup(
             id = SORT_GROUP,
@@ -52,11 +60,11 @@ internal fun myPostsFilterSort(show: String?, group: String?, sort: String?, gro
             title = UiStrings.SHOW,
             options = listOf(
                 ChoiceOption(FEED_SHOW_ALL, UiStrings.ALL_POSTS),
-                ChoiceOption(FEED_SHOW_UNREAD, unreadLabel),
+                unreadOption,
             ),
             selectedId = if (show == FEED_SHOW_UNREAD) FEED_SHOW_UNREAD else FEED_SHOW_ALL,
             defaultId = FEED_SHOW_ALL,
-            note = if (chosen != null) UiStrings.UNREAD_IN_GROUP_NOTE else null,
+            note = if (chosen != null) UiStrings.UNREAD_IN_GROUP_NOTE else UiStrings.UNREAD_ALL_NOTE,
         ),
         group = groups.takeIf { it.isNotEmpty() }?.let {
             ChoiceGroup(
@@ -77,8 +85,8 @@ internal fun myPostsFilterSort(show: String?, group: String?, sort: String?, gro
  * empty list keeps the normal words.
  */
 internal fun myPostsEmptyMessage(view: MyPostsView): String? = when {
-    view.unreadOnly && view.forumId != null -> "No unread topics in this group"
-    view.unreadOnly -> "No unread topics"
+    view.unreadOnly && view.forumId != null -> UiStrings.NO_UNREAD_TOPICS_IN_GROUP
+    view.unreadOnly -> UiStrings.NO_UNREAD_TOPICS
     view.forumId != null -> "You have no posts in this group"
     else -> null
 }

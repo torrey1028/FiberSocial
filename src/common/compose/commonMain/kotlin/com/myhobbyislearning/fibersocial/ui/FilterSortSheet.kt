@@ -52,8 +52,11 @@ import kotlinx.coroutines.launch
 /** The widest a choice chip grows; a longer label is cut with an ellipsis. */
 private val CHIP_MAX_WIDTH = 260.dp
 
-/** One choice in a [ChoiceGroup]: a stable [id] for state and storage, and its visible [label]. */
-internal data class ChoiceOption(val id: String, val label: String)
+/**
+ * One choice in a [ChoiceGroup]: a stable [id] for state and storage, and its visible [label].
+ * The chip of an active choice shows [chipLabel], which is [label] unless a shorter one is given.
+ */
+internal data class ChoiceOption(val id: String, val label: String, val chipLabel: String = label)
 
 /**
  * A single-choice section of the filter-and-sort sheet (for example "Sort by" or "Show").
@@ -124,7 +127,7 @@ internal data class FilterSortState(
     /** Words for a screen reader: names every active choice, so state is not only a colour. */
     val description: String
         get() {
-            val names = activeChoices.map { it.option.label } +
+            val names = activeChoices.map { it.option.chipLabel } +
                 listOfNotNull(activeQuery?.let { "${UiStrings.SEARCH}: $it" })
             val base = if (names.isNotEmpty()) {
                 "${UiStrings.FILTER_AND_SORT}: ${names.joinToString()}."
@@ -320,13 +323,13 @@ internal fun FilterSortChips(
             // Material reserves the 48 dp touch target around the 32 dp chip.
             AssistChip(
                 onClick = { onClear(choice.group, choice.group.defaultId) },
-                label = { Text(choice.option.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                label = { Text(choice.option.chipLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 trailingIcon = { Icon(Icons.Default.Close, contentDescription = null) },
                 // The chip's own clickable merges label and icon into one node; this only
                 // sets the words a screen reader says for it.
                 // A long label (a group name) ends in an ellipsis, so the clear icon stays on screen.
                 modifier = Modifier.widthIn(max = CHIP_MAX_WIDTH).semantics {
-                    contentDescription = "${UiStrings.CLEAR} ${choice.option.label}"
+                    contentDescription = "${UiStrings.CLEAR} ${choice.option.chipLabel}"
                 },
             )
         }

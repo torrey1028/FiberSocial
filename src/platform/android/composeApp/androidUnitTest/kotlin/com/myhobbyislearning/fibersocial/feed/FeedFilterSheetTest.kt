@@ -363,6 +363,16 @@ class FeedFilterSheetTest {
     }
 
     @Test
+    fun `the My Posts sheet says unread only lists all unread topics when no group is chosen`() {
+        showMyPosts()
+
+        openMyPostsSheet()
+
+        compose.onNodeWithText("Ravelry lists all your unread topics, not only the ones you posted in.")
+            .assertIsDisplayed()
+    }
+
+    @Test
     fun `unread with a group says its chip lists the unread topics of the group`() {
         showMyPosts()
 
@@ -373,7 +383,7 @@ class FeedFilterSheetTest {
 
         compose.awaitState { browseLog.last().parameters["status"] == "unread" }
         assertEquals("42", browseLog.last().parameters["forum_id"])
-        compose.onNodeWithContentDescription("Clear Unread topics in this group").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Clear Unread in group").assertIsDisplayed()
         compose.onNodeWithContentDescription("Clear KAL Hub").assertIsDisplayed()
         compose.onNodeWithText("Ravelry lists the unread topics of the group, not only the ones you posted in.")
             .assertIsDisplayed()

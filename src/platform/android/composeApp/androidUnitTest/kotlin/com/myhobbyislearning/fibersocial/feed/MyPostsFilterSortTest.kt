@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.forum.MyPostsSort
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -51,11 +52,17 @@ class MyPostsFilterSortTest {
     }
 
     @Test
-    fun `unread alone says unread only and carries no note`() {
+    fun `unread alone says unread only and the sheet says it lists all unread topics`() {
         val state = myPostsFilterSort("unread", null, null, groups)
 
-        assertEquals(listOf("Unread only"), state.activeChoices.map { it.option.label })
-        assertNull(state.show!!.note)
+        assertEquals(listOf("Unread only"), state.activeChoices.map { it.option.chipLabel })
+        assertEquals("Ravelry lists all your unread topics, not only the ones you posted in.", state.show!!.note)
+    }
+
+    @Test
+    fun `the note under Show is there with and without the unread choice`() {
+        assertEquals(UiStrings.UNREAD_ALL_NOTE, myPostsFilterSort(null, null, null, groups).show!!.note)
+        assertEquals(UiStrings.UNREAD_IN_GROUP_NOTE, myPostsFilterSort(null, "42", null, groups).show!!.note)
     }
 
     @Test
@@ -63,8 +70,12 @@ class MyPostsFilterSortTest {
         val state = myPostsFilterSort("unread", "42", null, groups)
 
         assertEquals(
-            listOf("Unread topics in this group", "KAL Hub"),
-            state.activeChoices.map { it.option.label },
+            listOf("Unread in group", "KAL Hub"),
+            state.activeChoices.map { it.option.chipLabel },
+        )
+        assertEquals(
+            "Unread topics in this group",
+            state.show!!.options.first { it.id == "unread" }.label,
         )
         assertEquals("Ravelry lists the unread topics of the group, not only the ones you posted in.", state.show!!.note)
     }
@@ -74,8 +85,8 @@ class MyPostsFilterSortTest {
         val state = myPostsFilterSort("unread", "42", "started_oldest", groups)
 
         assertEquals(
-            listOf("Oldest started", "Unread topics in this group", "KAL Hub"),
-            state.activeChoices.map { it.option.label },
+            listOf("Oldest started", "Unread in group", "KAL Hub"),
+            state.activeChoices.map { it.option.chipLabel },
         )
     }
 
@@ -92,7 +103,7 @@ class MyPostsFilterSortTest {
 
         assertNull(myPostsEmptyMessage(MyPostsView.DEFAULT))
         assertNull(myPostsEmptyMessage(MyPostsView(sort = MyPostsSort.STARTED_NEWEST)))
-        assertEquals("No unread topics", myPostsEmptyMessage(MyPostsView(unreadOnly = true)))
+        assertEquals(UiStrings.NO_UNREAD_TOPICS, myPostsEmptyMessage(MyPostsView(unreadOnly = true)))
         assertEquals("You have no posts in this group", myPostsEmptyMessage(MyPostsView(forumId = group)))
         assertEquals(
             "No unread topics in this group",

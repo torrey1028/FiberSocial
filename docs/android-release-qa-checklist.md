@@ -65,9 +65,11 @@ is the quick pass.
       each of your groups). Choose a group: the list is that group's topics you posted in,
       the same as Ravelry's "posting" view of that group, in the chosen sort, and the group
       shows as a chip. Choose "Unread only" with all groups: only unread topics, with an
-      "Unread only" chip. Choose both: the chip reads "Unread topics in this group", and the
-      sheet says Ravelry lists the unread topics of the group, not only the ones you posted
-      in. Scroll to the end of a long view: the next 50 continue the order with no repeated
+      "Unread only" chip; the sheet says Ravelry lists all your unread topics, not only the
+      ones you posted in, so topics of groups you never posted in can show. Choose both: the
+      chip reads "Unread in group" (the sheet option reads "Unread topics in this group"),
+      both chips fit on one screen width, and the sheet says Ravelry lists the unread topics
+      of the group, not only the ones you posted in. Scroll to the end of a long view: the next 50 continue the order with no repeated
       topic. Each chip clears its own choice. These choices are apart from the group feed's
       `[agent]`
 - [ ] My Posts empty results and fallback (#779): a group where you have not posted shows

@@ -105,7 +105,7 @@ internal fun FeedErrorState(
  */
 @Composable
 internal fun UnreadFilterEmptyState(
-    message: String = "No unread topics",
+    message: String = UiStrings.NO_UNREAD_TOPICS,
     hasMore: Boolean = false,
     loadingMore: Boolean = false,
     onLoadMore: () -> Unit = {},
