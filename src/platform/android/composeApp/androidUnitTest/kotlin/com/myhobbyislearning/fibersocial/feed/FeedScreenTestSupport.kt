@@ -178,6 +178,8 @@ fun navTestApiClient(
     messagesFailing: () -> Boolean = { false },
     // Holds every message list request until the test completes it.
     messagesGate: CompletableDeferred<Unit>? = null,
+    // Gets the URL of every message list request, so a test can check its parameters.
+    messageListLog: MutableList<io.ktor.http.Url>? = null,
     // While it returns true, every group join request answers 500.
     joinFailing: () -> Boolean = { false },
     // The body of the topic posts request. Null answers the plain topic body, with no posts.
@@ -212,6 +214,7 @@ fun navTestApiClient(
         ) {
             myPostsGate?.await()
         }
+        if (path.contains("/messages/list")) messageListLog?.add(request.url)
         if (path.contains("/messages/list")) messagesGate?.await()
         if (path.contains("/forums/") && !path.contains("filtered_topics")) {
             groupFeedHold()?.await()

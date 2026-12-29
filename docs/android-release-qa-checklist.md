@@ -44,6 +44,16 @@ is the quick pass.
       restores the first account's choice. Plain sign-out then sign back in as the
       same account: the choice is still set. Sign out with "erase settings" and sign
       in again: back to "All topics" `[agent]`
+- [ ] Saved group list (performance note D6): the drawer's groups are kept on the phone.
+      After one earlier start with the account signed in, force-stop and reopen: the
+      drawer lists the same groups in the same order as soon as the feed shows.
+      Join a group on the Ravelry website with the test account (a group the test plan
+      allows), then pull down to refresh or force-stop and reopen: after about a second
+      the drawer adds it at the end. Leave it on the website: it drops out the same
+      way. If it was the selected group, it stays selected until the next load (expected;
+      the drawer no longer lists it). Leaving every group on the website shows after a pull to refresh, not after a force-stop alone (the first empty page is not believed) (expected).
+      A group renamed on the website shows its new name within a few starts (one
+      saved group is checked per start, the oldest first, at most once an hour) `[agent]`
 
 ## Messages
 - [ ] Conversation list loads and shows unread state correctly
@@ -60,6 +70,25 @@ is the quick pass.
       quotes an earlier message shows the reply's own text, also in its "New
       messages" notification. A message that is only a quote still shows the quote
       `[agent]`
+- [ ] Unread only (#779): in Messages the filter icon opens the "Filter and sort" sheet
+      with "Show" (All messages / Unread only) and "Search". Choose "Unread only": the
+      list reloads from the top and shows only the inbox's unread messages grouped into
+      conversations (a conversation can show fewer messages than the full thread), an
+      "Unread only" chip shows and the icon is tinted. With nothing unread the list says
+      "No unread messages". The chip clears it. Force-stop and reopen: still set; a second
+      account has its own choice. In "Saved" the sheet has no "Show" section, and with
+      Unread only on a saved conversation still shows the replies you sent `[agent]`
+- [ ] Search (#779): type a word from a message in the sheet's "Search messages" field:
+      after a short pause (or the keyboard's search key) the list reloads with the
+      messages Ravelry finds, in the inbox and in Saved, and a "Search: word" chip shows.
+      A word with a space, "&" or an accented letter works. No match says "No messages
+      match ...". The chip clears the search. Blank text lists everything. The search
+      is not kept after a force-stop. A blocked sender stays hidden in the results. With
+      a search or Unread only on, a conversation shows only the matching messages, but
+      Reply goes to the newest message you received in the conversation, and
+      Delete conversation, Save and Move to Inbox act on all of it, but only on the
+      messages that are among the newest page of each folder (an older conversation
+      is acted on only in part; known limit, #821) `[agent]`
 - [ ] Send message from a user's profile opens the composer addressed to that user
 - [ ] A new private message produces a "New messages" notification, and tapping it
       opens that conversation (message deep link)
@@ -216,6 +245,9 @@ build, so no automated job runs against minified code.
         reminders"), the line does not show
 - [ ] A photo upload works (pick a photo, post it, it shows in the post)
 - [ ] Editing one of your existing posts works and saves the change
+- [ ] Edit a post: the field fills the screen between the top bar and the keyboard;
+      selecting text puts the Copy toolbar below the top bar; Back closes the editor
+      and keeps the reply draft and the scroll position
 - [ ] Logcat (`adb logcat`) shows no `ClassNotFoundException`,
       `NoSuchMethodException` or `SerializationException`. Exception names are kept
       readable in release logs, so a miss shows up by name.

@@ -18,6 +18,19 @@ device-only.
       token after an account change: sign out, sign in as the other test account, and
       open Messages and My Posts: they show the new account's data. Then force a token
       refresh (or wait for one): requests still work `[agent]`
+- [ ] Edit a post: the field fills the screen between the top bar and the keyboard;
+      selecting text puts the Copy toolbar below the top bar; Back closes the editor
+      and keeps the reply draft and the scroll position
+- [ ] Saved group list (performance note D6): the drawer's groups are kept on the phone.
+      After one earlier start with the account signed in, force-stop and reopen: the
+      drawer lists the same groups in the same order as soon as the feed shows.
+      Join a group on the Ravelry website with the test account (a group the test plan
+      allows), then pull down to refresh or force-stop and reopen: after about a second
+      the drawer adds it at the end. Leave it on the website: it drops out the same
+      way. If it was the selected group, it stays selected until the next load (expected;
+      the drawer no longer lists it). Leaving every group on the website shows after a pull to refresh, not after a force-stop alone (the first empty page is not believed) (expected).
+      A group renamed on the website shows its new name within a few starts (one
+      saved group is checked per start, the oldest first, at most once an hour) `[agent]`
 
 - [ ] 📱 **Upgrade test (mandatory, #392/#700):** the App Store's first version
       ("1.0.0") is the same build as GitHub v0.3.3. On a device with that build
@@ -67,6 +80,21 @@ device-only.
 - [ ] Message previews (#797): a Messages list row with several paragraphs shows them
       separated by a space; a reply that quotes an earlier message shows its own
       text, and a message that is only a quote still shows the quote `[agent]`
+- [ ] Unread only (#779): the Messages filter icon opens a sheet with "Show" (All
+      messages / Unread only) and "Search messages". "Unread only" reloads the list with
+      the inbox's unread messages grouped into conversations, shows a chip, and tints the
+      icon; with none unread the list says "No unread messages". It survives a
+      force-quit and relaunch. The Saved view has no "Show" section, and with Unread
+      only on a saved conversation still shows the replies you sent `[agent]`
+- [ ] Search (#779): a word, a word with a space or "&", and an accented letter reload
+      the list after a pause or the keyboard's search key (inbox and Saved), with a
+      "Search: ..." chip. No match says so; the chip clears it; it is not kept after a
+      force-quit. With a search or Unread only on, Reply goes to the newest message you
+      received in the conversation, and Delete conversation, Save and Move to
+      Inbox act on all of it, but only on the messages that are among the newest page
+      of each folder (an older conversation is acted on only in part; known limit,
+      #821). With VoiceOver the icon names the active choice `[person:
+      VoiceOver judgement]`
 - [ ] Compose a new message and send it
 - [ ] Send message from a user's profile opens the composer addressed to that user
 - [ ] 📱 A new private message produces a "New messages" notification after the next

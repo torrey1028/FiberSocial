@@ -71,6 +71,9 @@ Later releases decide which of these stay.
 - Group chat (epic #754): read a group's chat room, send a line, report and block a
   member's line. Covered by G1 to G6 and T7 to T9. Chat notifications (chat-7) are not
   built yet and have no checks.
+- Saved group list: the drawer and the last group show from a list kept on the phone, the
+  memberships page is read behind it, and a group is searched for only when it is new.
+  Covered by F12.
 - Upgrade from the store's first version: GitHub v0.3.3 is the same build as the
   App Store's "1.0.0" (#392/#700). Covered by U1 and U3 here, and by the iOS device
   checklist.
@@ -278,7 +281,10 @@ restore that if the owner wants it.
   while sending is ignored (#564; rapid-Back timing must run in one
   uninterrupted `adb` sequence and never return Home in between);
   discard-draft confirmation (#671). The edit saves, and the post shows the new text
-  after a reload. `[agent]`
+  after a reload. The editor is a full screen: the field fills the space between the top
+  bar and the keyboard, the Copy toolbar opens below the top bar, and system Back closes
+  only the editor and keeps the reply draft and the scroll position (ignored while the
+  save runs). `[agent]`
 - F7 New topic in the test group; draft discard dialog; post appears in the
   feed; delete it at the end.
 - F8 Group search: search, load more (#611), open a group preview, join/leave
@@ -297,6 +303,19 @@ restore that if the owner wants it.
   relaunch: still set. Switch account: the other account has its own choice;
   switching back restores the first. Plain sign-out and back in as the same
   account: kept. Sign out with erase: back to "All topics". `[agent]`
+- F12 Saved group list (D6): after one start with the account signed in, force-stop and
+  start twice. From logcat (debug build) count the requests that begin before the topic list
+  request: `current_user` and the memberships page (the page begins before the topic list
+  request but does not block it), and no `/groups/search`. The drawer lists the same groups in
+  the same order as soon as the feed shows. Join a group on the website (test account, only a
+  group the plan allows), then start or pull to refresh: the group is added at the end of
+  the drawer after about a second, with one search for it. Leave it on the website: it
+  drops out the same way; if it was the selected group, it stays selected until the next
+  load (expected). Leaving every group on the website shows after a pull to refresh, not after a force-stop alone (the first empty page is not believed) (expected). A group the page still lists never drops out when a search fails. A
+  failed memberships read (airplane mode during the background read) keeps the drawer's
+  groups. Sign out with erase settings and sign in again: the first start searches again for
+  every group that the shared map does not know (the map is kept; the account's list is
+  not). `[agent]`
 
 ### G — Group chat (only on a build that has chat)
 
@@ -451,6 +470,21 @@ the report goes to the developer (see E6).
 - M8 Messages thread overflow: Mute is shown disabled (#377). Topic reply
   mute: mute a test-group topic; no reply notification arrives for it; the
   mute survives a relaunch; Unmute restores notifications.
+
+- M9 Unread only and Search (#779): the Messages filter icon opens the sheet with
+  "Show" (All messages / Unread only) and "Search messages". "Unread only" reloads
+  from the top with the inbox's unread messages grouped into conversations (a
+  conversation can be shorter than the full thread), shows a chip and tints the
+  icon; with none unread: "No unread messages". The choice survives a relaunch and
+  is per account; the Saved view has no "Show" section, and with Unread only on a
+  saved conversation still shows the replies you sent. Search: a word, a word
+  with a space or "&", and an accented letter each reload the list after a pause
+  or the search key, in the inbox and in Saved, with a "Search: ..." chip; no match
+  says so; the chip and blank text clear it; it is not saved. A blocked sender
+  stays hidden. With a search or Unread only on, Reply goes to the newest message
+  you received in the conversation, and Delete conversation, Save and Move to
+  Inbox act on all of it, but only on the messages that are among the newest page of
+  each folder (an older conversation is acted on only in part; known limit, #821). `[agent]`
 
 ### N — Notifications and background sync
 

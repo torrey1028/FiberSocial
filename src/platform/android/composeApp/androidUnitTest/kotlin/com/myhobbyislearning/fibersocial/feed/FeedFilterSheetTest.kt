@@ -105,7 +105,7 @@ class FeedFilterSheetTest {
     }
 
     @Test
-    fun `the chip row and the sheet entry are absent while Messages is up`() {
+    fun `the feed's unread chip is not shown while Messages is up`() {
         showFeed()
         compose.onNodeWithContentDescription("Filter and sort. Tap to change.").performClick()
         compose.awaitText("Unread only")
@@ -116,9 +116,11 @@ class FeedFilterSheetTest {
         deepLink = DeepLink.Messages
         compose.awaitDescription("New message")
 
+        // Messages has its own choices: the feed's Show choice neither shows nor applies there.
         compose.onNodeWithContentDescription("Clear Unread only").assertDoesNotExist()
         compose.onNodeWithContentDescription("Filter and sort: Unread only. Tap to change.")
             .assertDoesNotExist()
+        compose.onNodeWithContentDescription("Filter and sort. Tap to change.").assertIsDisplayed()
     }
 
     @Test
