@@ -21,6 +21,12 @@ interface ViewStateStore {
     suspend fun remove(screen: String, choice: String)
 }
 
+/** My Posts' Show choice that lists unread topics only (any other id means all posts). */
+const val MY_POSTS_SHOW_UNREAD = "unread"
+
+/** The My Posts Group choice that names no group: the posts of every group. */
+const val MY_POSTS_ALL_GROUPS = "all"
+
 /**
  * [KeyValueStore]-backed [ViewStateStore]. The stored key is `<screen>.<choice>`.
  *
@@ -57,9 +63,13 @@ class KeyValueViewStateStore(private val store: KeyValueStore) : ViewStateStore,
         const val FEED_SCREEN = "feed"
         const val SHOW_CHOICE = "show"
 
-        /** My Posts' "Sort" choice: last activity or original post date. Separate from the feed's. */
+        /**
+         * My Posts' "Sort" choice (last activity or original post date), "Show" choice (all posts or
+         * unread only) and "Group" choice (the forum id of one group). Separate from the feed's.
+         */
         const val MY_POSTS_SCREEN = "myposts"
         const val SORT_CHOICE = "sort"
+        const val GROUP_CHOICE = "group"
 
         /** Messages' "Show" choice: all messages, or unread only. Search text is not saved. */
         const val MESSAGES_SCREEN = "messages"
@@ -69,6 +79,8 @@ class KeyValueViewStateStore(private val store: KeyValueStore) : ViewStateStore,
             "$FEED_SCREEN.$SORT_CHOICE",
             "$MESSAGES_SCREEN.$SHOW_CHOICE",
             "$MY_POSTS_SCREEN.$SORT_CHOICE",
+            "$MY_POSTS_SCREEN.$SHOW_CHOICE",
+            "$MY_POSTS_SCREEN.$GROUP_CHOICE",
         )
     }
 }

@@ -47,17 +47,7 @@ import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
 
 /**
- * Purely client-side "unread only" filter (issue #210) — no new API call, since
- * [FeedItem.unreadCount] is already tracked per topic. `sticky` is just a sort-order flag on
- * [FeedItem] (pinned topics live in the same flat list, sorted first), not a separate list, so
- * this predicate covers sticky and non-sticky topics identically: a read sticky topic is
- * filtered out just like any other read topic.
- */
-internal fun filterUnread(items: List<FeedItem>, showUnreadOnly: Boolean): List<FeedItem> =
-    if (showUnreadOnly) items.filter { it.unreadCount > 0 } else items
-
-/**
- * Purely client-side block filter (issue #410), applied after [filterUnread] wherever the
+ * Purely client-side block filter (issue #410), applied wherever the
  * feed renders topic cards. A topic's card is attributed to its STARTER ([FeedItem.author]
  * — see the class KDoc), so blocking hides topics that person opened; a reply from a
  * blocked user deep inside someone else's topic is instead hidden at the post level (see

@@ -182,17 +182,18 @@ fun FeedScreen(
     // group, so a list state owned down inside MessagesScreen would reset scroll (and
     // re-trigger paging from the top) on every visit.
     val messagesListState = rememberLazyListState()
-    // "Unread only" filter (issue #210, saved per account by #779): a purely client-side filter
-    // over the already-loaded feed. It lives in the view model, which saves it. Unlike
-    // feedListState above, it is intentionally NOT scoped per group: it is a standing
-    // preference the user sets once and expects to carry across group switches.
+    // The group feed's Show choice (issue #210, saved per account by #779): all, unread or started
+    // by me, read from Ravelry. It lives in the view model, which saves it. Unlike feedListState
+    // above, it is intentionally NOT scoped per group: it is a standing preference the user sets
+    // once and expects to carry across group switches.
     val savedShowChoice by viewModel.feed.showChoice.collectAsState()
-    val showUnreadOnly = feedShowsUnreadOnly(savedShowChoice)
     // The group feed's Sort choice (#779), saved per account like the Show choice. Together they
     // pick the view: the default stays on the JSON list, any other reads Ravelry's browse page.
     val feedSort by viewModel.feed.feedSortChoice.collectAsState()
-    // My Posts' sort (#779), saved per account by the view model like the Show choice.
+    // My Posts' own sort, Show and Group choices (#779), saved per account, apart from the feed's.
     val myPostsSort by viewModel.feed.myPostsSortChoice.collectAsState()
+    val myPostsShow by viewModel.feed.myPostsShowChoice.collectAsState()
+    val myPostsGroup by viewModel.feed.myPostsGroupChoice.collectAsState()
     // Collapsed state of the pinned-topics section. Hoisted here (not owned by FeedList)
     // for the same reason as feedListState: FeedList is removed from composition while a
     // topic is open, so state owned by it would reset on return. Like the unread filter it
@@ -911,14 +912,16 @@ fun FeedScreen(
         showingMyPosts = showingMyPosts,
         feedListState = feedListState,
         messagesListState = messagesListState,
-        showUnreadOnly = showUnreadOnly,
-        onShowUnreadOnlyChange = { viewModel.feed.setShowChoice(if (it) FEED_SHOW_UNREAD else FEED_SHOW_ALL) },
         feedShow = savedShowChoice,
         onFeedShowChange = { viewModel.feed.setShowChoice(it) },
         feedSort = feedSort,
         onFeedSortChange = { viewModel.feed.setFeedSortChoice(it) },
         myPostsSort = myPostsSort,
         onMyPostsSortChange = { viewModel.feed.setMyPostsSortChoice(it) },
+        myPostsShow = myPostsShow,
+        onMyPostsShowChange = { viewModel.feed.setMyPostsShowChoice(it) },
+        myPostsGroup = myPostsGroup,
+        onMyPostsGroupChange = { viewModel.feed.setMyPostsGroupChoice(it) },
         pinnedCollapsed = pinnedCollapsed,
         onTogglePinnedCollapsed = { pinnedCollapsed = !pinnedCollapsed },
         notificationSettings = notificationSettings,

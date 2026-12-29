@@ -85,11 +85,14 @@ internal object RavelryEndpoints {
     const val LOCATIONS_STATES = "$RAVELRY_WWW_URL/locations/states"
 
     /**
-     * `discuss/browse`: one forum's topics in a given order and status, 50 a page (issue #779).
+     * `discuss/browse`: topics in a given order and status, 50 a page (issue #779). [forumId]
+     * narrows them to one forum, and is left out for the topics of every forum (My Posts).
      * [status] and [sort] are Ravelry's own parameter values, `page` is 1-based.
      */
-    fun discussBrowse(forumId: ForumId, status: String, sort: String, page: Int) =
-        "$RAVELRY_WWW_URL/discuss/browse?forum_id=$forumId&status=$status&sort=$sort&page=$page"
+    fun discussBrowse(forumId: ForumId?, status: String, sort: String, page: Int): String {
+        val forum = forumId?.let { "forum_id=$it&" }.orEmpty()
+        return "$RAVELRY_WWW_URL/discuss/browse?${forum}status=$status&sort=$sort&page=$page"
+    }
 
     fun forumPostPage(postId: Long) = "$RAVELRY_WWW_URL/forum_posts/$postId"
     fun forumPostPrepareFlag(postId: Long) = "$RAVELRY_WWW_URL/forum_posts/$postId/prepare_flag"

@@ -65,6 +65,7 @@ Later releases decide which of these stay.
   saved per account (#799). Covered by F11 and A4b.
 - Group feed sort by original post date, "Unread only" and "Started by me" on Ravelry's
   browse page, with the pinned section and the fallback note (#779). Covered by F11 and F12.
+- My Posts group filter and unread only on the browse page (#779). Covered by F13.
 - Message previews keep blocks apart and skip quotes when there is a reply
   (#797); also used by the "New messages" notification. Covered by M1 and N4.
 - Login token kept in memory (#798); decoding and parsing moved off the main
@@ -313,6 +314,19 @@ restore that if the owner wants it.
   the automated tests cover it. With the network cut for the app, picking a sort waits
   for the request, then the old list and the old choice are back. An expired session
   asks to sign in and shows no note. `[agent]`
+- F13 My Posts on Ravelry's browse page (#779): the My Posts sheet has "Sort by", "Show"
+  (All posts / Unread only) and "Group" (All groups, then each of your groups). A group
+  lists your topics there ("posting" on the website), "Unread only" the unread topics of
+  all groups, and both together the unread topics of that group, including topics you did
+  not post in: the chip reads "Unread topics in this group" and the sheet says so. Each
+  view lists the topics in the order of the same view on the Ravelry website; the next 50
+  continue the order with no repeated topic; the card shows title, group, starter, post
+  count and unread count, no summary. Empty results say "You have no posts in this group",
+  "No unread topics" or "No unread topics in this group", with no note. The fallback note
+  needs a failing browse read, which a tester cannot make; the automated tests cover it.
+  With the network cut, picking a group waits for the request, then the old list and the
+  old choices are back. The choices are apart from the group feed's, saved per account,
+  and a saved group you left counts as "All groups". `[agent]`
 
 ### M — Messages
 

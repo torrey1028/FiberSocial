@@ -114,4 +114,31 @@ class ViewStateTest {
 
         assertNull(device.viewState.load("myposts", "sort"))
     }
+
+    @Test
+    fun `the my posts show and group choices are stored under their own keys per account`() = runTest {
+        val device = TestDevice()
+        device.logIn("1")
+
+        device.viewState.save("myposts", "show", "unread")
+        device.viewState.save("myposts", "group", "50798")
+
+        val raw = device.raw(StoreNames.VIEW_STATE)
+        assertEquals("unread", raw.getString("acct:1:myposts.show"))
+        assertEquals("50798", raw.getString("acct:1:myposts.group"))
+        assertNull(device.viewState.load("feed", "show"))
+    }
+
+    @Test
+    fun `sign out and erase removes the my posts show and group choices`() = runTest {
+        val device = TestDevice()
+        device.logIn("1")
+        device.viewState.save("myposts", "show", "unread")
+        device.viewState.save("myposts", "group", "50798")
+
+        device.accountStores.forEach { it.clearAccountData() }
+
+        assertNull(device.viewState.load("myposts", "show"))
+        assertNull(device.viewState.load("myposts", "group"))
+    }
 }

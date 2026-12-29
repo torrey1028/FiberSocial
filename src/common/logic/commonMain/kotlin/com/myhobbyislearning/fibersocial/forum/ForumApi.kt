@@ -12,8 +12,6 @@ import com.myhobbyislearning.fibersocial.feed.TopicsPage
 import com.myhobbyislearning.fibersocial.feed.VoteResult
 import com.myhobbyislearning.fibersocial.feed.browse.BrowsePage
 import com.myhobbyislearning.fibersocial.feed.browse.BrowsePageParser
-import com.myhobbyislearning.fibersocial.feed.browse.BrowseSort
-import com.myhobbyislearning.fibersocial.feed.browse.BrowseStatus
 import com.myhobbyislearning.fibersocial.feed.html.withParsedBody
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Post
@@ -65,19 +63,19 @@ internal class ForumApi(
     }
 
     suspend fun getBrowsePage(
-        forumId: ForumId,
-        status: BrowseStatus,
-        sort: BrowseSort,
+        forumId: ForumId?,
+        status: String,
+        sort: String,
         page: Int,
     ): BrowsePage {
         val html = web.scrapeHtml(
-            RavelryEndpoints.discussBrowse(forumId, status.param, sort.param, page),
+            RavelryEndpoints.discussBrowse(forumId, status, sort, page),
             RavelryEndpoints.DISCUSS_GUARD,
             "Browse of forum $forumId",
         )
         val parsed = offMain { BrowsePageParser.parse(html, page) }
         AppLog.d(
-            "getBrowsePage(forum=$forumId status=${status.param} sort=${sort.param} page=$page) -> " +
+            "getBrowsePage(forum=$forumId status=$status sort=$sort page=$page) -> " +
                 "${parsed.rows.size} rows, page ${parsed.page} of ${parsed.lastPage}",
         )
         return parsed

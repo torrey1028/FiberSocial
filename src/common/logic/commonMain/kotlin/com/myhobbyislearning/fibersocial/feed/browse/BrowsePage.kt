@@ -4,7 +4,9 @@ import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
 import com.fleeksoft.ksoup.nodes.Node
 import com.fleeksoft.ksoup.nodes.TextNode
+import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 
 /**
  * Which topics Ravelry's `discuss/browse` page lists: its `status` parameter (issue #779).
@@ -65,6 +67,35 @@ data class GroupFeedView(
 
     companion object {
         val DEFAULT = GroupFeedView()
+    }
+}
+
+/**
+ * What My Posts shows: the topics of the user's posts ([forumId] narrows them to one group,
+ * [unreadOnly] to unread topics) in the order [sort] (issue #779). With neither narrowing, the
+ * view stays on the JSON list, which takes [sort] itself. With either, the list comes from
+ * `discuss/browse`, because only that page has these filters: `status=posting&forum_id=<id>`
+ * for a group, `status=unread` for unread topics.
+ *
+ * Ravelry takes one `status`. Unread with a group sends `status=unread&forum_id=<id>`, which
+ * lists the unread topics of that group, including those the user did not post in.
+ */
+data class MyPostsView(
+    val unreadOnly: Boolean = false,
+    val forumId: ForumId? = null,
+    val sort: MyPostsSort = MyPostsSort.DEFAULT,
+) {
+    /** Whether this view needs the website's browse page. */
+    val usesBrowse: Boolean get() = unreadOnly || forumId != null
+
+    /** The `status` the browse page gets: unread wins over posting, because it takes one. */
+    val statusParam: String get() = if (unreadOnly) "unread" else "posting"
+
+    /** The same view on the JSON list: only the sort stays, because the API has no filter. */
+    fun plain() = MyPostsView(sort = sort)
+
+    companion object {
+        val DEFAULT = MyPostsView()
     }
 }
 

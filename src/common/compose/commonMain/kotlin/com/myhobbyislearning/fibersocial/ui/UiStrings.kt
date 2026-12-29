@@ -78,6 +78,12 @@ object UiStrings {
     const val NEWEST_STARTED = "Newest started"
     const val OLDEST_STARTED = "Oldest started"
     const val STARTED_BY_ME = "Started by me"
+    const val GROUP = "Group"
+    const val ALL_GROUPS = "All groups"
+    const val ALL_POSTS = "All posts"
+    const val UNREAD_IN_GROUP = "Unread topics in this group"
+    const val UNREAD_IN_GROUP_NOTE =
+        "Ravelry lists the unread topics of the group, not only the ones you posted in."
     const val CLEAR = "Clear"
     const val SEARCH = "Search"
     const val CLEAR_SEARCH_TEXT = "Clear search text"

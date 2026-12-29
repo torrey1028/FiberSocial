@@ -9,6 +9,7 @@ import com.myhobbyislearning.fibersocial.feed.browse.BrowsePage
 import com.myhobbyislearning.fibersocial.feed.browse.BrowseRow
 import com.myhobbyislearning.fibersocial.feed.browse.BrowseStatus
 import com.myhobbyislearning.fibersocial.feed.browse.GroupFeedView
+import com.myhobbyislearning.fibersocial.feed.browse.MyPostsView
 import com.myhobbyislearning.fibersocial.feed.html.withParsedSummary
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
@@ -39,12 +40,16 @@ import kotlinx.coroutines.sync.withPermit
  *   instead: the words to show the user. Later pages of such a feed come from the plain list too.
  * @property view The group feed view that [items] were built with. The default view for the plain
  *   list, also when a fallback gave it, so the next page of the feed comes from the same source.
+ * @property myPostsView The same for My Posts: the view that [items] were built with. Set by
+ *   [FeedRepository.getMyPostsPage]. A list that fell back to the plain list has the sort of the
+ *   view and nothing else, so its next page comes from the plain list too.
  */
 data class FeedItemsPage(
     val items: List<FeedItem>,
     val hasMore: Boolean,
     val fallbackNote: String? = null,
     val view: GroupFeedView = GroupFeedView.DEFAULT,
+    val myPostsView: MyPostsView = MyPostsView.DEFAULT,
 )
 
 /** The note a feed shows when it fell back to the plain list (issue #779). */
@@ -500,7 +505,55 @@ class FeedRepository(
         groups: List<Group>,
         page: Int,
         sort: MyPostsSort = MyPostsSort.DEFAULT,
-    ): FeedItemsPage = coroutineScope {
+    ): FeedItemsPage = getMyPostsPage(groups, page, MyPostsView(sort = sort))
+
+    /**
+     * One page of My Posts in [view] (issue #779). A view with neither a group nor unread only is
+     * the JSON list of [getMyPostsPage] in the view's sort. Any other view reads Ravelry's
+     * `discuss/browse` page, 50 topics a page, and `page` counts those pages. The page keeps
+     * Ravelry's order, with no sticky rule (sticky means nothing in a cross-group list), and each
+     * row takes the name of its group from [groups] by the group link of the row. A row of a
+     * group that is not in [groups] keeps an empty group name, as in the JSON list.
+     *
+     * A first page that cannot be read (a failed request or a 403, or a layout the reader does
+     * not know) gives the plain My Posts list in the view's sort and a [FeedItemsPage.fallbackNote].
+     * A browse page with a topic table and no rows is a real empty result, not a failure. A
+     * failure on a later page throws, so the caller keeps the list it has. Nothing partly read is
+     * ever shown.
+     *
+     * @throws SessionExpiredException on a login redirect or a 401, never turned into a fallback.
+     */
+    suspend fun getMyPostsPage(groups: List<Group>, page: Int, view: MyPostsView): FeedItemsPage {
+        if (!view.usesBrowse) return getMyPostsList(groups, page, view.sort).copy(myPostsView = view)
+        val browse = try {
+            apiClient.getMyPostsBrowsePage(view, page).also {
+                // A later page cannot be empty: the pager said it exists. An empty one is a changed page.
+                if (page > 1 && it.rows.isEmpty()) throw BrowseLayoutException("Page $page has no rows")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SessionExpiredException) {
+            throw e
+        } catch (e: Exception) {
+            if (page > 1) throw e
+            // A 403 (ForbiddenException) lands here too, and is never treated as session expiry.
+            AppLog.error("getMyPostsPage: browse view ${view.statusParam}/${view.sort.param} unavailable", e)
+            val plain = view.plain()
+            return getMyPostsList(groups, 1, plain.sort)
+                .copy(fallbackNote = FEED_FALLBACK_NOTE, myPostsView = plain)
+        }
+        val groupsBySlug = groups.associateBy { it.permalink }
+        return FeedItemsPage(
+            items = browse.rows.map { row ->
+                val group = groupsBySlug[row.groupSlug]
+                row.toFeedItem(group?.id ?: GroupId(0L), group?.name.orEmpty())
+            },
+            hasMore = browse.hasMore,
+            myPostsView = view,
+        )
+    }
+
+    private suspend fun getMyPostsList(groups: List<Group>, page: Int, sort: MyPostsSort): FeedItemsPage = coroutineScope {
         val topicsPage = apiClient.getMyTopics(page = page, sort = sort)
         val groupsByForumId = groups.associateBy { it.forumId }
         val items = topicsPage.topics
@@ -552,7 +605,7 @@ class FeedRepository(
                     list
                 }
             }
-        FeedItemsPage(items = items, hasMore = topicsPage.hasMore)
+        FeedItemsPage(items = items, hasMore = topicsPage.hasMore, myPostsView = MyPostsView(sort = sort))
     }
 
     /**
@@ -563,7 +616,9 @@ class FeedRepository(
      * A row whose unread icon is lit and whose unread column is blank is a topic the user has not
      * opened: every post is unread, as for a topic with read marker 0 on the JSON side.
      */
-    private fun BrowseRow.toFeedItem(group: Group): FeedItem {
+    private fun BrowseRow.toFeedItem(group: Group): FeedItem = toFeedItem(group.id, group.name)
+
+    private fun BrowseRow.toFeedItem(groupId: GroupId, groupName: String): FeedItem {
         val unread = when {
             unreadCount > 0 -> unreadCount.coerceAtMost(postCount)
             unreadIcon -> postCount
@@ -571,8 +626,8 @@ class FeedRepository(
         }
         return FeedItem(
             id = topicId,
-            groupId = group.id,
-            groupName = group.name,
+            groupId = groupId,
+            groupName = groupName,
             lastPostAt = null,
             author = RavelryUser(username = Username(starter)),
             title = title,
