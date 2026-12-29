@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.notifications.ChatLineNotification
 import com.myhobbyislearning.fibersocial.notifications.JoinedChat
+import com.myhobbyislearning.fibersocial.notifications.JoinedChatsStore
 import com.myhobbyislearning.fibersocial.notifications.KeyValueJoinedChatsStore
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import kotlin.test.Test
@@ -16,6 +17,7 @@ import kotlin.time.Instant
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.ContinuationInterceptor
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
@@ -72,12 +74,27 @@ class ChatRoomSessionTest {
         var me: Username? = Username("Me")
         var onUsernameRead: suspend () -> Unit = {}
         val inputContexts = mutableListOf<ContinuationInterceptor?>()
+        val blockedContexts = mutableListOf<ContinuationInterceptor?>()
+        val enabledContexts = mutableListOf<ContinuationInterceptor?>()
+        var leaveGate: CompletableDeferred<Unit>? = null
+        val leaveFinished = mutableListOf<Long>()
         var enabled = true
-        val membership = ChatMembership(store, { leaveRequests += it }, now = { now })
+        var loads = 0
+        private val counting = object : JoinedChatsStore by store {
+            override suspend fun load(): JoinedChat? {
+                loads++
+                return store.load()
+            }
+        }
+        val membership = ChatMembership(store, {
+            leaveRequests += it
+            leaveGate?.await()
+            leaveFinished += it
+        }, now = { now })
         val session = ChatRoomSession(
             room = JoinedChat(ROOM, GroupId(3L), "Knitters", SESSION_T0.toEpochMilliseconds(), SESSION_T0.toEpochMilliseconds()),
             feed = feed,
-            store = store,
+            store = counting,
             membership = membership,
             holder = holder,
             inputs = ChatRoomSessionInputs(
@@ -86,8 +103,14 @@ class ChatRoomSessionTest {
                     onUsernameRead()
                     me
                 },
-                { blocked },
-                { enabled },
+                {
+                    blockedContexts += currentCoroutineContext()[ContinuationInterceptor]
+                    blocked
+                },
+                {
+                    enabledContexts += currentCoroutineContext()[ContinuationInterceptor]
+                    enabled
+                },
             ),
             sink = ChatLineSink { posted += it },
             scope = scope,
@@ -123,7 +146,10 @@ class ChatRoomSessionTest {
             rig.feed.pushed.emit(sessionFrame(100, "Ann", "hi all"))
             assertEquals(listOf("hi all"), rig.posted.map { it.body })
             assertEquals(1, rig.holder.missed.value)
+            // All three reads of the inputs run on the work context, not only the username.
             assertEquals(listOf<ContinuationInterceptor?>(work), rig.inputContexts.distinct())
+            assertEquals(listOf<ContinuationInterceptor?>(work), rig.blockedContexts.distinct())
+            assertEquals(listOf<ContinuationInterceptor?>(work), rig.enabledContexts.distinct())
             rig.session.stop()
         }
 
@@ -388,4 +414,59 @@ class ChatRoomSessionTest {
         assertEquals(emptyList(), rig.posted)
         assertNull(rig.store.load()?.lastLineId)
     }
+    @Test
+    fun `a frame that comes after the leave posts nothing and stores nothing`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig().also { it.join() }
+            rig.session.leave()
+            val loadsAfterLeave = rig.loads
+            rig.session.handleFrame(sessionFrame(130, "Ann", "too late"))
+            // The frame is dropped before any read of the store.
+            assertEquals(loadsAfterLeave, rig.loads)
+            assertEquals(emptyList(), rig.posted)
+            assertEquals(0, rig.holder.missed.value)
+            assertEquals(1, rig.ended)
+            assertEquals(listOf(ROOM), rig.leaveRequests)
+        }
+
+    @Test
+    fun `a stored room with an empty group name notifies with the name of the joined room`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            val at = SESSION_T0.toEpochMilliseconds()
+            rig.store.join(JoinedChat(ROOM, GroupId(3L), "", at, at))
+            rig.session.handleFrame(sessionFrame(131, "Ann", "hi"))
+            assertEquals("Ann in #Knitters", rig.posted.single().title)
+        }
+
+    @Test
+    fun `the timer check keeps another stored room and ends nothing`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            val at = SESSION_T0.toEpochMilliseconds()
+            // Another room, long expired: it is not this session's room, so nothing leaves.
+            rig.store.join(JoinedChat(99L, GroupId(4L), "Other", at, at))
+            rig.now = SESSION_T0 + 9.hours
+            rig.session.checkExpiry()
+            assertEquals(0, rig.ended)
+            assertEquals(emptyList(), rig.leaveRequests)
+            assertEquals(99L, rig.store.load()?.chatId)
+        }
+
+    @Test
+    fun `a stop while the timer leave request is in flight does not cancel the request`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig().also { it.join(); it.session.start() }
+            rig.leaveGate = CompletableDeferred()
+            rig.now = SESSION_T0 + 8.hours
+            advanceTimeBy(5.minutes.inWholeMilliseconds + 1)
+            runCurrent()
+            // The request went out and waits for the answer.
+            assertEquals(listOf(ROOM), rig.leaveRequests)
+            // The app closes the room (a background): the session stops, the request goes on.
+            rig.session.stop()
+            rig.leaveGate!!.complete(Unit)
+            runCurrent()
+            assertEquals(listOf(ROOM), rig.leaveFinished)
+        }
 }

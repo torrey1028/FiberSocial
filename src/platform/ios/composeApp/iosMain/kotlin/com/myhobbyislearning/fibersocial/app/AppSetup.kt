@@ -52,6 +52,8 @@ fun onAppLaunch() {
         queue = NSOperationQueue.mainQueue,
     ) { _ ->
         NotificationSync.runOnceIfDue()
+        // The joined chat room opens its socket while the app is in the foreground (chat-7f).
+        AppForeground.set(true)
         // Same activation drives the drawer's unread dots (issue #350 part 1) — reuse
         // this observer rather than registering a second one for the same notification.
         ForegroundActivations.notifyForegrounded()
@@ -64,6 +66,8 @@ fun onAppLaunch() {
         queue = NSOperationQueue.mainQueue,
     ) { _ ->
         NotificationSync.scheduleBackgroundRefresh()
+        // iOS keeps no socket in the background: the joined chat room closes its socket.
+        AppForeground.set(false)
     }
 }
 

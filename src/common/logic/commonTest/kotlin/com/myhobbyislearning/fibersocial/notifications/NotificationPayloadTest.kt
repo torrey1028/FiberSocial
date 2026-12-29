@@ -33,6 +33,23 @@ class NotificationPayloadTest {
     }
 
     @Test
+    fun chatLinePayloadRoundTripsToAChatLinkWithItsGroup() {
+        val line = ChatLineNotification("Ann in #G", "hi", "chat_7", DeepLink.Chat(7L, GroupId(3L)), lineId = 9L)
+        val payload = NotificationPayload.chatLine(line)
+        assertEquals(
+            mapOf<Any?, String>(NotificationPayloadKeys.CHAT_ID to "7", NotificationPayloadKeys.GROUP_ID to "3"),
+            payload,
+        )
+        assertEquals(DeepLink.Chat(7L, GroupId(3L)), NotificationPayload.toDeepLink(payload))
+    }
+
+    @Test
+    fun aChatIdWithNoGroupFallsBackToNoLink() {
+        val payload = mapOf<Any?, String>(NotificationPayloadKeys.CHAT_ID to "7")
+        assertNull(NotificationPayload.toDeepLink(payload))
+    }
+
+    @Test
     fun groupPostsPayloadRoundTripsToAGroupLink() {
         val payload = NotificationPayload.groupPosts(NewGroupPostsNotification(GroupId(3), "G", listOf("a")))
         assertEquals(DeepLink.Group(GroupId(3)), NotificationPayload.toDeepLink(payload))

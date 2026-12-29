@@ -184,6 +184,32 @@ class IosSyncNotifier(
     }
 
     /**
+     * Shows one line of the joined chat room as a banner (chat-7f), posted immediately while the
+     * app is open. The identifier holds the line id, so lines of one room stack instead of
+     * replacing each other; `threadIdentifier` is the room's group key (`chat_<chatId>`), iOS's
+     * own grouping, so no summary is posted. The tap payload carries the chat and group ids.
+     */
+    fun showChatLine(notification: ChatLineNotification) {
+        val content = UNMutableNotificationContent().apply {
+            setTitle(notification.title)
+            setBody(notification.body)
+            setSound(UNNotificationSound.defaultSound)
+            setUserInfo(NotificationPayload.chatLine(notification))
+            setThreadIdentifier(notification.groupKey)
+        }
+        val identifier = IosNotificationIds.chatLine(notification.deepLink.chatId, notification.lineId)
+        val request = UNNotificationRequest.requestWithIdentifier(
+            identifier,
+            content = content,
+            trigger = null, // deliver now
+        )
+        center.addNotificationRequest(request) { error ->
+            // No title, body or name in the log: a chat line is private.
+            error?.let { AppLog.d("showChatLine(${notification.deepLink.chatId}) failed: ${it.localizedDescription}") }
+        }
+    }
+
+    /**
      * Clears an already-delivered banner with [identifier] so the request that follows
      * lands as a genuine replacement.
      *

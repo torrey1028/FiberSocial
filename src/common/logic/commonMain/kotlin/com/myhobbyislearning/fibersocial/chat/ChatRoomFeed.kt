@@ -46,7 +46,7 @@ interface ChatRoomFeed {
 
 /**
  * Starts and stops what holds the joined room's connection: on Android the foreground service
- * (chat-7e). iOS has none until chat-7f.
+ * (chat-7e), on iOS [ForegroundChatRoom] while the app is open (chat-7f).
  */
 interface ChatRoomLauncher {
     /** [room] was joined: start holding its connection (or switch to it). */
@@ -90,9 +90,10 @@ class ChatRoomHolder {
     private val _serviceExpected = MutableStateFlow(false)
 
     /**
-     * True from the moment a join asks for the service until the service is asked to stop. It
-     * tells the cold-start clear that a stored room is held by a live service, and covers the
-     * gap before the service publishes its connection.
+     * True from the moment a join asks for the service (on iOS: for the launcher) until it is
+     * asked to stop. It tells the cold-start clear that a stored room is held by a live service,
+     * and covers the gap before the connection is published: the screen of the joined room waits
+     * for it and opens no socket of its own.
      */
     val serviceExpected: StateFlow<Boolean> = _serviceExpected.asStateFlow()
 

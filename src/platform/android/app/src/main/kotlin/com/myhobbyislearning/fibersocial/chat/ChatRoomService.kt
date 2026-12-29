@@ -46,6 +46,7 @@ class ChatRoomService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var runtime: ChatRoomRuntime? = null
     private var starting: Job? = null
+    private var readWatch: Job? = null
     private var room: JoinedChat? = null
 
     // Counts the rooms this service was started for. A runtime ends the service only while its
@@ -62,7 +63,7 @@ class ChatRoomService : Service() {
         val requested = intent?.toRoom()
         if (!chatEnabled() || (intent?.action != ACTION_LEAVE_CHAT_ROOM && requested == null)) {
             // Fail closed. A start call needs a foreground notification before it may end.
-            requested?.let { startForegroundNow(notifier, it) }
+            requested?.let { startForegroundSafely(notifier, it) }
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -76,17 +77,22 @@ class ChatRoomService : Service() {
             return START_NOT_STICKY
         }
         val target = requested ?: return START_NOT_STICKY
-        startForegroundNow(notifier, target)
+        if (!startForegroundSafely(notifier, target)) return START_NOT_STICKY
         // The same room again: one runtime, one socket, whether it is built yet or still being.
         if (room?.chatId == target.chatId && (runtime != null || starting?.isActive == true)) {
             return START_NOT_STICKY
         }
         // A different room (or the first one): stop the old connection, open the new one.
         starting?.cancel()
+        readWatch?.cancel()
         runtime?.close()
         runtime = null
         room = target
         val mine = ++generation
+        // Opening the room reads its lines: the summary counts new lines from then on.
+        readWatch = scope.launch {
+            ChatRoomProcess.holder.visibleChatId.collect { if (it == target.chatId) notifier.markRead(it) }
+        }
         starting = scope.launch {
             val created = try {
                 runtimeFactory.create(
@@ -140,7 +146,27 @@ class ChatRoomService : Service() {
         stopSelf(lastStartId)
     }
 
-    private fun startForegroundNow(notifier: ChatNotifier, target: JoinedChat) {
+    /**
+     * Calls [startForegroundNow]. The system can refuse it (from API 31, a service started while
+     * the app went to the background; or a missing permission): the stored room is cleared like
+     * a failed build and the service stops, so the screen offers "Join room" again. Returns
+     * false then.
+     */
+    private fun startForegroundSafely(notifier: ChatNotifier, target: JoinedChat): Boolean {
+        try {
+            foregroundStarter(this, notifier, target)
+            return true
+        } catch (e: IllegalStateException) {
+            AppLog.error("chat room service foreground start refused", e)
+        } catch (e: SecurityException) {
+            AppLog.error("chat room service foreground start refused", e)
+        }
+        val mine = ++generation
+        scope.launch { if (mine == generation) failedStart(target) }
+        return false
+    }
+
+    internal fun startForegroundNow(notifier: ChatNotifier, target: JoinedChat) {
         ServiceCompat.startForeground(
             this,
             CHAT_ROOM_NOTIFICATION_ID,
@@ -177,6 +203,10 @@ class ChatRoomService : Service() {
                 if (store.load()?.chatId == room.chatId) store.leave()
             }
         }
+
+        /** Puts the service in the foreground with the room notification. Replaced by a test. */
+        internal var foregroundStarter: (ChatRoomService, ChatNotifier, JoinedChat) -> Unit =
+            { service, notifier, target -> service.startForegroundNow(notifier, target) }
 
         /** Clears the stored room after a start that failed. Replaced by a test. */
         internal var clearStoredRoom: suspend (Context, JoinedChat) -> Unit = defaultClearStoredRoom

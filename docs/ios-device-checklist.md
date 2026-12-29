@@ -106,8 +106,8 @@ are in section T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
 
 ## Group chat
 Steps are in sections G and T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
-Chat notifications are not built on iOS yet (chat-7f). The Android service of chat-7e does not
-apply here.
+On iOS the joined room's socket is open only while the app is open (chat-7f); the Android service
+of chat-7e does not apply here. The background notice is chat-7g.
 - [ ] 📱 The chat button on a group's feed opens the room with its history; send a line (G1, G2)
       `[agent]`
 - [ ] 📱 Long-press (`swipe X Y X Y MS`) another member's line, its author name and a link inside
@@ -118,19 +118,38 @@ apply here.
       restores them (G4, G5) `[agent]` `[person: judging the browser page and the draft]`
 - [ ] 📱 With VoiceOver on, "Report or block" is in the line's actions (G3)
       `[person: VoiceOver judgement]`
-- [ ] 📱 Join and Leave (G10, a debug build until chat-7f): the chat button shows a "disconnected"
+- [ ] 📱 Join and Leave (G10, a debug build): the chat button shows a "disconnected"
       mark until the room is joined; Join asks for the notification permission when it is not
       decided, and says so and does not join when it was refused; Join posts no line; Leave posts
       "<name> has left" and "here now" drops (one pass rule: expected about 34 s; a drop later than
       about 1 minute means the leave request did not work, so record the time; still listed after
       3 minutes is a hard fail); Back and Home while joined do not leave (no chat leave line;
-      "here now" still lists the user within the first minute); sign-out while joined leaves. Only the
-      user staying listed after the first minute needs the chat-7f build `[agent]`
+      "here now" still lists the user within the first minute); sign-out while joined leaves
+      `[agent]`
 - [ ] 📱 Return to the room: Back and in again, Home and back (a few seconds and about 2 minutes),
       the screen locked and unlocked, and another app on top. A line a second account sent while
       the phone was away shows with no pull to refresh, and the list is at the newest line (or
       keeps your place with "New messages" when scrolled up). Do it once before any live line
       has arrived and once after one has (G9) `[agent]`
+- [ ] 📱 Live while the app is open (I1, debug build, chat-7f). The iPhone joins the test group's
+      room; the second phone is signed in as the other test account. (a) On the feed or any other
+      screen with the app open, a line from the second phone shows a banner titled "<author> in
+      #<group name>" with the line text (140 characters at most), and Notification Center groups
+      the banners of the room into one stack. (b) A tap on the banner opens the room's chat
+      screen with the line. (c) The chat button on the group's feed shows the count of lines that
+      arrived while the room was not on screen, and the count is gone after the room opens. (d)
+      With the room on screen no banner shows for its lines. (e) Settings → "Chat messages" off:
+      no banner, the count still grows. (f) Your own line, a join or leave notice and a blocked
+      user's line give no banner. (g) Home: after about 2 minutes "here now" no longer lists the
+      iPhone (the socket is closed); back in the app the socket opens again, lines sent in the gap
+      show (the resume id), and no join line posts for the return (record it if one does).
+      (h) Leave sends one leave request ("<name> has left" within about 12 s, "here now" drops
+      within about 34 s) and later lines give no banner. (i) Joined, then the app is killed from
+      the app switcher and opened again: the chat button shows "Not joined" and no socket opens
+      until a new Join (the cold-start clear). (j) With the room open on the chat screen, Home
+      and back: the screen shows the one socket of the room. In the Xcode console after the
+      return: exactly one `joined room socket open (resume=true)` and no `chat live socket open`
+      (the screen's own socket); "here now" cannot tell one socket from two `[agent]` `[person: the iPhone install needs the owner]`
 - [ ] 📱 Two phones: a line from the Android phone shows within a few seconds; "here now"
       follows who is in the room (T7, T8) `[agent]`
 - [ ] Line times (G7): with the iPhone in a zone other than the Ravelry account's, a line that
