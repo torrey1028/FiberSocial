@@ -150,11 +150,6 @@ class AndroidAppHostTest {
 
         assertEquals(WorkInfo.State.ENQUEUED, states("event_sync").last())
     }
-}
-
-private class TestLifecycleOwner : LifecycleOwner {
-    val registry = LifecycleRegistry.createUnsafe(this)
-    override val lifecycle: Lifecycle get() = registry
 
     // --- the permission ask of Join (chat-7d) ----------------------------------------
 
@@ -188,3 +183,7 @@ private class TestLifecycleOwner : LifecycleOwner {
         assertEquals(0, asked)
     }
 }
+
+private class TestLifecycleOwner : LifecycleOwner {
+    val registry = LifecycleRegistry.createUnsafe(this)
+    override val lifecycle: Lifecycle get() = registry

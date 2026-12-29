@@ -1,14 +1,14 @@
 package com.myhobbyislearning.fibersocial.notifications
 
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
+import org.junit.Test
 
 class NotificationPermissionAskerTest {
     @Test
-    fun `the answer of the dialog is the result`() = runTest {
+    fun `the answer of the dialog is the result`() = runBlocking {
         val asker = NotificationPermissionAsker { true }
         val answer = async(start = CoroutineStart.UNDISPATCHED) { asker.ask() }
         asker.onResult(true)
@@ -16,7 +16,7 @@ class NotificationPermissionAskerTest {
     }
 
     @Test
-    fun `a refusal is false`() = runTest {
+    fun `a refusal is false`() = runBlocking {
         val asker = NotificationPermissionAsker { true }
         val answer = async(start = CoroutineStart.UNDISPATCHED) { asker.ask() }
         asker.onResult(false)
@@ -24,12 +24,12 @@ class NotificationPermissionAskerTest {
     }
 
     @Test
-    fun `a dialog that cannot show is false at once`() = runTest {
+    fun `a dialog that cannot show is false at once`() = runBlocking {
         assertEquals(false, NotificationPermissionAsker { false }.ask())
     }
 
     @Test
-    fun `a second ask while one waits is false and the first still gets its answer`() = runTest {
+    fun `a second ask while one waits is false and the first still gets its answer`() = runBlocking {
         val asker = NotificationPermissionAsker { true }
         val first = async(start = CoroutineStart.UNDISPATCHED) { asker.ask() }
         assertEquals(false, asker.ask())
@@ -38,7 +38,7 @@ class NotificationPermissionAskerTest {
     }
 
     @Test
-    fun `cancel ends a waiting ask with false`() = runTest {
+    fun `cancel ends a waiting ask with false`() = runBlocking {
         val asker = NotificationPermissionAsker { true }
         val answer = async(start = CoroutineStart.UNDISPATCHED) { asker.ask() }
         asker.cancel()
@@ -46,7 +46,7 @@ class NotificationPermissionAskerTest {
     }
 
     @Test
-    fun `an answer with no ask waiting does nothing and the next ask works`() = runTest {
+    fun `an answer with no ask waiting does nothing and the next ask works`() = runBlocking {
         val asker = NotificationPermissionAsker { true }
         asker.onResult(true)
         val answer = async(start = CoroutineStart.UNDISPATCHED) { asker.ask() }
