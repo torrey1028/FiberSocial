@@ -120,8 +120,10 @@ Chat notifications are not built yet.
 - [ ] 📱 Join and Leave (G10, a debug build until chat-7f): the chat button shows a "disconnected"
       mark until the room is joined; Join asks for the notification permission when it is not
       decided, and says so and does not join when it was refused; Join posts no line; Leave posts
-      "<name> has left" and "here now" drops within about a minute; Back and Home while joined do
-      not leave; sign-out while joined leaves. The live parts need the chat-7f build `[agent]`
+      "<name> has left" and "here now" drops (record the time; expected about 34 s, fails only if
+      the user is still listed after 3 minutes); Back and Home while joined do not leave ("here
+      now" still lists the user within the first minute); sign-out while joined leaves. Only the
+      user staying listed after the first minute needs the chat-7f build `[agent]`
 - [ ] 📱 Return to the room: Back and in again, Home and back (a few seconds and about 2 minutes),
       the screen locked and unlocked, and another app on top. A line a second account sent while
       the phone was away shows with no pull to refresh, and the list is at the newest line (or

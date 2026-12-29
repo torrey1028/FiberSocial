@@ -13,7 +13,6 @@ import com.myhobbyislearning.fibersocial.app.ForegroundActivations
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
 import com.myhobbyislearning.fibersocial.feed.FeedAndroidViewModel
 import com.myhobbyislearning.fibersocial.login.AuthAndroidViewModel
-import com.myhobbyislearning.fibersocial.notifications.NotificationPermissionAsker
 import com.myhobbyislearning.fibersocial.notifications.NotificationPermissionPrompt
 import com.myhobbyislearning.fibersocial.notifications.SyncNotifier
 import com.myhobbyislearning.fibersocial.notifications.launchIfStarted
@@ -30,7 +29,7 @@ class MainActivity : ComponentActivity() {
             authVm,
             NotificationPermissionPrompt(
                 applicationContext,
-                launchForResult = permissionAsker::ask,
+                launchForResult = feedVm.permissionAsker::ask,
             ) {
                 launchIfStarted(lifecycle) {
                     notificationPermissionRequest.launch(NotificationPermissionPrompt.PERMISSION)
@@ -39,25 +38,26 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private val permissionAsker: NotificationPermissionAsker = NotificationPermissionAsker {
-        launchIfStarted(lifecycle) {
-            notificationPermissionRequest.launch(NotificationPermissionPrompt.PERMISSION)
-        }
-    }
-
     private val notificationPermissionRequest: ActivityResultLauncher<String> =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            permissionAsker.onResult(granted)
+            feedVm.permissionAsker.onResult(granted)
         }
 
     override fun onDestroy() {
-        // A Join that is still waiting must not wait for an activity that is gone.
-        permissionAsker.cancel()
+        feedVm.permissionAsker.detach()
+        // A rotation keeps a waiting Join: the new activity's callback answers it. Only an
+        // activity that is going away for good ends the ask.
+        if (isFinishing) feedVm.permissionAsker.cancel()
         super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        feedVm.permissionAsker.attach {
+            launchIfStarted(lifecycle) {
+                notificationPermissionRequest.launch(NotificationPermissionPrompt.PERMISSION)
+            }
+        }
         // Before anything can log: DebugFlags defaults to "not a debug build", so a
         // missed call here fails closed (nothing sensitive logged) rather than open
         // (issue #395). Same signal that gates the debug panel below.

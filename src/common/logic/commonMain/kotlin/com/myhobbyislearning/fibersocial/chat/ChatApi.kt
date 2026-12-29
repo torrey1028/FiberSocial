@@ -100,7 +100,7 @@ internal class ChatApi(
      *
      * It is best effort and never throws, except for cancellation: a failure (no network, an
      * expired session, a refused or missing room, any status that is not a 2xx) is logged with
-     * [AppLog.error] and the caller leaves locally all the same. The answer body is not read.
+     * [AppLog.error] and the caller leaves locally all the same. The answer body is ignored.
      */
     suspend fun leave(chatId: Long) {
         try {

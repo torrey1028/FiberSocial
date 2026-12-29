@@ -126,6 +126,7 @@ internal fun FeedHome(
     val eventsState by viewModel.events.state.collectAsState()
     val joinState by viewModel.feed.joinState.collectAsState()
     val joinedChat by viewModel.chatMembership.joined.collectAsState()
+    val joinedChatLoaded by viewModel.chatMembership.loaded.collectAsState()
     // The store is per account: read it when the home shows, so the mark is true for this account.
     if (chatJoinEnabled) LaunchedEffect(Unit) { viewModel.chatMembership.refresh() }
     val leavingGroupId by viewModel.feed.leavingGroupId.collectAsState()
@@ -343,7 +344,7 @@ internal fun FeedHome(
                         onGroupChatClick = selectedChatId?.let { chatId ->
                             { group -> onOpenGroupChat(group, chatId) }
                         },
-                        chatDisconnected = chatJoinEnabled && selectedChatId != null &&
+                        chatDisconnected = chatJoinEnabled && joinedChatLoaded && selectedChatId != null &&
                             joinedChat?.chatId != selectedChatId,
                         onNewTopicClick = onNewTopic,
                     )

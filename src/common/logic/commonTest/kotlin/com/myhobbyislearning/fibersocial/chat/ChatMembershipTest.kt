@@ -8,10 +8,12 @@ import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -53,19 +55,38 @@ class ChatLeaveRequestTest {
         assertEquals("XMLHttpRequest", request.headers["xhr"])
     }
 
-    @Test
-    fun `a server error on leave is swallowed`() = runTest {
-        client(MockEngine { respond("no", HttpStatusCode.InternalServerError) }).leaveChat(7)
+    /** Runs one leave against [handler] and returns the number of leave requests it made. */
+    private suspend fun leaveRequestsFor(handler: MockRequestHandler): Int {
+        var count = 0
+        client(
+            MockEngine { request ->
+                if (request.url.encodedPath.contains("/leave_onunload")) count++
+                handler(this, request)
+            },
+        ).leaveChat(7)
+        return count
     }
 
     @Test
-    fun `an expired session on leave is swallowed`() = runTest {
-        client(MockEngine { respond("", HttpStatusCode.Unauthorized) }).leaveChat(7)
+    fun `a server error on leave is swallowed after one request`() = runTest {
+        assertEquals(1, leaveRequestsFor { respond("no", HttpStatusCode.InternalServerError) })
     }
 
     @Test
-    fun `a network failure on leave is swallowed`() = runTest {
-        client(MockEngine { throw RuntimeException("offline") }).leaveChat(7)
+    fun `an expired session on leave is swallowed after one request`() = runTest {
+        assertEquals(1, leaveRequestsFor { respond("", HttpStatusCode.Unauthorized) })
+    }
+
+    @Test
+    fun `a network failure on leave is swallowed after one request`() = runTest {
+        assertEquals(1, leaveRequestsFor { throw RuntimeException("offline") })
+    }
+
+    @Test
+    fun `a cancelled leave request is rethrown and not swallowed`() = runTest {
+        assertFailsWith<CancellationException> {
+            leaveRequestsFor { throw CancellationException("cancelled") }
+        }
     }
 }
 
@@ -167,6 +188,20 @@ class ChatMembershipTest {
     fun `leave with no room joined makes no request`() = runTest {
         membership.leave()
         assertEquals(emptyList(), leaves)
+    }
+
+    @Test
+    fun `the room is not known to be loaded until the store was read`() = runTest {
+        assertEquals(false, membership.loaded.value)
+        membership.refresh()
+        assertEquals(true, membership.loaded.value)
+        assertNull(membership.joined.value)
+    }
+
+    @Test
+    fun `a change made here also marks the room as loaded`() = runTest {
+        join()
+        assertEquals(true, membership.loaded.value)
     }
 
     @Test

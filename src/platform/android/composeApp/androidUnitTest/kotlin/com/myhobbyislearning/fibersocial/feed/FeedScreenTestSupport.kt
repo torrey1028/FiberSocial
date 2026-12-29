@@ -56,7 +56,13 @@ class MemoryLastViewed : GroupLastViewedStore {
 /** A joined-chats store in memory (the real one needs the account-keyed stores of a device). */
 class MemoryJoinedChats : JoinedChatsStore {
     var room: JoinedChat? = null
-    override suspend fun load() = room
+
+    /** While set, [load] waits for it: the room is "not read yet". */
+    var loadGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    override suspend fun load(): JoinedChat? {
+        loadGate?.await()
+        return room
+    }
     override suspend fun join(chat: JoinedChat): JoinedChat? {
         val previous = room
         room = chat

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import com.myhobbyislearning.fibersocial.chat.ChatJoinTexts
 import com.myhobbyislearning.fibersocial.events.EventsState
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
@@ -68,6 +69,7 @@ class FeedScreenChatJoinTest {
         joinEnabled: Boolean = true,
         permission: suspend () -> Boolean = { true },
         joined: JoinedChat? = null,
+        loadGate: CompletableDeferred<Unit>? = null,
     ): FakeFeedScreenModel {
         val model = FakeFeedScreenModel(
             navTestApiClient(groupHasChat = { true }, requestLog = requests),
@@ -75,6 +77,7 @@ class FeedScreenChatJoinTest {
             now = { clock },
         )
         model.joinedChats.room = joined
+        model.joinedChats.loadGate = loadGate
         model.feed.load()
         compose.setContent {
             FeedScreen(
@@ -125,9 +128,32 @@ class FeedScreenChatJoinTest {
     }
 
     @Test
-    fun `the chat button has no mark when another room is joined`() {
+    fun `the chat button shows the mark when another room is joined`() {
         start(joined = room().copy(chatId = NAV_CHAT_ID + 1))
         compose.onNodeWithTag("ChatDisconnected", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `the chat button has no mark until the stored room is read`() {
+        val gate = CompletableDeferred<Unit>()
+        start(joined = room(), loadGate = gate)
+        compose.onNodeWithTag("ChatDisconnected", useUnmergedTree = true).assertDoesNotExist()
+        gate.complete(Unit)
+        // The read is done and the room is joined: still no mark.
+        compose.waitForIdle()
+        compose.onNodeWithTag("ChatDisconnected", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the mark shows after the read when the room is not joined`() {
+        val gate = CompletableDeferred<Unit>()
+        start(loadGate = gate)
+        compose.onNodeWithTag("ChatDisconnected", useUnmergedTree = true).assertDoesNotExist()
+        gate.complete(Unit)
+        compose.awaitState {
+            compose.onAllNodes(androidx.compose.ui.test.hasTestTag("ChatDisconnected"), useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test
@@ -155,7 +181,7 @@ class FeedScreenChatJoinTest {
     }
 
     @Test
-    fun `Join stores the room, shows Leave chat and makes no leave request`() {
+    fun `Join stores the room and shows Leave chat and makes no leave request`() {
         val model = start()
         openChat()
         compose.onNodeWithText(ChatJoinTexts.JOIN).performClick()
@@ -249,6 +275,18 @@ class FeedScreenChatJoinTest {
         clock = t0 + 3.hours
         val model = start(joined = room())
         openChat()
+        compose.awaitState { model.joinedChats.room?.lastActivityMs == clock.toEpochMilliseconds() }
+    }
+
+    @Test
+    fun `sending a line counts as activity`() {
+        clock = t0 + 1.hours
+        val model = start(joined = room())
+        openChat()
+        compose.awaitState { model.joinedChats.room?.lastActivityMs == clock.toEpochMilliseconds() }
+        clock = t0 + 3.hours
+        compose.onNodeWithTag("ChatInput").performTextInput("Hi all")
+        compose.onNodeWithContentDescription("Send message").performClick()
         compose.awaitState { model.joinedChats.room?.lastActivityMs == clock.toEpochMilliseconds() }
     }
 

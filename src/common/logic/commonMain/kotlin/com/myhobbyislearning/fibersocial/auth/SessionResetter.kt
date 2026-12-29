@@ -76,6 +76,10 @@ class SessionResetter(
      * the token is cleared, because the request needs the session, and in both sign-outs, because
      * a joined room must not outlive the sign-out even when the settings stay. A failure or a
      * wait of more than [LEAVE_CHAT_TIMEOUT_MS] is logged and never blocks the sign-out.
+     *
+     * With no active account (the forced sign-out when the account could not be identified)
+     * nothing is left and nothing is cleared, because the stored room is per account. The
+     * cold-start clear of chat-7e/7f covers that case.
      */
     private val leaveJoinedChat: suspend () -> Unit = {},
 ) {

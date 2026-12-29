@@ -354,23 +354,33 @@ the report goes to the developer (see E6).
   chat, Not joined"; the room shows "Join room". After Join the room shows "Leave chat" and, back
   on the group's feed, the chat button has no mark.
   (b) Join posts no line: the second account sees no "has joined" line from the join, and the
-  Join tap sends nothing to Ravelry (logcat has no request for it).
+  Join tap sends nothing to Ravelry (logcat has no "chat leave -> sent for room" line and no
+  other chat request for it).
   (c) Permission: on Android 13 and later, with the notification permission not granted, Join
   asks for it; when you refuse, the room shows "Not joined: allow notifications to join this
   room." and stays on "Join room". With the permission granted and Settings → "Chat messages"
   off, Join joins and shows "Joined. Chat notifications are off in Settings."
   (d) Leave: tap "Leave chat". The second account sees "<name> has left", and the leaver drops
-  from its "here now" within about a minute (the server's own timeout is 1.5 to 2.6 minutes
-  without the request). Record both times. "Leave chat" is gone and "Join room" is back.
-  (e) Back or Home while joined makes no leave: the room stays joined and the second account
-  sees no "has left" line (it still shows "here now").
-  (f) Joining a second group's room leaves the first (a "has left" line in the first room).
-  (g) Sign out while joined: the second account sees "has left" for the room, and after the next
-  sign-in the room is not joined.
+  from its "here now". Record both times. Expected: the line within about 12 s and the drop
+  within about 34 s (L1, with the request). The check fails only if the user is still listed
+  after 3 minutes (the server's own timeout, without the request, is 1.5 to 2.6 minutes, so a
+  drop at 90 s is not a pass for the request). Logcat shows one "chat leave -> sent for room"
+  line. "Leave chat" is gone and "Join room" is back.
+  (e) Back or Home while joined makes no leave: the room stays joined, logcat shows no "chat
+  leave -> sent for room" line, and the second account sees no "has left" line. Within the first
+  minute the user still shows under "here now".
+  (f) Joining a second group's room leaves the first (a "has left" line in the first room, and
+  one "chat leave -> sent for room" line for the first room).
+  (g) Sign out while joined: the second account sees "has left" for the room (one "chat leave ->
+  sent for room" line), and after the next sign-in the room is not joined.
   (h) After 8 hours with no activity, opening the room shows "Join room" and "You left this room
   after 8 hours with no activity." (set the phone's clock forward, or use the unit test).
-  Items (e) to (g) that depend on a live connection or a notification need the chat-7e (Android)
-  or chat-7f (iOS) build. `[agent]`
+  This debug build (chat-7d) can test (a) to (d), (f), (g) and (h), and in (e) the room staying
+  joined with no leave line and no leave request. Only one part of (e) waits for chat-7e
+  (Android) or chat-7f (iOS): the user staying listed under "here now" for longer than the
+  first minute after Back or Home. On this build the screen closes the socket, so the server's
+  own timeout (1.5 to 2.6 minutes) drops the user. Notifications for a joined room wait for
+  the same builds. `[agent]`
 
 ### M — Messages
 

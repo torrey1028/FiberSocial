@@ -96,8 +96,7 @@ interface JoinedChatsStore {
      * Records [frameId] as the newest seen live frame of the room [chatId]. Keeps the
      * newest id: an id that is not newer than the stored one (a replay) changes nothing, and
      * an id that is not `<seconds>:<n>` with two numbers is ignored (and logged, without the id).
-     * Ids compare as numbers,
-     * seconds first, then the counter. Does nothing when another room, or none, is joined.
+     * Ids compare as numbers, seconds first, then the counter. Does nothing when another room, or none, is joined.
      */
     suspend fun recordFrameId(chatId: Long, frameId: String)
 
