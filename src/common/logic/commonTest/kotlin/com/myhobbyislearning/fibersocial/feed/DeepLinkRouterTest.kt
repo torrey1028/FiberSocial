@@ -140,6 +140,31 @@ class DeepLinkRouterTest {
     }
 
     @Test
+    fun `chat waits while the feed is not loaded`() {
+        val plan = route(DeepLink.Chat(5L, GroupId(1L)), feed(loaded = false))
+        assertFalse(plan.consume)
+        assertNull(plan.openChat)
+    }
+
+    @Test
+    fun `chat of a joined group opens the room and leaves the feed alone`() {
+        val plan = route(DeepLink.Chat(5L, GroupId(1L)))
+        assertTrue(plan.consume)
+        assertTrue(plan.clearNavigation)
+        assertEquals(5L to GroupId(1L), plan.openChat)
+        assertEquals(DeepLinkFeedAction.None, plan.feedAction)
+        assertNull(plan.persisted)
+    }
+
+    @Test
+    fun `chat of a group the user has left opens nothing`() {
+        val plan = route(DeepLink.Chat(5L, GroupId(99L)))
+        assertTrue(plan.consume)
+        assertTrue(plan.groupNotJoined)
+        assertNull(plan.openChat)
+    }
+
+    @Test
     fun `group the user has left clears navigation and does nothing else`() {
         val plan = route(DeepLink.Group(GroupId(99L)))
         assertTrue(plan.consume)
