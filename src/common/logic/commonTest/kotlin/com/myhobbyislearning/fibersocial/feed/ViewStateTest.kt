@@ -25,7 +25,18 @@ class ViewStateTest {
     fun `a key that is not in the known list is rejected so erase cannot miss it`() = runTest {
         val store = KeyValueViewStateStore(FakeKeyValueStore())
 
-        assertFailsWith<IllegalArgumentException> { store.save("feed", "sort", "started") }
+        assertFailsWith<IllegalArgumentException> { store.save("feed", "colour", "blue") }
+        assertNull(store.load("feed", "colour"))
+    }
+
+    @Test
+    fun `the group feed sort is a known key and erase removes it`() = runTest {
+        val store = KeyValueViewStateStore(FakeKeyValueStore())
+        store.save("feed", "sort", "started")
+        assertEquals("started", store.load("feed", "sort"))
+
+        store.clearAccountData()
+
         assertNull(store.load("feed", "sort"))
     }
 

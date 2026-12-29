@@ -63,6 +63,8 @@ Later releases decide which of these stay.
 
 - Filter-and-sort sheet and chip row on the group feed (#789); the "Show" choice
   saved per account (#799). Covered by F11 and A4b.
+- Group feed sort by original post date, "Unread only" and "Started by me" on Ravelry's
+  browse page, with the pinned section and the fallback note (#779). Covered by F11 and F12.
 - Message previews keep blocks apart and skip quotes when there is a reply
   (#797); also used by the "New messages" notification. Covered by M1 and N4.
 - Login token kept in memory (#798); decoding and parsing moved off the main
@@ -290,13 +292,27 @@ restore that if the owner wants it.
   composer open over a thread), rotate, toggle dark mode, and kill the process
   in the background (`am kill` after Home); the back stack and screen come back
   (#647).
-- F11 Filter and sort (#789, #799): the filter icon opens a sheet with "Show"
-  (All topics / Unread only) and no "Sort by". "Unread only" closes the sheet,
-  hides read topics, shows a chip, and tints the icon (its description names the
-  choice). The chip clears it. The choice applies to every group. Force-stop and
-  relaunch: still set. Switch account: the other account has its own choice;
-  switching back restores the first. Plain sign-out and back in as the same
-  account: kept. Sign out with erase: back to "All topics". `[agent]`
+- F11 Filter and sort (#789, #799, #779): the filter icon opens a sheet with "Sort by"
+  (Newest activity / Newest started / Oldest started) and "Show" (All topics /
+  Unread only / Started by me). The sheet stays open after a choice. A non-default choice
+  shows a chip and tints the icon (its description names the choices). The chip clears
+  its choice. The choices apply to every group. Force-stop and relaunch: still set.
+  Switch account: the other account has its own choices; switching back restores the
+  first. Plain sign-out and back in as the same account: kept. Sign out with erase:
+  back to the defaults. `[agent]`
+- F12 Group feed on Ravelry's browse page (#779): in a group with more than one page of
+  topics (more than 50), each of "Newest started", "Oldest started", "Unread only" and
+  "Started by me" lists the topics in the order of the same view on the Ravelry website;
+  "Oldest started" is the reverse of "Newest started"; scrolling to the end continues the
+  order with no repeated topic; the card shows title, starter, post count and unread
+  count, no summary, and tapping it opens the topic. The pinned section stays above the
+  list for every choice and its topic is not repeated below. "Started by me" in a group
+  where nothing was started, and "Unread only" with nothing unread, show their empty
+  words and no note, under the pinned section if the group has one. Fallback note: it
+  needs a browse read that fails while the list read works, which a tester cannot make;
+  the automated tests cover it. With the network cut for the app, picking a sort waits
+  for the request, then the old list and the old choice are back. An expired session
+  asks to sign in and shows no note. `[agent]`
 
 ### M — Messages
 

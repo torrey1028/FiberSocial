@@ -95,14 +95,26 @@ device-only.
 
 ## Feed filter
 
-- [ ] Filter and sort (#789): on a group's feed the filter icon opens a sheet with a
-      "Show" section (All topics / Unread only) and no "Sort by" section. "Unread only"
-      closes the sheet, hides read topics, shows a chip under the top bar and tints
-      the icon. Tapping the chip restores all topics `[agent]`. With VoiceOver, the
-      icon names the active choice and the chip reads as a button `[person: VoiceOver
-      judgement]`
-- [ ] Saved choice (#799): "Unread only" survives a force-quit and relaunch, and it
-      applies to every group. A second account starts at "All topics" (or its own
+- [ ] Filter and sort (#789, #779): on a group's feed the filter icon opens a sheet with
+      "Sort by" (Newest activity / Newest started / Oldest started) and "Show" (All
+      topics / Unread only / Started by me). The sheet stays open after a choice. A
+      non-default choice shows a chip under the top bar and tints the icon. Tapping a
+      chip restores that choice's default `[agent]`. With VoiceOver, the icon names the
+      active choices and the chip reads as a button `[person: VoiceOver judgement]`
+- [ ] Group feed sort and Show choices (#779), in a group with more than 50 topics:
+      "Newest started" lists the newest original post first, "Oldest started" the exact
+      reverse, and the next page continues the order with no repeated topic. "Unread
+      only" and "Started by me" list only those topics. The pinned section stays above
+      the list for every choice, and a pinned topic is not repeated below `[agent]`
+- [ ] Empty results and fallback note (#779): "Started by me" in a group where you
+      started nothing says "You have not started a topic here" with no note, under the
+      pinned section if the group has one. The note "That sort or filter is not available
+      right now. Showing the normal list." needs a browse read that fails while the list
+      read works, which a tester cannot make; the automated tests cover it. With the
+      network cut, picking a sort waits for the request, then the old list and old choice
+      are back `[agent]`
+- [ ] Saved choice (#799, #779): the sort and Show choices survive a force-quit and
+      relaunch, and they apply to every group. A second account starts at "All topics" (or its own
       saved choice); switching back restores the first account's choice. A plain
       sign-out and back in as the same account keeps it. Sign out with "erase
       settings", then sign in: back to "All topics" `[agent]`

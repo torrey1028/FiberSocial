@@ -77,6 +77,7 @@ object UiStrings {
     const val NEWEST_ACTIVITY = "Newest activity"
     const val NEWEST_STARTED = "Newest started"
     const val OLDEST_STARTED = "Oldest started"
+    const val STARTED_BY_ME = "Started by me"
     const val CLEAR = "Clear"
     const val SEARCH = "Search"
     const val CLEAR_SEARCH_TEXT = "Clear search text"

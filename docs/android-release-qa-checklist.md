@@ -33,13 +33,36 @@ is the quick pass.
       work (see the saved-choice account switch below) `[agent]`
 - [ ] Open a topic; posts render fully, reply composer works
 - [ ] Groups list and a group's events/forum load
-- [ ] Filter and sort (#789): on a group's feed, the filter icon in the top bar opens
-      a bottom sheet with a "Show" section (All topics / Unread only) and no "Sort by"
-      section. Choose "Unread only": the sheet closes, read topics disappear, an
-      "Unread only" chip shows under the top bar, and the icon is tinted. Tap the chip:
-      all topics are back and the chip is gone `[agent]`
-- [ ] Saved choice (#799): choose "Unread only", force-stop and reopen the app: the
-      choice and chip are still set, and it applies to every group. Switch to a second
+- [ ] Filter and sort (#789, #779): on a group's feed, the filter icon in the top bar opens
+      a bottom sheet with "Sort by" (Newest activity / Newest started / Oldest started)
+      and "Show" (All topics / Unread only / Started by me). The sheet stays open after a
+      choice, so both can be set. A choice other than the defaults shows a chip under the
+      top bar and tints the icon. Tap the chip: that choice is back to its default `[agent]`
+- [ ] Group feed sort and Show choices (#779), on a group with more than one page of
+      topics (more than 50): choose "Newest started": the list reloads from the top,
+      newest original post first (compare with the same group on the Ravelry website,
+      Sort "started"). "Oldest started" is the exact reverse. Scroll to the end: the
+      next 50 continue the order with no repeated topic. "Newest activity" is the
+      normal list again. "Unread only" lists only topics with unread posts, and "Started
+      by me" only topics you started. Each shows the unread count and post count on the
+      card, and tapping a card opens that topic `[agent]`
+- [ ] Pinned topics (#779): in a group that has a pinned topic, the pinned section stays
+      above the list for every sort and Show choice, also with "Unread only" and "Started
+      by me", and the pinned topic is not repeated in the list below `[agent]`
+- [ ] Empty results (#779): "Started by me" in a group where you started no topic, and
+      "Unread only" in a group with nothing unread, say so ("You have not started a
+      topic here", "No unread topics"), under the pinned section if the group has one.
+      They show no note about an unavailable filter `[agent]`
+- [ ] Fallback note (#779): a tester cannot make only the browse read fail, so the line
+      "That sort or filter is not available right now. Showing the normal list." is
+      covered by the automated tests (a 500, a 403, a changed page and a row that cannot
+      be read). By hand: with a sort chosen, cut the network for the app and pick another
+      sort: the screen waits for the request, then the old list is back with the old
+      choice, and no note shows. After the network is back, the sort works. If the
+      session had expired, you are asked to sign in instead and no note shows `[agent]`
+- [ ] Saved choice (#799, #779): choose "Unread only" and "Oldest started", force-stop and
+      reopen the app: both choices and their chips are still set, the first page already
+      shows that view, and they apply to every group. Switch to a second
       account: it starts at "All topics" (or its own saved choice), and switching back
       restores the first account's choice. Plain sign-out then sign back in as the
       same account: the choice is still set. Sign out with "erase settings" and sign

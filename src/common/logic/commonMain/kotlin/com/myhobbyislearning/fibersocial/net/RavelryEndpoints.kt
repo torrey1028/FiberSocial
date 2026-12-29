@@ -84,6 +84,13 @@ internal object RavelryEndpoints {
     fun eventPath(eventPermalink: String) = "/events/$eventPermalink"
     const val LOCATIONS_STATES = "$RAVELRY_WWW_URL/locations/states"
 
+    /**
+     * `discuss/browse`: one forum's topics in a given order and status, 50 a page (issue #779).
+     * [status] and [sort] are Ravelry's own parameter values, `page` is 1-based.
+     */
+    fun discussBrowse(forumId: ForumId, status: String, sort: String, page: Int) =
+        "$RAVELRY_WWW_URL/discuss/browse?forum_id=$forumId&status=$status&sort=$sort&page=$page"
+
     fun forumPostPage(postId: Long) = "$RAVELRY_WWW_URL/forum_posts/$postId"
     fun forumPostPrepareFlag(postId: Long) = "$RAVELRY_WWW_URL/forum_posts/$postId/prepare_flag"
 
@@ -95,4 +102,5 @@ internal object RavelryEndpoints {
     const val EVENTS_SAVED_GUARD = "/events/saved"
     const val EVENTS_NEW_GUARD = "/events/new"
     const val FORUM_POSTS_GUARD = "/forum_posts/"
+    const val DISCUSS_GUARD = "/discuss/"
 }

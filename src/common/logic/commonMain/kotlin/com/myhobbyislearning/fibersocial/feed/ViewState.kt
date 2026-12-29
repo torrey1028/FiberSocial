@@ -50,7 +50,10 @@ class KeyValueViewStateStore(private val store: KeyValueStore) : ViewStateStore,
     private fun key(screen: String, choice: String) = "$screen.$choice"
 
     companion object {
-        /** The feed's "Show" choice: all topics, or unread only. Shared by every group. */
+        /**
+         * The group feed's "Show" choice (all topics, unread, or started by me) and its "Sort"
+         * choice (newest activity, newest started, oldest started). Each is shared by every group.
+         */
         const val FEED_SCREEN = "feed"
         const val SHOW_CHOICE = "show"
 
@@ -63,6 +66,7 @@ class KeyValueViewStateStore(private val store: KeyValueStore) : ViewStateStore,
 
         private val KNOWN_KEYS = listOf(
             "$FEED_SCREEN.$SHOW_CHOICE",
+            "$FEED_SCREEN.$SORT_CHOICE",
             "$MESSAGES_SCREEN.$SHOW_CHOICE",
             "$MY_POSTS_SCREEN.$SORT_CHOICE",
         )
