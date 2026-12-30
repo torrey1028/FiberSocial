@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.auth
 
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -23,7 +24,7 @@ class FakeTokenStorage : TokenStorage {
 fun mockHttpClient(
     responseJson: String,
     status: HttpStatusCode = HttpStatusCode.OK,
-): HttpClient = HttpClient(MockEngine {
+): HttpClient = HttpClient(inlineMockEngine {
     respond(
         content = responseJson,
         status = status,

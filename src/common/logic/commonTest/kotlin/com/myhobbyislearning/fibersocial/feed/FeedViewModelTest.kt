@@ -16,6 +16,7 @@ import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import io.ktor.http.HttpStatusCode
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -40,6 +41,9 @@ private const val NO_UNREAD_MESSAGES_JSON = """{"messages":[]}"""
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class FeedViewModelTest {
+    @BeforeTest
+    fun startWithInlineParsing() = restoreParseDispatcher()
+
     @AfterTest
     fun putParseDispatcherBack() = restoreParseDispatcher()
 
@@ -187,10 +191,9 @@ class FeedViewModelTest {
     @Test
     fun `refreshDrawerUnread cancels a still in-flight call rather than letting it clobber a newer result`() =
         runTest(UnconfinedTestDispatcher()) {
-            // Ktor engines — including MockEngine — dispatch request handling via
-            // withContext(Dispatchers.IO) regardless of the calling coroutine's own
-            // dispatcher (see FakeFeedTokenStorage's KDoc), so requests from the two
-            // refreshDrawerUnread() calls below genuinely run on real threads; the Mutex
+            // The engine is an inline engine, but a parked request (gate) resumes on
+            // whichever thread completes the gate, so requests from the two
+            // refreshDrawerUnread() calls below can run on different threads; the Mutex
             // keeps the shared flag's read-then-clear atomic across them (a plain var
             // here previously caused a Robolectric-only CI flake).
             //
@@ -2294,11 +2297,10 @@ class FeedViewModelTest {
      * mid-test and detect from the resulting [FeedViewModel.drawerUnread] whether a
      * re-check actually re-fetched.
      *
-     * [payload] is a [MutableStateFlow], not a plain `var`: MockEngine dispatches request
-     * handling on [kotlinx.coroutines.Dispatchers.IO] regardless of the calling coroutine's
-     * dispatcher (see [FakeFeedTokenStorage]'s KDoc), so the route body genuinely runs on
-     * another thread — a StateFlow's volatile-backed value guarantees it observes the
-     * test thread's write, where an unsynchronized field would be a CI-only flake.
+     * [payload] is a [MutableStateFlow], not a plain `var`: a route body that suspends can
+     * resume on another thread (see [FakeFeedTokenStorage]'s KDoc), and a StateFlow's
+     * volatile-backed value guarantees it observes the test thread's write, where an
+     * unsynchronized field would be a CI-only flake.
      *
      * `filtered_topics` is routed BEFORE the generic `/forums/` branch: it lives under
      * `/forums/` too, so the order is load-bearing.

@@ -9,6 +9,7 @@ import com.myhobbyislearning.fibersocial.testing.pinToTestScheduler
 import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
 import io.ktor.http.Url
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -30,6 +31,11 @@ import kotlinx.coroutines.test.runTest
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MessagesFilterTest {
+    @BeforeTest
+    fun startWithInlineParsing() {
+        restoreParseDispatcher()
+    }
+
     @AfterTest
     fun restoreParsing() {
         restoreParseDispatcher()

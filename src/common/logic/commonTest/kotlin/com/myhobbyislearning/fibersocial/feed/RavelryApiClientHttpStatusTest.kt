@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -33,7 +34,7 @@ class RavelryApiClientHttpStatusTest {
         storage: FakeFeedTokenStorage = FakeFeedTokenStorage(),
         refresh: (suspend () -> Unit)? = null,
     ): RavelryApiClient {
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             respond(body, status, headersOf("Content-Type", contentType.toString()))
         }
         val http = HttpClient(engine) {
@@ -107,7 +108,7 @@ class RavelryApiClientHttpStatusTest {
     @Test
     fun `a 401 refreshes and retries and then succeeds`() = runTest {
         var calls = 0
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             calls++
             if (calls == 1) respond("", HttpStatusCode.Unauthorized)
             else respond("{}", HttpStatusCode.OK, headersOf("Content-Type", "application/json"))
@@ -128,7 +129,7 @@ class RavelryApiClientHttpStatusTest {
     @Test
     fun `a non-2xx status after a refresh retry throws HttpException`() = runTest {
         var calls = 0
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             calls++
             if (calls == 1) respond("", HttpStatusCode.Unauthorized)
             else respond("{}", HttpStatusCode.InternalServerError)

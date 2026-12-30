@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.debug
 
 import com.myhobbyislearning.fibersocial.net.RequestTimingPlugin
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondOk
@@ -57,7 +58,7 @@ class PerfLogTest {
     @Test
     fun `a release build logs no request line`() = runTest {
         DebugFlags.initDebugBuild(false)
-        val client = HttpClient(MockEngine { respondOk("x") }) { install(RequestTimingPlugin) }
+        val client = HttpClient(inlineMockEngine { respondOk("x") }) { install(RequestTimingPlugin) }
         client.get("https://api.ravelry.com/groups/search.json")
         assertTrue(lines.isEmpty())
     }
@@ -65,7 +66,7 @@ class PerfLogTest {
     @Test
     fun `the request plugin logs method host and path without the user name or query`() = runTest {
         DebugFlags.initDebugBuild(true)
-        val client = HttpClient(MockEngine { respondOk("x") }) { install(RequestTimingPlugin) }
+        val client = HttpClient(inlineMockEngine { respondOk("x") }) { install(RequestTimingPlugin) }
         client.get("https://api.ravelry.com/people/alice/groups.json?query=secret")
         val line = lines.single()
         assertTrue(Regex("FiberSocial: perf http GET api.ravelry.com/people/<user>/groups.json 200 \\d+ms").matches(line), line)
@@ -74,7 +75,7 @@ class PerfLogTest {
     @Test
     fun `the request plugin hides the group and event permalinks`() = runTest {
         DebugFlags.initDebugBuild(true)
-        val client = HttpClient(MockEngine { respondOk("x") }) { install(RequestTimingPlugin) }
+        val client = HttpClient(inlineMockEngine { respondOk("x") }) { install(RequestTimingPlugin) }
         client.get("https://www.ravelry.com/groups/knit-along-club")
         client.get("https://www.ravelry.com/events/spring-retreat")
         assertTrue(lines[0].contains("www.ravelry.com/groups/<group> 200"), lines[0])

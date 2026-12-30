@@ -17,6 +17,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -26,6 +27,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -126,7 +128,7 @@ private class Mailbox(
         }
         val engine = MockEngine(
             MockEngineConfig().apply {
-                dispatcher?.let { this.dispatcher = it }
+                this.dispatcher = dispatcher ?: Dispatchers.Unconfined
                 addHandler(handler)
             },
         )
@@ -145,6 +147,11 @@ private class Mailbox(
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MessageThreadActionsTest {
+    @BeforeTest
+    fun startWithInlineParsing() {
+        restoreParseDispatcher()
+    }
+
     @AfterTest
     fun restoreParsing() {
         restoreParseDispatcher()

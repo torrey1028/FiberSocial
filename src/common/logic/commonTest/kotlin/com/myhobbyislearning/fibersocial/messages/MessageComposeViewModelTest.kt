@@ -9,6 +9,7 @@ import com.myhobbyislearning.fibersocial.feed.parseRavelryTimestamp
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -52,7 +53,7 @@ private fun composeApiClient(
     status: (path: String) -> HttpStatusCode = { HttpStatusCode.OK },
     route: (path: String) -> String,
 ): RavelryApiClient {
-    val engine = MockEngine { request ->
+    val engine = inlineMockEngine { request ->
         val body = (request.body as? OutgoingContent.ByteArrayContent)?.bytes()?.decodeToString().orEmpty()
         recorded += Recorded(request.url.encodedPath, body)
         val code = status(request.url.encodedPath)
@@ -170,7 +171,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `a failed recipient search reports without clearing the composer`() =
         runTest(UnconfinedTestDispatcher()) {
-            val engine = MockEngine { error("Simulated network error") }
+            val engine = inlineMockEngine { error("Simulated network error") }
             val client = HttpClient(engine) {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
@@ -187,7 +188,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `a session expiry during recipient search signals rather than erroring`() =
         runTest(UnconfinedTestDispatcher()) {
-            val engine = MockEngine { throw SessionExpiredException("Token expired") }
+            val engine = inlineMockEngine { throw SessionExpiredException("Token expired") }
             val client = HttpClient(engine) {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
@@ -505,7 +506,7 @@ class MessageComposeViewModelTest {
     fun `a second send is ignored while one is in flight`() = runTest(UnconfinedTestDispatcher()) {
         val recorded = requestRecorder<Recorded>()
         val gate = CompletableDeferred<Unit>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             recorded += Recorded(path, "")
             if (path == "/messages/create.json") gate.await()
@@ -623,7 +624,7 @@ class MessageComposeViewModelTest {
     @Test
     fun `a session expiry while sending signals rather than erroring`() =
         runTest(UnconfinedTestDispatcher()) {
-            val engine = MockEngine { throw SessionExpiredException("Token expired") }
+            val engine = inlineMockEngine { throw SessionExpiredException("Token expired") }
             val client = HttpClient(engine) {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
@@ -772,7 +773,7 @@ class MessageComposeViewModelTest {
     fun `a second reply is ignored while one is in flight`() = runTest(UnconfinedTestDispatcher()) {
         val recorded = requestRecorder<Recorded>()
         val gate = CompletableDeferred<Unit>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             recorded += Recorded(path, "")
             if (path == "/messages/1/reply.json") gate.await()

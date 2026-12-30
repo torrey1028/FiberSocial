@@ -9,6 +9,7 @@ import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
 import com.myhobbyislearning.fibersocial.feed.topicCreateResponseJson
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -35,7 +36,7 @@ import kotlinx.serialization.json.Json
 class FeedbackViewModelTest {
     /** A client whose topic-create endpoint returns [status] with an empty body. */
     private fun statusApiClient(status: HttpStatusCode): RavelryApiClient {
-        val engine = MockEngine { respond("", status, headersOf()) }
+        val engine = inlineMockEngine { respond("", status, headersOf()) }
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
@@ -63,7 +64,7 @@ class FeedbackViewModelTest {
             var forumId: String? = null
             var title: String? = null
             var body: String? = null
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 val form = request.body as FormDataContent
                 forumId = form.formData["forum_id"]
                 title = form.formData["title"]
@@ -127,7 +128,7 @@ class FeedbackViewModelTest {
     @Test
     fun `a blank exception message falls back to a non-blank Error message`() =
         runTest(UnconfinedTestDispatcher()) {
-            val engine = MockEngine { throw RuntimeException("") }
+            val engine = inlineMockEngine { throw RuntimeException("") }
             val client = HttpClient(engine) {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             }
@@ -152,7 +153,7 @@ class FeedbackViewModelTest {
     fun `a send that was in flight during resetSession is dropped`() =
         runTest(UnconfinedTestDispatcher()) {
             val gate = CompletableDeferred<Unit>()
-            val engine = MockEngine { _ ->
+            val engine = inlineMockEngine { _ ->
                 gate.await()
                 respond("", HttpStatusCode.Forbidden, headersOf())
             }
@@ -174,7 +175,7 @@ class FeedbackViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             for (status in listOf(HttpStatusCode.InternalServerError, HttpStatusCode.Unauthorized)) {
                 val gate = CompletableDeferred<Unit>()
-                val engine = MockEngine { _ ->
+                val engine = inlineMockEngine { _ ->
                     gate.await()
                     respond("", status, headersOf())
                 }
