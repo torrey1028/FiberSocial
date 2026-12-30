@@ -49,6 +49,9 @@ class MainActivity : ComponentActivity() {
         // system-bar icon contrast is still handled dynamically in SystemBarStyle,
         // since it depends on the in-app theme choice, not just device config.
         enableEdgeToEdge()
+        // A recreation (rotation, dark mode, font size) is not the app coming to the foreground:
+        // its resume must not raise the activation signal (see onResume).
+        skipNextForegroundSignal = savedInstanceState != null
         SyncNotifier(this).ensureChannels()
         // Only a genuinely new launch carries a fresh notification tap: on recreation
         // (rotation, process restore) the retained launch intent would replay a deep
@@ -64,10 +67,18 @@ class MainActivity : ComponentActivity() {
         // FiberSocial is a single-Activity app, so this Activity resuming IS the process
         // coming to the foreground — enough to drive the shared activation signal without
         // adding androidx.lifecycle-process for ProcessLifecycleOwner (issue #350 part 1).
-        // Also fires on the cold-start resume and on config-change recreation; both are
-        // harmless, since the consumer (drawer unread dots) cancels any in-flight refresh.
-        ForegroundActivations.notifyForegrounded()
+        // Also fires on the cold-start resume. It does not fire on the resume that follows a
+        // recreation (D19): the app never left the foreground, and the signal would make the
+        // feed run the dots pass again (1 + groups requests) after every rotation. After a
+        // process death the new view model runs its first dots pass without a new tick.
+        if (skipNextForegroundSignal) {
+            skipNextForegroundSignal = false
+        } else {
+            ForegroundActivations.notifyForegrounded()
+        }
     }
+
+    private var skipNextForegroundSignal = false
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
