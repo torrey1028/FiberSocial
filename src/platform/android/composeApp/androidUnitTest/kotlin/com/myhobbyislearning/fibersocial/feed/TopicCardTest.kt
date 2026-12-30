@@ -17,6 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
@@ -106,7 +107,7 @@ class TopicCardTest {
         // Issue #242: the card should surface the topic's original start time, not just
         // its last-reply time.
         compose.setContent {
-            TopicCard(item = item(author = "yarnie", createdAt = Instant.parse("2020-01-01T00:00:00Z")), onClick = {})
+            TopicCard(item = item(author = "yarnie", createdAt = Clock.System.now() - 2.days), onClick = {})
         }
         compose.onNodeWithText("ago by @yarnie", substring = true).assertIsDisplayed()
     }

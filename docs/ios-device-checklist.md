@@ -179,6 +179,7 @@ are in section T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
 ## Look & feel
 - [ ] About shows the installed version and build
 - [ ] 📱 With VoiceOver on, a link in a post can be found and opened
+- [ ] A post over a year old shows its month and year (for example "Mar 2024"), not "104w ago"
 - [ ] App icon on the home screen ✅(sim)
 - [ ] Light/dark theme + in-app override ✅(sim)
 - [ ] Safe areas on the notch/Dynamic Island device (top bar, drawer, FABs)
