@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.HttpException
 import com.myhobbyislearning.fibersocial.auth.OAuthRejectedException
+import com.myhobbyislearning.fibersocial.auth.RateLimitedException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import io.ktor.client.HttpClient
@@ -48,6 +49,48 @@ class RavelryJsonTransportTest {
     fun `a 2xx response returns the body`() = runTest {
         val t = transport { respond("""{"ok":true}""", HttpStatusCode.OK) }
         assertEquals("""{"ok":true}""", t.get("/x.json"))
+    }
+
+    @Test
+    fun `a 429 is a rate limit with its Retry-After and not an HttpException`() = runTest {
+        val t = transport {
+            respond("slow down", HttpStatusCode.TooManyRequests, headersOf(HttpHeaders.RetryAfter, "7"))
+        }
+        val e = assertFailsWith<RateLimitedException> { t.get("/x.json") }
+        assertEquals(7_000L, e.retryAfterMs)
+    }
+
+    @Test
+    fun `a 429 without a readable Retry-After has no wait in the exception`() = runTest {
+        val t = transport { respond("", HttpStatusCode.TooManyRequests) }
+        assertEquals(null, assertFailsWith<RateLimitedException> { t.get("/x.json") }.retryAfterMs)
+    }
+
+    @Test
+    fun `after a 429 the next request waits for the Retry-After and then goes out`() = runTest {
+        var clock = 5_000L
+        val waits = mutableListOf<Long>()
+        var calls = 0
+        val t = RavelryJsonTransport(
+            HttpClient(
+                MockEngine {
+                    if (calls++ == 0) {
+                        respond("", HttpStatusCode.TooManyRequests, headersOf(HttpHeaders.RetryAfter, "9"))
+                    } else {
+                        respond("{}", HttpStatusCode.OK)
+                    }
+                },
+            ),
+            FakeFeedTokenStorage(),
+            backoff = RateLimitBackoff(now = { clock }, pause = { waits += it; clock += it }),
+        )
+        assertFailsWith<RateLimitedException> { t.get("/x.json") }
+        assertEquals(emptyList(), waits)
+
+        assertEquals("{}", t.get("/x.json"))
+
+        assertEquals(listOf(9_000L), waits)
+        assertEquals(2, calls)
     }
 
     @Test

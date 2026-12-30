@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.HttpException
+import com.myhobbyislearning.fibersocial.auth.RateLimitedException
 import com.myhobbyislearning.fibersocial.auth.RavelryException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
@@ -86,7 +87,7 @@ class RavelryApiClientHttpStatusTest {
 
     @Test
     fun `the HttpException message holds no status digits and no path`() = runTest {
-        for (status in listOf(HttpStatusCode.NotFound, HttpStatusCode.TooManyRequests)) {
+        for (status in listOf(HttpStatusCode.NotFound, HttpStatusCode.InternalServerError)) {
             val e = assertFailsWith<HttpException> { client(status, "{}").getTopicPosts(TopicId(4242L)) }
             val message = e.message.orEmpty()
             assertFalse(status.value.toString() in message)
@@ -94,6 +95,15 @@ class RavelryApiClientHttpStatusTest {
             assertFalse("topics" in message)
             assertTrue(e.path.isNotEmpty())
         }
+    }
+
+    @Test
+    fun `a 429 is a RateLimitedException whose message holds no status digits`() = runTest {
+        val e = assertFailsWith<RateLimitedException> {
+            client(HttpStatusCode.TooManyRequests, "{}").getTopicPosts(TopicId(4242L))
+        }
+        assertFalse("429" in e.message.orEmpty())
+        assertFalse("4242" in e.message.orEmpty())
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.auth.RateLimitedException
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
@@ -7,6 +8,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.net.FAN_OUT_CONCURRENCY
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -17,6 +19,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /** An upcoming event paired with the group whose page listed it. */
 data class GroupEvent(val group: Group, val event: EventSummary)
@@ -108,14 +112,18 @@ class EventsViewModel(
             if (generation != sessionGeneration) return@launch
             AppLog.d("EventsViewModel.load(${groups.size} groups)")
             val result = try {
-                // One group's failed page skips only that group (issue #329). Session expiry
-                // and cancellation still propagate: they are not a per-group failure.
+                // One group's failed page skips only that group (issue #329). Session expiry,
+                // a 429 and cancellation still propagate: they are not a per-group failure.
+                val permits = Semaphore(FAN_OUT_CONCURRENCY)
                 val outcomes = coroutineScope {
                     groups.map { group ->
                         async {
                             group to try {
-                                Result.success(apiClient.getGroupPage(group.permalink))
+                                Result.success(permits.withPermit { apiClient.getGroupPage(group.permalink) })
                             } catch (e: SessionExpiredException) {
+                                throw e
+                            } catch (e: RateLimitedException) {
+                                // Ravelry says stop: end the pass, do not skip one group.
                                 throw e
                             } catch (e: CancellationException) {
                                 throw e

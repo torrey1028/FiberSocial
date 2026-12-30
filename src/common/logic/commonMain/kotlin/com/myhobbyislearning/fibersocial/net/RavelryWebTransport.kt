@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.net
 
 import com.fleeksoft.ksoup.Ksoup
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
+import com.myhobbyislearning.fibersocial.auth.RateLimitedException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.scrape.ScrapedForm
@@ -21,6 +22,7 @@ import io.ktor.http.Parameters
 import io.ktor.http.ParametersBuilder
 import io.ktor.http.Url
 import io.ktor.http.isSuccess
+import kotlin.time.Clock
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -76,10 +78,13 @@ internal class WebXhr(
  *
  * @param httpClient The one shared Ktor client.
  * @param tokenStorage Source of the session cookie.
+ * @param backoff The pause that a 429 sets. Share the instance of the JSON transport, so one
+ *   rate limit pauses both. Only [scrapeHtml] uses it.
  */
 internal class RavelryWebTransport(
     private val httpClient: HttpClient,
     private val tokenStorage: TokenStorage,
+    private val backoff: RateLimitBackoff = RateLimitBackoff(),
 ) {
     /** A scraped CSRF token together with the session cookie it was scraped under. */
     private class CachedAuthenticityToken(val cookie: String, val token: String)
@@ -123,6 +128,7 @@ internal class RavelryWebTransport(
      *   lands outside [expectedPathPrefix] — an expired session cookie surfaces as a 302
      *   to the login page, not an error status. Redirects within the prefix (permalink
      *   canonicalization) are fine.
+     * @throws RateLimitedException on 429, after it set the shared pause (see [RateLimitBackoff]).
      * @throws IllegalStateException on any other non-2xx response.
      *
      * @param ajax Requests the endpoint the way Ravelry's own Prototype.js
@@ -136,6 +142,7 @@ internal class RavelryWebTransport(
         what: String,
         ajax: Boolean = false,
     ): String {
+        backoff.awaitClear()
         val response = httpClient.get(url) {
             header(HttpHeaders.Cookie, sessionCookie())
             if (ajax) applyXhrHeaders() else header(HttpHeaders.Accept, "text/html")
@@ -151,6 +158,14 @@ internal class RavelryWebTransport(
                 throw ForbiddenException(forbiddenMessage(response))
             response.status == HttpStatusCode.Unauthorized ->
                 throw SessionExpiredException("$what returned ${response.status}")
+            response.status == HttpStatusCode.TooManyRequests -> {
+                val limited = rateLimited(
+                    response.headers[HttpHeaders.RetryAfter],
+                    Clock.System.now().toEpochMilliseconds(),
+                )
+                backoff.recordRateLimited(limited.retryAfterMs)
+                throw limited
+            }
             !response.request.url.encodedPath.startsWith(expectedPathPrefix) ->
                 throw SessionExpiredException(
                     "$what redirected to ${response.request.url.encodedPath}"
@@ -158,6 +173,7 @@ internal class RavelryWebTransport(
             !response.status.isSuccess() ->
                 error("$what returned ${response.status}")
         }
+        backoff.recordSuccess()
         return response.bodyAsText()
     }
 

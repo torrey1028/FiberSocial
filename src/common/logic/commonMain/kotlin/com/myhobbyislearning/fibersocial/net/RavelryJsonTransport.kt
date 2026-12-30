@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.net
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.HttpException
 import com.myhobbyislearning.fibersocial.auth.OAuthRejectedException
+import com.myhobbyislearning.fibersocial.auth.RateLimitedException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.debug.AppLog
@@ -52,6 +53,8 @@ internal fun forbiddenMessage(response: HttpResponse): String =
  * - A 403 is NEVER session expiry (issue #82). The one exception is Ravelry's OAuth gateway,
  *   which answers an invalid token with a plain-text 403 (see [isInvalidOAuthTokenBody]).
  *   Every other 403 is [ForbiddenException].
+ * - A 429 is [RateLimitedException], and pauses every request of this transport (see
+ *   [RateLimitBackoff]).
  * - Any other non-2xx status is [HttpException].
  * - A [CancellationException] is always rethrown. It never becomes a logout.
  *
@@ -59,11 +62,13 @@ internal fun forbiddenMessage(response: HttpResponse): String =
  * @param tokenStorage Source of the Bearer token.
  * @param refreshToken Suspend callback that refreshes the access token and saves it to
  *   [tokenStorage]. `null` disables refresh: a 401 is then [SessionExpiredException].
+ * @param backoff The pause that a 429 sets for all requests.
  */
 internal class RavelryJsonTransport(
     private val httpClient: HttpClient,
     private val tokenStorage: TokenStorage,
     private val refreshToken: (suspend () -> Unit)? = null,
+    private val backoff: RateLimitBackoff = RateLimitBackoff(),
 ) {
     /** GET [path] with [query] parameters. Returns the body text of a 2xx response. */
     suspend fun get(path: String, query: ParametersBuilder.() -> Unit = {}): String =
@@ -115,6 +120,7 @@ internal class RavelryJsonTransport(
             }
         }
 
+        backoff.awaitClear()
         val response = block()
         if (response.status == HttpStatusCode.Forbidden) {
             val bodyText = response.bodyAsText()
@@ -149,11 +155,21 @@ internal class RavelryJsonTransport(
      * reaching the JSON decoder.
      */
     private suspend fun successBody(response: HttpResponse): String {
+        if (response.status == HttpStatusCode.TooManyRequests) {
+            val limited = rateLimited(
+                response.headers[HttpHeaders.RetryAfter],
+                Clock.System.now().toEpochMilliseconds(),
+            )
+            val pause = backoff.recordRateLimited(limited.retryAfterMs)
+            AppLog.d("HTTP 429 for ${redactedPath(response.request.url.encodedPath)}, pause $pause ms")
+            throw limited
+        }
         if (!response.status.isSuccess()) {
             val path = redactedPath(response.request.url.encodedPath)
             AppLog.d("HTTP ${response.status.value} for $path")
             throw HttpException(response.status.value, path)
         }
+        backoff.recordSuccess()
         return response.bodyAsText()
     }
 
