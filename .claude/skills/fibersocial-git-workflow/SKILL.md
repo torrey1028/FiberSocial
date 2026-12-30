@@ -80,7 +80,7 @@ Done = the **fast** checks are green **and** the PR is mergeable. The fast check
 Do **not** sit and wait on the slow macOS job **Common module iOS (Kotlin/Native) tests** (`common-ios-tests`, ~6 min).
 
 - **CORRECTION to older memory:** that Kotlin/Native job DOES run on PRs and CAN fail the PR — it is not skipped. You just don't *block* on it before moving to the next task; if it later goes red the user pings you.
-- **iOS app build + hosted XCTests** (`ios-app-build`) runs on every push to `main`, and on a PR only when it changes an iOS path (`iosMain`, `src/platform/ios/`, the iOS CI actions, `tests.yml`, Gradle files; the `ios` output of `Detect code changes`). It takes about 37 min.
+- **iOS app build + hosted XCTests** (`ios-app-build`) runs on every push to `main`, and on a PR only when it changes an iOS path (`iosMain`, `src/platform/ios/`, the iOS CI actions and `setup-android-build`, `tests.yml`, Gradle files and the gradlew wrapper, the commonMain `storage/` directory; the exact list is the comment in `tests.yml`; the `ios` output of `Detect code changes`). It takes about 37 min.
 - **EXCEPTION:** if the PR touches `iosMain` or any Swift, the iOS jobs ARE the gate — wait for `common-ios-tests` and `ios-app-build`.
 
 For diagnosing a red check, see the `fix-ci` skill.

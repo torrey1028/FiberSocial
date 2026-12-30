@@ -89,7 +89,7 @@ jobs:
           # only on the post-merge main run. Markdown never starts the job. An
           # empty list runs the job (fail-open).
           ios_files=$(grep -Ev '\.md$' files.txt || true)
-          if [ ! -s files.txt ] || printf '%s\n' "$ios_files" | grep -Eq '(^|/)iosMain/|^src/platform/ios/|^\.github/actions/(select-xcode|run-ios-xctests|setup-android-build)/|^\.github/workflows/tests\.yml$|\.gradle\.kts$|^src/platform/android/(gradle|build-logic)/|^src/platform/android/gradlew(\.bat)?$|^src/common/logic/commonMain/.*/storage/|(^|/)gradle\.properties$'; then
+          if [ ! -s files.txt ] || grep -Eq '(^|/)iosMain/|^src/platform/ios/|^\.github/actions/(select-xcode|run-ios-xctests|setup-android-build)/|^\.github/workflows/tests\.yml$|\.gradle\.kts$|^src/platform/android/(gradle|build-logic)/|^src/platform/android/gradlew(\.bat)?$|^src/common/logic/commonMain/.*/storage/|(^|/)gradle\.properties$' <<< "$ios_files"; then
             echo "ios=true" >> "$GITHUB_OUTPUT"
           else
             echo "ios=false" >> "$GITHUB_OUTPUT"
