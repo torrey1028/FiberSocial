@@ -123,8 +123,9 @@ Details are in sections G and T of
 - [ ] Join and Leave (G10, a debug build): the chat button shows a "disconnected"
       mark until the room is joined; Join posts no line; with the notification permission
       refused Join says so and does not join; with "Chat messages" off Join joins and says so;
-      Leave posts "<name> has left" and "here now" drops (one pass rule: expected about 34 s; a
-      drop later than about 1 minute means the leave request did not work, so record the time;
+      Leave posts "<name> has left" and "here now" drops (one pass rule: expected about 34 s, also when
+      you stay on the chat screen after the tap: logcat shows no `chat live socket open` and no
+      `/users` request after the leave; a drop later than about 1 minute means the leave request did not work, so record the time;
       still listed after 3 minutes is a hard fail) and logcat shows one "chat leave -> sent for
       room" line; Back and Home while joined do not leave (no chat leave line, neither "-> sent
       for room" nor "request failed"; "here now" still lists the user after the first minute);

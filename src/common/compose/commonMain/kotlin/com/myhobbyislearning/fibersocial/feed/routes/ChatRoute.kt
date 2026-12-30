@@ -74,8 +74,16 @@ internal fun ChatRoute(
     val serviceExpected by holder.serviceExpected.collectAsState()
     val waitForFeed = chatJoinEnabled && sharedFeed == null && serviceExpected &&
         joinedChat?.chatId == chatId
-    LifecycleStartEffect(chatId, chatJoinEnabled, sharedFeed, waitForFeed) {
-        if (sharedFeed != null) {
+    // Set when the user taps Leave on this screen: the screen stays open with the lines it has,
+    // but opens no socket and runs no presence poll of its own. A socket opened right after the
+    // leave request would put the user back in "here now" for minutes. A Join clears it; opening
+    // the screen again starts it unset (a screen of a room that is not joined is a presence).
+    var leftHere by remember(chatId) { mutableStateOf(false) }
+    LifecycleStartEffect(chatId, chatJoinEnabled, sharedFeed, waitForFeed, leftHere) {
+        if (leftHere && sharedFeed == null) {
+            // Detaches a shared feed or a socket that an earlier run of this effect set up.
+            viewModel.chat.stopLive()
+        } else if (sharedFeed != null) {
             viewModel.chat.attachFeed(sharedFeed)
         } else if (!waitForFeed) {
             viewModel.chat.startLive(chatId)
@@ -123,6 +131,7 @@ internal fun ChatRoute(
                             },
                             username = currentUsername?.value,
                         )
+                        if (result is JoinResult.Joined) leftHere = false
                         notice = when (result) {
                             JoinResult.PermissionRefused -> ChatJoinTexts.PERMISSION_REFUSED
                             is JoinResult.Joined -> ChatJoinTexts.CHAT_MESSAGES_OFF.takeIf { result.chatMessagesOff }
@@ -135,6 +144,7 @@ internal fun ChatRoute(
                 if (!busy) {
                     busy = true
                     notice = null
+                    leftHere = true
                     membershipScope.launch {
                         membership.leave()
                         busy = false

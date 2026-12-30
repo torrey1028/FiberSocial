@@ -457,4 +457,63 @@ class FeedScreenChatJoinTest {
         model.chatRoomHolder.setServiceExpected(false)
         compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Connecting }
     }
+
+    // --- Leave on the open screen ends the screen's presence --------------------------
+
+    private fun usersRequests() = requests.filter { it == "GET /chats/$NAV_CHAT_ID/users" }
+
+    @Test
+    fun `Leave on the open screen opens no socket and runs no presence poll`() {
+        val model = start(joined = room())
+        model.chatRoomHolder.setServiceExpected(false)
+        openChat()
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Connecting }
+        compose.onNodeWithText(ChatJoinTexts.LEAVE).performClick()
+        compose.awaitText(ChatJoinTexts.JOIN)
+        compose.awaitState { leaveRequests().size == 1 }
+        compose.waitForIdle()
+        assertEquals(ChatLiveStatus.Off, model.chat.liveStatus.value)
+        assertEquals(0, usersRequests().size)
+        // The lines on the screen stay.
+        compose.onNodeWithText("Hello knitters").assertExists()
+    }
+
+    @Test
+    fun `Leave withdraws the shared feed and the screen does not open a socket in its place`() {
+        val model = start(joined = room())
+        val feed = TestFeed(NAV_CHAT_ID)
+        model.chatRoomHolder.publish(feed)
+        openChat()
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Live }
+        compose.onNodeWithText(ChatJoinTexts.LEAVE).performClick()
+        compose.awaitText(ChatJoinTexts.JOIN)
+        model.chatRoomHolder.withdraw(feed)
+        compose.waitForIdle()
+        assertEquals(ChatLiveStatus.Off, model.chat.liveStatus.value)
+        assertEquals(0, usersRequests().size)
+    }
+
+    @Test
+    fun `Join after Leave on the same screen opens the shared feed again`() {
+        val model = start(joined = room())
+        model.chatRoomHolder.setServiceExpected(false)
+        openChat()
+        compose.onNodeWithText(ChatJoinTexts.LEAVE).performClick()
+        compose.awaitText(ChatJoinTexts.JOIN)
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Off }
+        compose.onNodeWithText(ChatJoinTexts.JOIN).performClick()
+        compose.awaitText(ChatJoinTexts.LEAVE)
+        val feed = TestFeed(NAV_CHAT_ID)
+        model.chatRoomHolder.publish(feed)
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Live }
+        feed.pushed.tryEmit(frame(60, "sam", "Hello after rejoin"))
+        compose.awaitText("Hello after rejoin")
+    }
+
+    @Test
+    fun `opening a room that is not joined goes live`() {
+        val model = start()
+        openChat()
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Connecting }
+    }
 }
