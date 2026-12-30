@@ -828,10 +828,13 @@ class FeedViewModel(
                 // Build on the state as it is now, not on the one read at the pull's start: a
                 // leave or a join that finished during the pull changed the group list. If it
                 // also changed the selection, the page belongs to another group: drop it.
-                val latest = (_state.value as? FeedState.Loaded)
-                    ?: (_state.value as? FeedState.Refreshing)?.stale
-                    ?: current
-                if (latest.myPosts || latest.selectedGroup?.id != group.id) {
+                // If it is neither (a leave whose reload failed ended in Error, or a sign-out
+                // reset to Loading), drop the page and keep that state as it is.
+                val now = _state.value
+                val latest = (now as? FeedState.Loaded) ?: (now as? FeedState.Refreshing)?.stale
+                if (latest == null) {
+                    now
+                } else if (latest.myPosts || latest.selectedGroup?.id != group.id) {
                     latest
                 } else {
                     latest.copy(
