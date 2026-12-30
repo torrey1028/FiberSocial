@@ -187,10 +187,23 @@ of chat-7e does not apply here. In the background the refresh (chat-7g) posts "N
       Xcode console shows `BGAppRefreshTask granted`; it may take hours). Expected: one banner
       "New activity in #<group name>" with no line text; a tap opens the room. A second refresh
       with no new line posts nothing. A new line later posts a new banner that replaces the
-      first (within an hour of the first banner it may not post: the page then shows hours, known limit). With "Chat messages" off in Settings: no banner. A join or leave of another user can
+      first (within an hour of the first banner it may not post: the page then shows hours, known
+      limit). With "Chat messages" off in Settings: no banner. A join or leave of another user can
       also post the banner (known limit, A2). Quiet room for 30 minutes ("chat room is empty"):
       nothing posts. After a force-quit of the app no banner posts until the user joins again (the
-      room is cleared on the next start). In the foreground the same line shows the live banner only
+      room is cleared on the next start). The same holds when iOS ended the suspended app on its
+      own (memory): the refresh then starts a new process and posts nothing until the next Join.
+      To tell: the Xcode console shows a new launch (the app's start lines) before the
+      `BGAppRefreshTask granted` line. That is not a failure of the item; record it as "app ended
+      by iOS". A very short return (Home again before the own join line arrives) can post one
+      "New activity" for the user's own join line (known limit). In the foreground the same
+      line shows the live banner only
+      `[agent]` `[person: the iPhone install needs the owner]`
+- [ ] 📱 Account switch while joined (chat-7g, touches the item "Background notice" above):
+      join the test group's room as one test account, sign out and sign in as the other test
+      account, then Home and wait for a refresh. Expected: no "New activity" banner for the first
+      account's room (the room is left at sign-out, and that leave clears the in-process marker; the
+      account switch itself stops the launcher again only when the sign-out's leave did not finish).
       `[agent]` `[person: the iPhone install needs the owner]`
 - [ ] Line times (G7): with the iPhone in a zone other than the Ravelry account's, a line that
       arrives while the room is open shows its time in the iPhone's zone. A line from the room's

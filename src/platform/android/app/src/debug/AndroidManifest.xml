@@ -3,7 +3,7 @@
      only while `FeatureFlags.chatJoinEnabled` is debug-only: a release manifest that declares
      the `specialUse` type makes Play Console ask for the foreground-service declaration (with a
      video) at the next upload, for code no release user can reach. When the flag goes on in
-     release (chat-7h), move the two permissions and the `<service>` into the main manifest and
+     release, move the two permissions and the `<service>` into the main manifest and
      do the Play declaration first. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 

@@ -318,6 +318,8 @@ class NotificationSyncChatLegTest {
     fun `a sign-out during the chat leg records nothing`() = runTest {
         joinedAt(joinedTwoHoursAgo)
         val site = Site({ groupPageChatBox("1 person here", "10 minutes") })
+        // `AccountSelection` is a process-wide counter of sign-outs that only grows. Every test
+        // reads `generation` fresh, so this one needs no restore for the tests after it.
         site.onGroupPage = { AccountSelection.endSession { } }
 
         val plan = runner(site).at(NOW)

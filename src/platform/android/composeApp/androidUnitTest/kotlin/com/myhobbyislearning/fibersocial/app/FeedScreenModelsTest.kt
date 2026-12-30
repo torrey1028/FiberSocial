@@ -9,6 +9,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.auth.SessionPlatform
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.chat.ChatRoomLauncher
 import com.myhobbyislearning.fibersocial.feed.FeedRepository
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.GroupPreviewState
@@ -17,6 +18,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.navTestApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.notifications.JoinedChat
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
 import com.myhobbyislearning.fibersocial.notifications.NotificationState
 import com.myhobbyislearning.fibersocial.notifications.ReminderKind
@@ -84,6 +86,7 @@ class FeedScreenModelsTest {
         tokens: MemoryTokens = MemoryTokens(),
         stores: MutableMap<String, KeyValueStore> = mutableMapOf(),
         platform: SessionPlatform = NoopPlatform,
+        launcher: ChatRoomLauncher = ChatRoomLauncher.None,
     ): FeedScreenModels {
         val api = navTestApiClient()
         return FeedScreenModels(
@@ -99,6 +102,7 @@ class FeedScreenModelsTest {
             sessionPlatform = platform,
             readImage = { null },
             onAttendanceChanged = {},
+            chatRoomLauncher = launcher,
         )
     }
 
@@ -168,6 +172,102 @@ class FeedScreenModelsTest {
             assertTrue(models.onAccountKnown("43", generation))
             assertEquals(null, models.chatMembership.joined.value)
             assertTrue(models.chatMembership.loaded.value)
+        }
+
+    @Test
+    fun `an account switch stops the launcher but the first account and a refresh do not`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var stops = 0
+            val launcher = object : ChatRoomLauncher {
+                override fun start(room: JoinedChat) {}
+                override fun stop() {
+                    stops++
+                }
+            }
+            val models = models(backgroundScope, launcher = launcher)
+            val generation = AccountSelection.generation
+
+            assertTrue(models.onAccountKnown("42", generation))
+            assertTrue(models.onAccountKnown("42", generation))
+            assertEquals(0, stops)
+
+            assertTrue(models.onAccountKnown("43", generation))
+            assertEquals(1, stops)
+        }
+
+    /** A store whose removals fail while [failRemoves] is set: a leave that cannot clear the room. */
+    private class FailingRemoveStore : KeyValueStore {
+        private val values = mutableMapOf<String, String>()
+        var failRemoves = false
+        override suspend fun getString(key: String) = values[key]
+        override suspend fun putString(key: String, value: String) { values[key] = value }
+        override suspend fun remove(key: String) {
+            if (failRemoves) error("store is busy")
+            values.remove(key)
+        }
+    }
+
+    @Test
+    fun `an account switch after a sign out whose leave failed stops the launcher`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var stops = 0
+            val launcher = object : ChatRoomLauncher {
+                override fun start(room: JoinedChat) {}
+                override fun stop() {
+                    stops++
+                }
+            }
+            val failing = FailingRemoveStore()
+            val models = models(
+                backgroundScope,
+                stores = mutableMapOf(StoreNames.NOTIFICATION_STATE to failing),
+                launcher = launcher,
+            )
+            assertTrue(models.onAccountKnown("42", AccountSelection.generation))
+            models.chatMembership.join(7L, GroupId(3L), "Knitters", { true }, { true })
+
+            // The leave throws before it clears the room, so it never reaches the launcher and
+            // the model keeps the account it knew.
+            failing.failRemoves = true
+            val finished = CompletableDeferred<Unit>()
+            models.sessionEnd.end { finished.complete(Unit) }
+            finished.await()
+            failing.failRemoves = false
+            assertEquals(0, stops)
+
+            // The switch is then the only thing left that can stop what holds the old room.
+            assertTrue(models.onAccountKnown("43", AccountSelection.generation))
+            assertEquals(1, stops)
+        }
+
+    @Test
+    fun `an account switch after a sign out whose leave finished stops the launcher only once`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var stops = 0
+            val launcher = object : ChatRoomLauncher {
+                override fun start(room: JoinedChat) {}
+                override fun stop() {
+                    stops++
+                }
+            }
+            val storeMap = mutableMapOf<String, KeyValueStore>()
+            val models = models(backgroundScope, stores = storeMap, launcher = launcher)
+            assertTrue(models.onAccountKnown("42", AccountSelection.generation))
+            models.chatMembership.join(7L, GroupId(3L), "Knitters", { true }, { true })
+            // The stored room is gone behind the screen's back, so the leave has no request to
+            // make: a request would run on a real dispatcher, and the test clock would time it out
+            // before it finished.
+            AppStores { name -> storeMap.getOrPut(name) { MemoryStore() } }.newJoinedChats().leave()
+
+            // The leave finishes: it stops the launcher itself and clears chatAccountKey.
+            val finished = CompletableDeferred<Unit>()
+            models.sessionEnd.end { finished.complete(Unit) }
+            finished.await()
+            assertEquals(1, stops)
+
+            // The switch finds no previous account, so it does not stop the launcher again.
+            assertTrue(models.onAccountKnown("43", AccountSelection.generation))
+            assertEquals(1, stops)
         }
 
     @Test
