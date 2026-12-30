@@ -241,6 +241,36 @@ class FeedScreenModelsTest {
         }
 
     @Test
+    fun `an account switch after a sign out whose leave finished stops the launcher only once`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var stops = 0
+            val launcher = object : ChatRoomLauncher {
+                override fun start(room: JoinedChat) {}
+                override fun stop() {
+                    stops++
+                }
+            }
+            val storeMap = mutableMapOf<String, KeyValueStore>()
+            val models = models(backgroundScope, stores = storeMap, launcher = launcher)
+            assertTrue(models.onAccountKnown("42", AccountSelection.generation))
+            models.chatMembership.join(7L, GroupId(3L), "Knitters", { true }, { true })
+            // The stored room is gone behind the screen's back, so the leave has no request to
+            // make: a request would run on a real dispatcher, and the test clock would time it out
+            // before it finished.
+            AppStores { name -> storeMap.getOrPut(name) { MemoryStore() } }.newJoinedChats().leave()
+
+            // The leave finishes: it stops the launcher itself and clears chatAccountKey.
+            val finished = CompletableDeferred<Unit>()
+            models.sessionEnd.end { finished.complete(Unit) }
+            finished.await()
+            assertEquals(1, stops)
+
+            // The switch finds no previous account, so it does not stop the launcher again.
+            assertTrue(models.onAccountKnown("43", AccountSelection.generation))
+            assertEquals(1, stops)
+        }
+
+    @Test
     fun `a service that stops with no connection makes the screen read the stored room again`() =
         runTest(UnconfinedTestDispatcher()) {
             val storeMap = mutableMapOf<String, KeyValueStore>()

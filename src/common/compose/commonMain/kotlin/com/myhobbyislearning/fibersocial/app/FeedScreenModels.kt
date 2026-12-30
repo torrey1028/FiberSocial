@@ -161,10 +161,11 @@ class FeedScreenModels(
                 chatMembership.reset()
                 // In the normal switch the sign-out's own leave already stopped the launcher and
                 // cleared chatAccountKey, so this line does not run. It runs when that leave did
-                // not finish (the store failed or the request timed out before chatAccountKey was
-                // cleared): it then drops what holds the previous account's room, so the iOS
-                // "joined in this process" marker (a chat id, no account) cannot name a room of
-                // the new account. Not for the first account of the process.
+                // not finish before chatAccountKey was cleared. If the request timed out, the
+                // launcher was already stopped, so this second stop changes nothing. If the store
+                // failed, it is needed: it drops what holds the previous account's room, so the
+                // iOS "joined in this process" marker (a chat id, no account) cannot name a room
+                // of the new account. Not for the first account of the process.
                 if (chatAccountKey != null) chatRoomLauncher.stop()
             }
             chatAccountKey = accountKey
