@@ -70,6 +70,24 @@ see [`../../README.md`](../../README.md#tests). Directly:
 ./gradlew :common:jvmTest                                         # shared logic, JVM only
 ```
 
+## Baseline profile
+
+`app/src/release/generated/baselineProfiles/baseline-prof.txt` (and `startup-prof.txt`) are committed, and
+the normal release build packs them: no device and no extra step. `profileinstaller` installs them on
+a sideloaded build.
+
+The profile covers a cold start up to the first screen. The generator installs its own build
+(`com.myhobbyislearning.fibersocial.profilegen`, so it never touches the store app or the debug build),
+which starts with no login. The first screen it reaches is the login screen, so the profile holds the
+process, Application, Activity, Compose and login start-up, and no feed or topic code. The generator
+does not sign in.
+
+To regenerate it, connect a phone (unlocked, USB or Wi-Fi debugging) and run
+`./gradlew :app:generateReleaseBaselineProfile`. It needs a device: no CI job runs it. Commit the
+changed files. To measure cold start with and without the profile:
+`./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest` (`:baselineprofile`,
+`StartupBenchmark`).
+
 ## Troubleshooting
 
 | Problem | Fix |

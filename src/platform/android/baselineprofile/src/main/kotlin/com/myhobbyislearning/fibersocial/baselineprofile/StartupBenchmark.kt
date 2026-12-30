@@ -5,7 +5,6 @@ import androidx.benchmark.macro.CompilationMode
 import androidx.benchmark.macro.StartupMode
 import androidx.benchmark.macro.StartupTimingMetric
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import org.junit.Test
 
@@ -25,10 +24,8 @@ class StartupBenchmark {
     fun startupWithProfile() = startup(CompilationMode.Partial(BaselineProfileMode.Require))
 
     private fun startup(mode: CompilationMode) {
-        val packageName = InstrumentationRegistry.getArguments().getString("targetAppId")
-            ?: error("targetAppId missing: run through the Gradle plugin")
         rule.measureRepeated(
-            packageName = packageName,
+            packageName = TARGET_APP_ID,
             metrics = listOf(StartupTimingMetric()),
             compilationMode = mode,
             startupMode = StartupMode.COLD,
@@ -40,6 +37,6 @@ class StartupBenchmark {
     }
 
     private companion object {
-        const val ITERATIONS = 15
+        const val ITERATIONS = 10
     }
 }

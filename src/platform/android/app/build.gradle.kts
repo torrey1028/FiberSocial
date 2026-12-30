@@ -158,15 +158,24 @@ android {
         }
     }
 
-    // The two build types the baseline profile plugin adds from `release` (nonMinifiedRelease: the
-    // generator's build; benchmarkRelease: the start-up benchmark's build). Own id, so installing
-    // them never touches the store app or the debug build, and each starts with no login.
-    buildTypes.matching { it.name.startsWith("nonMinified") || it.name.startsWith("benchmark") }
-        .configureEach { applicationIdSuffix = ".baselineprofile" }
-
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+}
+
+// The two build types the baseline profile plugin adds from `release` (nonMinifiedRelease: the generator's
+// build; benchmarkRelease: the start-up benchmark's build) get their own id, so installing one never
+// touches the store app or the debug build, and each starts with no login. The id is set per variant:
+// the plugin builds these types with `initWith(release)`, which would copy the release type's (empty)
+// suffix over one set on the build type. It must differ from the test module's id (the module's
+// namespace, `...fibersocial.baselineprofile`).
+androidComponents {
+    onVariants { variant ->
+        val type = variant.buildType.orEmpty()
+        if (type.startsWith("nonMinified") || type.startsWith("benchmark")) {
+            variant.applicationId.set("com.myhobbyislearning.fibersocial.profilegen")
+        }
     }
 }
 
