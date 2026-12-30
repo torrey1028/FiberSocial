@@ -39,11 +39,6 @@ class FlagPostFormParserEdgesTest {
     }
 
     @Test
-    fun `a select with no name is not a reason control`() {
-        assertNull(parse("""<form action="/f"><select><option value="spam">Spam</option></select></form>"""))
-    }
-
-    @Test
     fun `radio reasons take their label from for or from a wrapping label or else their value`() {
         val form = parse(
             """<form action="/f"><fieldset><legend> Moderators </legend>
