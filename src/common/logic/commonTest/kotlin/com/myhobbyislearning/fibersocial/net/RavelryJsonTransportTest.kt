@@ -6,7 +6,9 @@ import com.myhobbyislearning.fibersocial.auth.HttpException
 import com.myhobbyislearning.fibersocial.auth.OAuthRejectedException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
+import com.myhobbyislearning.fibersocial.testing.Barrier
 import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
+import com.myhobbyislearning.fibersocial.testing.slowRefreshWindow
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -24,15 +26,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 
 /** Direct tests for [RavelryJsonTransport]: status mapping, the Bearer header and refresh. */
 class RavelryJsonTransportTest {
@@ -212,29 +208,10 @@ class RavelryJsonTransportTest {
         assertEquals(listOf<String?>("Bearer new"), auths)
     }
 
-    // The handler holds every "Bearer old" request until all [expected] have arrived, then
-    // answers 401 to all of them together, so every caller gets a 401 for the stale token.
-    // What the barrier does not guarantee is when each caller's 401 is back on the test thread
-    // and reaches tryRefresh: that is why slowRefreshWindow below uses real time. Checked by
-    // mutation: with refreshMutex.withLock removed, both concurrency tests below fail. With
-    // the mutex made per-instance, the cross-instance test fails.
-    private class Barrier(private val expected: Int) {
-        private val gate = CompletableDeferred<Unit>()
-        private val lock = Mutex()
-        private var arrived = 0
-
-        suspend fun await() {
-            lock.withLock { if (++arrived == expected) gate.complete(Unit) }
-            gate.await()
-        }
-    }
-
-    // Keeps the first refresh in flight for 50 ms of real time. The other callers' 401s arrive
-    // from IO threads, so a virtual-time or yield() window could end before a second caller
-    // reaches tryRefresh. Real time costs 50 ms and never fails correct code: with the lock in
-    // place the window length does not matter. Without it, a second caller almost always still
-    // sees the old token and refreshes again.
-    private suspend fun slowRefreshWindow() = withContext(Dispatchers.Default) { delay(50) }
+    // The handler holds every "Bearer old" request at a Barrier until all of them have arrived,
+    // then answers 401 to all of them together, so every caller gets a 401 for the stale token.
+    // Checked by mutation: with refreshMutex.withLock removed, both concurrency tests below
+    // fail. With the mutex made per-instance, the cross-instance test fails.
 
     private fun contendedHandler(
         barrier: Barrier,

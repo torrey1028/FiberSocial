@@ -52,15 +52,13 @@ class FakeLastDestinationStore(initial: LastDestination? = null) : LastDestinati
 }
 
 /**
- * In-memory [TokenStorage]. Mutex-guarded (issue #299): Ktor engines — including
- * [MockEngine] — always dispatch request handling via `withContext(Dispatchers.IO)`
- * regardless of the calling coroutine's own dispatcher, so a request made from inside
- * `runTest`'s "virtual time" scope still genuinely executes on a real background
- * thread. The concurrent-401-refresh tests in RavelryApiClientTest rely on [load]
- * promptly observing another (real) thread's [save] — a plain unsynchronized `var`
- * has no such guarantee under the JVM memory model, which is exactly the kind of gap
- * that reproduces as CI-only flakiness (real thread scheduling) that's near-impossible
- * to hit locally on a mostly-idle machine.
+ * In-memory [TokenStorage]. Mutex-guarded (issue #299). A raw [MockEngine] dispatches request
+ * handling on `Dispatchers.IO`, and a handler that suspends (`delay`, a gate) can resume on
+ * another thread, so [load] and [save] can run on different threads. A plain unsynchronized
+ * `var` has no visibility guarantee under the JVM memory model, which reproduces as CI-only
+ * flakiness that is near-impossible to hit locally on a mostly-idle machine. The engines of
+ * [inlineMockEngine] answer on the calling thread, but a handler that suspends still can
+ * resume elsewhere, so the guard stays.
  */
 class FakeFeedTokenStorage(
     initial: AuthToken? = AuthToken("test-token", "test-refresh", Long.MAX_VALUE, "sess=test"),
@@ -98,9 +96,11 @@ fun routingApiClient(
  * deterministically construct an in-flight-request race window.
  *
  * Give [dispatcher] a dispatcher on the test's scheduler when two coroutines of the code
- * under test wait on requests at the same time. Without it, the engine answers on its own threads,
- * and coroutines on an unconfined test dispatcher then continue on those threads at the
- * same time as each other and as the test. The app runs them on one main thread.
+ * under test wait on requests at the same time (see `pinToTestScheduler`, which also pins
+ * `ParseDispatcher`; this function leaves `ParseDispatcher` alone then). Without it, the
+ * engine answers on the calling thread and `ParseDispatcher` is set to `Unconfined`, as
+ * [inlineMockEngine] does. A suspended handler can then resume on another thread, at the same
+ * time as the test. The app runs these coroutines on one main thread.
  */
 fun suspendableRoutingApiClient(
     storage: TokenStorage = FakeFeedTokenStorage(),
@@ -109,7 +109,7 @@ fun suspendableRoutingApiClient(
     groupMemberships: com.myhobbyislearning.fibersocial.groups.GroupMembershipsStore? = null,
     route: suspend (url: io.ktor.http.Url) -> String,
 ): RavelryApiClient {
-    ParseDispatcher.dispatcher = Dispatchers.Unconfined
+    if (dispatcher == null) ParseDispatcher.dispatcher = Dispatchers.Unconfined
     val engine = MockEngine(
         MockEngineConfig().apply {
             this.dispatcher = dispatcher ?: Dispatchers.Unconfined

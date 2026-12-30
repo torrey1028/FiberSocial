@@ -148,6 +148,6 @@ class NewEventViewModelEdgesTest {
         awaitChildren(coroutineContext[Job]!!)
 
         assertEquals(NewEventState.Loading, vm.state.value)
-        assertFalse(vm.states.value.isNotEmpty())
+        assertTrue(vm.states.value.isEmpty())
     }
 }

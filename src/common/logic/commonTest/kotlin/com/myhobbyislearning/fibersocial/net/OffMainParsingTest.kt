@@ -62,6 +62,12 @@ class OffMainParsingTest {
         }
     }
 
+    /**
+     * Runs [block] with a [RecordingDispatcher] as [ParseDispatcher] and returns how often it
+     * was used. Build every client BEFORE calling this: `inlineMockEngine` and
+     * `suspendableRoutingApiClient` set [ParseDispatcher] when they build an engine, so a
+     * client built inside [block] replaces the recorder and the count stays 0.
+     */
     private suspend fun recording(block: suspend () -> Unit): Int {
         val recorder = RecordingDispatcher()
         val previous = ParseDispatcher.dispatcher

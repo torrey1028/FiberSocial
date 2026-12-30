@@ -74,9 +74,10 @@ class FeedRepositoryTest {
         // requests — rate-limit bait, and a burst of concurrent 401s races the token
         // refresh. NotificationSyncRunner already caps its own fan-out at 4 for the same reason.
         val topicIds = (1L..10L).toList()
-        // MockEngine dispatches concurrent requests on real threads (not the runTest
-        // virtual scheduler), so plain vars here would race — a Mutex-guarded update
-        // avoids a flaky/inflated peak reading that isn't actually the semaphore's fault.
+        // The handler suspends in delay(10), which runs on real time (the engine is
+        // unconfined, so it is not the runTest scheduler). Requests can then overlap on
+        // other threads, so plain vars here would race. A Mutex-guarded update avoids a
+        // flaky or inflated peak reading that is not the semaphore's fault.
         val counterLock = Mutex()
         var current = 0
         var peak = 0
@@ -110,6 +111,8 @@ class FeedRepositoryTest {
         repo.getFeedItemsPage(group, page = 1)
 
         assertTrue(peak <= 4, "peak concurrent topic-detail requests was $peak, expected <= 4")
+        // Without this, a fan-out that ran one request after the other would pass too.
+        assertTrue(peak > 1, "topic-detail requests never overlapped, peak was $peak")
     }
 
     @Test

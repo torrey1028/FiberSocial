@@ -4,6 +4,8 @@ import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.testing.Barrier
+import com.myhobbyislearning.fibersocial.testing.slowRefreshWindow
 import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import kotlin.time.Instant
 import com.myhobbyislearning.fibersocial.net.redactedPath
@@ -59,7 +61,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
 
@@ -990,21 +991,18 @@ class RavelryApiClientTest {
         // others' in-flight refresh.
         val refreshCount = RequestCounter()
         val storage = FakeFeedTokenStorage()
-        val first401Returned = CompletableDeferred<Unit>()
-        val allowSecond401ToReturn = CompletableDeferred<Unit>()
+        val barrier = Barrier(2)
         val engine = inlineMockEngine { request ->
             val authHeader = request.headers[HttpHeaders.Authorization]
             if (authHeader?.contains("refreshed-token") == true) {
                 respond(CURRENT_USER_JSON, HttpStatusCode.OK,
                     headersOf("Content-Type", ContentType.Application.Json.toString()))
             } else {
-                if (first401Returned.complete(Unit)) {
-                    respond("", HttpStatusCode.Unauthorized, headersOf())
-                } else {
-                    first401Returned.await()
-                    allowSecond401ToReturn.await()
-                    respond("", HttpStatusCode.Unauthorized, headersOf())
-                }
+                // Both calls must have their request in flight before either 401 is answered.
+                // The inline engine would otherwise finish call A (401, refresh, retry) before
+                // call B starts, and no race would be left to test.
+                barrier.await()
+                respond("", HttpStatusCode.Unauthorized, headersOf())
             }
         }
         val httpClient = HttpClient(engine) {
@@ -1012,8 +1010,8 @@ class RavelryApiClientTest {
         }
         val client = RavelryApiClient(httpClient, storage, refreshToken = {
             refreshCount.increment()
+            slowRefreshWindow()
             storage.save(AuthToken("refreshed-token", "test-refresh", Long.MAX_VALUE, "sess=test"))
-            allowSecond401ToReturn.complete(Unit)
         })
 
         coroutineScope {
@@ -1033,21 +1031,18 @@ class RavelryApiClientTest {
         // doRefresh() calls against each other; it has to be shared across every instance.
         val refreshCount = RequestCounter()
         val storage = FakeFeedTokenStorage()
-        val first401Returned = CompletableDeferred<Unit>()
-        val allowSecond401ToReturn = CompletableDeferred<Unit>()
+        val barrier = Barrier(2)
         val engine = inlineMockEngine { request ->
             val authHeader = request.headers[HttpHeaders.Authorization]
             if (authHeader?.contains("refreshed-token") == true) {
                 respond(CURRENT_USER_JSON, HttpStatusCode.OK,
                     headersOf("Content-Type", ContentType.Application.Json.toString()))
             } else {
-                if (first401Returned.complete(Unit)) {
-                    respond("", HttpStatusCode.Unauthorized, headersOf())
-                } else {
-                    first401Returned.await()
-                    allowSecond401ToReturn.await()
-                    respond("", HttpStatusCode.Unauthorized, headersOf())
-                }
+                // Both calls must have their request in flight before either 401 is answered.
+                // The inline engine would otherwise finish call A (401, refresh, retry) before
+                // call B starts, and no race would be left to test.
+                barrier.await()
+                respond("", HttpStatusCode.Unauthorized, headersOf())
             }
         }
         val httpClient = HttpClient(engine) {
@@ -1055,8 +1050,8 @@ class RavelryApiClientTest {
         }
         val refreshToken: suspend () -> Unit = {
             refreshCount.increment()
+            slowRefreshWindow()
             storage.save(AuthToken("refreshed-token", "test-refresh", Long.MAX_VALUE, "sess=test"))
-            allowSecond401ToReturn.complete(Unit)
         }
         val clientA = RavelryApiClient(httpClient, storage, refreshToken = refreshToken)
         val clientB = RavelryApiClient(httpClient, storage, refreshToken = refreshToken)
