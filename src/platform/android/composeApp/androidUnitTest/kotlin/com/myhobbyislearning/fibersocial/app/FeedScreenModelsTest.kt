@@ -10,7 +10,6 @@ import com.myhobbyislearning.fibersocial.auth.SessionPlatform
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.chat.ChatRoomLauncher
-import com.myhobbyislearning.fibersocial.chat.JoinedChat
 import com.myhobbyislearning.fibersocial.feed.FeedRepository
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.GroupPreviewState
@@ -19,6 +18,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.feed.navTestApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Group
+import com.myhobbyislearning.fibersocial.notifications.JoinedChat
 import com.myhobbyislearning.fibersocial.notifications.KeyValueNotificationStateStore
 import com.myhobbyislearning.fibersocial.notifications.NotificationState
 import com.myhobbyislearning.fibersocial.notifications.ReminderKind
