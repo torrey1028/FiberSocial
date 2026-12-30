@@ -32,6 +32,11 @@ is the quick pass.
       account's data. Then force a token refresh (or wait for one): requests still
       work (see the saved-choice account switch below) `[agent]`
 - [ ] Open a topic; posts render fully, reply composer works
+- [ ] Back from a reply with text asks before discarding: in a topic type a reply and press
+      Back (system Back and the top-bar arrow): "Discard this reply?" shows. Keep editing keeps the
+      text; Discard leaves. Back with an empty reply leaves at once. The same for editing your
+      own post (change the text, then Back: "Discard this edit?") and for a project comment
+      ("Discard this comment?"); a conversation reply already asked `[agent]`
 - [ ] Groups list and a group's events/forum load
 - [ ] Feed pull-to-refresh (performance note D7): a pull on a group's feed reloads its topics
       fast, with no group list read. A group joined on the website shows after the drawer's

@@ -62,6 +62,8 @@ object UiStrings {
     // --- Messages and descriptions ---
 
     /** Body of the "discard this draft?" dialog on every composer. */
+    /** Title of the "discard this reply?" dialog (topic reply, message reply). */
+    const val DISCARD_REPLY_TITLE = "Discard this reply?"
     const val DRAFT_WILL_BE_LOST = "What you've written will be lost."
     const val SESSION_EXPIRED = "Session expired. Please log out and sign in again."
     const val UNREAD_POSTS = "Unread posts"
