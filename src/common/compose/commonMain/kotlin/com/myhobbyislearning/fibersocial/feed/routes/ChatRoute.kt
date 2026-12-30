@@ -87,11 +87,12 @@ internal fun ChatRoute(
     // without it. A room cleared without a leave (a refused or failed start of the service, the
     // cold-start clear) is no event, so the screen goes live as a screen of a room not joined.
     var leftHere by rememberSaveable(chatId) { mutableStateOf(false) }
-    // Observed for the recomposition; the value is read below straight from the flow, because
-    // the collected copy can lag behind the withdrawn feed that this composition already sees.
-    holder.lastLeft.collectAsState()
-    var seenLeft by remember(chatId) { mutableLongStateOf(holder.lastLeft.value?.sequence ?: 0L) }
-    holder.lastLeft.value?.let { left ->
+    // The collected copy is enough for the order: the holder sets the leave before it withdraws
+    // the feed, and both collectors run in order on the main dispatcher, so a composition that
+    // sees the withdrawn feed has seen the leave too.
+    val lastLeft by holder.lastLeft.collectAsState()
+    var seenLeft by remember(chatId) { mutableLongStateOf(lastLeft?.sequence ?: 0L) }
+    lastLeft?.let { left ->
         if (left.sequence > seenLeft) {
             seenLeft = left.sequence
             if (left.chatId == chatId) leftHere = true
