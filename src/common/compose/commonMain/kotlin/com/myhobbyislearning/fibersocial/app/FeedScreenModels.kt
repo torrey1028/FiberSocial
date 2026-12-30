@@ -157,7 +157,13 @@ class FeedScreenModels(
         if (selected) {
             // Only an account change forgets the joined state: a feed refresh of the same
             // account keeps it, so the chat button keeps its count. Sign-out resets it itself.
-            if (accountKey != chatAccountKey) chatMembership.reset()
+            if (accountKey != chatAccountKey) {
+                chatMembership.reset()
+                // A switch from one account to another (not the first one of the process) also
+                // drops what holds the previous account's room, so the iOS "joined in this
+                // process" marker (a chat id, no account) cannot name a room of the new account.
+                if (chatAccountKey != null) chatRoomLauncher.stop()
+            }
             chatAccountKey = accountKey
             coldStartChatClear.onAccountSelected(accountKey)
             chatMembership.refresh()

@@ -9,6 +9,8 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.auth.SessionPlatform
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.chat.ChatRoomLauncher
+import com.myhobbyislearning.fibersocial.chat.JoinedChat
 import com.myhobbyislearning.fibersocial.feed.FeedRepository
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
 import com.myhobbyislearning.fibersocial.feed.GroupPreviewState
@@ -84,6 +86,7 @@ class FeedScreenModelsTest {
         tokens: MemoryTokens = MemoryTokens(),
         stores: MutableMap<String, KeyValueStore> = mutableMapOf(),
         platform: SessionPlatform = NoopPlatform,
+        launcher: ChatRoomLauncher = ChatRoomLauncher.None,
     ): FeedScreenModels {
         val api = navTestApiClient()
         return FeedScreenModels(
@@ -99,6 +102,7 @@ class FeedScreenModelsTest {
             sessionPlatform = platform,
             readImage = { null },
             onAttendanceChanged = {},
+            chatRoomLauncher = launcher,
         )
     }
 
@@ -168,6 +172,27 @@ class FeedScreenModelsTest {
             assertTrue(models.onAccountKnown("43", generation))
             assertEquals(null, models.chatMembership.joined.value)
             assertTrue(models.chatMembership.loaded.value)
+        }
+
+    @Test
+    fun `an account switch stops the launcher but the first account and a refresh do not`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var stops = 0
+            val launcher = object : ChatRoomLauncher {
+                override fun start(room: JoinedChat) {}
+                override fun stop() {
+                    stops++
+                }
+            }
+            val models = models(backgroundScope, launcher = launcher)
+            val generation = AccountSelection.generation
+
+            assertTrue(models.onAccountKnown("42", generation))
+            assertTrue(models.onAccountKnown("42", generation))
+            assertEquals(0, stops)
+
+            assertTrue(models.onAccountKnown("43", generation))
+            assertEquals(1, stops)
         }
 
     @Test

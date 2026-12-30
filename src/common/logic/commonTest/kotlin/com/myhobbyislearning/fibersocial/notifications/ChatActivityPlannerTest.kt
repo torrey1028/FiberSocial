@@ -3,12 +3,12 @@ package com.myhobbyislearning.fibersocial.notifications
 import com.myhobbyislearning.fibersocial.chat.ChatBoxActivity
 import com.myhobbyislearning.fibersocial.chat.ChatBoxTexts
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import kotlin.math.roundToLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -125,10 +125,13 @@ class ChatActivityPlannerTest {
         val eventMs = nowMs
         val thirtySeconds = 30_000L
         // Every age where the text changes, and one step each side of it.
-        val grid = (0L..(4 * 24 * 120)).map { it * thirtySeconds / 2 }
+        // 15 s steps up to 6 days, so the "N days" texts from 3 days up are covered too.
+        val grid = (0L..(6 * 24 * 240)).map { it * thirtySeconds / 2 }
         val edges = grid.filterIndexed { i, age -> i > 0 && railsText(age) != railsText(grid[i - 1]) }
             .flatMap { listOf(it - thirtySeconds / 2, it, it + thirtySeconds / 2) }
         assertTrue(edges.size > 50)
+        val texts = edges.map { railsText(it) }.toSet()
+        assertTrue("3 days" in texts && "5 days" in texts, "the grid reaches $texts")
         var checked = 0
         for (first in edges) {
             val firstNow = Instant.fromEpochMilliseconds(eventMs + first)
