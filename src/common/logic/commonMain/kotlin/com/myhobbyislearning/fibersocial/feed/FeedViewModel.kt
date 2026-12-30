@@ -995,7 +995,15 @@ class FeedViewModel(
             AppLog.d("FeedViewModel.load() skipped: the feed is already loaded")
             return
         }
+        // A load that runs for this session is the only one: a restart during the first load
+        // would otherwise start a second full load, which can replace the restored destination
+        // (issue #381) and clear a group's dot. A new session (reset) has a new generation.
+        if (loadInFlightGeneration == sessionGeneration) {
+            AppLog.d("FeedViewModel.load() skipped: a load is already running")
+            return
+        }
         val generation = sessionGeneration
+        loadInFlightGeneration = generation
         val expiryToken = sessionExpirySignal.token()
         scope.launch {
             if (generation != sessionGeneration) return@launch
@@ -1050,8 +1058,13 @@ class FeedViewModel(
             _state.value = result
             PerfLog.end("feed.load", loadStart)
             AppLog.d("FeedViewModel.load() -> ${_state.value::class.simpleName}")
+        }.invokeOnCompletion {
+            if (loadInFlightGeneration == generation) loadInFlightGeneration = NO_LOAD
         }
     }
+
+    // The session generation of the load that is running now; NO_LOAD when none runs.
+    private var loadInFlightGeneration = NO_LOAD
 
     /**
      * Best-effort refresh of the drawer's dots ([drawerUnread]). Driven by the UI (once the
@@ -1806,3 +1819,6 @@ class FeedViewModel(
         FeedState.Error(e.message ?: "Failed to load feed")
     }
 }
+
+// No feed load runs (see FeedViewModel.loadInFlightGeneration); a session generation is never negative.
+private const val NO_LOAD = -1

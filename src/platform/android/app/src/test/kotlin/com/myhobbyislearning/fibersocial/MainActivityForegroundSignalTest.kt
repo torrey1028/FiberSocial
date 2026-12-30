@@ -31,4 +31,20 @@ class MainActivityForegroundSignalTest {
         controller.pause().resume()
         assertEquals(before + 2, ForegroundActivations.ticks.value)
     }
+
+    @Test
+    fun `the return after a recreation in the background signals`() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java)
+        val before = ForegroundActivations.ticks.value
+        controller.setup()
+        assertEquals(before + 1, ForegroundActivations.ticks.value)
+
+        // The app goes to the background, then the configuration changes (dark mode, font
+        // size): the stopped activity is recreated, and the user's return resumes it.
+        controller.pause().stop()
+        controller.recreate()
+
+        // Robolectric brings the recreated activity back to resumed itself.
+        assertEquals(before + 2, ForegroundActivations.ticks.value)
+    }
 }

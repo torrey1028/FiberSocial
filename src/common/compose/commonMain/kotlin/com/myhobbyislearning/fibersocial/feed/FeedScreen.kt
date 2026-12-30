@@ -317,8 +317,8 @@ fun FeedScreen(
     // screens, not one with a nullable, so "new message" and "reply to thread 0" never mix.
     // The delete-account page (issues #478, #481) carries the username it was OPENED for
     // in Screen.DeleteAccount: the feed's copy of the signed-in user is null for a moment
-    // while the feed reloads after a rotation (issue #406), and the allowlist must not
-    // follow that.
+    // while the feed reloads (after a process death or a new session, issue #406), and the
+    // allowlist must not follow that.
 
     // Deep-link ids parked until the feed data needed to act on them arrives; see the
     // two resolver effects below for why each resolution has to be deferred.

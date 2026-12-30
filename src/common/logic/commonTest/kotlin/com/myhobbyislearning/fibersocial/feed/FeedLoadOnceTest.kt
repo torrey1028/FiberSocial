@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -120,6 +121,75 @@ class FeedLoadOnceTest {
 
             assertEquals(first, vm.state.value)
             assertEquals(before, requests)
+        }
+
+    @Test
+    fun `a restart during the first load starts no second load and keeps the destination`() =
+        runTest(UnconfinedTestDispatcher()) {
+            // Issue #381: the first load reads the restored destination. A second load while it
+            // runs would find the restore used up and fetch the default group as well.
+            val destination = LastDestination.Group(GroupId(10L))
+            val single = FeedViewModel(
+                repo(), this, FakeGroupOrderStore(), FakeGroupLastViewedStore(),
+                FakeLastDestinationStore(destination),
+            )
+            single.load()
+            awaitChildren(coroutineContext[Job]!!)
+            val requestsOfOneLoad = requests
+
+            requests = 0
+            val reached = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val store = object : LastDestinationStore {
+                override suspend fun load(): LastDestination? {
+                    reached.complete(Unit)
+                    release.await()
+                    return destination
+                }
+                override suspend fun save(destination: LastDestination) {}
+            }
+            val vm = FeedViewModel(
+                repo(), this, FakeGroupOrderStore(), FakeGroupLastViewedStore(), store,
+            )
+            vm.load()
+            reached.await()
+            assertIs<FeedState.Loading>(vm.state.value)
+
+            vm.load()
+            release.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            val loaded = assertIs<FeedState.Loaded>(vm.state.value)
+            assertEquals(GroupId(10L), loaded.selectedGroup?.id)
+            assertEquals(requestsOfOneLoad, requests)
+        }
+
+    @Test
+    fun `load after a load that was cancelled by a reset loads for the new session`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val reached = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val store = object : LastDestinationStore {
+                override suspend fun load(): LastDestination? {
+                    reached.complete(Unit)
+                    release.await()
+                    return null
+                }
+                override suspend fun save(destination: LastDestination) {}
+            }
+            val vm = FeedViewModel(
+                repo(), this, FakeGroupOrderStore(), FakeGroupLastViewedStore(), store,
+            )
+            vm.load()
+            reached.await()
+
+            // A sign-out while the first load runs: the new session may load at once.
+            vm.reset()
+            vm.load()
+            release.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertIs<FeedState.Loaded>(vm.state.value)
         }
 
     @Test
