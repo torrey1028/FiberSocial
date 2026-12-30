@@ -165,7 +165,10 @@
     can leave at any time. The Settings switch "Chat messages" turns off notifications for chat
     lines; the room stays joined. The app leaves the room by itself after 8 hours in which you sent
     no line and did not open the room. Leaving, by you or by the app, asks Ravelry to show you as
-    having left the room, so other members of the room can see that you left.
+    having left the room, so other members of the room can see that you left. On iPhone the
+    app checks the 8 hours only while it is open, so it tells Ravelry at the next time you open
+    it after the 8 hours. If the phone ends the app while you are joined, no leave request is
+    sent, and Ravelry may keep showing you in the room for a while.
   </p>
   <p>
     On Android, while you are joined the app runs a service with an ongoing notification. A
@@ -180,12 +183,13 @@
     newer activity, the app shows a notification that says there is new activity in the group's
     chat room. That notification has no text of any line and no names, and it cannot tell which
     users' activity it is, so it can also appear for activity of a user you blocked. The joined
-    room is forgotten when the app is closed or ended by the phone, and you join again to
-    continue.
+    room is forgotten at the next start of the app after it was closed or ended by the phone,
+    and you join again to continue.
   </p>
   <p>
     Whether the text of a notification shows on your lock screen is set in your phone's
-    settings. The app sends nothing about a chat room to anyone other than Ravelry. It uses no
+    settings. Apart from a report you choose to email (above), the app sends nothing about a chat
+    room to anyone other than Ravelry. It uses no
     other server for this: it connects to the chat server that Ravelry's own website uses.
   </p>
 
@@ -216,8 +220,8 @@
     <li>
       If you join a chat room, the app keeps a small local record of it: the room's number, the
       group's number and name, your Ravelry username, when you joined, when you were last active
-      in the room, the numbers of the newest chat line and live message it saw and, on iPhone,
-      the time of the newest activity its background check saw. It does not keep the text of
+      in the room, the numbers of the newest chat line and live message it saw and the time of
+      the newest activity it saw. It does not keep the text of
       any chat line. It's used to resume the connection, to avoid telling you twice, and to
       leave the room by itself. Leaving, or signing out, removes it. A phone backup can contain
       it, but the app forgets the room at its next start.

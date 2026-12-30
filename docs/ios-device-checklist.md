@@ -202,7 +202,8 @@ of chat-7e does not apply here. In the background the refresh (chat-7g) posts "N
 - [ ] 📱 Account switch while joined (chat-7g, touches the item "Background notice" above):
       join the test group's room as one test account, sign out and sign in as the other test
       account, then Home and wait for a refresh. Expected: no "New activity" banner for the first
-      account's room (the room is left at sign-out, and the switch clears the in-process marker).
+      account's room (the room is left at sign-out, and that leave clears the in-process marker; the
+      account switch itself stops the launcher again only when the sign-out's leave did not finish).
       `[agent]` `[person: the iPhone install needs the owner]`
 - [ ] Line times (G7): with the iPhone in a zone other than the Ravelry account's, a line that
       arrives while the room is open shows its time in the iPhone's zone. A line from the room's

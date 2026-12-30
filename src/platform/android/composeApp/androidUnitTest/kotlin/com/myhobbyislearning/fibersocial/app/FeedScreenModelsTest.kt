@@ -195,6 +195,51 @@ class FeedScreenModelsTest {
             assertEquals(1, stops)
         }
 
+    /** A store whose removals fail while [failRemoves] is set: a leave that cannot clear the room. */
+    private class FailingRemoveStore : KeyValueStore {
+        private val values = mutableMapOf<String, String>()
+        var failRemoves = false
+        override suspend fun getString(key: String) = values[key]
+        override suspend fun putString(key: String, value: String) { values[key] = value }
+        override suspend fun remove(key: String) {
+            if (failRemoves) error("store is busy")
+            values.remove(key)
+        }
+    }
+
+    @Test
+    fun `an account switch after a sign out whose leave failed stops the launcher`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var stops = 0
+            val launcher = object : ChatRoomLauncher {
+                override fun start(room: JoinedChat) {}
+                override fun stop() {
+                    stops++
+                }
+            }
+            val failing = FailingRemoveStore()
+            val models = models(
+                backgroundScope,
+                stores = mutableMapOf(StoreNames.NOTIFICATION_STATE to failing),
+                launcher = launcher,
+            )
+            assertTrue(models.onAccountKnown("42", AccountSelection.generation))
+            models.chatMembership.join(7L, GroupId(3L), "Knitters", { true }, { true })
+
+            // The leave throws before it clears the room, so it never reaches the launcher and
+            // the model keeps the account it knew.
+            failing.failRemoves = true
+            val finished = CompletableDeferred<Unit>()
+            models.sessionEnd.end { finished.complete(Unit) }
+            finished.await()
+            failing.failRemoves = false
+            assertEquals(0, stops)
+
+            // The switch is then the only thing left that can stop what holds the old room.
+            assertTrue(models.onAccountKnown("43", AccountSelection.generation))
+            assertEquals(1, stops)
+        }
+
     @Test
     fun `a service that stops with no connection makes the screen read the stored room again`() =
         runTest(UnconfinedTestDispatcher()) {

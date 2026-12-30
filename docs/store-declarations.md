@@ -113,8 +113,8 @@ receives nothing automatically.
 | Post report: flag reason, escalate choice, optional comment (`feed/ReportPostDialog.kt`) | the user sends the report | Ravelry |
 | Private messages (read, send, reply, archive, delete) | the user opens Messages or acts; an unread check runs in the background when message notifications are on | Ravelry |
 | Group chat: the user's own lines (`POST /chats/<id>/talk`, `chat/ChatApi.kt`); reads of the room's history, live lines (a WebSocket to `websocket2.ravelry.com`, `net/RavelryEndpoints.kt`) and the "here now" list; opening a room can let Ravelry show other members that the user joined, and lists the user as in the room while it is open | the user opens a group's chat or sends a line | Ravelry |
-| Group chat, joined room: the connection stays open while the user is joined (Android: the foreground service; iOS: while the app is open); a leave request (`GET /chats/<id>/leave_onunload`) when the user leaves, signs out, or the 8 hour idle limit ends the room; Ravelry shows other members that the user left | the user taps Join, Leave or signs out; the app leaves by itself after 8 hours with no line sent and the room not opened | Ravelry |
-| Group chat, iOS background notice: a read of the group's page (the chat box shows when the last message was) from the opportunistic background refresh, while a room is joined in that run of the app | the system runs the refresh (the page is the one the new-events check already reads) | Ravelry |
+| Group chat, joined room: the connection stays open while the user is joined (Android: the foreground service; iOS: while the app is open); a leave request (`GET /chats/<id>/leave_onunload`) when the user leaves, signs out, joins another room, or the 8 hour idle limit ends the room (on iOS the limit is checked while the app is open, so the request goes at the next open after 8 hours); Ravelry shows other members that the user left | the user taps Join, Leave or signs out; the app leaves by itself after 8 hours with no line sent and the room not opened | Ravelry |
+| Group chat, iOS background notice: a read of the group's page (the chat box shows when the last message was) from the opportunistic background refresh, while a room is joined in that run of the app | the system runs the refresh (the same page the new-events check reads; with event notifications off it is read for chat alone) | Ravelry |
 | Photos | the user attaches one; uploaded to the user's Ravelry account when picked | Ravelry |
 | Searches (groups, users) | the user searches | Ravelry |
 | Feedback report: text, app version and build, device model, OS version, optional screenshot | the user presses send, after the form fills in the details (editable) | Ravelry, as a topic in the FiberSocial App Support group; anyone who can read that forum can see it |
@@ -140,7 +140,7 @@ against the same list; the policy says no tracking.
 | Notification state: newest message number seen, topics and groups already checked, reminder times, event links and titles | local records | yes | policy "What's stored" |
 | Messages | memory only while the app runs | not saved | policy "Direct messages" |
 | Chat lines (text) | memory only while the app runs; no chat store in the code | not saved | policy "Group chat" |
-| Joined chat room: chat id, group id and name, the user's username as of the join, join time, last activity time, id of the newest line and live frame seen, and (iOS) the estimated time of the newest activity the background notice saw (`JoinedChat`, `KeyValueJoinedChatsStore`) | the per-account notification-state preferences (`StoreNames.NOTIFICATION_STATE`); no line text | yes, like the rest of the notification state (no backup rule excludes it); the app clears the stored room at its next start when no service or connection holds it, and sign-out removes it | policy "What's stored", "Chat rooms you join" |
+| Joined chat room: chat id, group id and name, the user's username as of the join, join time, last activity time, id of the newest line and live frame seen, and the estimated time of the newest activity seen (written on both platforms by every live frame; the iOS background notice reads it) (`JoinedChat`, `KeyValueJoinedChatsStore`) | the per-account notification-state preferences (`StoreNames.NOTIFICATION_STATE`); no line text | yes, like the rest of the notification state (no backup rule excludes it); the app clears the stored room at its next start when no service or connection holds it, and sign-out removes it | policy "What's stored", "Chat rooms you join" |
 | Images | temporary image cache | not part of the claims | policy "Direct messages" |
 
 The Android manifest sets `dataExtractionRules` and `fullBackupContent`; both exclude the same
@@ -234,7 +234,9 @@ link to. The claims a store answer must agree with:
 
 - no FiberSocial server, no analytics or tracking SDK, no data shared with a third party other
   than Ravelry;
-- messages and the text of chat lines are kept in memory only; the notification state is a number and a time; the joined-chat record holds ids, the group name, the username and times, never line text;
+- messages and the text of chat lines are kept in memory only; the notification state is a
+  number and a time; the joined-chat record holds ids, the group name, the username and times,
+  never line text;
 - chat notifications: Android shows line text (author, group name, 140 characters) while the user is joined; the iPhone shows line text only while the app is open and, from the background, "New activity in #group" with no text; nothing goes to anyone but Ravelry;
 - tokens never move through a backup; preferences and the block list can;
 - no access to contacts, camera, microphone or location (the web view can ask on iOS);

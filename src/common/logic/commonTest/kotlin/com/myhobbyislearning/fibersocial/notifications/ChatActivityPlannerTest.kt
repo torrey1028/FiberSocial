@@ -125,8 +125,13 @@ class ChatActivityPlannerTest {
         val eventMs = nowMs
         val thirtySeconds = 30_000L
         // Every age where the text changes, and one step each side of it.
-        // 15 s steps up to 6 days, so the "N days" texts from 3 days up are covered too.
-        val grid = (0L..(6 * 24 * 240)).map { it * thirtySeconds / 2 }
+        // 15 s steps up to 2 days, then 60 s steps up to 6 days: the "N days" texts from 3 days up
+        // change at whole minutes, so the coarser grid still finds each edge, and the suite's
+        // slowest test stays short.
+        val twoDays = 2 * 24 * 240L
+        val fine = (0L..twoDays).map { it * thirtySeconds / 2 }
+        val coarse = (1L..(4 * 24 * 60)).map { fine.last() + it * 60_000L }
+        val grid = fine + coarse
         val edges = grid.filterIndexed { i, age -> i > 0 && railsText(age) != railsText(grid[i - 1]) }
             .flatMap { listOf(it - thirtySeconds / 2, it, it + thirtySeconds / 2) }
         assertTrue(edges.size > 50)

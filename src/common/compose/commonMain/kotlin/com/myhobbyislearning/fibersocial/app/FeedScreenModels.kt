@@ -159,9 +159,12 @@ class FeedScreenModels(
             // account keeps it, so the chat button keeps its count. Sign-out resets it itself.
             if (accountKey != chatAccountKey) {
                 chatMembership.reset()
-                // A switch from one account to another (not the first one of the process) also
-                // drops what holds the previous account's room, so the iOS "joined in this
-                // process" marker (a chat id, no account) cannot name a room of the new account.
+                // In the normal switch the sign-out's own leave already stopped the launcher and
+                // cleared chatAccountKey, so this line does not run. It runs when that leave did
+                // not finish (the store failed or the request timed out before chatAccountKey was
+                // cleared): it then drops what holds the previous account's room, so the iOS
+                // "joined in this process" marker (a chat id, no account) cannot name a room of
+                // the new account. Not for the first account of the process.
                 if (chatAccountKey != null) chatRoomLauncher.stop()
             }
             chatAccountKey = accountKey
