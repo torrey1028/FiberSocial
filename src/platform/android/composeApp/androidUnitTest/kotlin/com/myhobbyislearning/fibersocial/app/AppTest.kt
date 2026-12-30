@@ -298,7 +298,8 @@ class AppTest {
         compose.awaitText("Topic 100")
 
         expired = true
-        f.models.feed.load()
+        // load() skips a loaded feed (D19); the drawer's reload is the full path.
+        f.models.feed.refreshGroups()
 
         compose.awaitState { f.host.auth.state.value is AuthState.Unauthenticated }
         compose.waitForIdle()

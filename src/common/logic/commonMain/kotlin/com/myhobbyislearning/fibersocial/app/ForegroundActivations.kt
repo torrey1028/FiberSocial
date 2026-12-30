@@ -14,7 +14,9 @@ import kotlinx.coroutines.flow.update
  * fires exactly once per process — a user who backgrounds the app and returns hours later
  * never re-runs it. Emitters:
  * - Android: `MainActivity.onResume()` (single-Activity app, so Activity resume *is*
- *   process foreground). Deliberately not `ProcessLifecycleOwner`, which would mean
+ *   process foreground), except the resume after a recreation of a foreground activity
+ *   (rotation, dark mode, font size changed while the app is shown): the app never left the
+ *   foreground then. Deliberately not `ProcessLifecycleOwner`, which would mean
  *   adding an `androidx.lifecycle-process` dependency to buy nothing here.
  * - iOS: the existing `UIApplicationDidBecomeActiveNotification` observer in `AppSetup`.
  *

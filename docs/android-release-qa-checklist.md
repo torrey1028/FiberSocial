@@ -37,6 +37,11 @@ is the quick pass.
       fast, with no group list read. A group joined on the website shows after the drawer's
       pull or a restart, not after a feed pull, and a group left on the website stays selected
       until then (expected).
+- [ ] Rotation on the feed (performance note D19): rotate the phone (or switch dark mode)
+      on a loaded feed. The feed shows no spinner and the app sends no Ravelry requests (watch
+      logcat). A sign-out and a new login still load the new account's feed `[agent]`
+      Also: put the app in the background, switch dark mode in system Settings, and return
+      to the app. The drawer dots refresh on the return (the dots requests appear in logcat)
 - [ ] Filter and sort (#789, #779): on a group's feed, the filter icon in the top bar opens
       a bottom sheet with "Sort by" (Newest activity / Newest started / Oldest started)
       and "Show" (All topics / Unread only / Started by me). The sheet stays open after a

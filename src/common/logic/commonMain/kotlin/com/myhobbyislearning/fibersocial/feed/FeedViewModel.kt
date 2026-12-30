@@ -942,6 +942,7 @@ class FeedViewModel(
         _drawerShowChoice.value = null
         drawerShowSet = false
         viewStateLoaded = false
+        lastDotsTick = null
     }
 
     /**
@@ -985,7 +986,24 @@ class FeedViewModel(
     }
 
     fun load() {
+        // A feed that is loaded for this session stays (D19). On Android an activity restart
+        // (rotation, dark mode, font size) composes the app again and calls this again, while the
+        // view model, and so the loaded feed, lives on. Pull to refresh is [refresh]. Sign-out and
+        // an account switch call [reset], which sets Loading, so the next session still loads.
+        // A failed load is Error and loads again.
+        if (_state.value is FeedState.Loaded || _state.value is FeedState.Refreshing) {
+            AppLog.d("FeedViewModel.load() skipped: the feed is already loaded")
+            return
+        }
+        // A load that runs for this session is the only one: a restart during the first load
+        // would otherwise start a second full load, which can replace the restored destination
+        // (issue #381) and clear a group's dot. A new session (reset) has a new generation.
+        if (loadInFlightGeneration == sessionGeneration) {
+            AppLog.d("FeedViewModel.load() skipped: a load is already running")
+            return
+        }
         val generation = sessionGeneration
+        loadInFlightGeneration = generation
         val expiryToken = sessionExpirySignal.token()
         scope.launch {
             if (generation != sessionGeneration) return@launch
@@ -1040,8 +1058,13 @@ class FeedViewModel(
             _state.value = result
             PerfLog.end("feed.load", loadStart)
             AppLog.d("FeedViewModel.load() -> ${_state.value::class.simpleName}")
+        }.invokeOnCompletion {
+            if (loadInFlightGeneration == generation) loadInFlightGeneration = NO_LOAD
         }
     }
+
+    // The session generation of the load that is running now; NO_LOAD when none runs.
+    private var loadInFlightGeneration = NO_LOAD
 
     /**
      * Best-effort refresh of the drawer's dots ([drawerUnread]). Driven by the UI (once the
@@ -1063,6 +1086,25 @@ class FeedViewModel(
      * true last-*call*-wins, not just last-to-*complete*-wins.
      */
     fun refreshDrawerUnread() {
+        refreshDrawerUnreadNow()
+    }
+
+    // The foreground tick the last [refreshDrawerUnreadOnce] pass ran for; null before the first.
+    private var lastDotsTick: Long? = null
+
+    /**
+     * The dots pass for foreground activation [tick], at most once per tick and session (D19).
+     * An activity restart composes the feed screen again with the same tick: the dots are as
+     * fresh as they were, so this sends nothing. A new tick (a real foreground activation) or a
+     * new session runs the pass.
+     */
+    fun refreshDrawerUnreadOnce(tick: Long) {
+        if (lastDotsTick == tick) return
+        lastDotsTick = tick
+        refreshDrawerUnreadNow()
+    }
+
+    private fun refreshDrawerUnreadNow() {
         drawerUnreadJob?.cancel()
         forumsViewedDuringRefresh = emptySet()
         val generation = sessionGeneration
@@ -1777,3 +1819,6 @@ class FeedViewModel(
         FeedState.Error(e.message ?: "Failed to load feed")
     }
 }
+
+// No feed load runs (see FeedViewModel.loadInFlightGeneration); a session generation is never negative.
+private const val NO_LOAD = -1
