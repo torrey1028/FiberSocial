@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.auth
 
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -55,7 +56,7 @@ class AuthViewModelTest {
     @Test
     fun `onAuthCodeReceived falls back to a default message when the failure has none`() =
         runTest(UnconfinedTestDispatcher()) {
-            val failClient = HttpClient(MockEngine {
+            val failClient = HttpClient(inlineMockEngine {
                 throw RuntimeException()
             }) {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
@@ -74,7 +75,7 @@ class AuthViewModelTest {
     @Test
     fun `onAuthCodeReceived transitions to Error on network failure`() =
         runTest(UnconfinedTestDispatcher()) {
-            val failClient = HttpClient(MockEngine {
+            val failClient = HttpClient(inlineMockEngine {
                 throw kotlinx.io.IOException("Simulated network failure")
             }) {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }

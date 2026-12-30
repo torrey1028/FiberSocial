@@ -4,6 +4,8 @@ import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.net.ParseDispatcher
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -14,6 +16,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -76,7 +79,7 @@ fun routingApiClient(
     groupMemberships: com.myhobbyislearning.fibersocial.groups.GroupMembershipsStore? = null,
     route: (path: String) -> String,
 ): RavelryApiClient {
-    val engine = MockEngine { request ->
+    val engine = inlineMockEngine { request ->
         respond(
             content = route(request.url.encodedPath),
             status = status(request.url.encodedPath),
@@ -106,9 +109,10 @@ fun suspendableRoutingApiClient(
     groupMemberships: com.myhobbyislearning.fibersocial.groups.GroupMembershipsStore? = null,
     route: suspend (url: io.ktor.http.Url) -> String,
 ): RavelryApiClient {
+    ParseDispatcher.dispatcher = Dispatchers.Unconfined
     val engine = MockEngine(
         MockEngineConfig().apply {
-            dispatcher?.let { this.dispatcher = it }
+            this.dispatcher = dispatcher ?: Dispatchers.Unconfined
             addHandler { request ->
                 respond(
                     content = route(request.url),
@@ -129,7 +133,7 @@ fun routingApiClientCapturing(
     onRequest: (io.ktor.http.Url) -> Unit,
     route: (path: String) -> String,
 ): RavelryApiClient {
-    val engine = MockEngine { request ->
+    val engine = inlineMockEngine { request ->
         onRequest(request.url)
         respond(
             content = route(request.url.encodedPath),
@@ -144,7 +148,7 @@ fun routingApiClientCapturing(
 }
 
 fun errorApiClient(storage: TokenStorage = FakeFeedTokenStorage()): RavelryApiClient {
-    val engine = MockEngine { error("Simulated network error") }
+    val engine = inlineMockEngine { error("Simulated network error") }
     val client = HttpClient(engine) {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
@@ -152,7 +156,7 @@ fun errorApiClient(storage: TokenStorage = FakeFeedTokenStorage()): RavelryApiCl
 }
 
 fun sessionExpiredApiClient(storage: TokenStorage = FakeFeedTokenStorage()): RavelryApiClient {
-    val engine = MockEngine { throw SessionExpiredException("Token expired") }
+    val engine = inlineMockEngine { throw SessionExpiredException("Token expired") }
     val client = HttpClient(engine) {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
@@ -160,7 +164,7 @@ fun sessionExpiredApiClient(storage: TokenStorage = FakeFeedTokenStorage()): Rav
 }
 
 fun nullMessageApiClient(storage: TokenStorage = FakeFeedTokenStorage()): RavelryApiClient {
-    val engine = MockEngine { throw RuntimeException() }
+    val engine = inlineMockEngine { throw RuntimeException() }
     val client = HttpClient(engine) {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }

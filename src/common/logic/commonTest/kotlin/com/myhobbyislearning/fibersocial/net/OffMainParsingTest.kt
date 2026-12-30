@@ -20,6 +20,7 @@ import com.myhobbyislearning.fibersocial.messages.Message
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
 import com.myhobbyislearning.fibersocial.messages.messageDocument
 import com.myhobbyislearning.fibersocial.messages.messagePreviewLine
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.withRealTimeout
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -77,7 +78,7 @@ class OffMainParsingTest {
 
     private fun htmlClient(body: String) = RavelryApiClient(
         HttpClient(
-            MockEngine {
+            inlineMockEngine {
                 respond(body, headers = headersOf("Content-Type", ContentType.Text.Html.toString()))
             },
         ),

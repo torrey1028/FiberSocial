@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.auth.HttpException
 import com.myhobbyislearning.fibersocial.auth.OAuthRejectedException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -42,7 +43,7 @@ class RavelryJsonTransportTest {
         storage: FakeFeedTokenStorage = FakeFeedTokenStorage(),
         refresh: (suspend () -> Unit)? = null,
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
-    ) = RavelryJsonTransport(HttpClient(MockEngine(handler)), storage, refresh)
+    ) = RavelryJsonTransport(HttpClient(inlineMockEngine(handler)), storage, refresh)
 
     @Test
     fun `a 2xx response returns the body`() = runTest {

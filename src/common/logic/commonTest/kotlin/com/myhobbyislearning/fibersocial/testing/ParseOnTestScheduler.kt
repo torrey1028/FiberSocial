@@ -23,7 +23,11 @@ fun TestScope.pinToTestScheduler(): CoroutineDispatcher {
     return dispatcher
 }
 
-/** Puts [ParseDispatcher] back to what the app uses. */
+/**
+ * Puts [ParseDispatcher] back to the test default of [inlineMockEngine] (a decode runs inline).
+ * The app uses `Dispatchers.Default`, which hops to a real thread and makes the branch
+ * counts of the call sites differ from run to run.
+ */
 fun restoreParseDispatcher() {
-    ParseDispatcher.dispatcher = Dispatchers.Default
+    ParseDispatcher.dispatcher = Dispatchers.Unconfined
 }

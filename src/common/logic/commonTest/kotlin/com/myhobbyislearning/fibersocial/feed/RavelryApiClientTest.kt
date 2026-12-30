@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import kotlin.time.Instant
 import com.myhobbyislearning.fibersocial.net.redactedPath
 import com.myhobbyislearning.fibersocial.testing.requestMap
@@ -163,7 +164,7 @@ class RavelryApiClientTest {
         // page, which Ktor follows to a 200 with zero group links. Returning emptyList()
         // here would report a long-time member as group-less, and the feed trusts
         // groups.isEmpty() to mean exactly that (it shows the no-groups onboarding, #431).
-        val client = htmlApiClient(MockEngine { request ->
+        val client = htmlApiClient(inlineMockEngine { request ->
             if (request.url.encodedPath.startsWith("/people/")) {
                 respond("", HttpStatusCode.Found,
                     headersOf(HttpHeaders.Location, "https://www.ravelry.com/account/login"))
@@ -177,7 +178,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `getUserGroups throws ForbiddenException on 403 rather than bouncing to login`() = runTest {
-        val client = htmlApiClient(MockEngine { _ ->
+        val client = htmlApiClient(inlineMockEngine { _ ->
             respond("", HttpStatusCode.Forbidden)
         })
         val e = assertFailsWith<ForbiddenException> { client.getUserGroups(Username("yarnie")) }
@@ -224,7 +225,7 @@ class RavelryApiClientTest {
         val targetGroupJson =
             """{"groups":[{"id":99,"name":"Example Fiber Circle","permalink":"example-fiber-circle-2","forum_id":77}]}"""
         val queriesSeen = requestRecorder<String>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             val body = when {
                 path.contains("memberships") -> membershipsHtml
@@ -255,7 +256,7 @@ class RavelryApiClientTest {
             <a href="https://www.ravelry.com/groups/kal-hub">KAL Hub</a>
             <a href="https://www.ravelry.com/groups/sock-knitters">Sock Knitters</a>
         </body></html>"""
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             val body = when {
                 path.contains("memberships") -> membershipsHtml
@@ -307,7 +308,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `getUserGroups propagates a network failure while scraping memberships`() = runTest {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.url.encodedPath.contains("memberships")) {
                 throw RuntimeException("network unreachable")
             }
@@ -462,7 +463,7 @@ class RavelryApiClientTest {
     fun `all requests include Bearer token header`() = runTest {
         val storage = FakeFeedTokenStorage()
         var capturedAuth: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             capturedAuth = request.headers[HttpHeaders.Authorization]
             respond(
                 content = CURRENT_USER_JSON,
@@ -503,7 +504,7 @@ class RavelryApiClientTest {
     @Test
     fun `getTopicPosts requests vote_totals and user_votes`() = runTest {
         var capturedInclude: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             capturedInclude = request.url.parameters["include"]
             respond(postsJson(1L), HttpStatusCode.OK,
                 headersOf("Content-Type", ContentType.Application.Json.toString()))
@@ -558,7 +559,7 @@ class RavelryApiClientTest {
     fun `getTopicPosts sends the requested page and page_size`() = runTest {
         var capturedPage: String? = null
         var capturedPageSize: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             capturedPage = request.url.parameters["page"]
             capturedPageSize = request.url.parameters["page_size"]
             respond(postsJson(1L), HttpStatusCode.OK,
@@ -604,7 +605,7 @@ class RavelryApiClientTest {
         var capturedMethod: String? = null
         var capturedType: String? = null
         var capturedVote: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             capturedPath = request.url.encodedPath
             capturedMethod = request.method.value
             capturedType = request.url.parameters["type"]
@@ -629,7 +630,7 @@ class RavelryApiClientTest {
     @Test
     fun `voteOnPost passes through non-love vote types`() = runTest {
         var capturedType: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             capturedType = request.url.parameters["type"]
             respond(voteResponseJson("funny", 1, userVoted = true), HttpStatusCode.OK,
                 headersOf("Content-Type", ContentType.Application.Json.toString()))
@@ -656,7 +657,7 @@ class RavelryApiClientTest {
     @Test
     fun `voteOnPost clears vote when voted is false`() = runTest {
         var capturedVote: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             capturedVote = request.url.parameters["vote"]
             respond(voteResponseJson("love", 0, userVoted = false), HttpStatusCode.OK,
                 headersOf("Content-Type", ContentType.Application.Json.toString()))
@@ -674,7 +675,7 @@ class RavelryApiClientTest {
     @Test
     fun `getCurrentUser throws SessionExpired when no token stored`() = runTest {
         val emptyStorage = FakeFeedTokenStorage(initial = null)
-        val engine = MockEngine { respond("", HttpStatusCode.OK, headersOf()) }
+        val engine = inlineMockEngine { respond("", HttpStatusCode.OK, headersOf()) }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
@@ -686,7 +687,7 @@ class RavelryApiClientTest {
     @Test
     fun `on 401 retries request after successful token refresh`() = runTest {
         val callCount = RequestCounter()
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             if (callCount.increment() == 1) respond("", HttpStatusCode.Unauthorized, headersOf())
             else respond(CURRENT_USER_JSON, HttpStatusCode.OK,
                 headersOf("Content-Type", ContentType.Application.Json.toString()))
@@ -705,7 +706,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `on 401 without refresh callback throws SessionExpiredException`() = runTest {
-        val engine = MockEngine { respond("", HttpStatusCode.Unauthorized, headersOf()) }
+        val engine = inlineMockEngine { respond("", HttpStatusCode.Unauthorized, headersOf()) }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
@@ -715,7 +716,7 @@ class RavelryApiClientTest {
     }
 
     private fun unauthorizedClient(refresh: suspend () -> Unit): RavelryApiClient {
-        val engine = MockEngine { respond("", HttpStatusCode.Unauthorized, headersOf()) }
+        val engine = inlineMockEngine { respond("", HttpStatusCode.Unauthorized, headersOf()) }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
@@ -752,7 +753,7 @@ class RavelryApiClientTest {
     @Test
     fun `a cancelled proactive refresh is rethrown rather than swallowed`() = runTest {
         val storage = FakeFeedTokenStorage(AuthToken("a", "r", 0L, "sess=test"))
-        val engine = MockEngine { respond("{}", HttpStatusCode.OK, headersOf()) }
+        val engine = inlineMockEngine { respond("{}", HttpStatusCode.OK, headersOf()) }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
@@ -765,7 +766,7 @@ class RavelryApiClientTest {
     fun `the csrf token is not reused after the session cookie changes`() = runTest {
         val storage = FakeFeedTokenStorage()
         val tokenGets = RequestCounter()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond("ok", HttpStatusCode.OK, headersOf("Content-Type", "text/html"))
             } else {
@@ -788,7 +789,7 @@ class RavelryApiClientTest {
     @Test
     fun `on 403 throws ForbiddenException without refreshing or retrying`() = runTest {
         val callCount = RequestCounter()
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             callCount.increment()
             respond("", HttpStatusCode.Forbidden, headersOf())
         }
@@ -811,7 +812,7 @@ class RavelryApiClientTest {
         // retried after a refresh, same as a real 401 — not misclassified as a permission
         // problem a refresh can't fix.
         val callCount = RequestCounter()
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             if (callCount.increment() == 1) {
                 respond("403 Forbidden. OAuth 2 token is not valid.", HttpStatusCode.Forbidden,
                     headersOf("Content-Type", ContentType.Text.Html.toString()))
@@ -843,7 +844,7 @@ class RavelryApiClientTest {
             // substring check or this would be misclassified as session expiry and routed
             // into the full forced-logout flow instead of the friendly in-context message.
             val callCount = RequestCounter()
-            val engine = MockEngine {
+            val engine = inlineMockEngine {
                 callCount.increment()
                 respond(
                     """{"errors":["This OAuth 2 token doesn't have the required scope"]}""",
@@ -865,7 +866,7 @@ class RavelryApiClientTest {
     @Test
     fun `on 403 with the invalid OAuth token body in a different case still retries after refresh`() = runTest {
         val callCount = RequestCounter()
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             if (callCount.increment() == 1) {
                 respond("403 FORBIDDEN. OAUTH 2 TOKEN IS NOT VALID.", HttpStatusCode.Forbidden,
                     headersOf("Content-Type", ContentType.Text.Html.toString()))
@@ -888,7 +889,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `on 403 with invalid OAuth token body when retry still fails throws SessionExpiredException`() = runTest {
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             respond("403 Forbidden. OAuth 2 token is not valid.", HttpStatusCode.Forbidden,
                 headersOf("Content-Type", ContentType.Text.Html.toString()))
         }
@@ -904,7 +905,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `on 403 with invalid OAuth token body and no refresh callback throws SessionExpiredException`() = runTest {
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             respond("403 Forbidden. OAuth 2 token is not valid.", HttpStatusCode.Forbidden,
                 headersOf("Content-Type", ContentType.Text.Html.toString()))
         }
@@ -918,7 +919,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `on 401 when retry also returns 401 throws SessionExpiredException`() = runTest {
-        val engine = MockEngine { respond("", HttpStatusCode.Unauthorized, headersOf()) }
+        val engine = inlineMockEngine { respond("", HttpStatusCode.Unauthorized, headersOf()) }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
@@ -932,7 +933,7 @@ class RavelryApiClientTest {
     @Test
     fun `on 401 when retry returns 403 throws ForbiddenException`() = runTest {
         val callCount = RequestCounter()
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             if (callCount.increment() == 1) respond("", HttpStatusCode.Unauthorized, headersOf())
             else respond("", HttpStatusCode.Forbidden, headersOf())
         }
@@ -948,7 +949,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `ForbiddenException message avoids status-code digits that UI matches as expiry`() = runTest {
-        val engine = MockEngine { respond("", HttpStatusCode.Forbidden, headersOf()) }
+        val engine = inlineMockEngine { respond("", HttpStatusCode.Forbidden, headersOf()) }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
@@ -966,7 +967,7 @@ class RavelryApiClientTest {
         val storage = FakeFeedTokenStorage(
             initial = AuthToken("test-token", "test-refresh", nearExpiry, "sess=test")
         )
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             respond(CURRENT_USER_JSON, HttpStatusCode.OK,
                 headersOf("Content-Type", ContentType.Application.Json.toString()))
         }
@@ -991,7 +992,7 @@ class RavelryApiClientTest {
         val storage = FakeFeedTokenStorage()
         val first401Returned = CompletableDeferred<Unit>()
         val allowSecond401ToReturn = CompletableDeferred<Unit>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val authHeader = request.headers[HttpHeaders.Authorization]
             if (authHeader?.contains("refreshed-token") == true) {
                 respond(CURRENT_USER_JSON, HttpStatusCode.OK,
@@ -1034,7 +1035,7 @@ class RavelryApiClientTest {
         val storage = FakeFeedTokenStorage()
         val first401Returned = CompletableDeferred<Unit>()
         val allowSecond401ToReturn = CompletableDeferred<Unit>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val authHeader = request.headers[HttpHeaders.Authorization]
             if (authHeader?.contains("refreshed-token") == true) {
                 respond(CURRENT_USER_JSON, HttpStatusCode.OK,
@@ -1074,7 +1075,7 @@ class RavelryApiClientTest {
     fun `getGroupEvents scrapes the group page with the session cookie`() = runTest {
         var requestedUrl = ""
         var sentCookie: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             requestedUrl = request.url.toString()
             sentCookie = request.headers[HttpHeaders.Cookie]
             respond(GROUP_PAGE_EVENTS_HTML, HttpStatusCode.OK,
@@ -1102,7 +1103,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `getGroupEvents throws SessionExpiredException on 401`() = runTest {
-        val client = htmlApiClient(MockEngine { _ ->
+        val client = htmlApiClient(inlineMockEngine { _ ->
             respond("", HttpStatusCode.Unauthorized)
         })
         assertFailsWith<SessionExpiredException> { client.getGroupEvents("quiet-group") }
@@ -1112,7 +1113,7 @@ class RavelryApiClientTest {
     fun `getGroupEvents throws ForbiddenException on 403 rather than bouncing to login`() = runTest {
         // A 403 means the session is valid but the page is off-limits (permission), not
         // expiry — it must not surface as SessionExpiredException (issue #82).
-        val client = htmlApiClient(MockEngine { _ ->
+        val client = htmlApiClient(inlineMockEngine { _ ->
             respond("", HttpStatusCode.Forbidden)
         })
         val e = assertFailsWith<ForbiddenException> { client.getGroupEvents("members-only-group") }
@@ -1128,7 +1129,7 @@ class RavelryApiClientTest {
         // An expired session cookie doesn't 401 on www.ravelry.com — it 302s to the login
         // page, which Ktor follows to a 200. The client must not mistake that for a group
         // page with no events box.
-        val client = htmlApiClient(MockEngine { request ->
+        val client = htmlApiClient(inlineMockEngine { request ->
             if (request.url.encodedPath.startsWith("/groups/")) {
                 respond("", HttpStatusCode.Found,
                     headersOf(HttpHeaders.Location, "https://www.ravelry.com/account/login"))
@@ -1142,7 +1143,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `getGroupEvents throws on a server error response`() = runTest {
-        val client = htmlApiClient(MockEngine { _ ->
+        val client = htmlApiClient(inlineMockEngine { _ ->
             respond("oops", HttpStatusCode.InternalServerError)
         })
         assertFailsWith<IllegalStateException> { client.getGroupEvents("quiet-group") }
@@ -1152,7 +1153,7 @@ class RavelryApiClientTest {
     fun `getEvent scrapes the event page with the session cookie`() = runTest {
         var requestedUrl = ""
         var sentCookie: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             requestedUrl = request.url.toString()
             sentCookie = request.headers[HttpHeaders.Cookie]
             respond(EVENT_PAGE_HTML_SNIPPET, HttpStatusCode.OK,
@@ -1179,7 +1180,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `getEvent throws SessionExpiredException on 401`() = runTest {
-        val client = htmlApiClient(MockEngine { _ ->
+        val client = htmlApiClient(inlineMockEngine { _ ->
             respond("", HttpStatusCode.Unauthorized)
         })
         assertFailsWith<SessionExpiredException> { client.getEvent("some-event") }
@@ -1187,7 +1188,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `getEvent throws ForbiddenException on 403 rather than bouncing to login`() = runTest {
-        val client = htmlApiClient(MockEngine { _ ->
+        val client = htmlApiClient(inlineMockEngine { _ ->
             respond("", HttpStatusCode.Forbidden)
         })
         val e = assertFailsWith<ForbiddenException> { client.getEvent("restricted-event") }
@@ -1201,7 +1202,7 @@ class RavelryApiClientTest {
         // Same trap as getGroupEvents: an expired cookie 302s to the login page, which
         // Ktor follows to a 200 whose HTML simply has no .event__detail — without the
         // redirect check that would masquerade as "not an event" (null).
-        val client = htmlApiClient(MockEngine { request ->
+        val client = htmlApiClient(inlineMockEngine { request ->
             if (request.url.encodedPath.startsWith("/events/")) {
                 respond("", HttpStatusCode.Found,
                     headersOf(HttpHeaders.Location, "https://www.ravelry.com/account/login"))
@@ -1218,7 +1219,7 @@ class RavelryApiClientTest {
         var requestedUrl = ""
         var sentCookie: String? = null
         var sentBody = ""
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             requestedUrl = request.url.toString()
             sentCookie = request.headers[HttpHeaders.Cookie]
             sentBody = (request.body as io.ktor.client.request.forms.FormDataContent)
@@ -1243,7 +1244,7 @@ class RavelryApiClientTest {
     fun `getEventAttendees scrapes the people page with the session cookie`() = runTest {
         var requestedUrl = ""
         var sentCookie: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             requestedUrl = request.url.toString()
             sentCookie = request.headers[HttpHeaders.Cookie]
             respond(
@@ -1265,7 +1266,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `getEventAttendees throws SessionExpiredException on 401`() = runTest {
-        val client = htmlApiClient(MockEngine { _ ->
+        val client = htmlApiClient(inlineMockEngine { _ ->
             respond("", HttpStatusCode.Unauthorized)
         })
         assertFailsWith<SessionExpiredException> { client.getEventAttendees("cozy-meetup") }
@@ -1273,7 +1274,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `getEventAttendees throws ForbiddenException on 403 rather than bouncing to login`() = runTest {
-        val client = htmlApiClient(MockEngine { _ ->
+        val client = htmlApiClient(inlineMockEngine { _ ->
             respond("", HttpStatusCode.Forbidden)
         })
         val e = assertFailsWith<ForbiddenException> { client.getEventAttendees("private-event") }
@@ -1286,7 +1287,7 @@ class RavelryApiClientTest {
     fun `getSavedEvents scrapes the saved-events page with the session cookie`() = runTest {
         var requestedUrl = ""
         var sentCookie: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             requestedUrl = request.url.toString()
             sentCookie = request.headers[HttpHeaders.Cookie]
             respond(
@@ -1313,7 +1314,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `getSavedEvents throws SessionExpiredException on 401`() = runTest {
-        val client = htmlApiClient(MockEngine { _ ->
+        val client = htmlApiClient(inlineMockEngine { _ ->
             respond("", HttpStatusCode.Unauthorized)
         })
         assertFailsWith<SessionExpiredException> { client.getSavedEvents() }
@@ -1321,7 +1322,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `getSavedEvents throws ForbiddenException on 403 rather than bouncing to login`() = runTest {
-        val client = htmlApiClient(MockEngine { _ ->
+        val client = htmlApiClient(inlineMockEngine { _ ->
             respond("", HttpStatusCode.Forbidden)
         })
         val e = assertFailsWith<ForbiddenException> { client.getSavedEvents() }
@@ -1335,7 +1336,7 @@ class RavelryApiClientTest {
         // A session-limited redirect to /events/search renders similar markup that
         // would otherwise parse as a bogus RSVP list — the exact /events/saved
         // prefix must treat it as session expiry, not data.
-        val client = htmlApiClient(MockEngine { request ->
+        val client = htmlApiClient(inlineMockEngine { request ->
             if (request.url.encodedPath == "/events/saved") {
                 respond("", HttpStatusCode.Found,
                     headersOf(HttpHeaders.Location, "https://www.ravelry.com/events/search"))
@@ -1350,7 +1351,7 @@ class RavelryApiClientTest {
     @Test
     fun `setEventAttendance false posts to unattend and reports rejection`() = runTest {
         var requestedUrl = ""
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             requestedUrl = request.url.toString()
             respond("nope", HttpStatusCode.UnprocessableEntity,
                 headersOf("Content-Type", "text/html"))
@@ -1373,7 +1374,7 @@ class RavelryApiClientTest {
             HttpStatusCode.Forbidden to ForbiddenException::class,
             HttpStatusCode.Unauthorized to SessionExpiredException::class,
         )) {
-            val httpClient = HttpClient(MockEngine { respond("nope", status) })
+            val httpClient = HttpClient(inlineMockEngine { respond("nope", status) })
             val client = RavelryApiClient(httpClient, FakeFeedTokenStorage())
             val e = assertFails { client.setEventAttendance("cozy-meetup", attending = true, csrfToken = "t") }
             assertEquals(expected, e::class)
@@ -1386,7 +1387,7 @@ class RavelryApiClientTest {
         // isLoginRedirect check this read as a plain `false`, the caller's
         // SessionExpiredException branch was dead code, and the RSVP toggle silently
         // snapped back with no re-login prompt.
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             respond("", HttpStatusCode.Found,
                 headersOf(HttpHeaders.Location, "https://www.ravelry.com/account/login"))
         }
@@ -1399,7 +1400,7 @@ class RavelryApiClientTest {
     fun `getStatesForCountry throws SessionExpiredException when redirected to login`() = runTest {
         // Without the check the login page's body fed parseStateOptions and rendered
         // as "this country has no states" mid-way through the create-event form.
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             respond("", HttpStatusCode.Found,
                 headersOf(HttpHeaders.Location, "https://www.ravelry.com/login"))
         }
@@ -1420,7 +1421,7 @@ class RavelryApiClientTest {
             "flagPost" to { flagPost(flagForm(), "spam", escalate = false) },
         )
         for ((name, call) in calls) {
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 if (request.method.value == "POST") respond("", HttpStatusCode.Unauthorized)
                 else respond(TOKEN_PAGE_HTML, HttpStatusCode.OK, headersOf("Content-Type", "text/html"))
             }
@@ -1433,7 +1434,7 @@ class RavelryApiClientTest {
     fun `setEventVenue reads a 401 as session expiry`() = runTest {
         // The venue POST is the second request of createEvent; the first (path /events)
         // succeeds and serves the venue form.
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.url.encodedPath == "/events") {
                 respond(EVENT_CREATE_RESPONSE_HTML, HttpStatusCode.OK,
                     headersOf("Content-Type", ContentType.Text.Html.toString()))
@@ -1450,7 +1451,7 @@ class RavelryApiClientTest {
     @Test
     fun `getStatesForCountry throws ForbiddenException on a 403`() = runTest {
         // Old contract: a 403 body fed parseStateOptions and read as an empty list.
-        val engine = MockEngine { respond("no", HttpStatusCode.Forbidden) }
+        val engine = inlineMockEngine { respond("no", HttpStatusCode.Forbidden) }
         assertFailsWith<ForbiddenException> {
             htmlApiClient(engine).getStatesForCountry(229L, "FORM_TOKEN")
         }
@@ -1459,7 +1460,7 @@ class RavelryApiClientTest {
     @Test
     fun `a 401 on a token post drops the cached CSRF token`() = runTest {
         var tokenGets = 0
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond("", HttpStatusCode.Unauthorized)
             } else {
@@ -1496,7 +1497,7 @@ class RavelryApiClientTest {
         var capturedPath: String? = null
         var capturedMethod: String? = null
         var capturedBody: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             capturedPath = request.url.encodedPath
             capturedMethod = request.method.value
             capturedBody = (request.body as io.ktor.client.request.forms.FormDataContent)
@@ -1536,7 +1537,7 @@ class RavelryApiClientTest {
         var capturedPath: String? = null
         var capturedMethod: String? = null
         var capturedBody: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             capturedPath = request.url.encodedPath
             capturedMethod = request.method.value
             capturedBody = (request.body as io.ktor.client.request.forms.FormDataContent)
@@ -1564,7 +1565,7 @@ class RavelryApiClientTest {
         var capturedPath: String? = null
         var capturedMethod: String? = null
         var capturedForm: io.ktor.http.Parameters? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             capturedPath = request.url.encodedPath
             capturedMethod = request.method.value
             capturedForm = (request.body as io.ktor.client.request.forms.FormDataContent).formData
@@ -1594,7 +1595,7 @@ class RavelryApiClientTest {
     @Test
     fun `createTopic sends the summary form field when one is provided`() = runTest {
         var capturedForm: io.ktor.http.Parameters? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             capturedForm = (request.body as io.ktor.client.request.forms.FormDataContent).formData
             respond(
                 content = topicCreateResponseJson(id = 7002L, title = "Show us your WIPs"),
@@ -1613,7 +1614,7 @@ class RavelryApiClientTest {
     @Test
     fun `createTopic omits a blank summary`() = runTest {
         var capturedForm: io.ktor.http.Parameters? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             capturedForm = (request.body as io.ktor.client.request.forms.FormDataContent).formData
             respond(
                 content = topicCreateResponseJson(id = 7003L, title = "Show us your WIPs"),
@@ -1651,7 +1652,7 @@ class RavelryApiClientTest {
     fun `deletePost fetches csrf token then posts _method=delete override`() = runTest {
         data class Captured(val method: String, val path: String, val form: io.ktor.http.Parameters?)
         val requests = requestRecorder<Captured>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val form = (request.body as? io.ktor.client.request.forms.FormDataContent)?.formData
             requests += Captured(request.method.value, request.url.encodedPath, form)
             // The token page is the GET; the second request is the delete POST.
@@ -1686,7 +1687,7 @@ class RavelryApiClientTest {
         // Not a 403 — that's now classified as ForbiddenException (see the dedicated
         // test below). This covers the generic rejection branch: an unexpected non-2xx/
         // non-3xx status that isn't a permission denial either.
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond(content = "nope", status = HttpStatusCode.InternalServerError)
             } else {
@@ -1709,7 +1710,7 @@ class RavelryApiClientTest {
         // The rejected-delete test above is >= 400 (fails the "in 300..399" upper bound);
         // this is < 300 and non-2xx (fails its lower bound) — a distinct path through
         // the success check even though both ultimately land in the same else branch.
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond(content = "", status = HttpStatusCode(100, "Continue"))
             } else {
@@ -1734,7 +1735,7 @@ class RavelryApiClientTest {
         // it as success would remove the post locally while it lives on at Ravelry.
         // Bare "/login", not "/account/login" — that's a separate case (below), and the
         // two must not collapse into testing only one of startsWith("/login")'s two sides.
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond("", HttpStatusCode.Found,
                     headersOf(HttpHeaders.Location, "https://www.ravelry.com/login"))
@@ -1757,7 +1758,7 @@ class RavelryApiClientTest {
         // asserted it exercised startsWith("/login") — it actually only ever exercised
         // startsWith("/account"), since "/account/login" starts with "/account", not
         // "/login". Kept as its own case so both real-world redirect shapes stay covered.
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond("", HttpStatusCode.Found,
                     headersOf(HttpHeaders.Location, "https://www.ravelry.com/account/login"))
@@ -1779,7 +1780,7 @@ class RavelryApiClientTest {
         // Covers the other half of the shared isLoginRedirect helper's
         // startsWith("/login") || startsWith("/account") check — Ravelry's own
         // account-locked/logged-out redirects don't all say "login".
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond("", HttpStatusCode.Found,
                     headersOf(HttpHeaders.Location, "https://www.ravelry.com/account"))
@@ -1800,7 +1801,7 @@ class RavelryApiClientTest {
     fun `joinGroup fetches the csrf token then PUT-overrides to the group join endpoint`() = runTest {
         data class Captured(val method: String, val path: String, val form: io.ktor.http.Parameters?)
         val requests = requestRecorder<Captured>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val form = (request.body as? io.ktor.client.request.forms.FormDataContent)?.formData
             requests += Captured(request.method.value, request.url.encodedPath, form)
             // The token page is the GET; the join is the POST (Prototype tunnels PUT as POST).
@@ -1825,7 +1826,7 @@ class RavelryApiClientTest {
         // "Leave group" control), not /join.
         data class Captured(val method: String, val path: String, val form: io.ktor.http.Parameters?)
         val requests = requestRecorder<Captured>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val form = (request.body as? io.ktor.client.request.forms.FormDataContent)?.formData
             requests += Captured(request.method.value, request.url.encodedPath, form)
             val content = if (request.method.value == "POST") "ok" else TOKEN_PAGE_HTML
@@ -1845,7 +1846,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `leaveGroup throws ForbiddenException on 403`() = runTest {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond("", HttpStatusCode.Forbidden)
             } else {
@@ -1862,7 +1863,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `joinGroup throws ForbiddenException on 403`() = runTest {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond("", HttpStatusCode.Forbidden)
             } else {
@@ -1879,7 +1880,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `joinGroup throws SessionExpiredException when the join redirects to login`() = runTest {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond("", HttpStatusCode.Found,
                     headersOf(HttpHeaders.Location, "https://www.ravelry.com/account/login"))
@@ -1897,7 +1898,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `joinGroup throws SessionExpiredException when redirected straight to the login path`() = runTest {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond("", HttpStatusCode.Found,
                     headersOf(HttpHeaders.Location, "https://www.ravelry.com/login"))
@@ -1915,7 +1916,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `joinGroup succeeds on a non-login redirect such as permalink canonicalization`() = runTest {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond("", HttpStatusCode.Found,
                     headersOf(HttpHeaders.Location, "https://www.ravelry.com/groups/fibersocial-app-support"))
@@ -1932,7 +1933,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `joinGroup throws on an unexpected rejection status`() = runTest {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond("", HttpStatusCode.InternalServerError)
             } else {
@@ -1953,7 +1954,7 @@ class RavelryApiClientTest {
         // check would misfire on a real, successful-delete redirect whose path merely
         // starts with a group named "login-fanatics" — a false session-expiry that
         // would leave the (actually-deleted) post shown locally as still present.
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond("", HttpStatusCode.Found,
                     headersOf(HttpHeaders.Location, "https://www.ravelry.com/groups/login-fanatics/discuss/1234"))
@@ -1971,7 +1972,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `deletePost throws ForbiddenException on a 403 matching editPost's classification`() = runTest {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond("nope", HttpStatusCode.Forbidden)
             } else {
@@ -1994,7 +1995,7 @@ class RavelryApiClientTest {
         // redirects for POST, so a genuine success also surfaces as a 3xx. This covers
         // that half of `response.status.isSuccess() || response.status.value in 300..399`,
         // distinct from a login/account redirect (session expiry) or a 2xx body.
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond("", HttpStatusCode.Found,
                     headersOf(HttpHeaders.Location, "https://www.ravelry.com/discuss/some-group/1234"))
@@ -2013,7 +2014,7 @@ class RavelryApiClientTest {
     @Test
     fun `deletePost reuses the cached csrf token across deletes`() = runTest {
         val tokenPageFetches = RequestCounter()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 respond("ok", HttpStatusCode.OK, headersOf("Content-Type", "text/html"))
             } else {
@@ -2040,7 +2041,7 @@ class RavelryApiClientTest {
             <meta content="tok-xyz" id="authenticity-token" name="authenticity-token">
             </head><body></body></html>"""
         var sentToken: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method.value == "POST") {
                 sentToken = (request.body as io.ktor.client.request.forms.FormDataContent)
                     .formData["authenticity_token"]
@@ -2139,7 +2140,7 @@ class RavelryApiClientTest {
         // The route renders its form for Prototype.js's Ajax.Request (Rails request.xhr?
         // gating), so the headers are part of the protocol, not decoration.
         var headers: Headers? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             headers = request.headers
             respond(flagFormHtml, HttpStatusCode.OK, headersOf("Content-Type", "text/javascript"))
         }
@@ -2194,7 +2195,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `getFlagPostForm throws ForbiddenException on 403`() = runTest {
-        val engine = MockEngine { respond("nope", HttpStatusCode.Forbidden) }
+        val engine = inlineMockEngine { respond("nope", HttpStatusCode.Forbidden) }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
@@ -2208,7 +2209,7 @@ class RavelryApiClientTest {
         // Same shape as getGroupEvents' equivalent test: an expired session cookie
         // doesn't 401 on www.ravelry.com — it 302s to the login page, which Ktor follows
         // to a 200. The client must not mistake that landing page for the flag form.
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.url.encodedPath.startsWith("/forum_posts/")) {
                 respond(
                     "",
@@ -2232,7 +2233,7 @@ class RavelryApiClientTest {
     fun `flagPost replays the fetched form — its own URL and hidden fields and control names`() = runTest {
         data class Captured(val method: String, val path: String, val form: io.ktor.http.Parameters?)
         var captured: Captured? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val form = (request.body as? io.ktor.client.request.forms.FormDataContent)?.formData
             captured = Captured(request.method.value, request.url.encodedPath, form)
             respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/discuss/some-group/1234"))
@@ -2257,7 +2258,7 @@ class RavelryApiClientTest {
     @Test
     fun `flagPost includes the form's escalate field only when escalating`() = runTest {
         var capturedForm: io.ktor.http.Parameters? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             capturedForm = (request.body as? io.ktor.client.request.forms.FormDataContent)?.formData
             respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/discuss/some-group/1234"))
         }
@@ -2275,7 +2276,7 @@ class RavelryApiClientTest {
     @Test
     fun `flagPost sends the comment only when the form has a comment field`() = runTest {
         var capturedForm: io.ktor.http.Parameters? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             capturedForm = (request.body as? io.ktor.client.request.forms.FormDataContent)?.formData
             respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/discuss/some-group/1234"))
         }
@@ -2297,7 +2298,7 @@ class RavelryApiClientTest {
         // an unchecked checkbox — would post a shape no browser produces, which Rails can
         // read as nil and reject, failing a report the user filled in correctly.
         var capturedForm: io.ktor.http.Parameters? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             capturedForm = (request.body as? io.ktor.client.request.forms.FormDataContent)?.formData
             respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/discuss/some-group/1234"))
         }
@@ -2320,7 +2321,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `flagPost succeeds on a 2xx response`() = runTest {
-        val engine = MockEngine { respond("ok", HttpStatusCode.OK, headersOf("Content-Type", "text/html")) }
+        val engine = inlineMockEngine { respond("ok", HttpStatusCode.OK, headersOf("Content-Type", "text/html")) }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
@@ -2332,7 +2333,7 @@ class RavelryApiClientTest {
     fun `flagPost treats a 200 that re-renders the error banner as a rejection`() = runTest {
         // The XHR shape doesn't have to fail with a 4xx: Rails re-renders the form with
         // its banner at 200, which would otherwise read as "reported!" to the user.
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             respond(
                 """Element.update("flagger", "<ul class=\"brief_error_messages\">""" +
                     """<li>Reason is required</li></ul>");""",
@@ -2350,7 +2351,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `flagPost throws SessionExpiredException when the post redirects to login`() = runTest {
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://www.ravelry.com/login"))
         }
         val httpClient = HttpClient(engine) {
@@ -2366,7 +2367,7 @@ class RavelryApiClientTest {
         // are the two sides of the shared isLoginRedirect helper. Per-site tests are
         // kept (rather than testing the helper once) so each call site's WIRING of the
         // helper stays covered — that's what can regress now, not the check itself.
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://www.ravelry.com/account/login"))
         }
         val httpClient = HttpClient(engine) {
@@ -2378,7 +2379,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `flagPost throws ForbiddenException on 403`() = runTest {
-        val engine = MockEngine { respond("nope", HttpStatusCode.Forbidden) }
+        val engine = inlineMockEngine { respond("nope", HttpStatusCode.Forbidden) }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
@@ -2388,7 +2389,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `flagPost returns ValidationFailed with Ravelry's own error messages on rejection`() = runTest {
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             respond(
                 """<ul class="brief_error_messages"><li>Reason is required</li></ul>""",
                 HttpStatusCode.UnprocessableEntity,
@@ -2408,7 +2409,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `flagPost falls back to a generic message when rejected without an error banner`() = runTest {
-        val engine = MockEngine { respond("", HttpStatusCode.InternalServerError) }
+        val engine = inlineMockEngine { respond("", HttpStatusCode.InternalServerError) }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
@@ -2425,7 +2426,7 @@ class RavelryApiClientTest {
         var capturedPath: String? = null
         var capturedMethod: String? = null
         var capturedBody: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             capturedPath = request.url.encodedPath
             capturedMethod = request.method.value
             capturedBody = (request.body as io.ktor.client.request.forms.FormDataContent)
@@ -2489,7 +2490,7 @@ class RavelryApiClientTest {
         attachmentBody: String = """{"image_path":"/attached/yarnie/16.jpg"}""",
         capture: RequestMap<String, HttpRequestData> = requestMap(),
     ): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             capture[request.url.encodedPath] = request
             when (request.url.encodedPath) {
                 "/upload/request_token.json" -> respond(
@@ -2777,7 +2778,7 @@ class RavelryApiClientTest {
     @Test
     fun `postProjectComment posts the project type and id and parses the created comment`() = runTest {
         var body: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             body = (request.body as io.ktor.client.request.forms.FormDataContent).formData.formUrlEncode()
             respond(
                 """{"comment":{"id":99,"comment_html":"<p>mine</p>","user":{"username":"me"}}}""",
@@ -2806,7 +2807,7 @@ class RavelryApiClientTest {
     fun `deleteComment issues a DELETE to the comment endpoint`() = runTest {
         var method: io.ktor.http.HttpMethod? = null
         var path: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             method = request.method
             path = request.url.encodedPath
             respond("", HttpStatusCode.OK, headersOf())
@@ -2821,7 +2822,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `deleteComment maps a 403 to ForbiddenException`() = runTest {
-        val engine = MockEngine { respond("", HttpStatusCode.Forbidden, headersOf()) }
+        val engine = inlineMockEngine { respond("", HttpStatusCode.Forbidden, headersOf()) }
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }.let { RavelryApiClient(it, FakeFeedTokenStorage()) }
@@ -2894,7 +2895,7 @@ class RavelryApiClientTest {
     fun `createEvent completes the venue step by replaying the response's embedded form`() = runTest {
         val paths = requestRecorder<String>()
         val bodies = requestRecorder<String>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             paths.add(request.url.encodedPath)
             bodies.add(request.body.toByteArray().decodeToString())
             when (request.url.encodedPath) {
@@ -2932,7 +2933,7 @@ class RavelryApiClientTest {
     @Test
     fun `createEvent never posts the venue step to a foreign host`() = runTest {
         val hosts = requestRecorder<String>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             hosts.add(request.url.host)
             when (request.url.encodedPath) {
                 "/events" -> respond(
@@ -2981,7 +2982,7 @@ class RavelryApiClientTest {
     @Test
     fun `createEvent skips the venue step for online events`() = runTest {
         val paths = requestRecorder<String>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             paths.add(request.url.encodedPath)
             respond(
                 EVENT_CREATE_RESPONSE_HTML,
@@ -3011,7 +3012,7 @@ class RavelryApiClientTest {
     @Test
     fun `createEvent falls back to the documented venue-form shape when the response lacks one`() = runTest {
         val bodies = requestRecorder<String>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             bodies.add(request.body.toByteArray().decodeToString())
             when (request.url.encodedPath) {
                 "/events" -> respond(
@@ -3036,7 +3037,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `createEvent surfaces a rejected venue step as EventVenueException`() = runTest {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             when (request.url.encodedPath) {
                 "/events" -> respond(
                     EVENT_CREATE_RESPONSE_HTML,
@@ -3060,7 +3061,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `createEvent throws ForbiddenException on 403 rather than bouncing to login`() = runTest {
-        val engine = MockEngine { respond("", HttpStatusCode.Forbidden) }
+        val engine = inlineMockEngine { respond("", HttpStatusCode.Forbidden) }
         val e = assertFailsWith<ForbiddenException> {
             htmlApiClient(engine).createEvent(NEW_EVENT_FORM, inPersonEventInput())
         }
@@ -3069,7 +3070,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `createEvent treats its own login redirect as session expiry`() = runTest {
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             respond(
                 "",
                 HttpStatusCode.Found,
@@ -3083,7 +3084,7 @@ class RavelryApiClientTest {
 
     /** Client whose creation POST succeeds and whose venue POST runs [venue]. Routes by path. */
     private fun venueStepEngine(venue: suspend MockRequestHandleScope.() -> HttpResponseData) =
-        MockEngine { request ->
+        inlineMockEngine { request ->
             when (request.url.encodedPath) {
                 "/events" -> respond(
                     EVENT_CREATE_RESPONSE_HTML,
@@ -3161,7 +3162,7 @@ class RavelryApiClientTest {
     fun `getStatesForCountry posts the CSRF token and parses options out of the script response`() = runTest {
         var body = ""
         var csrfHeader: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             body = request.body.toByteArray().decodeToString()
             csrfHeader = request.headers["X-CSRF-Token"]
             respond(
@@ -3191,7 +3192,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `getStatesForCountry yields an empty list when the request is bounced with a redirect`() = runTest {
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             respond(
                 """<html><body>You are being <a href="https://www.ravelry.com/locations/states">redirected</a>.</body></html>""",
                 HttpStatusCode.Found,
@@ -3204,7 +3205,7 @@ class RavelryApiClientTest {
     @Test
     fun `createEvent posts optional fields when set and omits them when blank`() = runTest {
         val bodies = requestRecorder<String>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             bodies.add(request.body.toByteArray().decodeToString())
             when (request.url.encodedPath) {
                 "/events" -> respond(
@@ -3267,7 +3268,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `createEvent treats a venue-step login redirect as session expiry`() = runTest {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             when (request.url.encodedPath) {
                 "/events" -> respond(
                     EVENT_CREATE_RESPONSE_HTML,
@@ -3289,7 +3290,7 @@ class RavelryApiClientTest {
 
     @Test
     fun `createEvent venue rejection without a banner still fails with the HTTP status`() = runTest {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             when (request.url.encodedPath) {
                 "/events" -> respond(
                     EVENT_CREATE_RESPONSE_HTML,
@@ -3335,7 +3336,7 @@ class RavelryApiClientTest {
     @Test
     fun `createEvent surfaces creation validation errors without attempting the venue step`() = runTest {
         val paths = requestRecorder<String>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             paths.add(request.url.encodedPath)
             respond(
                 """<ul class="brief_error_messages"><li>City is required</li></ul>""",
@@ -3519,7 +3520,7 @@ class RavelryApiClientTest {
     fun `markMessageRead posts to the mark_read endpoint`() = runTest {
         var path: String? = null
         var method: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             path = request.url.encodedPath
             method = request.method.value
             respond("", HttpStatusCode.OK,
@@ -3539,7 +3540,7 @@ class RavelryApiClientTest {
     fun `markMessageUnread posts to the mark_unread endpoint`() = runTest {
         var path: String? = null
         var method: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             path = request.url.encodedPath
             method = request.method.value
             respond("", HttpStatusCode.OK,
@@ -3560,7 +3561,7 @@ class RavelryApiClientTest {
         // Reading messages needs the message-read OAuth scope, and the request still needs
         // the header — forgetting it 401s only this endpoint.
         var auth: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             auth = request.headers[HttpHeaders.Authorization]
             respond(MESSAGES_LIST_JSON, HttpStatusCode.OK,
                 headersOf("Content-Type", ContentType.Application.Json.toString()))
@@ -3595,7 +3596,7 @@ class RavelryApiClientTest {
         var method: String? = null
         var form: io.ktor.http.Parameters? = null
         var url: io.ktor.http.Url? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             path = request.url.encodedPath
             method = request.method.value
             url = request.url
@@ -3651,7 +3652,7 @@ class RavelryApiClientTest {
         var path: String? = null
         var method: String? = null
         var form: io.ktor.http.Parameters? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             path = request.url.encodedPath
             method = request.method.value
             form = (request.body as io.ktor.client.request.forms.FormDataContent).formData
@@ -3699,7 +3700,7 @@ class RavelryApiClientTest {
         // no refresh or retry is attempted.
         val callCount = RequestCounter()
         var refreshCalled = false
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             callCount.increment()
             respond("""{"errors":["messaging is disabled"]}""", HttpStatusCode.Forbidden, headersOf())
         }
@@ -3728,7 +3729,7 @@ class RavelryApiClientTest {
         // either profile, or a token minted before message-write joined SCOPE. Only the
         // second is fixed by signing out and in. Committing to one story would be
         // confidently wrong half the time, so the copy must cover both.
-        val engine = MockEngine { respond("", HttpStatusCode.Forbidden, headersOf()) }
+        val engine = inlineMockEngine { respond("", HttpStatusCode.Forbidden, headersOf()) }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
@@ -3746,7 +3747,7 @@ class RavelryApiClientTest {
     }
 
     private fun scope403Client(body: String, onRequest: (String) -> Unit = {}): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             onRequest(request.url.encodedPath)
             respond(body, HttpStatusCode.Forbidden, headersOf("Content-Type", ContentType.Application.Json.toString()))
         }
@@ -3799,7 +3800,7 @@ class RavelryApiClientTest {
     @Test
     fun `a dead token on a messages call is still session expiry not scope copy`() = runTest {
         // Both failures are a 403 on the same call. Only the body tells them apart.
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             respond(
                 "403 Forbidden. OAuth 2 token is not valid.",
                 HttpStatusCode.Forbidden,
@@ -3820,7 +3821,7 @@ class RavelryApiClientTest {
         // unarchive, so mixing them up leaves a message stuck out of the inbox.
         val paths = requestRecorder<String>()
         val methods = requestRecorder<String>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             paths += request.url.encodedPath
             methods += request.method.value
             respond("", HttpStatusCode.OK,
@@ -3845,7 +3846,7 @@ class RavelryApiClientTest {
         // the HTTP method here is load-bearing rather than stylistic.
         var path: String? = null
         var method: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             path = request.url.encodedPath
             method = request.method.value
             respond("", HttpStatusCode.OK,
@@ -3866,7 +3867,7 @@ class RavelryApiClientTest {
         // These are the calls that need the message-write scope; without the header they
         // 401 rather than 403 and the failure looks like expiry instead of permission.
         var auth: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             auth = request.headers[HttpHeaders.Authorization]
             respond(MESSAGE_CREATED_JSON, HttpStatusCode.OK,
                 headersOf("Content-Type", ContentType.Application.Json.toString()))

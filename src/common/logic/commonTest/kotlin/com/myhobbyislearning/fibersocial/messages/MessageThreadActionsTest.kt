@@ -26,6 +26,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -126,7 +127,7 @@ private class Mailbox(
         }
         val engine = MockEngine(
             MockEngineConfig().apply {
-                dispatcher?.let { this.dispatcher = it }
+                this.dispatcher = dispatcher ?: Dispatchers.Unconfined
                 addHandler(handler)
             },
         )

@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -25,7 +26,7 @@ import kotlinx.serialization.json.Json
 class ImageAttachmentViewModelTest {
     /** Client that serves the full three-step upload flow, ending in [attachmentStatus]. */
     private fun uploadFlowApiClient(attachmentStatus: HttpStatusCode = HttpStatusCode.OK): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val (content, status) = when (request.url.encodedPath) {
                 "/upload/request_token.json" -> """{"upload_token":"tok"}""" to HttpStatusCode.OK
                 "/upload/image.json" -> """{"uploads":{"file0":{"image_id":7}}}""" to HttpStatusCode.OK

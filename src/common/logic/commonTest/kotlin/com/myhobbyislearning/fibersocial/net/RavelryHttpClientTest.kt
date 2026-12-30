@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.net
 
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.mock.MockEngine
@@ -19,7 +20,7 @@ class RavelryHttpClientTest {
 
     @Test
     fun `installRavelryDefaults ignores unknown JSON keys`() = runTest {
-        val client = HttpClient(MockEngine { request ->
+        val client = HttpClient(inlineMockEngine { request ->
             respond(
                 content = """{"name":"gizmo","extra_field":"ignored"}""",
                 status = HttpStatusCode.OK,
@@ -39,7 +40,7 @@ class RavelryHttpClientTest {
     @Test
     fun `installRavelryDefaults sends an identifying User-Agent`() = runTest {
         var capturedUserAgent: String? = null
-        val client = HttpClient(MockEngine { request ->
+        val client = HttpClient(inlineMockEngine { request ->
             capturedUserAgent = request.headers["User-Agent"]
             respond(content = "{}", status = HttpStatusCode.OK)
         }) {

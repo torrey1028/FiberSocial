@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -39,7 +40,7 @@ class RavelryWebTransportTest {
         storage: FakeFeedTokenStorage = FakeFeedTokenStorage(),
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
     ) = RavelryWebTransport(
-        HttpClient(MockEngine(handler)) { followRedirects = false },
+        HttpClient(inlineMockEngine(handler)) { followRedirects = false },
         storage,
     )
 
@@ -255,7 +256,7 @@ class RavelryWebTransportTest {
         var dead = true
         val loginPage = """<meta name="authenticity-token" content="login-page-tok">"""
         val client = HttpClient(
-            MockEngine { request ->
+            inlineMockEngine { request ->
                 gets++
                 when {
                     dead && request.url.encodedPath != "/login" ->
