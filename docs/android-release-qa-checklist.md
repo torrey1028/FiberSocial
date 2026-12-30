@@ -251,6 +251,7 @@ build, so no automated job runs against minified code.
 
 ## Look & feel
 - [ ] With TalkBack on, a link in a post can be found and opened
+- [ ] A post over a year old shows its month and year (for example "Mar 2024"), not "104w ago"
 - [ ] App icon, light/dark theme (and in-app override) look right
 - [ ] No obvious layout breakage on a phone and a tablet/large-screen size, if
       available
