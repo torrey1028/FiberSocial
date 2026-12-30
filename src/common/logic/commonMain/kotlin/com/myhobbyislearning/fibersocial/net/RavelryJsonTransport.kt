@@ -55,7 +55,7 @@ internal fun forbiddenMessage(response: HttpResponse): String =
  *   Every other 403 is [ForbiddenException].
  * - A 429 is [RateLimitedException], and pauses every read of this client (see
  *   [RateLimitBackoff]). A write ([post], [delete]) does not wait for a running pause: it
- *   throws [RateLimitedException] at once.
+ *   throws [RateLimitedException] at once, except a [post] with `waitForPause`.
  * - Any other non-2xx status is [HttpException].
  * - A [CancellationException] is always rethrown. It never becomes a logout.
  *
@@ -83,12 +83,16 @@ internal class RavelryJsonTransport(
     /**
      * POST [path]. [query] goes in the URL. [form], when given, goes in a form body — use it
      * for free text, which can be multi-KB and must stay out of URLs and server logs.
+     *
+     * A user action fails at once during a pause. A background call that the user did not
+     * start (the automatic mark-read) passes [waitForPause] = true and waits like a read.
      */
     suspend fun post(
         path: String,
         form: Parameters? = null,
+        waitForPause: Boolean = false,
         query: ParametersBuilder.() -> Unit = {},
-    ): String = authenticatedRequest(isWrite = true) {
+    ): String = authenticatedRequest(isWrite = !waitForPause) {
         httpClient.post("$RAVELRY_API_BASE_URL$path") {
             header(HttpHeaders.Authorization, "Bearer ${accessToken()}")
             url.parameters.apply(query)

@@ -94,6 +94,34 @@ class RavelryJsonTransportTest {
     }
 
     @Test
+    fun `a post with waitForPause waits for the pause like a read and then goes out`() = runTest {
+        var clock = 5_000L
+        val waits = mutableListOf<Long>()
+        val methods = mutableListOf<HttpMethod>()
+        var calls = 0
+        val t = RavelryJsonTransport(
+            HttpClient(
+                MockEngine { request ->
+                    methods += request.method
+                    if (calls++ == 0) {
+                        respond("", HttpStatusCode.TooManyRequests, headersOf(HttpHeaders.RetryAfter, "9"))
+                    } else {
+                        respond("{}", HttpStatusCode.OK)
+                    }
+                },
+            ),
+            FakeFeedTokenStorage(),
+            backoff = RateLimitBackoff(now = { clock }, pause = { waits += it; clock += it }),
+        )
+        assertFailsWith<RateLimitedException> { t.get("/x.json") }
+
+        assertEquals("{}", t.post("/y.json", waitForPause = true))
+
+        assertEquals(listOf(9_000L), waits)
+        assertEquals(listOf(HttpMethod.Get, HttpMethod.Post), methods)
+    }
+
+    @Test
     fun `a write goes out when no pause runs`() = runTest {
         val t = transport { respond("{}", HttpStatusCode.OK) }
         assertEquals("{}", t.post("/y.json"))
