@@ -19,6 +19,7 @@ import io.ktor.http.Url
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -43,6 +44,11 @@ private const val LISTS_PER_LOAD = 3
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MessagesFilterConversationTest {
+    @BeforeTest
+    fun startWithInlineParsing() {
+        restoreParseDispatcher()
+    }
+
     @AfterTest
     fun restoreParsing() {
         restoreParseDispatcher()

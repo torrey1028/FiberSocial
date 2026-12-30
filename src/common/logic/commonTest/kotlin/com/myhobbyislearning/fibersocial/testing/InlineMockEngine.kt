@@ -14,8 +14,11 @@ import kotlinx.coroutines.Dispatchers
  * returns inline, every time.
  *
  * The call also moves [ParseDispatcher] (the decode and parse hop of `offMain`) from
- * `Dispatchers.Default` to [Dispatchers.Unconfined] for the same reason. A test that swaps
- * [ParseDispatcher] itself still does so after this call and restores its own value.
+ * `Dispatchers.Default` to [Dispatchers.Unconfined] for the same reason. A test class that
+ * pins [ParseDispatcher] itself (`pinToTestScheduler`) calls `restoreParseDispatcher` in a
+ * `@BeforeTest` and an `@AfterTest` and pins after it has built its engine, so the engine
+ * never overrides the pin. A class that builds an engine of its own, without this function,
+ * must do the same in its `@BeforeTest`, so the figure does not depend on the class order.
  */
 fun inlineMockEngine(handler: MockRequestHandler): MockEngine {
     ParseDispatcher.dispatcher = Dispatchers.Unconfined

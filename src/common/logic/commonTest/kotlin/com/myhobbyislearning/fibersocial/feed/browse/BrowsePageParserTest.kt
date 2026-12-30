@@ -227,6 +227,85 @@ class BrowsePageParserTest {
         assertFalse(parsed.hasMore)
     }
 
+    // A row built cell by cell, so a test can break exactly one of them.
+    private fun custom(
+        rowId: String = "topic_row_7",
+        group: String = """<a href="https://www.ravelry.com/discuss/some-group/topics">Some Group</a>""",
+        title: String = """<a href="/discuss/some-group/7">Topic 7</a>""",
+        starter: String = """<a href="https://www.ravelry.com/people/someone">someone</a>""",
+        unread: String = "<strong></strong>",
+        posts: String = "1",
+        status: String? = """<td class="status"><img class="icon_status--read" title="More options"></td>""",
+    ) = """<table id="newest_topics"><tbody><tr class="clickable" id="$rowId">
+<td>$group</td><td class="preferred">$title</td><td>$starter</td>
+<td class="nowrap">Today</td><td class="nowrap">Today</td>
+<td class="numeric">$unread</td><td class="numeric">$posts</td>${status.orEmpty()}</tr></tbody></table>"""
+
+    @Test
+    fun `a row whose id has no number fails the whole page`() {
+        assertFailsWith<BrowseLayoutException> { parse(custom(rowId = "topic_row_x")) }
+    }
+
+    @Test
+    fun `a row with no title link or an empty one fails the whole page`() {
+        assertFailsWith<BrowseLayoutException> { parse(custom(title = "Topic 7")) }
+        assertFailsWith<BrowseLayoutException> { parse(custom(title = """<a href="/discuss/g/7"> </a>""")) }
+    }
+
+    @Test
+    fun `a row with no group link or one outside discuss fails the whole page`() {
+        assertFailsWith<BrowseLayoutException> { parse(custom(group = "Some Group")) }
+        assertFailsWith<BrowseLayoutException> {
+            parse(custom(group = """<a href="https://www.ravelry.com/groups/x">Some Group</a>"""))
+        }
+    }
+
+    @Test
+    fun `a row with an empty starter fails the whole page`() {
+        assertFailsWith<BrowseLayoutException> { parse(custom(starter = " ")) }
+    }
+
+    @Test
+    fun `an unread count that is not a number fails the whole page and a blank one is zero`() {
+        assertFailsWith<BrowseLayoutException> { parse(custom(unread = "<strong>many</strong>")) }
+        assertEquals(0, parse(custom()).rows.single().unreadCount)
+        assertEquals(3, parse(custom(unread = "<strong>3</strong>")).rows.single().unreadCount)
+    }
+
+    @Test
+    fun `a post count that is not a number fails the whole page`() {
+        assertFailsWith<BrowseLayoutException> { parse(custom(posts = "lots")) }
+    }
+
+    @Test
+    fun `the unread icon is read from its class or from its title and a missing icon is read`() {
+        val byClass = custom(status = """<td><img class="o-icon--forum_status_unread" title="x"></td>""")
+        val byTitle = custom(status = """<td><img class="other" title="Unread thread, 2 new"></td>""")
+        val noIcon = custom(status = """<td></td>""")
+        val noCell = custom(status = null)
+        assertTrue(parse(byClass).rows.single().unreadIcon)
+        assertTrue(parse(byTitle).rows.single().unreadIcon)
+        assertFalse(parse(noIcon).rows.single().unreadIcon)
+        assertFalse(parse(noCell).rows.single().unreadIcon)
+    }
+
+    @Test
+    fun `a pager with no current page uses the requested page and with no links ends there`() {
+        val pager = """<div class="page_links"><div class="pagination"></div></div>"""
+        val parsed = parse(custom() + pager, 4)
+        assertEquals(4, parsed.page)
+        assertEquals(4, parsed.lastPage)
+        assertFalse(parsed.hasMore)
+    }
+
+    @Test
+    fun `a last page label with no number falls back to the page links`() {
+        val pager = """<div class="page_links"><div class="pagination"><span class="page_bar__current">1</span>""" +
+            """<span class="pagination__last_page">last</span><a class="page_bar__page">2</a>""" +
+            """<a class="page_bar__page">next</a></div></div>"""
+        assertEquals(2, parse(custom() + pager).lastPage)
+    }
+
     private fun row(id: Long) = """<tr class="clickable" id="topic_row_$id">
 <td><a href="https://www.ravelry.com/discuss/some-group/topics">Some Group</a></td>
 <td class="preferred"><a href="/discuss/some-group/$id">Topic $id</a></td>

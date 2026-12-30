@@ -13,7 +13,8 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
  * else a decode hops to `Dispatchers.Default`, and the code after it continues on a worker
  * thread, which reopens the race the pinned engine closes.
  *
- * The test class must call [restoreParseDispatcher] in an `@AfterTest`. [ParseDispatcher] is
+ * The test class must call [restoreParseDispatcher] in a `@BeforeTest` and an `@AfterTest`, so
+ * its tests start from the test default whatever class ran before it. [ParseDispatcher] is
  * global, so tests that use this must not run in parallel.
  */
 @OptIn(ExperimentalCoroutinesApi::class)

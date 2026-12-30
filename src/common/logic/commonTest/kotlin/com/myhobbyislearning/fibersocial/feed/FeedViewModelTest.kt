@@ -16,6 +16,7 @@ import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import io.ktor.http.HttpStatusCode
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -40,6 +41,9 @@ private const val NO_UNREAD_MESSAGES_JSON = """{"messages":[]}"""
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class FeedViewModelTest {
+    @BeforeTest
+    fun startWithInlineParsing() = restoreParseDispatcher()
+
     @AfterTest
     fun putParseDispatcherBack() = restoreParseDispatcher()
 
