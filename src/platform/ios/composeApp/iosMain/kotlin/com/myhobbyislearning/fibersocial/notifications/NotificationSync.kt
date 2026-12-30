@@ -12,6 +12,8 @@ import com.myhobbyislearning.fibersocial.storage.KeychainKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_SETTINGS_STORE_NAME
 import com.myhobbyislearning.fibersocial.storage.NOTIFICATION_STATE_STORE_NAME
 import com.myhobbyislearning.fibersocial.storage.NsUserDefaultsKeyValueStore
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Clock
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCObjectVar
@@ -19,13 +21,14 @@ import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
@@ -52,7 +55,7 @@ import platform.Foundation.dateWithTimeIntervalSinceNow
  * JSON decoding and the HTML parsing stay off it. One thread also keeps [inFlight] and the
  * cancel-then-start order free of races.
  */
-@OptIn(ExperimentalForeignApi::class)
+@OptIn(ExperimentalForeignApi::class, ExperimentalAtomicApi::class)
 object NotificationSync {
 
     const val REFRESH_TASK_IDENTIFIER = "com.myhobbyislearning.fibersocial.refresh"
@@ -61,9 +64,12 @@ object NotificationSync {
     private val syncDispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + syncDispatcher)
 
-    // Both fields are read and written on the sync thread only.
+    // All three fields are read and written on the sync thread only. [inFlightIsFull] counts
+    // only while [inFlight] is active (see [start]); [backgroundJob] is the sync of a granted
+    // BGAppRefreshTask, which [inFlight] does not track.
     private var inFlight: Job? = null
     private var inFlightIsFull = false
+    private var backgroundJob: Job? = null
 
     private val foregroundGate = ForegroundSyncGate { runOnceIfDue() }
 
@@ -93,7 +99,9 @@ object NotificationSync {
         scope.launch {
             // A saved-events-only request must not replace a full sync in flight: the full
             // sync includes the saved-events leg, so it runs as a full sync again.
-            val savedEventsLegOnly = savedEventsOnly && !inFlightIsFull
+            // A finished or cancelled job no longer counts: it is not active.
+            val fullInFlight = inFlightIsFull && inFlight?.isActive == true
+            val savedEventsLegOnly = savedEventsOnly && !fullInFlight
             inFlight?.cancel()
             inFlightIsFull = !savedEventsLegOnly
             inFlight = launch {
@@ -122,11 +130,17 @@ object NotificationSync {
         )
 
     /**
-     * Stops the sync in flight and withdraws the background-refresh request. Returns only
-     * after the cancelled sync has finished, so no cycle can save state or schedule a reminder
-     * after this call: the session reset awaits it before it clears the account. A cancel that
-     * was only queued would let a cycle that is past its account check still write for the
-     * signed-out account.
+     * Stops the sync in flight and the sync of a background-refresh task that is running,
+     * and withdraws the background-refresh request. Returns only after both cancelled syncs
+     * have finished, so no tracked cycle can save state or schedule a reminder after this
+     * call: the session reset awaits it before it clears the account. A cancel that was only
+     * queued would let a cycle that is past its account check still write for the signed-out
+     * account.
+     *
+     * Known property: a request that is already queued on the sync thread behind this call
+     * (a foreground activation, an RSVP, a granted background task) can start a new cycle
+     * before the session count is bumped. That cycle reads the stores of the signed-out
+     * account until the reset clears them. This was so before the cancel was awaited.
      */
     suspend fun cancelAll() {
         BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(REFRESH_TASK_IDENTIFIER)
@@ -134,6 +148,8 @@ object NotificationSync {
             inFlight?.cancelAndJoin()
             inFlight = null
             inFlightIsFull = false
+            backgroundJob?.cancelAndJoin()
+            backgroundJob = null
         }
     }
 
@@ -214,14 +230,27 @@ object NotificationSync {
         // The OS grants one launch per submitted request; ask for the next one first
         // so a crash mid-sync doesn't silently end all future background refreshes.
         scheduleBackgroundRefresh()
+        // The task is completed once: by the sync (also when it is cancelled, by the expiration
+        // handler or by [cancelAll]) or by the expiration handler, whichever comes first.
+        val completed = AtomicInt(0)
+        fun complete(ok: Boolean) {
+            if (completed.compareAndSet(0, 1)) task.setTaskCompletedWithSuccess(ok)
+        }
         val job = scope.launch {
-            val ok = syncNow()
-            task.setTaskCompletedWithSuccess(ok)
+            val self = currentCoroutineContext()[Job]
+            backgroundJob = self
+            var ok = false
+            try {
+                ok = syncNow()
+            } finally {
+                if (backgroundJob === self) backgroundJob = null
+                complete(ok)
+            }
         }
         task.expirationHandler = {
             AppLog.d("BGAppRefreshTask expired before the sync finished")
             job.cancel()
-            task.setTaskCompletedWithSuccess(false)
+            complete(false)
         }
     }
 

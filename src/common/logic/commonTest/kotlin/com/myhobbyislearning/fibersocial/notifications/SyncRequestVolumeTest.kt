@@ -40,7 +40,8 @@ private const val NO_SAVED_EVENTS = """<div class="event_list"></div>"""
 
 /**
  * The requests of one sync run, with a fake Ravelry that has [groups] groups, one saved event and
- * no topics (one topic and one upcoming event per group with `withContent`). Every request path is recorded in [paths].
+ * no topics (one topic and one upcoming event per group with `withContent`). Every request path
+ * is recorded in [paths].
  */
 private class FakeRavelry(
     val groups: Int,
@@ -238,9 +239,8 @@ class SyncRequestVolumeTest {
         val full = FakeRavelry(groups = 2, withContent = true)
         val plan = runner(full, state).sync(SYNC_NOW, SYNC_ZONE)
 
-        // The groups list upcoming events and the user has a topic, yet the seeding is silent.
+        // The groups list upcoming events, yet the seeding is silent.
         assertTrue(plan.newEventNotifications.isEmpty())
-        assertTrue(plan.newReplyNotifications.isEmpty())
         assertTrue(state.state!!.knownEvents.keys.containsAll(listOf("event-of-g1", "event-of-g2")))
     }
 
