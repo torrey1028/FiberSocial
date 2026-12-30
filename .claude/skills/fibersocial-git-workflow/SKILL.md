@@ -14,7 +14,11 @@ This is the single source of truth for how changes ship here. Other skills defer
 3. **Never merge a PR into `main` yourself.** `gh pr merge` (and any equivalent) is forbidden for it. Hand the PR URL to the user and wait. Exception: a PR into a long-lived feature branch (a base other than `main` or `release/*`) may be merged without the owner, under these conditions:
    - **Long-lived feature branch** = a branch the owner set up as an integration branch for an epic, branched from `main` (e.g. `feat/group-chat`). An ordinary per-change PR branch (even one named `feat/<slug>`) is not one.
    - **Who merges:** the agent that assigned the work and ran its independent review, never the agent that wrote the PR.
-   - **How:** squash (one commit per PR), at the reviewed head SHA.
+   - **How:** squash (one commit per PR), at the reviewed head SHA. Exception: a main-sync PR (its title
+     says it merges `main` into the branch, and it carries no change beyond conflict resolution) is merged
+     with a merge commit (`gh pr merge --merge --match-head-commit <sha>`). A squash drops `main` as a
+     parent, so the merge base does not move and the branch conflicts with `main` again on the same files.
+     Source: section 7 of the house review skill (`house-review`).
    - **When:** no blocking review finding is open, and every check has finished green: every check finished and none failed. A skipped check (for example by a path filter on a docs PR) counts as finished. A PR with no checks, or without the expected named checks, is not green; CLAUDE.md's "CI coverage gate and shared steps" section, bullet "PRs into a long-lived feature branch (CI)", says which checks.
    - A **long-lived** feature branch goes into `main` by the owner, with a merge commit (not a squash), so its history is kept.
    - **Release branches `release/X.Y`:** the exception above never covers them. The owner merges every PR into a `release/*` branch; an agent never runs `gh pr merge` on one. Each such PR gets both reviewers whatever its size, and its body says "Refs #N".
