@@ -12,6 +12,7 @@ dependencies {
     implementation(libs.kotlin.composeGradlePlugin)
     implementation(libs.kotlin.serializationGradlePlugin)
     implementation(libs.compose.gradlePlugin)
+    implementation(libs.baselineprofile.gradlePlugin)
 }
 
 gradlePlugin {
@@ -35,6 +36,14 @@ gradlePlugin {
         register("androidUnitTestResources") {
             id = "fibersocial.android-unit-test-resources"
             implementationClass = "AndroidUnitTestResourcesConventionPlugin"
+        }
+        register("baselineProfileConsumer") {
+            id = "fibersocial.baseline-profile-consumer"
+            implementationClass = "BaselineProfileConsumerConventionPlugin"
+        }
+        register("baselineProfileProducer") {
+            id = "fibersocial.baseline-profile-producer"
+            implementationClass = "BaselineProfileProducerConventionPlugin"
         }
         register("androidCoverageReport") {
             id = "fibersocial.android-coverage-report"
