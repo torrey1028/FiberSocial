@@ -81,6 +81,7 @@ import com.myhobbyislearning.fibersocial.ui.AppBackHandler
 import com.myhobbyislearning.fibersocial.ui.AuthorRow
 import com.myhobbyislearning.fibersocial.ui.BackScaffold
 import com.myhobbyislearning.fibersocial.ui.DeleteConfirmDialog
+import com.myhobbyislearning.fibersocial.ui.DiscardDraftDialog
 import com.myhobbyislearning.fibersocial.ui.ErrorText
 import com.myhobbyislearning.fibersocial.ui.LoadMoreEffect
 import com.myhobbyislearning.fibersocial.ui.MessageComposer
@@ -215,9 +216,22 @@ fun TopicDetailScreen(
         onMarkRead(jump.furthestSeen)
         onBack()
     }
+    // Hoisted: the editor replaces the whole thread (and its ReplyComposer), and leaving
+    // the composition disposes its state (rememberSaveable does not restore across
+    // leave/re-enter) — an in-progress reply draft must survive a quick edit.
+    var replyDraft by rememberSaveable { mutableStateOf("") }
+    var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
+    // Typed text is a draft; a reply that is going out is not, so only Sending skips the ask.
+    val attemptBack: () -> Unit = {
+        if (replyDraft.isNotBlank() && replyState !is ReplyState.Sending) {
+            showDiscardConfirm = true
+        } else {
+            handleBack()
+        }
+    }
     // The system back button must mirror the top-bar back arrow instead of
     // finishing the activity (issue #38).
-    AppBackHandler(onBack = handleBack)
+    AppBackHandler(onBack = attemptBack)
 
     // The post currently being edited, if any. Drives the full-screen editor (below)
     // instead of a modal dialog. Saveable as an ID so the editor (and its draft) survives
@@ -225,10 +239,6 @@ fun TopicDetailScreen(
     // vanishes. A refresh keeps the loaded state (see above), so it doesn't yank the open
     // editor off screen.
     var editingPostId by rememberSaveable { mutableStateOf<Long?>(null) }
-    // Hoisted: the editor replaces the whole thread (and its ReplyComposer), and leaving
-    // the composition disposes its state (rememberSaveable does not restore across
-    // leave/re-enter) — an in-progress reply draft must survive a quick edit.
-    var replyDraft by rememberSaveable { mutableStateOf("") }
     val editingPost = (postsState as? TopicDetailState.Loaded)
         ?.posts?.firstOrNull { it.id == editingPostId }
 
@@ -262,13 +272,23 @@ fun TopicDetailScreen(
         return
     }
 
+    if (showDiscardConfirm) {
+        DiscardDraftDialog(
+            title = "Discard this reply?",
+            message = UiStrings.DRAFT_WILL_BE_LOST,
+            onDiscard = { showDiscardConfirm = false; handleBack() },
+            onKeepEditing = { showDiscardConfirm = false },
+            modifier = Modifier.testTag(REPLY_DISCARD_TAG),
+        )
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(topic.groupName) },
                 navigationIcon = {
-                    IconButton(onClick = handleBack) {
+                    IconButton(onClick = attemptBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = UiStrings.BACK)
                     }
                 },
@@ -682,9 +702,25 @@ private fun EditPostScreen(
     }
     LaunchedEffect(post.id) { runCatching { focusRequester.requestFocus() } }
 
+    var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
+    // Only a real change is a draft: opening the editor and leaving, or putting the text back
+    // as it was, loses nothing. An emptied field is not a draft either (Save is off for it).
+    val hasDraft = text.isNotBlank() && text.trim() != post.body.trim()
+    val attemptBack = { if (hasDraft) showDiscardConfirm = true else onClose() }
+
+    if (showDiscardConfirm) {
+        DiscardDraftDialog(
+            title = "Discard this edit?",
+            message = UiStrings.DRAFT_WILL_BE_LOST,
+            onDiscard = { showDiscardConfirm = false; onClose() },
+            onKeepEditing = { showDiscardConfirm = false },
+            modifier = Modifier.testTag(EDIT_DISCARD_TAG),
+        )
+    }
+
     BackScaffold(
         title = UiStrings.EDIT_POST,
-        onBack = onClose,
+        onBack = attemptBack,
         backEnabled = !saving,
         actions = {
             if (saving) {
@@ -733,6 +769,12 @@ private fun EditPostScreen(
         }
     }
 }
+
+/** Test tag of the discard confirmation on the topic screen (an unsent reply). */
+internal const val REPLY_DISCARD_TAG = "ReplyDiscardConfirm"
+
+/** Test tag of the discard confirmation on the edit screen. */
+internal const val EDIT_DISCARD_TAG = "EditDiscardConfirm"
 
 /** Test tag of the text field on the edit screen. */
 internal const val EDIT_FIELD_TAG = "EditPostField"

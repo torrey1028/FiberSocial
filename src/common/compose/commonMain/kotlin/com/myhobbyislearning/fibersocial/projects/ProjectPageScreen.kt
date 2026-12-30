@@ -59,6 +59,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import com.myhobbyislearning.fibersocial.ui.LoadingBox
 import com.myhobbyislearning.fibersocial.ui.ErrorState
 import androidx.compose.ui.draw.clip
@@ -80,6 +81,7 @@ import com.myhobbyislearning.fibersocial.feed.relativeTimeOf
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
 import com.myhobbyislearning.fibersocial.ui.Avatar
 import com.myhobbyislearning.fibersocial.ui.DeleteConfirmDialog
+import com.myhobbyislearning.fibersocial.ui.DiscardDraftDialog
 import com.myhobbyislearning.fibersocial.ui.MessageComposer
 import com.myhobbyislearning.fibersocial.ui.BackScaffold
 import com.myhobbyislearning.fibersocial.ui.rememberLinkOpener
@@ -115,10 +117,22 @@ fun ProjectPageScreen(
         is ProjectPageState.Hidden -> return
     }
     val linkOpener = rememberLinkOpener()
+    // The comment draft lives here, not in the composer, so Back can see it. Keyed by link: a
+    // draft belongs to one project page.
+    var commentDraft by rememberSaveable(link) { mutableStateOf("") }
+    var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
+    // A comment that is going out is not a draft to lose; a failed one is, and it asks.
+    val attemptBack = {
+        if (commentDraft.isNotBlank() && postState !is CommentPostState.Sending) {
+            showDiscardConfirm = true
+        } else {
+            onBack()
+        }
+    }
 
     BackScaffold(
         title = (state as? ProjectPageState.Loaded)?.project?.name ?: "Project",
-        onBack = onBack,
+        onBack = attemptBack,
     ) { padding ->
         when (state) {
             is ProjectPageState.Loading -> LoadingBox(Modifier.padding(padding))
@@ -140,6 +154,8 @@ fun ProjectPageScreen(
                 pattern = pattern,
                 commentsState = commentsState,
                 postState = postState,
+                commentDraft = commentDraft,
+                onCommentDraftChange = { commentDraft = it },
                 currentUsername = currentUsername,
                 onOpenOnRavelry = { linkOpener.openSafely(link.webUrl) },
                 onPostComment = onPostComment,
@@ -155,6 +171,16 @@ fun ProjectPageScreen(
             is ProjectPageState.Hidden -> Unit
         }
     }
+
+    if (showDiscardConfirm) {
+        DiscardDraftDialog(
+            title = "Discard this comment?",
+            message = UiStrings.DRAFT_WILL_BE_LOST,
+            onDiscard = { showDiscardConfirm = false; onBack() },
+            onKeepEditing = { showDiscardConfirm = false },
+            modifier = Modifier.testTag("CommentDiscardConfirm"),
+        )
+    }
 }
 
 @Composable
@@ -163,6 +189,8 @@ private fun ProjectContent(
     pattern: PatternInfo?,
     commentsState: ProjectCommentsState,
     postState: CommentPostState,
+    commentDraft: String,
+    onCommentDraftChange: (String) -> Unit,
     currentUsername: Username?,
     onOpenOnRavelry: () -> Unit,
     onPostComment: (String) -> Unit,
@@ -263,6 +291,8 @@ private fun ProjectContent(
         CommentsSection(
             commentsState = commentsState,
             postState = postState,
+            commentDraft = commentDraft,
+            onCommentDraftChange = onCommentDraftChange,
             currentUsername = currentUsername,
             onPostComment = onPostComment,
             onPostErrorShown = onPostErrorShown,
@@ -346,6 +376,8 @@ private fun FactRow(label: String, value: String?) {
 private fun CommentsSection(
     commentsState: ProjectCommentsState,
     postState: CommentPostState,
+    commentDraft: String,
+    onCommentDraftChange: (String) -> Unit,
     currentUsername: Username?,
     onPostComment: (String) -> Unit,
     onPostErrorShown: () -> Unit,
@@ -391,6 +423,8 @@ private fun CommentsSection(
 
     Spacer(Modifier.height(12.dp))
     CommentComposer(
+        text = commentDraft,
+        onTextChange = onCommentDraftChange,
         postState = postState,
         onPost = onPostComment,
         onErrorShown = onPostErrorShown,
@@ -445,19 +479,21 @@ private fun CommentRow(comment: ProjectComment, onDelete: (() -> Unit)?) {
 
 @Composable
 private fun CommentComposer(
+    // Hoisted to the screen so Back can ask before a typed comment is thrown away.
+    text: String,
+    onTextChange: (String) -> Unit,
     postState: CommentPostState,
     onPost: (String) -> Unit,
     onErrorShown: () -> Unit,
     onPosted: () -> Unit,
 ) {
-    var text by rememberSaveable { mutableStateOf("") }
     val sending = postState is CommentPostState.Sending
 
     // Clear the field only once the comment actually posts — not eagerly on tap — so a
     // failed post keeps the user's text (which CommentPostState.Error documents).
     LaunchedEffect(postState) {
         if (postState is CommentPostState.Posted) {
-            text = ""
+            onTextChange("")
             onPosted()
         }
     }
@@ -465,7 +501,7 @@ private fun CommentComposer(
     MessageComposer(
         text = text,
         onTextChange = {
-            text = it
+            onTextChange(it)
             if (postState is CommentPostState.Error) onErrorShown()
         },
         sending = sending,
