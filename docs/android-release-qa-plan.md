@@ -384,7 +384,11 @@ the report goes to the developer (see E6).
   within about 34 s (L1, with the request). A drop later than about 1 minute means the leave
   request did not work (record the time): that is a fail for the request, because the server's
   own timeout, without the request, is 1.5 to 2.6 minutes. Still listed after 3 minutes is a
-  hard fail. Logcat shows one "chat leave -> sent for room" line. "Leave chat" is gone and "Join
+  hard fail. This holds when the tester stays on the chat screen after any leave (the tap or the
+  notification's Leave, also after a rotation, also a tap while the service is still starting): the screen
+  stays open with its lines but opens no socket and polls no `/users` (logcat shows neither
+  after the leave). Opening a joined room after 8 h with no activity shows the auto-left notice
+  and stays quiet until Join. Logcat shows one "chat leave -> sent for room" line. "Leave chat" is gone and "Join
   room" is back.
   (e) Back or Home while joined makes no leave: the room stays joined, logcat shows no chat
   leave line (neither "-> sent for room" nor "request failed"), and the second account sees no

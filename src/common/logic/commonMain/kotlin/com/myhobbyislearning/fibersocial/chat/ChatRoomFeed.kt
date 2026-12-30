@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -62,6 +63,9 @@ interface ChatRoomLauncher {
     }
 }
 
+/** A leave of the room [chatId]; [sequence] rises with each leave in the process. */
+data class RoomLeft(val chatId: Long, val sequence: Long)
+
 /**
  * What the process shares between the joined room's connection owner (on Android the foreground
  * service) and the screens: the published [active] connection, which room is on screen, and the
@@ -96,6 +100,23 @@ class ChatRoomHolder {
      * for it and opens no socket of its own.
      */
     val serviceExpected: StateFlow<Boolean> = _serviceExpected.asStateFlow()
+
+    private val _lastLeft = MutableStateFlow<RoomLeft?>(null)
+
+    /**
+     * The last room the user left in this process, or null. Every real leave sets it (the Leave
+     * tap, the notification's Leave action, the 8 h expiry, a sign-out), by
+     * [ChatMembership.leave], before the service is stopped and the connection is withdrawn. A
+     * start that was refused or failed is not a leave: it clears the stored room without one.
+     * Each leave has a new [RoomLeft.sequence], so a screen tells a leave made while it was
+     * open from an older one.
+     */
+    val lastLeft: StateFlow<RoomLeft?> = _lastLeft.asStateFlow()
+
+    /** The user left the room [chatId]. */
+    fun roomLeft(chatId: Long) {
+        _lastLeft.update { RoomLeft(chatId, (it?.sequence ?: 0L) + 1L) }
+    }
 
     /** Records that the service was asked to run ([expected] true) or to stop. */
     fun setServiceExpected(expected: Boolean) {

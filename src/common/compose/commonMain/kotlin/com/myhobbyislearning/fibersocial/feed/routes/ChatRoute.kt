@@ -4,8 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.myhobbyislearning.fibersocial.chat.ChatJoinControls
@@ -74,8 +76,33 @@ internal fun ChatRoute(
     val serviceExpected by holder.serviceExpected.collectAsState()
     val waitForFeed = chatJoinEnabled && sharedFeed == null && serviceExpected &&
         joinedChat?.chatId == chatId
-    LifecycleStartEffect(chatId, chatJoinEnabled, sharedFeed, waitForFeed) {
-        if (sharedFeed != null) {
+    // Set when the user leaves this room while the screen is shown (the Leave tap, the ongoing
+    // notification's Leave action, the 8 h expiry): the screen stays open with the lines it has,
+    // but opens no socket and runs no presence poll of its own. A socket opened right after the
+    // leave request would put the user back in "here now" for minutes. Only a successful Join of
+    // this room on this screen clears it, and opening the screen again starts it unset (a screen
+    // of a room that is not joined is a presence). It survives a recreation of the activity.
+    // The signal is the holder's "room left" event, which [ChatMembership.leave] sets before the
+    // service stops and the connection is withdrawn, so no composition sees the withdrawn feed
+    // without it. A room cleared without a leave (a refused or failed start of the service, the
+    // cold-start clear) is no event, so the screen goes live as a screen of a room not joined.
+    var leftHere by rememberSaveable(chatId) { mutableStateOf(false) }
+    // The collected copy is enough for the order: the holder sets the leave before it withdraws
+    // the feed, and both collectors run in order on the main dispatcher, so a composition that
+    // sees the withdrawn feed has seen the leave too.
+    val lastLeft by holder.lastLeft.collectAsState()
+    var seenLeft by remember(chatId) { mutableLongStateOf(lastLeft?.sequence ?: 0L) }
+    lastLeft?.let { left ->
+        if (left.sequence > seenLeft) {
+            seenLeft = left.sequence
+            if (left.chatId == chatId) leftHere = true
+        }
+    }
+    LifecycleStartEffect(chatId, chatJoinEnabled, sharedFeed, waitForFeed, leftHere) {
+        if (leftHere && sharedFeed == null) {
+            // Detaches a shared feed or a socket that an earlier run of this effect set up.
+            viewModel.chat.stopLive()
+        } else if (sharedFeed != null) {
             viewModel.chat.attachFeed(sharedFeed)
         } else if (!waitForFeed) {
             viewModel.chat.startLive(chatId)
@@ -123,6 +150,7 @@ internal fun ChatRoute(
                             },
                             username = currentUsername?.value,
                         )
+                        if (result is JoinResult.Joined) leftHere = false
                         notice = when (result) {
                             JoinResult.PermissionRefused -> ChatJoinTexts.PERMISSION_REFUSED
                             is JoinResult.Joined -> ChatJoinTexts.CHAT_MESSAGES_OFF.takeIf { result.chatMessagesOff }
@@ -135,6 +163,7 @@ internal fun ChatRoute(
                 if (!busy) {
                     busy = true
                     notice = null
+                    leftHere = true
                     membershipScope.launch {
                         membership.leave()
                         busy = false

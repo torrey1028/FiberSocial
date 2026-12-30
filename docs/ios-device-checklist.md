@@ -172,7 +172,11 @@ of chat-7e does not apply here. In the background the refresh (chat-7g) posts "N
       iPhone (the socket is closed); back in the app the socket opens again, lines sent in the gap
       show (the resume id), and no join line posts for the return (record it if one does).
       (h) Leave sends one leave request ("<name> has left" within about 12 s, "here now" drops
-      within about 34 s) and later lines give no banner. (i) Joined, then the app is killed from
+      within about 34 s, also when you stay on the chat screen after any leave, the tap or the 8 h expiry (iOS
+      has no notification Leave): the screen opens no socket and runs no presence poll of its own, so the Xcode
+      console shows no `chat live socket open` and no `/users` request after the leave; opening a joined room after 8 h with no activity shows
+      the auto-left notice and stays quiet until Join) and later lines give no
+      banner. (i) Joined, then the app is killed from
       the app switcher and opened again: the chat button shows "Not joined" and no socket opens
       until a new Join (the cold-start clear). (j) With the room open on the chat screen, Home
       and back: the screen shows the one socket of the room. In the Xcode console after the
