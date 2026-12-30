@@ -8,6 +8,10 @@ package com.myhobbyislearning.fibersocial.notifications
  * only after [contentShown]; before that it remembers the activation, and [contentShown]
  * starts the sync, once. [start] decides by itself whether a sync is due (the throttle).
  *
+ * The hold applies once per process. After the first [contentShown] the gate stays open:
+ * a sign-out and a new sign-in do not close it, so a later activation starts the sync at once,
+ * before the new account's feed has content.
+ *
  * Not thread-safe: call every method from one thread (the iOS main thread).
  */
 class ForegroundSyncGate(private val start: () -> Unit) {

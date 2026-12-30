@@ -52,6 +52,11 @@ class ForegroundSyncThrottle(
      * next background run. Any other failed leg (the user, the memberships, the saved
      * events with their reminders, the replies, the messages) keeps the window closed, so
      * the next foreground tries again.
+     *
+     * The exception also covers a cycle in which every group failed (for example the
+     * network dropped after the memberships loaded): the window starts, and the next
+     * foreground sync comes after [minInterval] or with the next background run. The legs
+     * that load the groups themselves (the memberships, the user) still keep it closed.
      */
     suspend fun recordIfComplete(plan: NotificationSyncPlan) {
         if ((plan.failedLegs - PER_GROUP_LEGS).isEmpty()) recordSuccess()

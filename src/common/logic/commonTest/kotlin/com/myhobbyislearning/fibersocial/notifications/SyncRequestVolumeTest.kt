@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.feed.FakeGroupMapStore
 import com.myhobbyislearning.fibersocial.feed.FakeGroupMembershipsStore
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.StoreNames
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
@@ -39,12 +40,14 @@ private const val NO_SAVED_EVENTS = """<div class="event_list"></div>"""
 
 /**
  * The requests of one sync run, with a fake Ravelry that has [groups] groups, one saved event and
- * no topics. Every request path is recorded in [paths].
+ * no topics (one topic and one upcoming event per group with `withContent`). Every request path is recorded in [paths].
  */
 private class FakeRavelry(
     val groups: Int,
     var savedHtml: String = ONE_SAVED_EVENT,
     var failSavedList: Boolean = false,
+    // True: each group page lists one upcoming event, and the user has one topic.
+    val withContent: Boolean = false,
 ) {
     val paths: RequestRecorder<String> = requestRecorder()
     private val catalog = (1..groups).map { "g$it" }
@@ -65,7 +68,13 @@ private class FakeRavelry(
             val path = request.url.encodedPath
             paths += path
             val (body, type) = when {
-                path.contains("filtered_topics") -> """{"topics":[]}""" to ContentType.Application.Json
+                path.contains("filtered_topics") -> (
+                    if (withContent) {
+                        """{"topics":[{"id":500,"title":"Cast-on question","forum_id":101,"forum_posts_count":3,"last_read":3}]}"""
+                    } else {
+                        """{"topics":[]}"""
+                    }
+                    ) to ContentType.Application.Json
                 path.contains("current_user") -> """{"user":{"id":1,"username":"yarnie"}}""" to ContentType.Application.Json
                 path.contains("memberships") -> catalog.joinToString(prefix = "<html><body>", postfix = "</body></html>", separator = "") {
                     """<a href="https://www.ravelry.com/groups/$it">$it</a>"""
@@ -78,7 +87,19 @@ private class FakeRavelry(
                 path.contains("/events/sunday-circle") ->
                     """<div class="page_title">Sunday Circle</div>
                        <div class="event__detail"><div class="event__dates">July  5, 2026 @  1:00 PM</div></div>""" to ContentType.Text.Html
-                path.contains("/groups/") -> """<div id="upcoming_events"></div>""" to ContentType.Text.Html
+                path.contains("/groups/") -> {
+                    val permalink = path.substringAfter("/groups/").substringBefore(".")
+                    val events = if (withContent) {
+                        """<div class="event">
+                           <div class="what"><a href="https://www.ravelry.com/events/event-of-$permalink">Event of $permalink</a></div>
+                           <div class="when">July  9, 2026 @  1:00 PM</div>
+                           <div class="who"><a href="https://www.ravelry.com/events/event-of-$permalink/people">1 person</a></div>
+                           </div>"""
+                    } else {
+                        ""
+                    }
+                    """<div id="upcoming_events">$events</div>""" to ContentType.Text.Html
+                }
                 else -> error("Unexpected path: $path")
             }
             respond(body, HttpStatusCode.OK, headersOf("Content-Type", type.toString()))
@@ -162,7 +183,9 @@ class SyncRequestVolumeTest {
         val before = NotificationState(
             knownEvents = mapOf("old-event" to 5L),
             scheduledReminders = emptyList(),
+            knownTopics = mapOf(TopicId(500) to KnownTopicActivity(postCount = 2, lastSeenMs = 3L)),
             knownMessages = KnownMessages(newestMessageId = 7, lastSeenMs = 1L),
+            knownGroups = mapOf(GroupId(1) to KnownGroupPosts(latestActivityMs = 4L, lastSeenMs = 5L)),
             unseededEventGroups = setOf(GroupId(3)),
         )
         val state = MemoryState(before)
@@ -210,8 +233,15 @@ class SyncRequestVolumeTest {
         val state = MemoryState()
         val ravelry = FakeRavelry(groups = 2)
         runner(ravelry, state).sync(SYNC_NOW, SYNC_ZONE, savedEventsOnly = true)
-        val plan = runner(FakeRavelry(groups = 2), state).sync(SYNC_NOW, SYNC_ZONE)
+        assertTrue(state.state!!.knownEvents.isEmpty())
+
+        val full = FakeRavelry(groups = 2, withContent = true)
+        val plan = runner(full, state).sync(SYNC_NOW, SYNC_ZONE)
+
+        // The groups list upcoming events and the user has a topic, yet the seeding is silent.
         assertTrue(plan.newEventNotifications.isEmpty())
+        assertTrue(plan.newReplyNotifications.isEmpty())
+        assertTrue(state.state!!.knownEvents.keys.containsAll(listOf("event-of-g1", "event-of-g2")))
     }
 
     @Test

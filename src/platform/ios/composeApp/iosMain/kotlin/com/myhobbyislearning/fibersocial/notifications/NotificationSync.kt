@@ -20,11 +20,14 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import platform.BackgroundTasks.BGAppRefreshTask
 import platform.BackgroundTasks.BGAppRefreshTaskRequest
@@ -55,9 +58,12 @@ object NotificationSync {
     const val REFRESH_TASK_IDENTIFIER = "com.myhobbyislearning.fibersocial.refresh"
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val scope: CoroutineScope =
-        CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+    private val syncDispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + syncDispatcher)
+
+    // Both fields are read and written on the sync thread only.
     private var inFlight: Job? = null
+    private var inFlightIsFull = false
 
     private val foregroundGate = ForegroundSyncGate { runOnceIfDue() }
 
@@ -85,9 +91,13 @@ object NotificationSync {
     private fun start(savedEventsOnly: Boolean, onFinished: (Boolean) -> Unit) {
         // Launched on the sync thread, so the cancel and the new job never interleave.
         scope.launch {
+            // A saved-events-only request must not replace a full sync in flight: the full
+            // sync includes the saved-events leg, so it runs as a full sync again.
+            val savedEventsLegOnly = savedEventsOnly && !inFlightIsFull
             inFlight?.cancel()
+            inFlightIsFull = !savedEventsLegOnly
             inFlight = launch {
-                val ok = syncNow(savedEventsOnly)
+                val ok = syncNow(savedEventsLegOnly)
                 onFinished(ok)
             }
         }
@@ -111,13 +121,20 @@ object NotificationSync {
             },
         )
 
-    /** Stops the sync in flight and withdraws the background-refresh request. */
-    fun cancelAll() {
-        scope.launch {
-            inFlight?.cancel()
-            inFlight = null
-        }
+    /**
+     * Stops the sync in flight and withdraws the background-refresh request. Returns only
+     * after the cancelled sync has finished, so no cycle can save state or schedule a reminder
+     * after this call: the session reset awaits it before it clears the account. A cancel that
+     * was only queued would let a cycle that is past its account check still write for the
+     * signed-out account.
+     */
+    suspend fun cancelAll() {
         BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(REFRESH_TASK_IDENTIFIER)
+        withContext(syncDispatcher) {
+            inFlight?.cancelAndJoin()
+            inFlight = null
+            inFlightIsFull = false
+        }
     }
 
     /**
