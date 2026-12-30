@@ -116,6 +116,7 @@ fun FeedScreen(
     debugPanelEnabled: Boolean = false,
     onRunNotificationSync: () -> Unit = {},
     deviceInfo: String = "",
+    appVersion: String = "",
     // Flag for Messages (on in every build). A parameter so a test can run the
     // screen with Messages off; production always uses the flag value.
     messagesEnabled: Boolean = FeatureFlags.messagesEnabled,
@@ -149,7 +150,7 @@ fun FeedScreen(
     val feedEverLoaded = remember { mutableStateOf(false) }
     if (state is FeedState.Loaded) feedEverLoaded.value = true
     LaunchedEffect(foregroundTick, feedEverLoaded.value) {
-        if (feedEverLoaded.value) viewModel.feed.refreshDrawerUnread()
+        if (feedEverLoaded.value) viewModel.feed.refreshDrawerUnreadOnce(foregroundTick)
     }
     // Hoisted above the topic-detail early-return below so the feed's scroll position
     // survives opening a topic and coming back (issue #204): FeedList is removed from
@@ -317,8 +318,8 @@ fun FeedScreen(
     // screens, not one with a nullable, so "new message" and "reply to thread 0" never mix.
     // The delete-account page (issues #478, #481) carries the username it was OPENED for
     // in Screen.DeleteAccount: the feed's copy of the signed-in user is null for a moment
-    // while the feed reloads after a rotation (issue #406), and the allowlist must not
-    // follow that.
+    // while the feed reloads (after a process death or a new session, issue #406), and the
+    // allowlist must not follow that.
 
     // Deep-link ids parked until the feed data needed to act on them arrives; see the
     // two resolver effects below for why each resolution has to be deferred.
@@ -598,7 +599,7 @@ fun FeedScreen(
     // knocks eventsState out of Loaded — visibly blinking every calendar badge off.
     val memberGroupIds = groups.map { it.id }.toSet()
     LaunchedEffect(memberGroupIds) {
-        if (groups.isNotEmpty()) viewModel.events.load(groups, refresh = true)
+        if (groups.isNotEmpty()) viewModel.events.loadOnce(groups)
     }
 
     // Opens a topic from the feed or a group preview. Reset on open as well as on back, so
@@ -730,7 +731,7 @@ fun FeedScreen(
                     onLogout()
                 },
             )
-            Screen.About -> AboutRoute(onBack = { stack.remove(Screen.About) })
+            Screen.About -> AboutRoute(appVersion = appVersion, onBack = { stack.remove(Screen.About) })
             Screen.BlockedUsers ->
                 BlockedUsersRoute(blockedUsersStore, moderationViewModel, onBack = { stack.remove(Screen.BlockedUsers) })
             Screen.Settings -> {

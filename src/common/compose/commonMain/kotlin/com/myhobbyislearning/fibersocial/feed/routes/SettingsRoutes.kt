@@ -110,9 +110,10 @@ internal fun DeleteAccountRoute(
 
 /** "About FiberSocial" (opened from Settings, issue #289). */
 @Composable
-internal fun AboutRoute(onBack: () -> Unit) {
+internal fun AboutRoute(appVersion: String, onBack: () -> Unit) {
     val linkOpener = rememberLinkOpener()
     AboutScreen(
+        appVersion = appVersion,
         onBack = onBack,
         onOpenRepo = { linkOpener.openSafely("https://github.com/torrey1028/FiberSocial") },
         onOpenPrivacyPolicy = { linkOpener.openSafely("https://torrey1028.github.io/FiberSocial/") },

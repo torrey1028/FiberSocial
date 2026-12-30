@@ -4,6 +4,7 @@ import androidx.compose.ui.window.ComposeUIViewController
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.ktor3.KtorNetworkFetcherFactory
+import com.myhobbyislearning.fibersocial.about.formatAppVersion
 import com.myhobbyislearning.fibersocial.app.deepLink as notificationDeepLink
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
@@ -89,6 +90,11 @@ private class IosAppHost(private val authModel: IosAuthModel) : AppHost {
     override val isDebugBuild: Boolean = Platform.isDebugBinary
 
     override val deviceInfo: String = deviceContext()
+
+    override val appVersion: String = formatAppVersion(
+        NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: "dev",
+        NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleVersion") as? String ?: "0",
+    )
 
     override val deepLink: StateFlow<DeepLink?> = notificationDeepLink
 

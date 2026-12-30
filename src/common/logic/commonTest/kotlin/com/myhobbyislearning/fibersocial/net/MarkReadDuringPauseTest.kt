@@ -6,7 +6,7 @@ import com.myhobbyislearning.fibersocial.forum.ForumApi
 import com.myhobbyislearning.fibersocial.messages.MessagesApi
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -29,7 +29,7 @@ class MarkReadDuringPauseTest {
         private var calls = 0
         val backoff = RateLimitBackoff(now = { clock }, pause = { waits += it; clock += it })
         val http = HttpClient(
-            MockEngine { request ->
+            inlineMockEngine { request ->
                 paths += request.url.encodedPath
                 if (calls++ == 0) {
                     respond("", HttpStatusCode.TooManyRequests, headersOf(HttpHeaders.RetryAfter, "9"))

@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.events
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RequestGate
 import com.myhobbyislearning.fibersocial.feed.gatedApiClient
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.http.ContentType
 import kotlinx.coroutines.CompletableDeferred
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
@@ -142,7 +143,7 @@ class EventsViewModelTest {
      * every request, so a test can change it between loads.
      */
     private fun partialClient(failing: Set<String>, status: HttpStatusCode = HttpStatusCode.Forbidden): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             if (request.method != HttpMethod.Get) unexpectedRequests += "${request.method} $path"
             if (failing.any { path == "/groups/$it" }) {

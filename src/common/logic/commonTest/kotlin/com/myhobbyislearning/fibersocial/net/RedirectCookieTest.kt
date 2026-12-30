@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.net
 
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -23,7 +24,7 @@ import kotlinx.coroutines.test.runTest
 class RedirectCookieTest {
 
     private fun client(seen: MutableList<Pair<String, String?>>) = HttpClient(
-        MockEngine { request ->
+        inlineMockEngine { request ->
             seen += request.url.host to request.headers[HttpHeaders.Cookie]
             if (request.url.host == "www.ravelry.com") {
                 respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://cdn.example.net/img"))
@@ -51,7 +52,7 @@ class RedirectCookieTest {
         redirects: Map<String, String>,
         seen: MutableList<Pair<String, String?>>,
     ) = HttpClient(
-        MockEngine { request ->
+        inlineMockEngine { request ->
             val key = request.url.host + request.url.encodedPath
             seen += key to request.headers[HttpHeaders.Cookie]
             val target = redirects[key]

@@ -32,11 +32,21 @@ is the quick pass.
       account's data. Then force a token refresh (or wait for one): requests still
       work (see the saved-choice account switch below) `[agent]`
 - [ ] Open a topic; posts render fully, reply composer works
+- [ ] Back from a reply with text asks before discarding: in a topic type a reply and press
+      Back (system Back and the top-bar arrow): "Discard this reply?" shows. Keep editing keeps the
+      text; Discard leaves. Back with an empty reply leaves at once. The same for editing your
+      own post (change the text, then Back: "Discard this edit?") and for a project comment
+      ("Discard this comment?"); a conversation reply already asked `[agent]`
 - [ ] Groups list and a group's events/forum load
 - [ ] Feed pull-to-refresh (performance note D7): a pull on a group's feed reloads its topics
       fast, with no group list read. A group joined on the website shows after the drawer's
       pull or a restart, not after a feed pull, and a group left on the website stays selected
       until then (expected).
+- [ ] Rotation on the feed (performance note D19): rotate the phone (or switch dark mode)
+      on a loaded feed. The feed shows no spinner and the app sends no Ravelry requests (watch
+      logcat). A sign-out and a new login still load the new account's feed `[agent]`
+      Also: put the app in the background, switch dark mode in system Settings, and return
+      to the app. The drawer dots refresh on the return (the dots requests appear in logcat)
 - [ ] Filter and sort (#789, #779): on a group's feed, the filter icon in the top bar opens
       a bottom sheet with "Sort by" (Newest activity / Newest started / Oldest started)
       and "Show" (All topics / Unread only / Started by me). The sheet stays open after a
@@ -250,7 +260,9 @@ build, so no automated job runs against minified code.
       check each listed change/fix actually works as described
 
 ## Look & feel
+- [ ] About shows the installed version and build
 - [ ] With TalkBack on, a link in a post can be found and opened
+- [ ] A post over a year old shows its month and year (for example "Mar 2024"), not "104w ago"
 - [ ] App icon, light/dark theme (and in-app override) look right
 - [ ] No obvious layout breakage on a phone and a tablet/large-screen size, if
       available

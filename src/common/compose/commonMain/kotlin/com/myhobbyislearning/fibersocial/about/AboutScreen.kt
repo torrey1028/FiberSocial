@@ -30,6 +30,7 @@ import com.myhobbyislearning.fibersocial.ui.BackScaffold
  * [NotificationState][com.myhobbyislearning.fibersocial.notifications.NotificationState] (the local
  * event/reminder record) if any of those change shape.
  *
+ * @param appVersion Installed version line, from [formatAppVersion]. Plain text, shown as given.
  * @param onBack Return to Settings.
  * @param onOpenRepo Open the GitHub repo in the platform browser.
  * @param onOpenPrivacyPolicy Open the hosted privacy policy (legal/privacy-policy.html,
@@ -45,6 +46,7 @@ import com.myhobbyislearning.fibersocial.ui.BackScaffold
  */
 @Composable
 fun AboutScreen(
+    appVersion: String,
     onBack: () -> Unit,
     onOpenRepo: () -> Unit,
     onOpenPrivacyPolicy: () -> Unit,
@@ -126,6 +128,8 @@ fun AboutScreen(
 
             HorizontalDivider()
 
+            Text(text = appVersion, style = MaterialTheme.typography.bodyMedium)
+
             TextButton(onClick = onOpenPrivacyPolicy, contentPadding = PaddingValues(0.dp)) {
                 Text("Privacy Policy")
             }
@@ -144,3 +148,9 @@ fun AboutScreen(
         }
     }
 }
+
+/**
+ * The About screen's version line. [versionName] and [build] come from the platform (Android
+ * `BuildConfig`, iOS main bundle) and are shown as they are, so a dev build shows its own values.
+ */
+fun formatAppVersion(versionName: String, build: String): String = "Version $versionName (build $build)"
