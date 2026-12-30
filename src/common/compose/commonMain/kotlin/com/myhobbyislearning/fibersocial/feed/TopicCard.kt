@@ -86,9 +86,12 @@ fun TopicCard(
                     } else {
                         "@${item.author.username}"
                     }
+                    // A card built from a browse row has no time stamp: it shows the page's own
+                    // words for the time (`today`, `on July 6, 2026`) instead.
+                    val started = startedRelative.ifBlank { item.startedLabel }
                     Text(
-                        text = if (startedRelative.isNotBlank()) {
-                            "Started $startedRelative by $authorText"
+                        text = if (started.isNotBlank()) {
+                            "Started $started by $authorText"
                         } else {
                             "Started by $authorText"
                         },
@@ -141,7 +144,7 @@ fun TopicCard(
                 // isn't relied on here).
                 val lastPostRelative = relativeTimeOf(
                     if (item.postCount <= 1) item.createdAt else item.lastPostAt,
-                )
+                ).ifBlank { item.lastPostLabel }
                 Text(
                     text = if (lastPostRelative.isNotBlank()) "Last post $lastPostRelative" else "",
                     style = MaterialTheme.typography.labelSmall,

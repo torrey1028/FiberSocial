@@ -391,4 +391,41 @@ class FilterSortSheetTest {
         assertEquals(0, dismissed)
         compose.onNodeWithText("Search messages").assertIsDisplayed()
     }
+
+    @Test
+    fun `two chips with a long group name show both clear icons on a 360 dp screen`() {
+        // Longer than any chip can be, so the cap decides the width (Robolectric text is narrow).
+        val longName = "FiberSocial App Test Group - super long name on purpose ".repeat(8)
+        val state = FilterSortState(
+            show = ChoiceGroup(
+                id = "show",
+                title = UiStrings.SHOW,
+                options = listOf(
+                    ChoiceOption("all", UiStrings.ALL_POSTS),
+                    ChoiceOption("unread", UiStrings.UNREAD_IN_GROUP, UiStrings.UNREAD_IN_GROUP_CHIP),
+                ),
+                selectedId = "unread",
+                defaultId = "all",
+            ),
+            group = ChoiceGroup(
+                id = "group",
+                title = UiStrings.GROUP,
+                options = listOf(ChoiceOption("all", UiStrings.ALL_GROUPS), ChoiceOption("42", longName)),
+                selectedId = "42",
+                defaultId = "all",
+            ),
+        )
+        compose.setContent { FilterSortChips(state = state, onClear = { _, _ -> }) }
+
+        val unread = compose.onNodeWithContentDescription("${UiStrings.CLEAR} ${UiStrings.UNREAD_IN_GROUP_CHIP}")
+            .getUnclippedBoundsInRoot()
+        val group = compose.onNodeWithContentDescription("${UiStrings.CLEAR} $longName").getUnclippedBoundsInRoot()
+
+        // The row's 16 dp padding leaves 328 dp: each chip is at most CHIP_MAX_WIDTH wide, and
+        // the chip's right edge holds its clear icon.
+        assertTrue(CHIP_MAX_WIDTH * 2f + 8.dp <= 328.dp, "two capped chips fit the row")
+        assertEquals(CHIP_MAX_WIDTH, group.right - group.left)
+        assertTrue(unread.right <= group.left, "the chips do not overlap")
+        assertTrue(group.right <= 344.dp, "the long chip ends inside the screen: ${group.right}")
+    }
 }

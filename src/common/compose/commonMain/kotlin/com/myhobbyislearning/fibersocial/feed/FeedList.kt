@@ -47,17 +47,7 @@ import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.moderation.containsUsername
 
 /**
- * Purely client-side "unread only" filter (issue #210) — no new API call, since
- * [FeedItem.unreadCount] is already tracked per topic. `sticky` is just a sort-order flag on
- * [FeedItem] (pinned topics live in the same flat list, sorted first), not a separate list, so
- * this predicate covers sticky and non-sticky topics identically: a read sticky topic is
- * filtered out just like any other read topic.
- */
-internal fun filterUnread(items: List<FeedItem>, showUnreadOnly: Boolean): List<FeedItem> =
-    if (showUnreadOnly) items.filter { it.unreadCount > 0 } else items
-
-/**
- * Purely client-side block filter (issue #410), applied after [filterUnread] wherever the
+ * Purely client-side block filter (issue #410), applied wherever the
  * feed renders topic cards. A topic's card is attributed to its STARTER ([FeedItem.author]
  * — see the class KDoc), so blocking hides topics that person opened; a reply from a
  * blocked user deep inside someone else's topic is instead hidden at the post level (see
@@ -66,6 +56,20 @@ internal fun filterUnread(items: List<FeedItem>, showUnreadOnly: Boolean): List<
  */
 internal fun filterBlocked(items: List<FeedItem>, blockedUsernames: Set<Username>): List<FeedItem> =
     items.filterNot { blockedUsernames.containsUsername(it.author.username) }
+
+/** How many extra pages one tap loads on its own while the list is empty (owner answer Q5). */
+internal const val MAX_AUTO_LOAD_PAGES = 2
+
+/**
+ * Whether the feed should load another page by itself (issue #779, owner answer Q5), for a list
+ * that shows no card: more pages exist, none is loading, and fewer than [MAX_AUTO_LOAD_PAGES]
+ * loaded this way after the tap that started it. After that the "Load more" button is the only
+ * way to continue. [autoLoaded] counts the pages loaded this way since the last tap or change.
+ * The caller asks only for an empty list: with server-side filters a page is empty only when
+ * the client's blocked-user filter hid all of it.
+ */
+internal fun shouldAutoLoadMore(hasMore: Boolean, loading: Boolean, autoLoaded: Int): Boolean =
+    hasMore && !loading && autoLoaded < MAX_AUTO_LOAD_PAGES
 
 /** Visible-item slack before the end of the list that triggers [onLoadMore]. */
 private const val LOAD_MORE_THRESHOLD = 5
@@ -82,6 +86,9 @@ internal fun FeedList(
     onTogglePinnedCollapsed: () -> Unit = {},
     pinnedSectionEnabled: Boolean = true,
     showGroupNames: Boolean = false,
+    // Words for a list whose only cards are pinned ones, such as a filter that matched nothing
+    // (issue #779). The pinned section stays, and these words stand under it instead of "all caught up".
+    emptyMessage: String? = null,
     onTopicClick: (FeedItem) -> Unit,
 ) {
     // Fires onLoadMore once the user has scrolled within LOAD_MORE_THRESHOLD items of the
@@ -157,7 +164,13 @@ internal fun FeedList(
         }
         if (items.isNotEmpty()) {
             item(key = "feed-footer") {
-                ListFooter(loadingMore = loadingMore, endMessage = if (hasMore) null else UiStrings.ALL_CAUGHT_UP)
+                val onlyPinned = pinnedSectionEnabled && items.all { it.sticky }
+                val endMessage = when {
+                    hasMore -> null
+                    emptyMessage != null && onlyPinned -> emptyMessage
+                    else -> UiStrings.ALL_CAUGHT_UP
+                }
+                ListFooter(loadingMore = loadingMore, endMessage = endMessage)
             }
         }
     }

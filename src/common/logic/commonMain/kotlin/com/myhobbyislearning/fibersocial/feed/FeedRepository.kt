@@ -4,6 +4,12 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.PerfLog
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.feed.browse.BrowseLayoutException
+import com.myhobbyislearning.fibersocial.feed.browse.BrowsePage
+import com.myhobbyislearning.fibersocial.feed.browse.BrowseRow
+import com.myhobbyislearning.fibersocial.feed.browse.BrowseStatus
+import com.myhobbyislearning.fibersocial.feed.browse.GroupFeedView
+import com.myhobbyislearning.fibersocial.feed.browse.MyPostsView
 import com.myhobbyislearning.fibersocial.feed.html.withParsedSummary
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
@@ -29,11 +35,25 @@ import kotlinx.coroutines.sync.withPermit
  * One page of a single group's feed items, as returned by [FeedRepository.getFeedItemsPage].
  *
  * @property hasMore Whether requesting the next page would return further items.
+ * @property fallbackNote Set when the sort or filter that was asked for could not be read from
+ *   Ravelry and [items] is the plain list of the group (in the order of the normal list's page 1)
+ *   instead: the words to show the user. Later pages of such a feed come from the plain list too.
+ * @property view The group feed view that [items] were built with. The default view for the plain
+ *   list, also when a fallback gave it, so the next page of the feed comes from the same source.
+ * @property myPostsView The same for My Posts: the view that [items] were built with. Set by
+ *   [FeedRepository.getMyPostsPage]. A list that fell back to the plain list has the sort of the
+ *   view and nothing else, so its next page comes from the plain list too.
  */
 data class FeedItemsPage(
     val items: List<FeedItem>,
     val hasMore: Boolean,
+    val fallbackNote: String? = null,
+    val view: GroupFeedView = GroupFeedView.DEFAULT,
+    val myPostsView: MyPostsView = MyPostsView.DEFAULT,
 )
+
+/** The note a feed shows when it fell back to the plain list (issue #779). */
+const val FEED_FALLBACK_NOTE = "That sort or filter is not available right now. Showing the normal list."
 
 /**
  * A lightweight signal for the drawer's indicators (unread dots): whether there is
@@ -357,6 +377,116 @@ class FeedRepository(
     }
 
     /**
+     * One page of [group]'s feed in [view] (issue #779). The default view is
+     * [getFeedItemsPage]. Any other view reads Ravelry's `discuss/browse` page, 50 topics a page,
+     * and `page` counts those pages.
+     *
+     * Page 1 also reads page 1 of the JSON list, for two reasons. The browse page marks no sticky
+     * topic, so the sticky topics of the JSON list go first, as pinned cards, and are dropped from
+     * the browse rows by topic id. A Show filter does not hide them. And the JSON list is what the
+     * feed shows when the browse page cannot be used. Later pages leave out the topic ids in
+     * [pinnedIds] (the pinned cards already on screen), because a sticky topic can sit on any
+     * browse page.
+     *
+     * A browse page that fails, has a layout the reader does not know, or has no rows where the
+     * JSON list shows topics (view of every topic) gives the JSON list with a
+     * [FeedItemsPage.fallbackNote]. Nothing partly read is ever shown. A failure on a later page
+     * throws, so the caller keeps the list it has.
+     *
+     * @throws SessionExpiredException on a login redirect or a 401. It is never turned into a
+     *   fallback: the whole app needs to sign in again.
+     */
+    suspend fun getFeedItemsPage(
+        group: Group,
+        page: Int,
+        view: GroupFeedView,
+        pinnedIds: Set<TopicId> = emptySet(),
+    ): FeedItemsPage {
+        if (!view.usesBrowse) return getFeedItemsPage(group, page)
+        return coroutineScope {
+            PerfLog.timed("feed.browse.page.$page") {
+                if (page == 1) fetchBrowseFirstPage(group, view) else fetchBrowsePage(group, view, page, pinnedIds)
+            }.let { if (it.fallbackNote == null) it.copy(view = view) else it }
+        }
+    }
+
+    private suspend fun fetchBrowsePage(
+        group: Group,
+        view: GroupFeedView,
+        page: Int,
+        pinnedIds: Set<TopicId>,
+    ): FeedItemsPage {
+        val browse = apiClient.getBrowsePage(group.forumId, view.show, view.sort, page)
+        // A later page cannot be empty: the pager said it exists. An empty one is a changed page.
+        if (browse.rows.isEmpty()) throw BrowseLayoutException("Page $page has no rows")
+        return FeedItemsPage(
+            items = browse.rows.filter { it.topicId !in pinnedIds }.map { it.toFeedItem(group) },
+            hasMore = browse.hasMore,
+        )
+    }
+
+    private suspend fun CoroutineScope.fetchBrowseFirstPage(group: Group, view: GroupFeedView): FeedItemsPage {
+        // The browse read starts with the JSON list request, not after it. It never throws out of
+        // the job: the outcome is read below, where a session expiry can cancel the details.
+        val browseRead = async {
+            try {
+                BrowseRead(page = apiClient.getBrowsePage(group.forumId, view.show, view.sort, 1))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                BrowseRead(error = e)
+            }
+        }
+        val list = apiClient.getGroupTopics(group.forumId, page = 1)
+        // The details of the JSON list serve both outcomes: they say which topics are pinned, and
+        // they are the cards of the fallback list.
+        val details = async { fetchDetails(list.topics, group) }
+        val read = browseRead.await()
+        val error = read.error
+        if (error is SessionExpiredException) {
+            details.cancel()
+            throw error
+        }
+        val browse = read.page?.takeUnless {
+            // Rows are expected where the group has topics and every topic is asked for.
+            it.rows.isEmpty() && view.show == BrowseStatus.ANY && list.topics.isNotEmpty()
+        }
+        if (browse == null) {
+            // A 403 (ForbiddenException) lands here too, and is never treated as session expiry.
+            AppLog.error(
+                "getFeedItemsPage: browse view ${view.show.param}/${view.sort.param} unavailable",
+                error ?: BrowseLayoutException("No rows for a group that has topics"),
+            )
+            // The plain list in the order of the normal list's page 1.
+            return FeedItemsPage(
+                details.await().sortedWith(feedOrder),
+                hasMore = list.hasMore,
+                fallbackNote = FEED_FALLBACK_NOTE,
+            )
+        }
+        val cards = details.await()
+        val pinned = cards.filter { it.sticky }
+            .sortedByDescending { it.lastPostAt?.toEpochMilliseconds() ?: Long.MIN_VALUE }
+        val pinnedIds = pinned.map { it.id }.toSet()
+        val rows = browse.rows.filter { it.topicId !in pinnedIds }.map { it.toFeedItem(group) }
+        return FeedItemsPage(items = pinned + rows, hasMore = browse.hasMore)
+    }
+
+    // The outcome of a browse page read: the page, or why there is none.
+    private class BrowseRead(val page: BrowsePage? = null, val error: Exception? = null)
+
+    private suspend fun CoroutineScope.fetchDetails(topics: List<Topic>, group: Group): List<FeedItem> =
+        topics
+            .map { topic ->
+                async {
+                    topicFetchConcurrency.withPermit {
+                        apiClient.getTopicDetail(topic.id).toFeedItem(group.id, group.name)
+                    }
+                }
+            }
+            .awaitAll()
+
+    /**
      * Fetches one page of the cross-group "My Posts" feed: topics the user has posted in,
      * across every group ([RavelryApiClient.getMyTopics]), newest-activity-first.
      *
@@ -384,7 +514,55 @@ class FeedRepository(
         groups: List<Group>,
         page: Int,
         sort: MyPostsSort = MyPostsSort.DEFAULT,
-    ): FeedItemsPage = coroutineScope {
+    ): FeedItemsPage = getMyPostsPage(groups, page, MyPostsView(sort = sort))
+
+    /**
+     * One page of My Posts in [view] (issue #779). A view with neither a group nor unread only is
+     * the JSON list of [getMyPostsPage] in the view's sort. Any other view reads Ravelry's
+     * `discuss/browse` page, 50 topics a page, and `page` counts those pages. The page keeps
+     * Ravelry's order, with no sticky rule (sticky means nothing in a cross-group list), and each
+     * row takes the name of its group from [groups] by the group link of the row. A row of a
+     * group that is not in [groups] keeps an empty group name, as in the JSON list.
+     *
+     * A first page that cannot be read (a failed request or a 403, or a layout the reader does
+     * not know) gives the plain My Posts list in the view's sort and a [FeedItemsPage.fallbackNote].
+     * A browse page with a topic table and no rows is a real empty result, not a failure. A
+     * failure on a later page throws, so the caller keeps the list it has. Nothing partly read is
+     * ever shown.
+     *
+     * @throws SessionExpiredException on a login redirect or a 401, never turned into a fallback.
+     */
+    suspend fun getMyPostsPage(groups: List<Group>, page: Int, view: MyPostsView): FeedItemsPage {
+        if (!view.usesBrowse) return getMyPostsList(groups, page, view.sort).copy(myPostsView = view)
+        val browse = try {
+            apiClient.getMyPostsBrowsePage(view, page).also {
+                // A later page cannot be empty: the pager said it exists. An empty one is a changed page.
+                if (page > 1 && it.rows.isEmpty()) throw BrowseLayoutException("Page $page has no rows")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SessionExpiredException) {
+            throw e
+        } catch (e: Exception) {
+            if (page > 1) throw e
+            // A 403 (ForbiddenException) lands here too, and is never treated as session expiry.
+            AppLog.error("getMyPostsPage: browse view ${view.statusParam}/${view.sort.param} unavailable", e)
+            val plain = view.plain()
+            return getMyPostsList(groups, 1, plain.sort)
+                .copy(fallbackNote = FEED_FALLBACK_NOTE, myPostsView = plain)
+        }
+        val groupsBySlug = groups.associateBy { it.permalink }
+        return FeedItemsPage(
+            items = browse.rows.map { row ->
+                val group = groupsBySlug[row.groupSlug]
+                row.toFeedItem(group?.id ?: GroupId(0L), group?.name.orEmpty())
+            },
+            hasMore = browse.hasMore,
+            myPostsView = view,
+        )
+    }
+
+    private suspend fun getMyPostsList(groups: List<Group>, page: Int, sort: MyPostsSort): FeedItemsPage = coroutineScope {
         val topicsPage = apiClient.getMyTopics(page = page, sort = sort)
         val groupsByForumId = groups.associateBy { it.forumId }
         val items = topicsPage.topics
@@ -436,7 +614,41 @@ class FeedRepository(
                     list
                 }
             }
-        FeedItemsPage(items = items, hasMore = topicsPage.hasMore)
+        FeedItemsPage(items = items, hasMore = topicsPage.hasMore, myPostsView = MyPostsView(sort = sort))
+    }
+
+    /**
+     * The card of a browse row. The row has no summary, no avatar and no time stamp, so the card
+     * shows the title, the starter, the post count and the unread count, and the two times as the
+     * page words them ([FeedItem.startedLabel] and [FeedItem.lastPostLabel]).
+     *
+     * A row whose unread icon is lit and whose unread column is blank is a topic the user has not
+     * opened: every post is unread, as for a topic with read marker 0 on the JSON side.
+     */
+    private fun BrowseRow.toFeedItem(group: Group): FeedItem = toFeedItem(group.id, group.name)
+
+    private fun BrowseRow.toFeedItem(groupId: GroupId, groupName: String): FeedItem {
+        val unread = when {
+            unreadCount > 0 -> unreadCount.coerceAtMost(postCount)
+            unreadIcon -> postCount
+            else -> 0
+        }
+        return FeedItem(
+            id = topicId,
+            groupId = groupId,
+            groupName = groupName,
+            lastPostAt = null,
+            author = RavelryUser(username = Username(starter)),
+            title = title,
+            bodySummary = "",
+            postCount = postCount,
+            unreadCount = unread,
+            // The posts after the read marker are unread, so the first of them is the one after
+            // the (posts - unread) read ones.
+            firstUnreadPostNumber = if (unread > 0) postCount - unread + 1 else null,
+            startedLabel = startedText.toStartedLabel(),
+            lastPostLabel = latestPostText.lowercaseWord(),
+        )
     }
 
     private suspend fun CoroutineScope.fetchTopicsPage(group: Group, page: Int): FeedItemsPage {
@@ -455,10 +667,7 @@ class FeedRepository(
             }
             .awaitAll()
             .also { PerfLog.event("feed.page.$page.details-done ${it.size}") }
-            .sortedWith(
-                compareByDescending<FeedItem> { it.sticky }
-                    .thenByDescending { it.lastPostAt?.toEpochMilliseconds() ?: Long.MIN_VALUE },
-            )
+            .sortedWith(feedOrder)
         return FeedItemsPage(items = items, hasMore = topicsPage.hasMore)
     }
 
@@ -499,6 +708,22 @@ class FeedRepository(
     }
 
 }
+
+// The order of the normal list's page: sticky topics first, then the newest last post first.
+private val feedOrder: Comparator<FeedItem> =
+    compareByDescending<FeedItem> { it.sticky }
+        .thenByDescending { it.lastPostAt?.toEpochMilliseconds() ?: Long.MIN_VALUE }
+
+// The browse page words a started time as `Today`, `Yesterday` or a date. A word reads as
+// "Started today by"; a date as "Started on July 6, 2026 by".
+internal fun String.toStartedLabel(): String = when (lowercase()) {
+    "today", "yesterday" -> lowercase()
+    "" -> ""
+    else -> "on $this"
+}
+
+private fun String.lowercaseWord(): String =
+    if (lowercase() in setOf("today", "yesterday")) lowercase() else this
 
 /**
  * Resolves which of the user's `filtered_topics` entries are injected pins (issue #458):

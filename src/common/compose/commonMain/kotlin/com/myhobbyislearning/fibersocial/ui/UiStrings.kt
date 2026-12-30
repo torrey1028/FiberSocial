@@ -77,6 +77,32 @@ object UiStrings {
     const val NEWEST_ACTIVITY = "Newest activity"
     const val NEWEST_STARTED = "Newest started"
     const val OLDEST_STARTED = "Oldest started"
+    const val STARTED_BY_ME = "Started by me"
+    const val GROUP = "Group"
+    const val ALL_GROUPS = "All groups"
+    const val ALL_POSTS = "All posts"
+    const val UNREAD_IN_GROUP = "Unread topics in this group"
+
+    /** The chip for [UNREAD_IN_GROUP]: short, so the group chip beside it stays on screen. */
+    const val UNREAD_IN_GROUP_CHIP = "Unread in group"
+    const val UNREAD_IN_GROUP_NOTE =
+        "Ravelry lists the unread topics of the group, not only the ones you posted in."
+    const val UNREAD_ALL_NOTE =
+        "Ravelry lists all your unread topics, not only the ones you posted in."
+    const val NO_UNREAD_TOPICS = "No unread topics"
+    const val NO_UNREAD_TOPICS_IN_GROUP = "No unread topics in this group"
+    const val CUSTOM_ORDER = "Custom order"
+    const val NAME_AZ = "Name A to Z"
+    const val NEW_ACTIVITY_FIRST = "New activity first"
+
+    /** The chip for [NEW_ACTIVITY_FIRST]: short enough for the chip cap, so no ellipsis cuts it. */
+    const val NEW_ACTIVITY_CHIP = "New activity"
+    const val DRAWER_SORT_NOTE =
+        "Only changes how the list looks. Your custom order is kept, and the first group in it " +
+            "stays your default group."
+    const val DRAWER_SHOW_NOTE = "The group you are in stays in the list."
+    const val EDIT_CUSTOM_ORDER_ONLY = "Edit works in custom order with all groups shown."
+    const val NO_GROUPS_WITH_ACTIVITY = "No groups with new activity"
     const val CLEAR = "Clear"
     const val SEARCH = "Search"
     const val CLEAR_SEARCH_TEXT = "Clear search text"
