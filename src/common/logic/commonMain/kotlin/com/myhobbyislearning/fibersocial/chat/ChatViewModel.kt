@@ -654,6 +654,24 @@ class ChatViewModel internal constructor(
                 { Random.nextLong(RECONNECT_MIN_MILLIS, RECONNECT_MAX_MILLIS) },
             )
 
+        /**
+         * A model whose live socket opens at once and then stays open until stopped, so a host
+         * test sees the presence heartbeat that an open socket starts. For tests only.
+         */
+        fun withOpenLiveClient(apiClient: RavelryApiClient, scope: CoroutineScope): ChatViewModel =
+            ChatViewModel(
+                apiClient,
+                scope,
+                object : ChatLiveClient {
+                    override fun connect(chatId: Long, lastEventId: String?): Flow<ChatLiveEvent> =
+                        flow {
+                            emit(ChatLiveEvent.Open)
+                            awaitCancellation()
+                        }
+                },
+                { Random.nextLong(RECONNECT_MIN_MILLIS, RECONNECT_MAX_MILLIS) },
+            )
+
         /** The site's reconnect delay is a random 5000 to 9999 ms. */
         internal const val RECONNECT_MIN_MILLIS = 5_000L
         internal const val RECONNECT_MAX_MILLIS = 10_000L

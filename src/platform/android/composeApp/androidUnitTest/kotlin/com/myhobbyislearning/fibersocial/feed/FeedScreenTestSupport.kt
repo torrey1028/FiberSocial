@@ -88,6 +88,9 @@ class FakeFeedScreenModel(
     messagesEnabled: Boolean = true,
     val joinedChats: MemoryJoinedChats = MemoryJoinedChats(),
     now: () -> Instant = { Clock.System.now() },
+    // Null: a socket that never opens. A test that needs the presence heartbeat passes a model
+    // whose socket opens.
+    chatModel: ((RavelryApiClient, CoroutineScope) -> ChatViewModel)? = null,
 ) : FeedScreenModel {
     private val repository = FeedRepository(api, messagesEnabled = messagesEnabled)
     override val feed = FeedViewModel(repository, scope, MemoryOrder(), MemoryLastViewed())
@@ -107,7 +110,7 @@ class FakeFeedScreenModel(
     override val newEvent = NewEventViewModel(api, scope)
     override val messages = MessagesViewModel(api, scope)
     // A socket that never fails: no retry, and so no page read after five failures, in the test.
-    override val chat = ChatViewModel.withIdleLiveClient(api, scope)
+    override val chat = (chatModel ?: ChatViewModel::withIdleLiveClient)(api, scope)
     override val chatMembership = ChatMembership(joinedChats, api::leaveChat, now)
     override val chatRoomHolder = ChatRoomHolder()
     override val persistenceScope: CoroutineScope = scope

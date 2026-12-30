@@ -384,7 +384,8 @@ the report goes to the developer (see E6).
   within about 34 s (L1, with the request). A drop later than about 1 minute means the leave
   request did not work (record the time): that is a fail for the request, because the server's
   own timeout, without the request, is 1.5 to 2.6 minutes. Still listed after 3 minutes is a
-  hard fail. This holds when the tester stays on the chat screen after the tap: the screen
+  hard fail. This holds when the tester stays on the chat screen after any leave (the tap or the
+  notification's Leave, also after a rotation): the screen
   stays open with its lines but opens no socket and polls no `/users` (logcat shows neither
   after the leave). Logcat shows one "chat leave -> sent for room" line. "Leave chat" is gone and "Join
   room" is back.

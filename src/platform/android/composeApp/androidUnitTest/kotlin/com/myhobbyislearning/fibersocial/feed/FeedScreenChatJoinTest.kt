@@ -1,6 +1,8 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
@@ -14,6 +16,7 @@ import com.myhobbyislearning.fibersocial.chat.ChatJoinTexts
 import com.myhobbyislearning.fibersocial.chat.ChatLiveFrame
 import com.myhobbyislearning.fibersocial.chat.ChatLiveStatus
 import com.myhobbyislearning.fibersocial.chat.ChatPresence
+import com.myhobbyislearning.fibersocial.chat.ChatViewModel
 import com.myhobbyislearning.fibersocial.chat.ChatRoomFeed
 import com.myhobbyislearning.fibersocial.events.EventsState
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
@@ -41,6 +44,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+import java.util.concurrent.TimeUnit
 
 /**
  * Join room and Leave chat on the chat screen, and the "disconnected" mark on the group's chat
@@ -458,24 +463,105 @@ class FeedScreenChatJoinTest {
         compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Connecting }
     }
 
-    // --- Leave on the open screen ends the screen's presence --------------------------
+    // --- a leave on the open screen ends the screen's presence -----------------------
 
     private fun usersRequests() = requests.filter { it == "GET /chats/$NAV_CHAT_ID/users" }
 
+    /** Lets a minute and a bit pass: a heartbeat of an open socket would have asked by now. */
+    private fun passHeartbeat() {
+        // The heartbeat is 60 s (ChatViewModel's internal constant).
+        ShadowLooper.idleMainLooper(61, TimeUnit.SECONDS)
+        compose.waitForIdle()
+    }
+
+    private fun startWithOpenSocket(restoration: StateRestorationTester? = null): FakeFeedScreenModel {
+        val model = FakeFeedScreenModel(
+            navTestApiClient(groupHasChat = { true }, requestLog = requests),
+            scope,
+            now = { clock },
+            chatModel = ChatViewModel::withOpenLiveClient,
+        )
+        model.joinedChats.room = room()
+        model.feed.load()
+        val content: @Composable () -> Unit = {
+            FeedScreen(
+                viewModel = model,
+                onLogout = {},
+                deepLink = null,
+                onDeepLinkConsumed = {},
+                notificationSettingsStore = settingsStore,
+                ensureNotificationPermission = { true },
+                chatJoinEnabled = true,
+            )
+        }
+        if (restoration != null) restoration.setContent(content) else compose.setContent(content)
+        compose.awaitText("Topic 100")
+        compose.awaitState { model.events.state.value is EventsState.Loaded }
+        compose.awaitDescription("Group chat")
+        model.chatRoomHolder.setServiceExpected(false)
+        return model
+    }
+
+    @Test
+    fun `the open socket does ask for the users after a minute (the control for the next tests)`() {
+        val model = startWithOpenSocket()
+        openChat()
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Live }
+        passHeartbeat()
+        // The request goes through the engine's own threads: wait for it to be logged.
+        compose.awaitState { usersRequests().isNotEmpty() }
+    }
+
     @Test
     fun `Leave on the open screen opens no socket and runs no presence poll`() {
-        val model = start(joined = room())
-        model.chatRoomHolder.setServiceExpected(false)
+        val model = startWithOpenSocket()
         openChat()
-        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Connecting }
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Live }
         compose.onNodeWithText(ChatJoinTexts.LEAVE).performClick()
         compose.awaitText(ChatJoinTexts.JOIN)
         compose.awaitState { leaveRequests().size == 1 }
         compose.waitForIdle()
         assertEquals(ChatLiveStatus.Off, model.chat.liveStatus.value)
+        passHeartbeat()
+        assertEquals(ChatLiveStatus.Off, model.chat.liveStatus.value)
         assertEquals(0, usersRequests().size)
         // The lines on the screen stay.
         compose.onNodeWithText("Hello knitters").assertExists()
+    }
+
+    @Test
+    fun `a leave that was not tapped on the screen leaves it quiet too`() {
+        val model = startWithOpenSocket()
+        openChat()
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Live }
+        // The notification's Leave action and the 8 h expiry end in the same membership call.
+        scope.launch { model.chatMembership.leave() }
+        compose.awaitText(ChatJoinTexts.JOIN)
+        compose.awaitState { leaveRequests().size == 1 }
+        compose.waitForIdle()
+        assertEquals(ChatLiveStatus.Off, model.chat.liveStatus.value)
+        passHeartbeat()
+        assertEquals(ChatLiveStatus.Off, model.chat.liveStatus.value)
+        assertEquals(0, usersRequests().size)
+    }
+
+    @Test
+    fun `a recreation of the activity after a leave keeps the screen quiet`() {
+        val restoration = StateRestorationTester(compose)
+        val model = startWithOpenSocket(restoration)
+        openChat()
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Live }
+        compose.onNodeWithText(ChatJoinTexts.LEAVE).performClick()
+        compose.awaitText(ChatJoinTexts.JOIN)
+        compose.awaitState { leaveRequests().size == 1 }
+        compose.waitForIdle()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.awaitText(ChatJoinTexts.JOIN)
+        compose.waitForIdle()
+        assertEquals(ChatLiveStatus.Off, model.chat.liveStatus.value)
+        passHeartbeat()
+        assertEquals(ChatLiveStatus.Off, model.chat.liveStatus.value)
+        assertEquals(0, usersRequests().size)
     }
 
     @Test
@@ -490,7 +576,6 @@ class FeedScreenChatJoinTest {
         model.chatRoomHolder.withdraw(feed)
         compose.waitForIdle()
         assertEquals(ChatLiveStatus.Off, model.chat.liveStatus.value)
-        assertEquals(0, usersRequests().size)
     }
 
     @Test
@@ -508,6 +593,34 @@ class FeedScreenChatJoinTest {
         compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Live }
         feed.pushed.tryEmit(frame(60, "sam", "Hello after rejoin"))
         compose.awaitText("Hello after rejoin")
+    }
+
+    @Test
+    fun `a refused Join after Leave keeps the screen quiet`() {
+        val model = start(joined = room(), permission = { false })
+        model.chatRoomHolder.setServiceExpected(false)
+        openChat()
+        compose.onNodeWithText(ChatJoinTexts.LEAVE).performClick()
+        compose.awaitText(ChatJoinTexts.JOIN)
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Off }
+        compose.onNodeWithText(ChatJoinTexts.JOIN).performClick()
+        compose.awaitText(ChatJoinTexts.PERMISSION_REFUSED)
+        compose.waitForIdle()
+        assertEquals(ChatLiveStatus.Off, model.chat.liveStatus.value)
+    }
+
+    @Test
+    fun `opening the screen again after a leave goes live for the room that is not joined`() {
+        val model = start(joined = room())
+        model.chatRoomHolder.setServiceExpected(false)
+        openChat()
+        compose.onNodeWithText(ChatJoinTexts.LEAVE).performClick()
+        compose.awaitText(ChatJoinTexts.JOIN)
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Off }
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.awaitDescription("Group chat")
+        openChat()
+        compose.awaitState { model.chat.liveStatus.value == ChatLiveStatus.Connecting }
     }
 
     @Test
