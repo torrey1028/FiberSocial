@@ -177,6 +177,7 @@ are in section T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
       send button)
 
 ## Look & feel
+- [ ] About shows the installed version and build
 - [ ] 📱 With VoiceOver on, a link in a post can be found and opened
 - [ ] App icon on the home screen ✅(sim)
 - [ ] Light/dark theme + in-app override ✅(sim)

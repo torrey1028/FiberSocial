@@ -92,6 +92,7 @@ class AppTest {
     private class FakeHost(override val auth: AuthViewModel) : AppHost {
         override val isDebugBuild = false
         override val deviceInfo = "test device"
+        override val appVersion = "Version test (build 1)"
         override val deepLink: StateFlow<DeepLink?> = MutableStateFlow(null)
         var authenticatedCadence: PollCadence? = null
         override fun consumeDeepLink() {}
