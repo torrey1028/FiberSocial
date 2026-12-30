@@ -101,7 +101,7 @@ class FeedLoadOnceTest {
     }
 
     @Test
-    fun `a restart after a restored destination keeps that destination and does not restore again`() =
+    fun `a restart after a restored destination keeps that destination and sends nothing`() =
         runTest(UnconfinedTestDispatcher()) {
             // Issue #381: the destination is restored by the first load, before the deep link
             // effect runs. The second load (the restart) must not read the store again.
@@ -113,11 +113,13 @@ class FeedLoadOnceTest {
             awaitChildren(coroutineContext[Job]!!)
             val first = assertIs<FeedState.Loaded>(vm.state.value)
             assertEquals(GroupId(10L), first.selectedGroup?.id)
+            val before = requests
 
             vm.load()
             awaitChildren(coroutineContext[Job]!!)
 
             assertEquals(first, vm.state.value)
+            assertEquals(before, requests)
         }
 
     @Test
