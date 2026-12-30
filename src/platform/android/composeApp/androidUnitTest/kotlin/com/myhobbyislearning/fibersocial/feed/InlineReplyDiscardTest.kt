@@ -138,6 +138,28 @@ class InlineReplyDiscardTest {
     }
 
     @Test
+    fun `back after a failed send keeps asking`() {
+        show()
+        typeReply("not delivered")
+        replyState = ReplyState.Error("no network")
+        compose.waitForIdle()
+        pressSystemBack()
+        compose.onNodeWithTag(REPLY_DISCARD_TAG).assertIsDisplayed()
+        assertEquals(0, backs)
+    }
+
+    @Test
+    fun `back after a delivered reply leaves at once`() {
+        show()
+        typeReply("delivered")
+        replyState = ReplyState.Sent()
+        compose.waitForIdle()
+        pressSystemBack()
+        compose.onNodeWithTag(REPLY_DISCARD_TAG).assertDoesNotExist()
+        assertEquals(1, backs)
+    }
+
+    @Test
     fun `back from an edited post asks and the topic stays`() {
         show()
         openEditor()

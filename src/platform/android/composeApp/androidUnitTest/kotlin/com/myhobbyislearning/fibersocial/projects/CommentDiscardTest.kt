@@ -1,6 +1,9 @@
 package com.myhobbyislearning.fibersocial.projects
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -30,7 +33,9 @@ class CommentDiscardTest {
     )
     private var backs = 0
 
-    private fun show(postState: CommentPostState = CommentPostState.Idle) {
+    private var postState by mutableStateOf<CommentPostState>(CommentPostState.Idle)
+
+    private fun show() {
         compose.setContent {
             ProjectPageScreen(
                 state = ProjectPageState.Loaded(link, project),
@@ -87,6 +92,39 @@ class CommentDiscardTest {
         typeComment("nice socks")
         pressSystemBack()
         compose.onNodeWithText("Discard").performClick()
+        assertEquals(1, backs)
+    }
+
+    @Test
+    fun `back with a comment that is being sent does not ask`() {
+        show()
+        typeComment("on its way")
+        postState = CommentPostState.Sending
+        compose.waitForIdle()
+        pressSystemBack()
+        compose.onNodeWithTag("CommentDiscardConfirm").assertDoesNotExist()
+        assertEquals(1, backs)
+    }
+
+    @Test
+    fun `back after a failed comment keeps asking`() {
+        show()
+        typeComment("not posted")
+        postState = CommentPostState.Error("no network")
+        compose.waitForIdle()
+        pressSystemBack()
+        compose.onNodeWithTag("CommentDiscardConfirm").assertIsDisplayed()
+        assertEquals(0, backs)
+    }
+
+    @Test
+    fun `back after a posted comment leaves at once`() {
+        show()
+        typeComment("posted")
+        postState = CommentPostState.Posted
+        compose.waitForIdle()
+        pressSystemBack()
+        compose.onNodeWithTag("CommentDiscardConfirm").assertDoesNotExist()
         assertEquals(1, backs)
     }
 

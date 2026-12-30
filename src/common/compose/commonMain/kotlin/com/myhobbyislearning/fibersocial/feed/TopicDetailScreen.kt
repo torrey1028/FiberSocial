@@ -221,9 +221,12 @@ fun TopicDetailScreen(
     // leave/re-enter) — an in-progress reply draft must survive a quick edit.
     var replyDraft by rememberSaveable { mutableStateOf("") }
     var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
-    // Typed text is a draft; a reply that is going out is not, so only Sending skips the ask.
+    // Typed text is a draft; a reply that is going out or has gone out is not (Sent is the
+    // frame before the composer clears its text), so Sending and Sent skip the ask.
     val attemptBack: () -> Unit = {
-        if (replyDraft.isNotBlank() && replyState !is ReplyState.Sending) {
+        if (replyDraft.isNotBlank() &&
+            replyState !is ReplyState.Sending && replyState !is ReplyState.Sent
+        ) {
             showDiscardConfirm = true
         } else {
             handleBack()
@@ -274,7 +277,7 @@ fun TopicDetailScreen(
 
     if (showDiscardConfirm) {
         DiscardDraftDialog(
-            title = "Discard this reply?",
+            title = UiStrings.DISCARD_REPLY_TITLE,
             message = UiStrings.DRAFT_WILL_BE_LOST,
             onDiscard = { showDiscardConfirm = false; handleBack() },
             onKeepEditing = { showDiscardConfirm = false },

@@ -121,9 +121,12 @@ fun ProjectPageScreen(
     // draft belongs to one project page.
     var commentDraft by rememberSaveable(link) { mutableStateOf("") }
     var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
-    // A comment that is going out is not a draft to lose; a failed one is, and it asks.
+    // A comment that is going out or has gone out (Posted is the frame before the composer
+    // clears its text) is not a draft to lose; a failed one is, and it asks.
     val attemptBack = {
-        if (commentDraft.isNotBlank() && postState !is CommentPostState.Sending) {
+        if (commentDraft.isNotBlank() &&
+            postState !is CommentPostState.Sending && postState !is CommentPostState.Posted
+        ) {
             showDiscardConfirm = true
         } else {
             onBack()

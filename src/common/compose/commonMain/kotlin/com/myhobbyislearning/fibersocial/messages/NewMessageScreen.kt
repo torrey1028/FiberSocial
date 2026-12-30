@@ -298,7 +298,7 @@ fun NewMessageScreen(
 
     if (showDiscardConfirm) {
         DiscardDraftDialog(
-            title = if (replyTo != null) "Discard this reply?" else "Discard this message?",
+            title = if (replyTo != null) UiStrings.DISCARD_REPLY_TITLE else "Discard this message?",
             message = UiStrings.DRAFT_WILL_BE_LOST,
             onDiscard = { showDiscardConfirm = false; onBack() },
             onKeepEditing = { showDiscardConfirm = false },
