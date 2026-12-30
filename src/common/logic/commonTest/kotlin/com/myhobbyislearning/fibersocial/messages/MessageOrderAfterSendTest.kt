@@ -16,6 +16,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -24,6 +25,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -94,12 +96,16 @@ private class Harness(
     val replyBody: String,
     val requests: MutableList<String> = mutableListOf(),
     val bodyStatus: HttpStatusCode = HttpStatusCode.OK,
+    /** Requests for these paths wait on [gate] before they are answered. */
+    val gatedPaths: Set<String> = emptySet(),
+    val gate: CompletableDeferred<Unit> = CompletableDeferred(),
 ) {
     fun client(): RavelryApiClient {
         val config = MockEngineConfig().apply { this.dispatcher = this@Harness.dispatcher }
         config.addHandler { request ->
             val path = request.url.encodedPath
             requests += path
+            if (path in gatedPaths) gate.await()
             val body = when {
                 path == "/messages/3/reply.json" -> """{"message":$replyBody}"""
                 path == "/messages/20.json" -> """{"message":${msg(20, ME, "friend", REPLY_WIRE_TIME, parentId = 3)}}"""
@@ -126,10 +132,16 @@ private fun TestScope.harness(
     listBody: () -> String,
     replyBody: String,
     bodyStatus: HttpStatusCode = HttpStatusCode.OK,
-) = Harness(pinToTestScheduler(), listBody, replyBody, bodyStatus = bodyStatus)
+    gatedPaths: Set<String> = emptySet(),
+) = Harness(pinToTestScheduler(), listBody, replyBody, bodyStatus = bodyStatus, gatedPaths = gatedPaths)
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MessageOrderAfterSendTest {
+    @BeforeTest
+    fun startWithInlineParsing() {
+        restoreParseDispatcher()
+    }
+
     @AfterTest
     fun restoreParsing() {
         restoreParseDispatcher()
@@ -245,6 +257,69 @@ class MessageOrderAfterSendTest {
             assertNotNull(open.bodyError)
             assertEquals(false, open.loadingBodies)
             assertEquals(1, h.requests.count { it == "/messages/20.json" })
+        }
+
+    // The tests below park the request on the test scheduler, so the send and the body fetch
+    // really suspend on every run. The other tests here answer at once and never suspend.
+
+    @Test
+    fun `a new message stays sending while its request waits and is sent after`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(
+                { list(*CONVERSATION, OTHER_THREAD) },
+                reply,
+                gatedPaths = setOf("/messages/create.json"),
+            )
+            val vm = MessagesViewModel(h.client(), this, now = { SEND_TIME.toEpochMilliseconds() })
+            vm.load(Username(ME))
+            awaitChildren(coroutineContext[Job]!!)
+
+            vm.sendNewMessage(Username("friend"), "Hello", "Hi")
+
+            assertIs<SendMessageState.Sending>(vm.sendState.value)
+            h.gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertIs<SendMessageState.Sent>(vm.sendState.value)
+        }
+
+    @Test
+    fun `a reply stays sending while its request waits and is sent after`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(
+                { list(*CONVERSATION, OTHER_THREAD) },
+                reply,
+                gatedPaths = setOf("/messages/3/reply.json"),
+            )
+            val vm = openedViewModel(h)
+
+            vm.sendReply(rootId = 1, content = "Sounds good")
+
+            assertIs<SendMessageState.Sending>(vm.sendState.value)
+            h.gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertIs<SendMessageState.Sent>(vm.sendState.value)
+            assertEquals(listOf(1L, 2L, 3L, 20L), vm.openThread.value!!.thread.messages.map { it.id })
+        }
+
+    @Test
+    fun `the body of a sent reply is shown only after its fetch finishes`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val noBody = msg(20, ME, "friend", REPLY_WIRE_TIME, parentId = 3, html = null)
+            val h = harness(
+                { list(*CONVERSATION, OTHER_THREAD) },
+                noBody,
+                gatedPaths = setOf("/messages/20.json"),
+            )
+            val vm = openedViewModel(h)
+
+            vm.sendReply(rootId = 1, content = "Sounds good")
+
+            assertEquals(true, vm.openThread.value?.loadingBodies)
+            assertNull(vm.openThread.value!!.thread.messages.last().contentHtml)
+            h.gate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+            assertEquals(false, vm.openThread.value?.loadingBodies)
+            assertEquals("<p>Body 20</p>", vm.openThread.value!!.thread.messages.last().contentHtml)
         }
 
     @Test

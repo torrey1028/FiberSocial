@@ -11,6 +11,7 @@ import com.myhobbyislearning.fibersocial.feed.suspendableRoutingApiClient
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.pinToTestScheduler
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
@@ -23,6 +24,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import io.ktor.http.headersOf
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -91,6 +93,11 @@ private const val EMPTY_LIST_JSON =
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MessagesViewModelTest {
+    @BeforeTest
+    fun startWithInlineParsing() {
+        restoreParseDispatcher()
+    }
+
     @AfterTest
     fun restoreParsing() {
         restoreParseDispatcher()
@@ -184,7 +191,7 @@ class MessagesViewModelTest {
     @Test
     fun `a load refused for a missing message-read scope asks the user to sign in again`() =
         runTest(UnconfinedTestDispatcher()) {
-            val engine = MockEngine {
+            val engine = inlineMockEngine {
                 respond(
                     """{"error":"message-read scope is required for this action"}""",
                     HttpStatusCode.Forbidden,
@@ -208,7 +215,7 @@ class MessagesViewModelTest {
     @Test
     fun `a load refused with a 403 for another reason is a plain error`() =
         runTest(UnconfinedTestDispatcher()) {
-            val engine = MockEngine {
+            val engine = inlineMockEngine {
                 respond(
                     """{"error":"not your message"}""",
                     HttpStatusCode.Forbidden,
@@ -228,7 +235,7 @@ class MessagesViewModelTest {
     @Test
     fun `a message-read 403 is not session expiry`() =
         runTest(UnconfinedTestDispatcher()) {
-            val engine = MockEngine {
+            val engine = inlineMockEngine {
                 respond(
                     """{"error":"message-read scope is required for this action"}""",
                     HttpStatusCode.Forbidden,

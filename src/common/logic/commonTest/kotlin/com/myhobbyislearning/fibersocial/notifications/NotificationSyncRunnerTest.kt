@@ -2,6 +2,7 @@ package com.myhobbyislearning.fibersocial.notifications
 
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
 import com.myhobbyislearning.fibersocial.auth.AccountPin
@@ -111,11 +112,11 @@ private fun syncApiClient(
     requestedPaths: RequestRecorder<String>? = null,
     storage: FakeFeedTokenStorage = FakeFeedTokenStorage(),
 ): RavelryApiClient {
-    val engine = MockEngine { request ->
+    val engine = inlineMockEngine { request ->
         val path = request.url.encodedPath
         requestedPaths?.add(path)
         if (path.contains("/messages/list")) {
-            return@MockEngine respond(
+            return@inlineMockEngine respond(
                 messagesBody,
                 messagesStatus,
                 headersOf("Content-Type", ContentType.Application.Json.toString()),
@@ -176,7 +177,7 @@ class NotificationSyncRunnerTest {
 
     @Test
     fun `groups are scraped concurrently and a shared event is deduplicated`() = runTest {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             val (body, type) = when {
                 path.contains("filtered_topics") ->
@@ -228,7 +229,7 @@ class NotificationSyncRunnerTest {
     @Test
     fun `a saved event whose page no longer resolves gets no reminders`() = runTest {
         // Same routing as syncApiClient, but the event page is a 404-style page.
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             val (body, type) = when {
                 path.contains("filtered_topics") ->
@@ -293,10 +294,10 @@ class NotificationSyncRunnerTest {
         messagesStatus: HttpStatusCode = HttpStatusCode.OK,
         messagesBody: String = """{"messages":[]}""",
     ): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             if (path.contains("/messages/list")) {
-                return@MockEngine respond(
+                return@inlineMockEngine respond(
                     messagesBody,
                     messagesStatus,
                     headersOf("Content-Type", ContentType.Application.Json.toString()),
@@ -378,17 +379,17 @@ class NotificationSyncRunnerTest {
         membershipsStatus: HttpStatusCode = HttpStatusCode.OK,
         detailRequests: RequestRecorder<String>? = null,
     ): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             if (path.contains("/messages/list")) {
-                return@MockEngine respond(
+                return@inlineMockEngine respond(
                     """{"messages":[]}""",
                     HttpStatusCode.OK,
                     headersOf("Content-Type", ContentType.Application.Json.toString()),
                 )
             }
             if (path.contains("memberships") && membershipsStatus != HttpStatusCode.OK) {
-                return@MockEngine respondError(membershipsStatus)
+                return@inlineMockEngine respondError(membershipsStatus)
             }
             val (body, type) = when {
                 path.contains("filtered_topics") -> topicsJson() to ContentType.Application.Json
@@ -589,7 +590,7 @@ class NotificationSyncRunnerTest {
      * unread inbox messages from "knitter_beta" to the signed-in user.
      */
     private fun syncApiClientWithInbox(unreadIds: () -> List<Long>): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             val (body, type) = when {
                 path.contains("filtered_topics") ->
@@ -882,7 +883,7 @@ class NotificationSyncRunnerTest {
         repliedAt: () -> String,
         lastRead: () -> Int = { 0 },
     ): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             val (body, type) = when {
                 // `/forums/{id}/topics.json`, the subscribed-group scrape. Matched on the
@@ -1043,7 +1044,7 @@ class NotificationSyncRunnerTest {
         device.logIn("alice")
         device.subscribed.setSubscribed(GroupId(1L), true)
         device.accounts.detachAccount()
-        val engine = MockEngine { respondError(HttpStatusCode.InternalServerError) }
+        val engine = inlineMockEngine { respondError(HttpStatusCode.InternalServerError) }
         val failing = RavelryApiClient(
             HttpClient(engine) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } },
             FakeFeedTokenStorage(),
@@ -1178,7 +1179,7 @@ class NotificationSyncRunnerTest {
     @Test
     fun `a subscribed group whose page fails is skipped without sinking the sync`() = runTest {
         // Fail-fast here would take the reminder and reply legs down with one 500.
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             // `/forums/{id}/topics.json` only — `/forums/filtered_topics.json` is the My
             // Posts leg, which shares the prefix and must keep working here.
@@ -1256,18 +1257,18 @@ class NotificationSyncRunnerTest {
         onRequest: suspend (String) -> Unit = {},
         userId: () -> Long = { 42 },
     ): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             onRequest(path)
             Regex("/topics/(\\d+)\\.json").find(path)?.let { m ->
                 val id = m.groupValues[1].toLong()
                 detailRequests?.add(id)
                 val body = detail?.invoke(id)
-                    ?: return@MockEngine respond("boom", detailFailure, headersOf("Content-Type", "text/plain"))
-                return@MockEngine respond(body, HttpStatusCode.OK, headersOf("Content-Type", "application/json"))
+                    ?: return@inlineMockEngine respond("boom", detailFailure, headersOf("Content-Type", "text/plain"))
+                return@inlineMockEngine respond(body, HttpStatusCode.OK, headersOf("Content-Type", "application/json"))
             }
             if (path.contains("groups/search") && searchFails(request.url.parameters["query"].orEmpty())) {
-                return@MockEngine respond("slow down", HttpStatusCode.TooManyRequests, headersOf("Content-Type", "text/plain"))
+                return@inlineMockEngine respond("slow down", HttpStatusCode.TooManyRequests, headersOf("Content-Type", "text/plain"))
             }
             val (body, type) = when {
                 path.contains("/topics.json") ->

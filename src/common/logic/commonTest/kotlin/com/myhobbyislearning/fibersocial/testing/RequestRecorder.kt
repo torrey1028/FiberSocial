@@ -7,8 +7,10 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 /**
  * A list that many threads can append to safely.
  *
- * Ktor's `MockEngine` runs its handler on `Dispatchers.IO`. When the code under test sends
- * two requests at once, a plain `mutableListOf` loses entries or throws (#452). Use
+ * A raw Ktor `MockEngine` runs its handler on `Dispatchers.IO`, and the engines of
+ * `inlineMockEngine` can still continue on another thread after a handler that suspends.
+ * When the code under test sends two requests at once, a plain `mutableListOf` loses
+ * entries or throws (#452). Use
  * `requestRecorder<T>()` instead and add with `+=`. The recorder is append-only. Each read
  * loads the current entries separately, so read it after the work is joined (`awaitChildren`),
  * not while other threads still add. Then it works with `size`, `single()`, `sorted()` and

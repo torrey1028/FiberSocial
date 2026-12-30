@@ -15,10 +15,12 @@ import kotlinx.coroutines.withTimeoutOrNull
  * arrives within [timeout]. A bare `first()` turns a missing signal into a hang that ends only
  * when `runTest` times out.
  *
- * The wait runs on `Dispatchers.Default`, so [timeout] is real time. A signal often comes from a
- * request that still runs on `Dispatchers.IO` when `awaitChildren(...)` returns: the test scheduler
- * is idle, so under virtual time the clock jumps past [timeout] before the real response arrives,
- * and the test failed falsely. The real-time wait gives that late signal the time to arrive.
+ * The wait runs on `Dispatchers.Default`, so [timeout] is real time. A signal can come from a
+ * request that runs on another thread (a raw `MockEngine` answers on `Dispatchers.IO`, a parked
+ * handler resumes where its gate completes) when `awaitChildren(...)` returns: the test
+ * scheduler is idle, so under virtual time the clock jumps past [timeout] before the real
+ * response arrives, and the test failed falsely. The real-time wait gives that late signal the
+ * time to arrive.
  */
 suspend fun <T> Flow<T>.awaitSignal(timeout: Duration = 5.seconds): T {
     var received = false

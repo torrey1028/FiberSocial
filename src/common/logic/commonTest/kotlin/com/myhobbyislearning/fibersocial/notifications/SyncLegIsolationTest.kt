@@ -5,8 +5,8 @@ import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.ContentType
@@ -55,7 +55,7 @@ class SyncLegIsolationTest {
     )
 
     private fun client(site: Site): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             fun ok(body: String, type: ContentType, status: HttpStatusCode = HttpStatusCode.OK) =
                 respond(body, status, headersOf("Content-Type", type.toString()))

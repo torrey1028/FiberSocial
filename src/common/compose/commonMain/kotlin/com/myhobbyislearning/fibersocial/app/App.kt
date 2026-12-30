@@ -224,6 +224,7 @@ fun App(host: AppHost, models: FeedScreenModels) {
                                 debugPanelEnabled = host.isDebugBuild,
                                 onRunNotificationSync = { host.runNotificationSync() },
                                 deviceInfo = host.deviceInfo,
+                                appVersion = host.appVersion,
                             )
                         }
                     }

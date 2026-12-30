@@ -12,6 +12,7 @@ import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.StoreNames
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
 import com.myhobbyislearning.fibersocial.testing.awaitArrival
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -59,7 +60,7 @@ class SavedGroupsTest {
         }]}"""
 
         fun client(): HttpClient = HttpClient(
-            MockEngine { request ->
+            inlineMockEngine { request ->
                 val path = request.url.encodedPath
                 paths += path
                 val body = when {

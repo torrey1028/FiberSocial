@@ -24,6 +24,9 @@ interface AppHost {
     /** App version and device line that the feedback composer pre-fills. Each OS has its own source. */
     val deviceInfo: String
 
+    /** Installed app version line for the About screen, built with [formatAppVersion]. */
+    val appVersion: String
+
     /**
      * Destination of a tapped notification. Who owns it differs: on Android the Activity sets it
      * from the launch intent, on iOS the notification delegate sets it. [App] shows it once and

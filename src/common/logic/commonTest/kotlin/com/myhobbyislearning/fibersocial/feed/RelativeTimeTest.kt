@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -37,6 +38,39 @@ class RelativeTimeTest {
     @Test
     fun `weeks ago`() {
         assertEquals("2w ago", relativeAt("2026/06/19 12:00:00 +0000"))
+    }
+
+    @Test
+    fun `51 weeks still renders in weeks`() {
+        // 357 days before now.
+        assertEquals("51w ago", relativeAt("2025/07/11 12:00:00 +0000"))
+    }
+
+    @Test
+    fun `exactly 52 weeks renders month and year`() {
+        // 364 days before now: 2025-07-04.
+        assertEquals("Jul 2025", relativeAt("2025/07/04 12:00:00 +0000"))
+    }
+
+    @Test
+    fun `two years ago renders month and year without ago`() {
+        assertEquals("Mar 2024", relativeAt("2024/03/15 09:30:00 +0000"))
+    }
+
+    @Test
+    fun `month and year use the given time zone`() {
+        // 2024-03-01 02:00 UTC is still 29 Feb in New York (UTC-5).
+        val instant = parseRavelryTimestamp("2024/03/01 02:00:00 +0000")
+        assertEquals("Mar 2024", relativeTimeOf(instant, now, TimeZone.UTC))
+        assertEquals("Feb 2024", relativeTimeOf(instant, now, TimeZone.of("America/New_York")))
+        assertEquals(
+            "Feb 2024",
+            relativeTimeSince(
+                instant!!.toEpochMilliseconds(),
+                now,
+                TimeZone.of("America/New_York"),
+            ),
+        )
     }
 
     @Test

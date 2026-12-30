@@ -92,6 +92,7 @@ class AppTest {
     private class FakeHost(override val auth: AuthViewModel) : AppHost {
         override val isDebugBuild = false
         override val deviceInfo = "test device"
+        override val appVersion = "Version test (build 1)"
         override val deepLink: StateFlow<DeepLink?> = MutableStateFlow(null)
         var authenticatedCadence: PollCadence? = null
         override fun consumeDeepLink() {}
@@ -298,7 +299,8 @@ class AppTest {
         compose.awaitText("Topic 100")
 
         expired = true
-        f.models.feed.load()
+        // load() skips a loaded feed (D19); the drawer's reload is the full path.
+        f.models.feed.refreshGroups()
 
         compose.awaitState { f.host.auth.state.value is AuthState.Unauthenticated }
         compose.waitForIdle()

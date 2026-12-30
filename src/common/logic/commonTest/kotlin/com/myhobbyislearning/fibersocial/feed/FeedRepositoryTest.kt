@@ -8,6 +8,7 @@ import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -73,13 +74,14 @@ class FeedRepositoryTest {
         // requests — rate-limit bait, and a burst of concurrent 401s races the token
         // refresh. NotificationSyncRunner already caps its own fan-out at 4 for the same reason.
         val topicIds = (1L..10L).toList()
-        // MockEngine dispatches concurrent requests on real threads (not the runTest
-        // virtual scheduler), so plain vars here would race — a Mutex-guarded update
-        // avoids a flaky/inflated peak reading that isn't actually the semaphore's fault.
+        // The handler suspends in delay(10), which runs on real time (the engine is
+        // unconfined, so it is not the runTest scheduler). Requests can then overlap on
+        // other threads, so plain vars here would race. A Mutex-guarded update avoids a
+        // flaky or inflated peak reading that is not the semaphore's fault.
         val counterLock = Mutex()
         var current = 0
         var peak = 0
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             when {
                 path.contains("/forums/") -> respond(
@@ -109,6 +111,8 @@ class FeedRepositoryTest {
         repo.getFeedItemsPage(group, page = 1)
 
         assertTrue(peak <= 4, "peak concurrent topic-detail requests was $peak, expected <= 4")
+        // Without this, a fan-out that ran one request after the other would pass too.
+        assertTrue(peak > 1, "topic-detail requests never overlapped, peak was $peak")
     }
 
     @Test
@@ -609,7 +613,7 @@ class FeedRepositoryTest {
         // unguarded fetch here would blank the whole cross-group page over one topic —
         // this is what actually makes "keep unattributed rather than dropped" (see the
         // test above) true when the topic isn't just unattributed but inaccessible.
-        val engine = io.ktor.client.engine.mock.MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             when {
                 request.url.encodedPath.contains("filtered_topics") -> respond(
                     content = """{"topics":[
@@ -670,10 +674,10 @@ class FeedRepositoryTest {
         stickyDetailIds: Set<Long> = emptySet(),
         detailRequests: RequestRecorder<String>? = null,
     ): FeedRepository {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             if (path.contains("/messages/list")) {
-                return@MockEngine respond(
+                return@inlineMockEngine respond(
                     messagesJson,
                     HttpStatusCode.OK,
                     headersOf("Content-Type", ContentType.Application.Json.toString()),
@@ -681,7 +685,7 @@ class FeedRepositoryTest {
             }
             // filtered_topics lives under /forums/ too, so it must be matched first.
             if (path.contains("filtered_topics")) {
-                return@MockEngine respond(
+                return@inlineMockEngine respond(
                     postingJson,
                     HttpStatusCode.OK,
                     headersOf("Content-Type", ContentType.Application.Json.toString()),
@@ -690,7 +694,7 @@ class FeedRepositoryTest {
             Regex("""/topics/(\d+)""").find(path)?.takeIf { !path.contains("/forums/") }?.let { m ->
                 detailRequests?.add(path)
                 val id = m.groupValues[1].toLong()
-                return@MockEngine respond(
+                return@inlineMockEngine respond(
                     topicDetailJson(id, sticky = id in stickyDetailIds),
                     HttpStatusCode.OK,
                     headersOf("Content-Type", ContentType.Application.Json.toString()),
@@ -698,7 +702,7 @@ class FeedRepositoryTest {
             }
             val forumId = Regex("""/forums/(\d+)/topics""").find(path)?.groupValues?.get(1)?.toLong()
             val body = topicsByForumId[forumId]
-                ?: return@MockEngine respond("boom", HttpStatusCode.InternalServerError)
+                ?: return@inlineMockEngine respond("boom", HttpStatusCode.InternalServerError)
             respond(body, HttpStatusCode.OK, headersOf("Content-Type", ContentType.Application.Json.toString()))
         }
         val client = HttpClient(engine) {
@@ -712,7 +716,7 @@ class FeedRepositoryTest {
      * MockEngine handlers run on IO threads, so [requests] must be a thread-safe recorder.
      */
     private fun recordingRepo(messagesEnabled: Boolean, requests: RequestRecorder<String>): FeedRepository {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             requests += "${request.method.value} $path"
             val body = when {
@@ -785,7 +789,7 @@ class FeedRepositoryTest {
      */
     @Test
     fun `getDrawerUnread propagates session expiry from a group fetch rather than hiding it`() = runTest {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             if (path.contains("filtered_topics") || path.contains("/messages/list")) {
                 // The "Your Posts" and messages legs succeed, so only the per-group leg
@@ -861,7 +865,7 @@ class FeedRepositoryTest {
         // This is one request PER GROUP, so the page has to stay small; only the newest
         // timestamp is wanted, never the topics themselves.
         var capturedPageSize: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             // Neither sibling leg is the subject here: filtered_topics pages 100, and the
             // messages probe deliberately pages 1 (see its own test below).
@@ -1104,7 +1108,7 @@ class FeedRepositoryTest {
     fun `getDrawerUnread keeps the other dots when the messages leg fails`() = runTest {
         // Same soft-failure contract as a per-group fetch: a broken probe degrades to "no
         // dot" instead of blanking (or failing) the whole call.
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             when {
                 path.contains("/messages/list") ->
@@ -1141,7 +1145,7 @@ class FeedRepositoryTest {
 
     /** A repo whose `/messages/list` answers [status] with [body]; every other leg is empty. */
     private fun repoWithMessagesRefusal(status: HttpStatusCode, body: String): FeedRepository {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.url.encodedPath.contains("/messages/list")) {
                 respond(
                     body,
@@ -1214,7 +1218,7 @@ class FeedRepositoryTest {
     fun `getDrawerUnread propagates session expiry from the messages leg`() = runTest {
         // The other two legs succeed, so the messages probe is the only one that can raise
         // it — and softening it would render an expired session as "no mail".
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             if (path.contains("/messages/list")) {
                 throw SessionExpiredException("Token expired")
@@ -1242,7 +1246,7 @@ class FeedRepositoryTest {
         var pageSize: String? = null
         var unreadOnly: String? = null
         var folder: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.url.encodedPath.contains("/messages/list")) {
                 pageSize = request.url.parameters["page_size"]
                 unreadOnly = request.url.parameters["unread_only"]
