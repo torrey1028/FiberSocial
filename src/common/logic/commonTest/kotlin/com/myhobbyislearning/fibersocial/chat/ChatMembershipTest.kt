@@ -100,6 +100,8 @@ class ChatMembershipTest {
 
     private val started = mutableListOf<Long>()
     private var stops = 0
+    private val leftRooms = mutableListOf<Long>()
+    private var leftSeenByStop = mutableListOf<Long>()
 
     private val membership = ChatMembership(
         store,
@@ -108,8 +110,12 @@ class ChatMembershipTest {
             if (failLeave) error("offline")
         },
         onJoined = { started += it.chatId },
-        onLeft = { stops++ },
+        onLeft = {
+            stops++
+            leftSeenByStop += leftRooms
+        },
         now = { clock },
+        onRoomLeft = { leftRooms += it },
     )
 
     private suspend fun join(chatId: Long = 10, groupName: String = "Knit Along", allowed: Boolean = true, on: Boolean = true) =
@@ -247,6 +253,33 @@ class ChatMembershipTest {
         assertNull(store.load())
         assertNull(membership.joined.value)
         assertEquals(listOf(10L), leaves)
+    }
+
+    @Test
+    fun `a leave signals the room that was left before the stop`() = runTest {
+        join(chatId = 10)
+        membership.leave()
+        assertEquals(listOf(10L), leftRooms)
+        // The signal was already made when the platform was told to stop.
+        assertEquals(listOf(10L), leftSeenByStop)
+    }
+
+    @Test
+    fun `a leave with no room stored and a join signal nothing`() = runTest {
+        membership.leave()
+        join(chatId = 10)
+        join(chatId = 20, groupName = "Spin Along")
+        assertEquals(emptyList(), leftRooms)
+    }
+
+    @Test
+    fun `the 8 h expiry and a sign-out leave signal the room`() = runTest {
+        join(chatId = 10)
+        clock = T0 + 8.hours
+        membership.onRoomShown(10)
+        join(chatId = 20)
+        membership.leaveForSignOut()
+        assertEquals(listOf(10L, 20L), leftRooms)
     }
 
     @Test

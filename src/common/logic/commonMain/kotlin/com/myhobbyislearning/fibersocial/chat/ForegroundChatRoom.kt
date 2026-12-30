@@ -158,7 +158,7 @@ class ForegroundChatRoom internal constructor(
                 room = stored,
                 feed = connection,
                 store = store,
-                membership = ChatMembership(store, leaveRequest),
+                membership = ChatMembership(store, leaveRequest, onRoomLeft = holder::roomLeft),
                 holder = holder,
                 inputs = roomInputs,
                 sink = sink,

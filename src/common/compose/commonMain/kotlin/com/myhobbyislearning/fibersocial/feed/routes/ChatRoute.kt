@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -75,26 +76,27 @@ internal fun ChatRoute(
     val serviceExpected by holder.serviceExpected.collectAsState()
     val waitForFeed = chatJoinEnabled && sharedFeed == null && serviceExpected &&
         joinedChat?.chatId == chatId
-    // Set when this room stops being the joined one while the screen is shown (the Leave tap, the
-    // ongoing notification's Leave action, the 8 h expiry): the screen stays open with the lines
-    // it has, but opens no socket and runs no presence poll of its own. A socket opened right
-    // after the leave request would put the user back in "here now" for minutes. Joining the
-    // room again clears it; opening the screen again starts it unset (a screen of a room that
-    // is not joined is a presence). Both values survive a recreation of the activity.
-    // The change is seen in the composition itself, not in an effect, so the effect below never
-    // runs once with the old value after the room was left.
-    val joinedHere = chatJoinEnabled && joinedChat?.chatId == chatId
-    var wasJoinedHere by rememberSaveable(chatId) { mutableStateOf(joinedHere) }
+    // Set when the user leaves this room while the screen is shown (the Leave tap, the ongoing
+    // notification's Leave action, the 8 h expiry): the screen stays open with the lines it has,
+    // but opens no socket and runs no presence poll of its own. A socket opened right after the
+    // leave request would put the user back in "here now" for minutes. Only a successful Join of
+    // this room on this screen clears it, and opening the screen again starts it unset (a screen
+    // of a room that is not joined is a presence). It survives a recreation of the activity.
+    // The signal is the holder's "room left" event, which [ChatMembership.leave] sets before the
+    // service stops and the connection is withdrawn, so no composition sees the withdrawn feed
+    // without it. A room cleared without a leave (a refused or failed start of the service, the
+    // cold-start clear) is no event, so the screen goes live as a screen of a room not joined.
     var leftHere by rememberSaveable(chatId) { mutableStateOf(false) }
-    // A room that was joined but never connected on this screen (the screen was waiting for the
-    // service, and a refused start cleared the room) was not left: nothing was present, so the
-    // screen goes live as a screen of a room that is not joined.
-    val waitedBefore = remember(chatId) { BooleanArray(1) }
-    if (joinedHere != wasJoinedHere) {
-        wasJoinedHere = joinedHere
-        leftHere = !joinedHere && !waitedBefore[0]
+    // Observed for the recomposition; the value is read below straight from the flow, because
+    // the collected copy can lag behind the withdrawn feed that this composition already sees.
+    holder.lastLeft.collectAsState()
+    var seenLeft by remember(chatId) { mutableLongStateOf(holder.lastLeft.value?.sequence ?: 0L) }
+    holder.lastLeft.value?.let { left ->
+        if (left.sequence > seenLeft) {
+            seenLeft = left.sequence
+            if (left.chatId == chatId) leftHere = true
+        }
     }
-    waitedBefore[0] = waitForFeed
     LifecycleStartEffect(chatId, chatJoinEnabled, sharedFeed, waitForFeed, leftHere) {
         if (leftHere && sharedFeed == null) {
             // Detaches a shared feed or a socket that an earlier run of this effect set up.

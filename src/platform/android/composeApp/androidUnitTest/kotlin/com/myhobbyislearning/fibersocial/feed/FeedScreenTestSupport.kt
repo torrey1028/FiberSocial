@@ -111,8 +111,10 @@ class FakeFeedScreenModel(
     override val messages = MessagesViewModel(api, scope)
     // A socket that never fails: no retry, and so no page read after five failures, in the test.
     override val chat = (chatModel ?: ChatViewModel::withIdleLiveClient)(api, scope)
-    override val chatMembership = ChatMembership(joinedChats, api::leaveChat, now)
     override val chatRoomHolder = ChatRoomHolder()
+    // The "room left" signal is wired as in the real model (FeedScreenModels).
+    override val chatMembership =
+        ChatMembership(joinedChats, api::leaveChat, now, onRoomLeft = chatRoomHolder::roomLeft)
     override val persistenceScope: CoroutineScope = scope
 
     override fun attachNewTopicImage(uri: String) = Unit

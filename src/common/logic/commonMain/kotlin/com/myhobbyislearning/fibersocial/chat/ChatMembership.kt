@@ -42,6 +42,10 @@ sealed class JoinResult {
  *   again). The platform starts the service that holds the room's socket here (chat-7e).
  * @param onLeft Called after a leave cleared the stored room by [leave], [leaveForSignOut] or the
  *   8 h auto-leave of [onRoomShown]. The platform stops the service here.
+ * @param onRoomLeft Called with the chat id of the room that was stored, when a leave cleared a
+ *   room (not when none was stored), before [onLeft]. It is the "this room was left" signal
+ *   ([ChatRoomHolder.roomLeft]): every leave of this class makes it, whichever instance runs
+ *   it (the screen's, the Android service's or the iOS foreground room's).
  */
 class ChatMembership(
     private val store: JoinedChatsStore,
@@ -49,6 +53,7 @@ class ChatMembership(
     private val now: () -> Instant = { Clock.System.now() },
     private val onJoined: (JoinedChat) -> Unit = {},
     private val onLeft: () -> Unit = {},
+    private val onRoomLeft: (chatId: Long) -> Unit = {},
 ) {
     private val _joined = MutableStateFlow<JoinedChat?>(null)
     private val _loaded = MutableStateFlow(false)
@@ -114,6 +119,7 @@ class ChatMembership(
     suspend fun leave() {
         val room = store.leave()
         publish(null)
+        room?.let { onRoomLeft(it.chatId) }
         onLeft()
         room?.let { request(it.chatId) }
     }

@@ -656,15 +656,21 @@ class ChatViewModel internal constructor(
 
         /**
          * A model whose live socket opens at once and then stays open until stopped, so a host
-         * test sees the presence heartbeat that an open socket starts. For tests only.
+         * test sees the presence heartbeat that an open socket starts. [onConnect] runs each
+         * time a socket is opened, so a test can tell that none was. For tests only.
          */
-        fun withOpenLiveClient(apiClient: RavelryApiClient, scope: CoroutineScope): ChatViewModel =
+        fun withOpenLiveClient(
+            apiClient: RavelryApiClient,
+            scope: CoroutineScope,
+            onConnect: () -> Unit = {},
+        ): ChatViewModel =
             ChatViewModel(
                 apiClient,
                 scope,
                 object : ChatLiveClient {
                     override fun connect(chatId: Long, lastEventId: String?): Flow<ChatLiveEvent> =
                         flow {
+                            onConnect()
                             emit(ChatLiveEvent.Open)
                             awaitCancellation()
                         }

@@ -151,7 +151,7 @@ internal class DefaultChatRoomRuntimeFactory(
         } ?: return null
         val (store, stored, clients, inputs) = prepared
         val apiClient = clients.apiClient
-        val membership = ChatMembership(store, apiClient::leaveChat)
+        val membership = ChatMembership(store, apiClient::leaveChat, onRoomLeft = holder::roomLeft)
         lateinit var session: ChatRoomSession
         val connection = JoinedRoomConnection(
             chatId = room.chatId,

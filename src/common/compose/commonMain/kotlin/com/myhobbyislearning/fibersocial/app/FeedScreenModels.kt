@@ -136,6 +136,7 @@ class FeedScreenModels(
             chatRoomHolder.setServiceExpected(true)
             chatRoomLauncher.start(room)
         },
+        onRoomLeft = chatRoomHolder::roomLeft,
         onLeft = {
             chatRoomHolder.setServiceExpected(false)
             chatRoomLauncher.stop()

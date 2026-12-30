@@ -72,6 +72,17 @@ class ChatRoomHolderTest {
     }
 
     @Test
+    fun `each leave is a new signal for the room that was left`() {
+        assertNull(holder.lastLeft.value)
+        holder.roomLeft(7L)
+        assertEquals(RoomLeft(7L, 1L), holder.lastLeft.value)
+        holder.roomLeft(7L)
+        assertEquals(RoomLeft(7L, 2L), holder.lastLeft.value)
+        holder.roomLeft(9L)
+        assertEquals(RoomLeft(9L, 3L), holder.lastLeft.value)
+    }
+
+    @Test
     fun `the launcher that does nothing does nothing`() {
         ChatRoomLauncher.None.start(com.myhobbyislearning.fibersocial.notifications.JoinedChat(7L, com.myhobbyislearning.fibersocial.feed.models.GroupId(1L)))
         ChatRoomLauncher.None.stop()
