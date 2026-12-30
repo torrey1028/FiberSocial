@@ -84,14 +84,21 @@ class IosFeedModel private constructor(private val parts: Parts) : FeedScreenMod
             clientId = ravelryClientId(),
             clientSecret = ravelryClientSecret(),
         )
-        private val apiClient = ravelryApiClient(httpClient, tokenStorage, authRepository)
+        private val stores = AppStores(::NsUserDefaultsKeyValueStore)
+        private val apiClient = ravelryApiClient(
+            httpClient,
+            tokenStorage,
+            authRepository,
+            groupMap = stores.newGroupMap(),
+            groupMemberships = stores.newGroupMemberships(),
+        )
         val models = FeedScreenModels(
             apiClient = apiClient,
             repository = FeedRepository(apiClient, messagesEnabled = FeatureFlags.messagesEnabled),
             authRepository = authRepository,
             tokenStorage = tokenStorage,
             scope = scope,
-            stores = AppStores(::NsUserDefaultsKeyValueStore),
+            stores = stores,
             sessionPlatform = IosSessionPlatform(),
             readImage = ::readPickedImage,
             onAttendanceChanged = { NotificationSync.runOnce() },

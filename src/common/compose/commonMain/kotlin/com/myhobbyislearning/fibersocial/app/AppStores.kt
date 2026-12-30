@@ -8,6 +8,8 @@ import com.myhobbyislearning.fibersocial.feed.KeyValueGroupLastViewedStore
 import com.myhobbyislearning.fibersocial.feed.KeyValueGroupOrderStore
 import com.myhobbyislearning.fibersocial.feed.KeyValueLastDestinationStore
 import com.myhobbyislearning.fibersocial.feed.KeyValueViewStateStore
+import com.myhobbyislearning.fibersocial.groups.KeyValueGroupMapStore
+import com.myhobbyislearning.fibersocial.groups.KeyValueGroupMembershipsStore
 import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
 import com.myhobbyislearning.fibersocial.notifications.ForegroundSyncThrottle
 import com.myhobbyislearning.fibersocial.notifications.KeyValueMutedTopicsStore
@@ -72,6 +74,10 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
     fun newLastDestination() = KeyValueLastDestinationStore(accountSettings.keyed(StoreNames.LAST_DESTINATION))
     fun newGroupOrder() = KeyValueGroupOrderStore(accountSettings.keyed(StoreNames.GROUP_ORDER))
     fun newGroupLastViewed() = KeyValueGroupLastViewedStore(accountSettings.keyed(StoreNames.GROUP_LAST_VIEWED))
+    fun newGroupMemberships() = KeyValueGroupMembershipsStore(accountSettings.keyed(StoreNames.GROUP_MEMBERSHIPS))
+
+    /** The saved group map. The same for every account, so no sign-out clears it. */
+    fun newGroupMap() = KeyValueGroupMapStore(factory(StoreNames.GROUP_MAP))
     fun newViewState() = KeyValueViewStateStore(accountSettings.keyed(StoreNames.VIEW_STATE))
 
     /**
@@ -95,6 +101,7 @@ class AppStores(private val factory: (name: String) -> KeyValueStore) {
         newGroupOrder(),
         newGroupLastViewed(),
         newViewState(),
+        newGroupMemberships(),
         newForegroundSyncThrottle(),
     )
 

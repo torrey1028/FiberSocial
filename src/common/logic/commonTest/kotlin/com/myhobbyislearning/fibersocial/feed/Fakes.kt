@@ -80,6 +80,8 @@ class FakeFeedTokenStorage(
 fun routingApiClient(
     storage: TokenStorage = FakeFeedTokenStorage(),
     status: (path: String) -> HttpStatusCode = { HttpStatusCode.OK },
+    groupMap: com.myhobbyislearning.fibersocial.groups.GroupMapStore? = null,
+    groupMemberships: com.myhobbyislearning.fibersocial.groups.GroupMembershipsStore? = null,
     route: (path: String) -> String,
 ): RavelryApiClient {
     val engine = MockEngine { request ->
@@ -92,7 +94,7 @@ fun routingApiClient(
     val client = HttpClient(engine) {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
-    return RavelryApiClient(client, storage)
+    return RavelryApiClient(client, storage, groupMap = groupMap, groupMemberships = groupMemberships)
 }
 
 /**
@@ -108,6 +110,8 @@ fun routingApiClient(
 fun suspendableRoutingApiClient(
     storage: TokenStorage = FakeFeedTokenStorage(),
     dispatcher: CoroutineDispatcher? = null,
+    groupMap: com.myhobbyislearning.fibersocial.groups.GroupMapStore? = null,
+    groupMemberships: com.myhobbyislearning.fibersocial.groups.GroupMembershipsStore? = null,
     route: suspend (url: io.ktor.http.Url) -> String,
 ): RavelryApiClient {
     val engine = MockEngine(
@@ -125,7 +129,7 @@ fun suspendableRoutingApiClient(
     val client = HttpClient(engine) {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
-    return RavelryApiClient(client, storage)
+    return RavelryApiClient(client, storage, groupMap = groupMap, groupMemberships = groupMemberships)
 }
 
 fun routingApiClientCapturing(
@@ -248,3 +252,34 @@ fun forumPostJson(
     body: String = "edited body",
     bodyHtml: String = "<p>edited body</p>",
 ) = """{"forum_post":{"id":$id,"body":"$body","body_html":"$bodyHtml","editable":true,"user":{"username":"user$id"}}}"""
+
+/** In-memory [com.myhobbyislearning.fibersocial.groups.GroupMapStore]; [stored] is what was saved. */
+class FakeGroupMapStore(
+    initial: Map<String, com.myhobbyislearning.fibersocial.groups.SavedGroup> = emptyMap(),
+) : com.myhobbyislearning.fibersocial.groups.GroupMapStore {
+    var stored: Map<String, com.myhobbyislearning.fibersocial.groups.SavedGroup> = initial
+        private set
+
+    override suspend fun load() = stored
+    override suspend fun save(map: Map<String, com.myhobbyislearning.fibersocial.groups.SavedGroup>) { stored = map }
+
+    /** Sets the check time (and optionally the name) of the entry [permalink], which must exist. */
+    fun seed(permalink: String, checkedAt: Long, name: String? = null) {
+        val entry = stored.getValue(permalink)
+        stored = stored + (permalink to entry.copy(
+            group = if (name == null) entry.group else entry.group.copy(name = name),
+            checkedAtMs = checkedAt,
+        ))
+    }
+}
+
+/** In-memory [com.myhobbyislearning.fibersocial.groups.GroupMembershipsStore]; [stored] is what was saved. */
+class FakeGroupMembershipsStore(
+    initial: List<String>? = null,
+) : com.myhobbyislearning.fibersocial.groups.GroupMembershipsStore {
+    var stored: List<String>? = initial
+        private set
+
+    override suspend fun load() = stored
+    override suspend fun save(permalinks: List<String>) { stored = permalinks }
+}

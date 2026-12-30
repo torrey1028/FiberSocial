@@ -33,6 +33,10 @@ is the quick pass.
       work (see the saved-choice account switch below) `[agent]`
 - [ ] Open a topic; posts render fully, reply composer works
 - [ ] Groups list and a group's events/forum load
+- [ ] Feed pull-to-refresh (performance note D7): a pull on a group's feed reloads its topics
+      fast, with no group list read. A group joined on the website shows after the drawer's
+      pull or a restart, not after a feed pull, and a group left on the website stays selected
+      until then (expected).
 - [ ] Filter and sort (#789, #779): on a group's feed, the filter icon in the top bar opens
       a bottom sheet with "Sort by" (Newest activity / Newest started / Oldest started)
       and "Show" (All topics / Unread only / Started by me). The sheet stays open after a
@@ -103,6 +107,16 @@ is the quick pass.
       restores the first account's choice. Plain sign-out then sign back in as the
       same account: the choice is still set. Sign out with "erase settings" and sign
       in again: back to "All topics" `[agent]`
+- [ ] Saved group list (performance note D6): the drawer's groups are kept on the phone.
+      After one earlier start with the account signed in, force-stop and reopen: the
+      drawer lists the same groups in the same order as soon as the feed shows.
+      Join a group on the Ravelry website with the test account (a group the test plan
+      allows), then pull the drawer's group list down or force-stop and reopen: after about a second
+      the drawer adds it at the end. Leave it on the website: it drops out the same
+      way. If it was the selected group, it stays selected until the drawer's pull or a restart,
+      not a feed pull (expected; the drawer no longer lists it). Leaving every group on the website shows after the drawer's pull, not after a force-stop alone (the first empty page is not believed) (expected).
+      A group renamed on the website shows its new name within a few starts (one
+      saved group is checked per start, the oldest first, at most once an hour) `[agent]`
 
 ## Messages
 - [ ] Conversation list loads and shows unread state correctly

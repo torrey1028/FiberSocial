@@ -492,11 +492,11 @@ internal fun GroupDrawer(
             // Issue #246: joining a group elsewhere in the app left no way to refresh the
             // drawer's list short of leaving and re-entering the app. Pull-to-refresh over
             // the group list matches every other interactable list/drawer in the app
-            // (feed, events, topic detail) instead of a one-off icon button; it reuses the
-            // same feed refresh that already re-fetches groups (FeedViewModel.refresh() ->
-            // getUserGroups()).
+            // (feed, events, topic detail) instead of a one-off icon button; it runs
+            // the full refresh that re-fetches the groups (FeedViewModel.refreshGroups());
+            // the feed's own pull-to-refresh reloads the topic list only.
             //
-            // Disabled during reorder mode: FeedViewModel.refresh() synchronously flips
+            // Disabled during reorder mode: FeedViewModel.refreshGroups() synchronously flips
             // state away from Loaded, which makes reorderGroups() silently no-op (dropping
             // an in-progress drag without persisting it), and the LaunchedEffect(groups)
             // resync that follows would clobber the drawer's working localGroups copy
