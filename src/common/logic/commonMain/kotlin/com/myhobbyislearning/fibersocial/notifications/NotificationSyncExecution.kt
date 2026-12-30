@@ -64,6 +64,8 @@ sealed interface NotificationSyncOutcome {
  *
  * [storage] is called only after the login check, inside the try.
  *
+ * With [savedEventsOnly] only the saved-events leg runs (see [NotificationSyncRunner.sync]).
+ *
  * Cancellation propagates as a [CancellationException] and is never turned into an outcome.
  * [apply] runs after the runner has saved its state, so a crash inside it can drop a
  * notification but never duplicate one.
@@ -77,6 +79,7 @@ suspend fun runNotificationSync(
     now: Instant,
     timeZone: TimeZone,
     httpClient: HttpClient = ravelryHttpClient(),
+    savedEventsOnly: Boolean = false,
     apply: suspend (NotificationSyncPlan) -> Unit,
 ): NotificationSyncOutcome = try {
     if (tokenStorage.load() == null) {
@@ -104,7 +107,7 @@ suspend fun runNotificationSync(
             messagesEnabled = messagesEnabled,
         )
         val cycleGeneration = AccountSelection.generation
-        val plan = runner.sync(now, timeZone)
+        val plan = runner.sync(now, timeZone, savedEventsOnly)
         // A sign-out after the runner saved its state: post nothing for the account that signed out.
         if (AccountSelection.generation != cycleGeneration) {
             NotificationSyncOutcome.NotLoggedIn

@@ -76,8 +76,14 @@ class NotificationSyncRunner(
      *
      * @param now Current instant.
      * @param timeZone Zone for interpreting venue-local event times (pass the device zone).
+     * @param savedEventsOnly Runs the saved-events leg alone, for a change of the user's own
+     *   RSVPs (see [syncSavedEvents]). The default runs every leg.
      */
-    suspend fun sync(now: Instant, timeZone: TimeZone): NotificationSyncPlan = coroutineScope {
+    suspend fun sync(
+        now: Instant,
+        timeZone: TimeZone,
+        savedEventsOnly: Boolean = false,
+    ): NotificationSyncPlan = coroutineScope {
         // The user of the token, fetched once for the whole cycle (null when no account is wired).
         val cycleGeneration = AccountSelection.generation
         val resolvedUser = if (accountSettings != null) {
@@ -86,6 +92,9 @@ class NotificationSyncRunner(
             null
         }
         val settings = settingsStore.load()
+        if (savedEventsOnly) {
+            return@coroutineScope syncSavedEvents(now, timeZone, settings, cycleGeneration)
+        }
         val messagesWanted = messagesEnabled && settings.newMessagesEnabled
         // Reminders need each RSVP'd event's page for its start time; skip the whole
         // fetch when reminders are off (empty saved -> planner desires no reminders ->
@@ -470,6 +479,55 @@ class NotificationSyncRunner(
                 "${plan.failedLegs.size} legs failed",
         )
         plan
+    }
+
+    /**
+     * The saved-events leg alone: the reminders for the user's RSVP'd events. It needs no
+     * memberships, group page, topic or message request, so a change of an RSVP costs the
+     * user lookup, the saved list and one page per saved event.
+     *
+     * Everything else in the saved state stays as it was: the known events, topics, messages
+     * and group marks, and the groups still to seed. No new-event notification comes from
+     * this cycle (it reads no group page), and the other kinds' baselines are neither cleared
+     * nor advanced, so the next full cycle compares against the same baseline as before.
+     */
+    private suspend fun syncSavedEvents(
+        now: Instant,
+        timeZone: TimeZone,
+        settings: NotificationSettings,
+        cycleGeneration: Long,
+    ): NotificationSyncPlan {
+        val savedLeg = if (settings.eventRemindersEnabled) {
+            savedEventsWithTimes()
+        } else {
+            SavedLeg(events = emptyList(), failedPermalinks = emptySet(), listFailed = false)
+        }
+        val state = stateStore.load()
+        val eventPlan = withKeptReminders(
+            plan = EventNotificationPlanner.plan(
+                state = state,
+                upcoming = emptyList(),
+                saved = savedLeg.events,
+                now = now,
+                timeZone = timeZone,
+            ),
+            previous = state?.scheduledReminders.orEmpty(),
+            savedLeg = savedLeg,
+            nowMs = now.toEpochMilliseconds(),
+        )
+        val failed = savedLeg.listFailed || savedLeg.failedPermalinks.isNotEmpty()
+        val plan = eventPlan.copy(
+            failedLegs = if (failed) setOf(SyncLeg.SAVED_EVENTS) else emptySet(),
+            newState = (state ?: NotificationState())
+                .copy(scheduledReminders = eventPlan.newState.scheduledReminders),
+        )
+        if (AccountSelection.generation != cycleGeneration) return NO_ACCOUNT_PLAN
+        stateStore.save(plan.newState)
+        AppLog.d(
+            "NotificationSyncRunner saved events only -> ${plan.remindersToSchedule.size} " +
+                "reminders to schedule, ${plan.remindersToCancel.size} to cancel",
+        )
+        return plan
     }
 
     /**

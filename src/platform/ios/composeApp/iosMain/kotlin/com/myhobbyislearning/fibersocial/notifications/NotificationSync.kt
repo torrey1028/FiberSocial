@@ -21,7 +21,9 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import platform.BackgroundTasks.BGAppRefreshTask
@@ -38,17 +40,32 @@ import platform.Foundation.dateWithTimeIntervalSinceNow
  * [IosSyncNotifier]. Triggers:
  * - foreground activation (registered in AppSetup), at most once per
  *   [DEFAULT_FOREGROUND_SYNC_INTERVAL] — the primary path, since iOS background
- *   refresh is opportunistic;
+ *   refresh is opportunistic. On a cold start it waits for the feed's first content
+ *   ([onFeedContent]), so it does not compete with the feed's own load;
  * - `BGAppRefreshTask` when the OS grants a background slot;
- * - RSVP changes and the debug panel's "Run sync now" (immediate).
+ * - RSVP changes (saved-events leg only) and the debug panel's "Run sync now" (immediate).
+ *
+ * Every sync runs on one background thread, not the main thread: the Keychain reads, the
+ * JSON decoding and the HTML parsing stay off it. One thread also keeps [inFlight] and the
+ * cancel-then-start order free of races.
  */
 @OptIn(ExperimentalForeignApi::class)
 object NotificationSync {
 
     const val REFRESH_TASK_IDENTIFIER = "com.myhobbyislearning.fibersocial.refresh"
 
-    private val scope: CoroutineScope = MainScope()
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val scope: CoroutineScope =
+        CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
     private var inFlight: Job? = null
+
+    private val foregroundGate = ForegroundSyncGate { runOnceIfDue() }
+
+    /** The app came to the foreground. Starts the due sync once the feed has content. */
+    fun onForegrounded() = foregroundGate.activated()
+
+    /** The feed left its loading state. Starts the sync that a cold-start activation held back. */
+    fun onFeedContent() = foregroundGate.contentShown()
 
     /**
      * Runs one sync, cancelling any sync already in flight — same last-trigger-wins
@@ -56,11 +73,23 @@ object NotificationSync {
      * then off) must not let a stale sync save last and resurrect reminders for a
      * withdrawn RSVP.
      */
-    fun runOnce(onFinished: (Boolean) -> Unit = {}) {
-        inFlight?.cancel()
-        inFlight = scope.launch {
-            val ok = syncNow()
-            onFinished(ok)
+    fun runOnce(onFinished: (Boolean) -> Unit = {}) = start(savedEventsOnly = false, onFinished)
+
+    /**
+     * Runs the saved-events leg alone, for a change of an RSVP: the reminders follow the
+     * RSVPs, nothing else changed. It starts no throttle window, because it is not a full
+     * sync. Cancels a sync in flight, like [runOnce].
+     */
+    fun runSavedEventsOnce() = start(savedEventsOnly = true) {}
+
+    private fun start(savedEventsOnly: Boolean, onFinished: (Boolean) -> Unit) {
+        // Launched on the sync thread, so the cancel and the new job never interleave.
+        scope.launch {
+            inFlight?.cancel()
+            inFlight = launch {
+                val ok = syncNow(savedEventsOnly)
+                onFinished(ok)
+            }
         }
     }
 
@@ -84,13 +113,18 @@ object NotificationSync {
 
     /** Stops the sync in flight and withdraws the background-refresh request. */
     fun cancelAll() {
-        inFlight?.cancel()
-        inFlight = null
+        scope.launch {
+            inFlight?.cancel()
+            inFlight = null
+        }
         BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(REFRESH_TASK_IDENTIFIER)
     }
 
-    /** One sync cycle; returns false on failure. Skips (successfully) when logged out. */
-    private suspend fun syncNow(): Boolean {
+    /**
+     * One sync cycle; returns false on failure. Skips (successfully) when logged out. With
+     * [savedEventsOnly] it runs the saved-events leg alone and leaves the throttle alone.
+     */
+    private suspend fun syncNow(savedEventsOnly: Boolean = false): Boolean {
         AppLog.d("NotificationSync starting")
         var cyclePin: AccountPin? = null
         val outcome = runNotificationSync(
@@ -103,10 +137,12 @@ object NotificationSync {
             messagesEnabled = FeatureFlags.messagesEnabled,
             now = Clock.System.now(),
             timeZone = TimeZone.currentSystemDefault(),
+            savedEventsOnly = savedEventsOnly,
         ) { plan ->
             apply(plan)
-            // Only a complete sync starts the throttle window; failed legs and cancels do not.
-            throttle(cyclePin).recordIfComplete(plan)
+            // Only a full sync starts the throttle window (see recordIfComplete); a
+            // saved-events-only one, a failed leg and a cancel do not.
+            if (!savedEventsOnly) throttle(cyclePin).recordIfComplete(plan)
         }
         return when (outcome) {
             NotificationSyncOutcome.NotLoggedIn -> {
