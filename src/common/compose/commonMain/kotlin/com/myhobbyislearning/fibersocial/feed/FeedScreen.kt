@@ -116,6 +116,7 @@ fun FeedScreen(
     debugPanelEnabled: Boolean = false,
     onRunNotificationSync: () -> Unit = {},
     deviceInfo: String = "",
+    appVersion: String = "",
     // Flag for Messages (on in every build). A parameter so a test can run the
     // screen with Messages off; production always uses the flag value.
     messagesEnabled: Boolean = FeatureFlags.messagesEnabled,
@@ -730,7 +731,7 @@ fun FeedScreen(
                     onLogout()
                 },
             )
-            Screen.About -> AboutRoute(onBack = { stack.remove(Screen.About) })
+            Screen.About -> AboutRoute(appVersion = appVersion, onBack = { stack.remove(Screen.About) })
             Screen.BlockedUsers ->
                 BlockedUsersRoute(blockedUsersStore, moderationViewModel, onBack = { stack.remove(Screen.BlockedUsers) })
             Screen.Settings -> {
