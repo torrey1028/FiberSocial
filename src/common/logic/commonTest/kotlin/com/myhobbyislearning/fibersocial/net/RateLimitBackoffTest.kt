@@ -10,7 +10,7 @@ class RateLimitBackoffTest {
     private var clock = 1_000_000L
     private val waits = mutableListOf<Long>()
 
-    private fun backoff() = RateLimitBackoff(now = { clock }, pause = { waits += it })
+    private fun backoff() = RateLimitBackoff(now = { clock }, pause = { waits += it; clock += it })
 
     @Test
     fun `no 429 means no wait`() = runTest {
@@ -40,11 +40,50 @@ class RateLimitBackoffTest {
     @Test
     fun `without a Retry-After the wait doubles on each 429 in a row up to the cap`() = runTest {
         val b = backoff()
-        val pauses = (1..8).map { b.recordRateLimited(null) }
+        // Each 429 comes after the running pause, so each is the next one in a row.
+        val pauses = (1..8).map { b.recordRateLimited(null).also { clock += it } }
         assertEquals(
             listOf(2_000L, 4_000L, 8_000L, 16_000L, 32_000L, 60_000L, 60_000L, 60_000L),
             pauses,
         )
+    }
+
+    @Test
+    fun `a burst of 429s inside one pause is one step`() = runTest {
+        val b = backoff()
+        val pauses = (1..3).map { b.recordRateLimited(null) }
+        assertEquals(listOf(2_000L, 2_000L, 2_000L), pauses)
+        b.awaitClear()
+        assertEquals(listOf(2_000L), waits)
+    }
+
+    @Test
+    fun `a 429 after the pause ended is the next step`() = runTest {
+        val b = backoff()
+        b.recordRateLimited(null)
+        clock += 2_000L
+        assertEquals(4_000L, b.recordRateLimited(null))
+    }
+
+    @Test
+    fun `a waiter keeps waiting when a later 429 extends the pause`() = runTest {
+        var extended = false
+        lateinit var b: RateLimitBackoff
+        b = RateLimitBackoff(
+            now = { clock },
+            pause = {
+                waits += it
+                clock += it
+                if (!extended) {
+                    extended = true
+                    b.recordRateLimited(5_000L)
+                }
+            },
+        )
+        b.recordRateLimited(2_000L)
+        b.awaitClear()
+        assertEquals(listOf(2_000L, 5_000L), waits)
+        assertEquals(0L, b.remainingMs())
     }
 
     @Test
@@ -55,8 +94,8 @@ class RateLimitBackoffTest {
     @Test
     fun `a success starts the growing wait again`() = runTest {
         val b = backoff()
-        b.recordRateLimited(null)
-        b.recordRateLimited(null)
+        clock += b.recordRateLimited(null)
+        clock += b.recordRateLimited(null)
         b.recordSuccess()
         assertEquals(RATE_LIMIT_FIRST_PAUSE_MS, b.recordRateLimited(null))
     }

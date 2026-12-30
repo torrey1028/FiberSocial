@@ -14,14 +14,16 @@ internal const val RATE_LIMIT_MAX_PAUSE_MS = 60_000L
 internal const val RATE_LIMIT_FIRST_PAUSE_MS = 2_000L
 
 /**
- * The shared pause after Ravelry answers 429. One instance belongs to one transport, so every
- * request of one client waits for the same pause: a fan-out that has hit the limit stops
+ * The shared pause after Ravelry answers 429. One instance belongs to one client (both
+ * transports share it), so every read of that client waits for the same pause: a fan-out that has hit the limit stops
  * sending at once, and the requests that were queued behind its permits start only after the
  * pause.
  *
  * The pause is the `Retry-After` of the response (see [parseRetryAfterMs]), or a growing delay
  * when there is none: [RATE_LIMIT_FIRST_PAUSE_MS], doubled for each 429 in a row. Both are
- * capped at [RATE_LIMIT_MAX_PAUSE_MS]. A request that succeeds ends the run of 429s.
+ * capped at [RATE_LIMIT_MAX_PAUSE_MS]. A request that succeeds ends the run of 429s. A 429 that
+ * arrives while a pause is still running belongs to the same burst and does not count as a
+ * next one in a row.
  *
  * @param now The clock, in epoch milliseconds. A test sets its own.
  * @param pause How to wait. The default is [delay], so a test with virtual time never sleeps.
@@ -34,16 +36,26 @@ internal class RateLimitBackoff(
     private var blockedUntilMs = 0L
     private var consecutive = 0
 
-    /** Waits until the pause that a 429 set is over. Returns at once when there is none. */
+    /**
+     * Waits until the pause that a 429 set is over. Returns at once when there is none. A later
+     * 429 can extend the pause while this waits, so it checks again after each wait.
+     */
     suspend fun awaitClear() {
-        val wait = lock.withLock { blockedUntilMs - now() }
-        if (wait > 0) pause(wait)
+        while (true) {
+            val wait = remainingMs()
+            if (wait <= 0) return
+            pause(wait)
+        }
     }
+
+    /** The time left of the running pause in milliseconds, or 0 or less when there is none. */
+    suspend fun remainingMs(): Long = lock.withLock { blockedUntilMs - now() }
 
     /** Records a 429 and returns the pause it sets, in milliseconds. */
     suspend fun recordRateLimited(retryAfterMs: Long?): Long = lock.withLock {
-        consecutive++
-        val growing = (RATE_LIMIT_FIRST_PAUSE_MS shl (consecutive - 1).coerceAtMost(10))
+        // One burst is one step: a 429 that arrives inside the running pause is not a next one.
+        if (now() >= blockedUntilMs) consecutive++
+        val growing = (RATE_LIMIT_FIRST_PAUSE_MS shl (consecutive - 1).coerceIn(0, 10))
         val wait = (retryAfterMs ?: growing).coerceIn(0L, RATE_LIMIT_MAX_PAUSE_MS)
         // A later 429 never shortens a pause that is already running.
         blockedUntilMs = maxOf(blockedUntilMs, now() + wait)

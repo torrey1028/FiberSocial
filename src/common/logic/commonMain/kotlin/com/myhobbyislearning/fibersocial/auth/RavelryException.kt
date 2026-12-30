@@ -32,8 +32,8 @@ class HttpException(
 ) : RavelryException("Ravelry could not complete the request. Try again later.")
 
 /**
- * Ravelry answered 429: too many requests. The request may work later, so this is a
- * retryable failure and never a "not found" or an empty result.
+ * Ravelry answered 429: too many requests. The request may work later, so the UI
+ * offers a retry, and it is never a "not found" or an empty result.
  *
  * The message has no status digits (see [HttpException]).
  *

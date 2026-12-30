@@ -61,6 +61,46 @@ class RavelryJsonTransportTest {
     }
 
     @Test
+    fun `a write during a pause fails at once and sends nothing while a read waits`() = runTest {
+        var clock = 5_000L
+        val waits = mutableListOf<Long>()
+        val methods = mutableListOf<HttpMethod>()
+        var calls = 0
+        val t = RavelryJsonTransport(
+            HttpClient(
+                MockEngine { request ->
+                    methods += request.method
+                    if (calls++ == 0) {
+                        respond("", HttpStatusCode.TooManyRequests, headersOf(HttpHeaders.RetryAfter, "9"))
+                    } else {
+                        respond("{}", HttpStatusCode.OK)
+                    }
+                },
+            ),
+            FakeFeedTokenStorage(),
+            backoff = RateLimitBackoff(now = { clock }, pause = { waits += it; clock += it }),
+        )
+        assertFailsWith<RateLimitedException> { t.get("/x.json") }
+
+        val post = assertFailsWith<RateLimitedException> { t.post("/y.json") }
+        val delete = assertFailsWith<RateLimitedException> { t.delete("/y.json") }
+
+        assertEquals(9_000L, post.retryAfterMs)
+        assertEquals(9_000L, delete.retryAfterMs)
+        assertEquals(listOf(HttpMethod.Get), methods)
+        assertEquals(emptyList(), waits)
+        assertEquals("{}", t.get("/x.json"))
+        assertEquals(listOf(9_000L), waits)
+    }
+
+    @Test
+    fun `a write goes out when no pause runs`() = runTest {
+        val t = transport { respond("{}", HttpStatusCode.OK) }
+        assertEquals("{}", t.post("/y.json"))
+        assertEquals("{}", t.delete("/y.json"))
+    }
+
+    @Test
     fun `a 429 without a readable Retry-After has no wait in the exception`() = runTest {
         val t = transport { respond("", HttpStatusCode.TooManyRequests) }
         assertEquals(null, assertFailsWith<RateLimitedException> { t.get("/x.json") }.retryAfterMs)
