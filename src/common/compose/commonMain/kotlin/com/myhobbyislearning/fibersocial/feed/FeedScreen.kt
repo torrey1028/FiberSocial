@@ -149,7 +149,7 @@ fun FeedScreen(
     val feedEverLoaded = remember { mutableStateOf(false) }
     if (state is FeedState.Loaded) feedEverLoaded.value = true
     LaunchedEffect(foregroundTick, feedEverLoaded.value) {
-        if (feedEverLoaded.value) viewModel.feed.refreshDrawerUnread()
+        if (feedEverLoaded.value) viewModel.feed.refreshDrawerUnreadOnce(foregroundTick)
     }
     // Hoisted above the topic-detail early-return below so the feed's scroll position
     // survives opening a topic and coming back (issue #204): FeedList is removed from
@@ -598,7 +598,7 @@ fun FeedScreen(
     // knocks eventsState out of Loaded — visibly blinking every calendar badge off.
     val memberGroupIds = groups.map { it.id }.toSet()
     LaunchedEffect(memberGroupIds) {
-        if (groups.isNotEmpty()) viewModel.events.load(groups, refresh = true)
+        if (groups.isNotEmpty()) viewModel.events.loadOnce(groups)
     }
 
     // Opens a topic from the feed or a group preview. Reset on open as well as on back, so

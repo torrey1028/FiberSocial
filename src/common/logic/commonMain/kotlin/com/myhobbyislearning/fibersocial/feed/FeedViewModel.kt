@@ -942,6 +942,7 @@ class FeedViewModel(
         _drawerShowChoice.value = null
         drawerShowSet = false
         viewStateLoaded = false
+        lastDotsTick = null
     }
 
     /**
@@ -985,6 +986,15 @@ class FeedViewModel(
     }
 
     fun load() {
+        // A feed that is loaded for this session stays (D19). On Android an activity restart
+        // (rotation, dark mode, font size) composes the app again and calls this again, while the
+        // view model, and so the loaded feed, lives on. Pull to refresh is [refresh]. Sign-out and
+        // an account switch call [reset], which sets Loading, so the next session still loads.
+        // A failed load is Error and loads again.
+        if (_state.value is FeedState.Loaded || _state.value is FeedState.Refreshing) {
+            AppLog.d("FeedViewModel.load() skipped: the feed is already loaded")
+            return
+        }
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
         scope.launch {
@@ -1063,6 +1073,25 @@ class FeedViewModel(
      * true last-*call*-wins, not just last-to-*complete*-wins.
      */
     fun refreshDrawerUnread() {
+        refreshDrawerUnreadNow()
+    }
+
+    // The foreground tick the last [refreshDrawerUnreadOnce] pass ran for; null before the first.
+    private var lastDotsTick: Long? = null
+
+    /**
+     * The dots pass for foreground activation [tick], at most once per tick and session (D19).
+     * An activity restart composes the feed screen again with the same tick: the dots are as
+     * fresh as they were, so this sends nothing. A new tick (a real foreground activation) or a
+     * new session runs the pass.
+     */
+    fun refreshDrawerUnreadOnce(tick: Long) {
+        if (lastDotsTick == tick) return
+        lastDotsTick = tick
+        refreshDrawerUnreadNow()
+    }
+
+    private fun refreshDrawerUnreadNow() {
         drawerUnreadJob?.cancel()
         forumsViewedDuringRefresh = emptySet()
         val generation = sessionGeneration

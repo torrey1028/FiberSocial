@@ -90,6 +90,27 @@ class EventsViewModel(
      *   for a retry ([EventsState.Error.stale]).
      */
     fun load(groups: List<Group>, refresh: Boolean = false) {
+        requestedGroupIds = groups.map { it.id }.toSet()
+        start(groups, refresh)
+    }
+
+    // The group set of the last [load] or [loadOnce]; null before the first and after a reset.
+    private var requestedGroupIds: Set<GroupId>? = null
+
+    /**
+     * Background scrape for the drawer's calendar badges (D19): loads when [groups] is a group
+     * set this session has not asked for yet, or when the last scrape failed. A repeat with the
+     * same set sends nothing, so an activity restart (which composes the feed screen again)
+     * does not scrape every group page again. A join or a leave changes the set and loads.
+     */
+    fun loadOnce(groups: List<Group>) {
+        val ids = groups.map { it.id }.toSet()
+        if (ids == requestedGroupIds && _state.value !is EventsState.Error) return
+        requestedGroupIds = ids
+        start(groups, refresh = true)
+    }
+
+    private fun start(groups: List<Group>, refresh: Boolean) {
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
         val stale = if (refresh) {
@@ -162,6 +183,7 @@ class EventsViewModel(
     override fun resetSession() {
         sessionGeneration++
         sessionExpirySignal.drain()
+        requestedGroupIds = null
         _state.value = EventsState.Loading
     }
 

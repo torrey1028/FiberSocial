@@ -405,6 +405,8 @@ class FeedViewModelTest {
             awaitChildren(coroutineContext[Job]!!)
             assertTrue(assertIs<FeedState.Loaded>(vm.state.value).myPosts)
 
+            // load() skips a loaded feed (D19), so reach the error screen first.
+            vm.forceError()
             vm.load()
             awaitChildren(coroutineContext[Job]!!)
             val state = assertIs<FeedState.Loaded>(vm.state.value)
