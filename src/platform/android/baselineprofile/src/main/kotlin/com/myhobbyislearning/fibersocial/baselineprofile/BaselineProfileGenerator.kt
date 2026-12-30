@@ -13,7 +13,7 @@ import org.junit.Test
  * Compose and theme start-up that every launch shares, and the login screen. It holds no feed or
  * topic code. Nothing here signs in: no credentials, no tokens.
  *
- * Run it with `./gradlew :app:generateBaselineProfile` on a connected device (see the README).
+ * Run it with `./gradlew :app:generateReleaseBaselineProfile` on a connected device (see the README).
  */
 class BaselineProfileGenerator {
     @get:Rule

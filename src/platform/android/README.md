@@ -73,8 +73,9 @@ see [`../../README.md`](../../README.md#tests). Directly:
 ## Baseline profile
 
 `app/src/release/generated/baselineProfiles/baseline-prof.txt` (and `startup-prof.txt`) are committed, and
-the normal release build packs them: no device and no extra step. `profileinstaller` installs them on
-a sideloaded build.
+the normal release build packs them: no device and no extra step. The `perf` build type (start-up
+measurements, `docs/planning/performance.md`) reads the same directory, so it packs the same profile;
+the debug build has none. `profileinstaller` installs them on a sideloaded build.
 
 The profile covers a cold start up to the first screen. The generator installs its own build
 (`com.myhobbyislearning.fibersocial.profilegen`, so it never touches the store app or the debug build),
