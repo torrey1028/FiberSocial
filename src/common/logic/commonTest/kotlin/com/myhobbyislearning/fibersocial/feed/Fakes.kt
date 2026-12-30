@@ -21,13 +21,21 @@ import kotlinx.serialization.json.Json
 /** The group ids [ids], in order. Shortens the many `listOf(GroupId(1L), GroupId(2L))` in tests. */
 fun groupIds(vararg ids: Long): List<GroupId> = ids.map(::GroupId)
 
-/** In-memory [GroupOrderStore]; [stored] exposes what the code under test persisted. */
+/**
+ * In-memory [GroupOrderStore]; [stored] exposes what the code under test persisted and
+ * [saveCount] how many times it saved, also a save of the same order.
+ */
 class FakeGroupOrderStore(initial: List<GroupId>? = null) : GroupOrderStore {
     var stored: List<GroupId>? = initial
         private set
+    var saveCount = 0
+        private set
 
     override suspend fun load(): List<GroupId>? = stored
-    override suspend fun save(order: List<GroupId>) { stored = order }
+    override suspend fun save(order: List<GroupId>) {
+        saveCount++
+        stored = order
+    }
 }
 
 /** In-memory [GroupLastViewedStore]; [stored] exposes what the code under test persisted. */

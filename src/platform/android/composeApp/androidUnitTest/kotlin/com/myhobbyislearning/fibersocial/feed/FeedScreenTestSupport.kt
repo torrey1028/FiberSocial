@@ -140,6 +140,13 @@ fun navTestApiClient(
     // When true, the topic detail carries a read marker past its only post, so the topic has no
     // unread posts. By default it has none, which makes the one post unread.
     topicsRead: Boolean = false,
+    // The body of a `discuss/browse` request. Null answers an empty object, which is no topic
+    // table: a layout the reader does not know.
+    browseBody: ((io.ktor.http.Url) -> String)? = null,
+    // While it returns true, every `discuss/browse` request answers 500.
+    browseFailing: () -> Boolean = { false },
+    // Gets the URL of every `discuss/browse` request.
+    browseLog: MutableList<io.ktor.http.Url>? = null,
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
@@ -170,6 +177,10 @@ fun navTestApiClient(
             return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
         }
         val get = request.method == HttpMethod.Get
+        if (path == "/discuss/browse") {
+            browseLog?.add(request.url)
+            if (browseFailing()) return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
+        }
         val body = when {
             // Keyed on method and path, never on arrival order.
             request.method == HttpMethod.Post && path.endsWith("/topics/create.json") ->
@@ -213,6 +224,7 @@ fun navTestApiClient(
                 savedMessagesBody
             path.contains("/messages/list") -> messagesBody()
             topicPostsBody != null && path.endsWith("/posts.json") -> topicPostsBody
+            path == "/discuss/browse" -> browseBody?.invoke(request.url) ?: "{}"
             path.contains("/forums/") ->
                 """{"topics":[{"id":100,"title":"Topic 100"}]}"""
             path.contains("/topics/") ->
@@ -276,4 +288,22 @@ fun ComposeTestRule.awaitTag(tag: String) = waitUntil(timeoutMillis = 10_000) {
 fun ComposeTestRule.awaitState(condition: () -> Boolean) = waitUntil(timeoutMillis = 10_000) {
     waitForIdle()
     condition()
+}
+
+/**
+ * A `discuss/browse` topic table with one row per title in [titles] (ids from 7001), as the
+ * page serves it, for a screen test that needs rows to show.
+ */
+fun browseTable(vararg titles: String): String {
+    val rows = titles.withIndex().joinToString("") { (i, title) ->
+        val id = 7001 + i
+        """<tr class="clickable" id="topic_row_$id">
+<td><a href="https://www.ravelry.com/discuss/kal-hub/topics">KAL Hub</a></td>
+<td class="preferred"><a href="/discuss/kal-hub/$id/1-25">$title</a></td>
+<td><a href="https://www.ravelry.com/people/sam">sam</a></td>
+<td class="nowrap">July  6, 2026</td><td class="nowrap">2 days ago</td>
+<td class="numeric"><strong>1</strong></td><td class="numeric">2</td>
+<td class="status"><img class="icon_status o-icon--forum_status_unread" title="Unread thread"></td></tr>"""
+    }
+    return """<table id="newest_topics"><thead><tr><th>forum</th></tr></thead><tbody>$rows</tbody></table>"""
 }
