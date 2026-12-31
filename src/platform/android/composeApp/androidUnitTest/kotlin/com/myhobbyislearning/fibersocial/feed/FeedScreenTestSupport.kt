@@ -147,8 +147,6 @@ fun navTestApiClient(
     browseFailing: () -> Boolean = { false },
     // Gets the URL of every `discuss/browse` request.
     browseLog: MutableList<io.ktor.http.Url>? = null,
-    // The body of every forum topic list request: the My Posts feed and a group's feed.
-    forumTopicsBody: String = """{"topics":[{"id":100,"title":"Topic 100"}]}""",
 ): RavelryApiClient {
     val engine = MockEngine { request ->
         val path = request.url.encodedPath
@@ -227,7 +225,8 @@ fun navTestApiClient(
             path.contains("/messages/list") -> messagesBody()
             topicPostsBody != null && path.endsWith("/posts.json") -> topicPostsBody
             path == "/discuss/browse" -> browseBody?.invoke(request.url) ?: "{}"
-            path.contains("/forums/") -> forumTopicsBody
+            path.contains("/forums/") ->
+                """{"topics":[{"id":100,"title":"Topic 100"}]}"""
             path.contains("/topics/") ->
                 """{"topic":{"id":100,"title":"Topic 100","forum_posts_count":1,""" +
                     (if (topicsRead) """"last_read":1,""" else "") +

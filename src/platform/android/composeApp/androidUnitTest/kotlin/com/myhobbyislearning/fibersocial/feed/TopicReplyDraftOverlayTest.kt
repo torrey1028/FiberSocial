@@ -55,13 +55,7 @@ class TopicReplyDraftOverlayTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var deepLink by mutableStateOf<DeepLink?>(null)
-    private val model = FakeFeedScreenModel(
-        navTestApiClient(
-            forumTopicsBody = """{"topics":[{"id":100,"title":"Topic 100"},""" +
-                """{"id":101,"title":"Topic 101"}]}""",
-        ),
-        scope,
-    )
+    private val model = FakeFeedScreenModel(navTestApiClient(), scope)
 
     @After
     fun tearDown() {
@@ -190,12 +184,20 @@ class TopicReplyDraftOverlayTest {
     }
 
     @Test
-    fun `a deep link to another topic starts that topic with an empty reply`() {
-        openTopicAndType("half a reply")
+    fun `switching to another topic starts it with an empty reply`() {
+        var shown by mutableStateOf(topic)
+        compose.setContent {
+            TopicDetailScreen(
+                topic = shown,
+                postsState = TopicDetailState.Loaded(emptyList()),
+                onBack = {},
+                onVote = { _, _ -> },
+            )
+        }
+        compose.onNode(hasSetTextAction()).performTextInput("half a reply")
 
-        compose.runOnIdle { deepLink = DeepLink.Topic(TopicId(101L)) }
-        compose.awaitText("Topic 101")
-        compose.awaitDescription("Send reply")
+        shown = topic.copy(id = TopicId(2L), title = "Another topic")
+        compose.waitForIdle()
 
         compose.onNodeWithText("Write a reply…").assertIsDisplayed()
     }
