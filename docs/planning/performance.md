@@ -24,7 +24,9 @@ here (the per-topic detail requests) and is not repeated here.
 - **The main thread stalls twice per start-up**, about 32 frames at 1.5 to 1.8 s and about 50
   frames at 4.7 to 5.4 s (the same two points with the minified build as with the first, unminified
   one: see "Round 1 re-measurement"). No code in `:common` moves decoding or parsing off the main thread.
-- iOS: one wall-clock figure only, about 6 s cold start to the Messages list (see the iOS section).
+- iOS: the first pass has one wall-clock figure, about 6 s cold start to the Messages list (see the
+  iOS section). The second pass measured cold start to first feed content on the iPhone: 2.10 s ->
+  1.50 s (see "iPhone 15"; not comparable with the 6 s).
 - Opening a topic (0.3 to 0.8 s, 1 request), opening Messages (0.2 s, 2 requests) and a hot start
   (about 70 ms, no reload) are fast.
 
@@ -140,10 +142,12 @@ What was not possible:
   four runs: the tester's `type` and `type-secret` steps reached no field of the Ravelry login
   page (a web view the element list does not show). The simulator also has no `--console` step.
 - Follow-up options: a TestFlight build of the perf marks, or a tester step that can fill a web
-  view field.
+  view field. (The second pass measured cold start to first feed content on the iPhone another
+  way: see "iPhone 15" below.)
 
 The iOS code paths are the same shared `:common` code (same requests, same fan-out), so the
-request counts and the stage order above apply. The per-stage times on iOS are not known.
+request counts and the stage order above apply. The per-stage times on iOS are not known; only cold start to first feed content was measured
+on the iPhone later (see "iPhone 15").
 
 ## Results: Android (OnePlus 9 Pro, perf build, Wi-Fi, 7 runs each)
 
@@ -343,13 +347,37 @@ Not measured this time (and why):
 - **First start with an empty group map** (a new install, which still pays the 17 requests): not
   measured, because clearing the app's data would lose the login. The "after" runs all had a saved
   map.
-- **iPhone 15:** not repeated. The first pass timed the published v1.0.2 app on the owner's account.
-  The app now on the phone is version 0.0.2 (2), which is neither v1.0.2 nor a build of `main`, and a
-  `main` build was not installed in this pass (possible through the iPhone gate's build step, a
-  follow-up). A number from that
-  build would not measure this work. The Kotlin code is shared, so the request counts above apply
-  to iOS. The iOS-only change to measure is #851 (sync after first content); that needs a TestFlight
-  build.
+- **iPhone 15:** measured in a second pass, see "iPhone 15" below.
+
+### iPhone 15 (measured 2026-12-31, 05:20 to 06:05 UTC)
+
+Headline: **iPhone cold start to first feed content 2.10 s -> 1.50 s (-0.60 s, about -29 %; median of 6).**
+
+- **Method:** signed debug builds installed on the iPhone 15 through the iPhone gate's build step.
+  "Before" = `66f50bd9`, "after" = `main` at `03d1761e`. Test account, test group only
+  ("FiberSocial App Test Group", the same group as in the Android part). Timed with the app's debug perf marks in the device log
+  (`perf end feed.load`), 6 cold runs per build.
+- **Not comparable with the first pass's iOS figure:** that timed the published v1.0.2 app, on
+  another account, to the Messages list.
+
+| Scenario | Before (`66f50bd9`) | After (`main` `03d1761e`) |
+|---|---|---|
+| Cold start to first feed content, median | 2.10 s | 1.50 s |
+| Cold start, the 6 runs | 2.07, 2.12, 2.08, 2.48, 2.02, 2.27 s (2.02 to 2.48) | 1.44, 1.53, 1.58, 1.50, 1.34, 1.50 s (1.34 to 1.58) |
+| First page of 20 topics (`feed.page.1`) | about 1.0 s (5 runs) | about 1.0 s (6 runs) |
+| Requests to first content | 24 (one full log) | 22 to 24 (per run); no clear change |
+| Requests in the first 10 s | 28 (one full log) | 27 to 33 |
+| Notification sync (#851) | starts during the feed load | starts after first content |
+
+- **#851:** the sync starts after `feed.load` ends on `main`. In both builds the sync was skipped
+  ("synced recently"), so its own cost was not measured.
+- **Requests:** the 24 requests to first content on the iPhone differ from Android's 38 before. The
+  record does not show why (it does not say how many groups the iPhone test account is in), so the
+  difference is not explained.
+- **Not measurable:** opening a topic and opening Messages. Only the whole-run wall-clock exists,
+  with about 8 s of gate overhead included: 12.6 to 12.9 s for cold start plus topic open, and
+  10.3 to 10.4 s for cold start restored to Messages. The builds differ by no more than about
+  0.3 s in these figures.
 
 ### Does the measured gain match the estimate?
 
@@ -362,7 +390,7 @@ Not measured this time (and why):
 | No reload on activity restart (10) | About 100 requests and 4.6 s to 0 | 0 requests after the restart. The 200 requests of the "before" row are for 3 runs and their unit was not recorded; #850 measured 86 per restart on main. Matches in direction |
 | Baseline profile (17) | First frame 0.22 s to about 0.18 s | No change (250 ms before and after). The `perf` build is installed with `adb install`; ART compiles the profile only in a later background dexopt, so this run may have measured the uncompiled code. Check on a Play install |
 | Fan-outs of 4, 429 handling (12) | Protection, no speed gain | No speed change; no 429 seen in about 1500 requests |
-| Sync after first content (9) | iOS cold start: fewer competing requests | Not measured: the sync is not in these logs, and the iOS effect needs a TestFlight build |
+| Sync after first content (9) | iOS cold start: fewer competing requests | Partly: on the iPhone the sync starts after first content on `main` (during the feed load before); its cost was not measured (skipped as "synced recently") |
 
 ### What is still slow (Android, test group, median 1.87 s)
 
