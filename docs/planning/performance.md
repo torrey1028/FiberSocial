@@ -103,8 +103,8 @@ type does. It is a switch of its own: `AppLog.d` and the other log lines stay de
 - Build: the `perf` build above. The first run used commit `c5e540b8` (not minified, see the round 1
   re-measurement); the round 1 numbers come from the head of this PR after the fixes. Baseline:
   the published v1.0.2 release app.
-- Account: FiberSocialTester. 15 groups. The feed measured is "Sock Knitters Anonymous": 8 pinned
-  topics, 50 topics on page 1.
+- Account: FiberSocialTester. 15 groups. The feed measured is the first pass's 50-topic group:
+  8 pinned topics, 50 topics on page 1.
 - Each scenario ran 7 times, in a scripted sequence (stop the app, launch, wait for the feed, open
   the first topic, back, scroll to the end of page 1, open Messages, open a conversation, switch
   to two other groups). Every run started with a process stop, so each start was a cold start.
@@ -284,6 +284,8 @@ request of that cold start with seconds after the process start.
 
 ## Re-measurement (2026-12-31)
 
+Ranks, D and M numbers: `performance-deep-analysis.md`, section 6.
+
 Owner request: after the performance work merged, measure again and say how much changed. This
 section adds measurements only. No product code changed; the first pass's `PerfLog` marks and the
 request log are still in the code, so no new marks were needed.
@@ -299,7 +301,7 @@ request log are still in the code, so no new marks were needed.
   keeps the login. Measuring both on one day removes the day-to-day network difference that
   affected the first pass (see "Round 1 re-measurement").
 - **The group differs from the first pass.** The first pass used a 15-group account feed of 50
-  topics ("Sock Knitters Anonymous"). This run was limited to the test group ("FiberSocial App Test
+  topics (the first pass's 50-topic group). This run was limited to the test group ("FiberSocial App Test
   Group"), which has 20 topics on page 1 and one page, so the feed makes 20 detail requests, not 50.
   Absolute times are therefore lower than in the first pass for the same code, and **the 4.82 s / 68
   request figure cannot be compared with the "after" column.** Compare the "before" and "after"
@@ -317,14 +319,14 @@ request log are still in the code, so no new marks were needed.
 | Cold start: process start to first feed content | 3.06 s (3.01 to 3.87) | 1.87 s (1.73 to 2.55) | -1.19 s, -39 % | #831, #803, #798 |
 | Cold start: topic list request returns | 2.15 s (2.09 to 2.19) | 0.84 s (0.79 to 0.85) | -1.3 s | #831 |
 | Cold start: requests before the topic list request | 17 (`current_user`, memberships, 15 `groups/search`) | 1 (`current_user`) | -16 | #831 |
-| Cold start: requests before first content | 38 | 24 | -14 | #831 |
+| Cold start: requests before first content | 38 | 24 (`current_user`, the list, 20 details, 2 not identified) | -14 | #831 |
 | Cold start: first frame (`Displayed`) | 250 ms (234 to 267) | 250 ms (237 to 265) | none | #854 (see below) |
 | Cold start: main-thread stalls (`Skipped N frames`) | 2 in 7 of 7 runs: 31 to 37 and 49 to 56 frames | 0 in 8 of 8 runs | both gone | #803 |
 | Cold start: janky frames in the first 14 s | 23 to 25 of 247 to 390 (about 6 to 10 %) | 4 of 198 to 214 (about 2 %) | -80 % | #803 |
 | Scroll page 1 (8 swipes): janky frames | 4 to 5 of 388 to 402 | 3 to 4 of 408 to 423 | none (about 1 %) | n/a |
 | Requests in the 3 s after first content | 32 | 32 | none | not done (D11 to D13) |
 | Pull-to-refresh in the feed | 1.07 s (1.01 to 1.36); 38 requests per pull | 0.89 s (0.82 to 1.36); 21 requests per pull | -0.18 s, -17 requests | #838 |
-| Activity restart (rotate to landscape and back) | 200 requests, 6 feed loads | 0 requests, 0 feed loads | all gone | #850 |
+| Activity restart (rotate to landscape and back, 3 runs) | 200 requests, 6 feed loads (unit not recorded in the notes) | 0 requests, 0 feed loads | all gone | #850 |
 | Open a topic | 0.21 s (0.17 to 0.52), 1 request | 0.20 s (0.14 to 0.21), 1 request | none | n/a |
 | Hot start (4 foreground starts) | 68 requests (17 each: 15 dots, `filtered_topics`, `messages/list`) | 68 requests | none | not done (D12) |
 
@@ -343,7 +345,8 @@ Not measured this time (and why):
   map.
 - **iPhone 15:** not repeated. The first pass timed the published v1.0.2 app on the owner's account.
   The app now on the phone is version 0.0.2 (2), which is neither v1.0.2 nor a build of `main`, and a
-  `main` build cannot be installed from the Linux host (no signing identity). A number from that
+  `main` build was not installed in this pass (possible through the iPhone gate's build step, a
+  follow-up). A number from that
   build would not measure this work. The Kotlin code is shared, so the request counts above apply
   to iOS. The iOS-only change to measure is #851 (sync after first content); that needs a TestFlight
   build.
@@ -353,10 +356,10 @@ Not measured this time (and why):
 | Item (analysis rank) | Estimate | Measured |
 |---|---|---|
 | Saved group map (3) | Group stage 1.06 s and 15 requests to 0; first content "2.3 s earlier" together with rank 4 | The topic list returns at 0.84 s instead of 2.15 s (-1.3 s), 16 fewer requests. Matches |
-| Off the main thread (2) | Both stalls gone; 1.0 to 1.4 s of first content "if D2 holds" | Both stalls gone, start-up jank -80 %. First content fell 1.19 s in total, with rank 3 included, so rank 2 alone is at most a few tenths of a second. D2 only partly holds |
+| Off the main thread (2) | Both stalls gone; 1.0 to 1.4 s of first content "if D2 holds" | Both stalls gone, start-up jank -80 %. The stage after the list went from 0.91 s (3.06 - 2.15) to 1.03 s (1.87 - 0.84), so this run shows no first-content gain from rank 2; its measured effect is the stalls and the jank. D2 only partly holds |
 | Token in memory (1) | 0.3 to 1.4 s of main-thread time | Not separable from the other two; `current_user` still returns at 0.70 s (0.72 s before) |
 | Pull-to-refresh (5) | 68 to 51 requests; measured earlier 23 to 21 | 38 to 21 requests per pull and 1.07 to 0.89 s. Matches |
-| No reload on activity restart (10) | About 100 requests and 4.6 s to 0 | 100 requests per restart to 0. Matches |
+| No reload on activity restart (10) | About 100 requests and 4.6 s to 0 | 0 requests after the restart. The 200 requests of the "before" row are for 3 runs and their unit was not recorded; #850 measured 86 per restart on main. Matches in direction |
 | Baseline profile (17) | First frame 0.22 s to about 0.18 s | No change (250 ms before and after). The `perf` build is installed with `adb install`; ART compiles the profile only in a later background dexopt, so this run may have measured the uncompiled code. Check on a Play install |
 | Fan-outs of 4, 429 handling (12) | Protection, no speed gain | No speed change; no 429 seen in about 1500 requests |
 | Sync after first content (9) | iOS cold start: fewer competing requests | Not measured: the sync is not in these logs, and the iOS effect needs a TestFlight build |
