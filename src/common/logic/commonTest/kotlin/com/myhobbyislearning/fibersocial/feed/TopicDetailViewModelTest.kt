@@ -1949,6 +1949,40 @@ class TopicDetailViewModelTest {
         assertEquals(ScrollPosition(9, 40), vm.scrollPositionFor(TopicId(2L)))
     }
 
+    // --- Reply draft kept across a profile or project page shown over the topic ---
+
+    @Test
+    fun `replyDraftFor is empty for a topic never typed in`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
+        assertEquals("", vm.replyDraftFor(TopicId(5L)))
+    }
+
+    @Test
+    fun `reply drafts are kept per topic and do not leak into another topic`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
+        vm.setReplyDraft(TopicId(1L), "for one")
+        vm.setReplyDraft(TopicId(2L), "for two")
+        assertEquals("for one", vm.replyDraftFor(TopicId(1L)))
+        assertEquals("for two", vm.replyDraftFor(TopicId(2L)))
+        assertEquals("", vm.replyDraftFor(TopicId(3L)))
+    }
+
+    @Test
+    fun `an empty reply draft clears the stored one`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
+        vm.setReplyDraft(TopicId(1L), "typed")
+        vm.setReplyDraft(TopicId(1L), "")
+        assertEquals("", vm.replyDraftFor(TopicId(1L)))
+    }
+
+    @Test
+    fun `resetSession forgets every reply draft`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
+        vm.setReplyDraft(TopicId(1L), "typed")
+        vm.resetSession()
+        assertEquals("", vm.replyDraftFor(TopicId(1L)))
+    }
+
     // --- Report a post (issue #409) ---
 
     /**

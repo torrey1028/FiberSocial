@@ -143,6 +143,8 @@ fun TopicDetailScreen(
     // this composable being torn down and recomposed — e.g. while a tapped project link's
     // page is shown over it — unlike a plain `rememberLazyListState()` here would.
     initialScrollPosition: ScrollPosition = ScrollPosition.TOP,
+    initialReplyDraft: String = "",
+    onReplyDraftChanged: (String) -> Unit = {},
     onScrollPositionChanged: (index: Int, offset: Int) -> Unit = { _, _ -> },
 ) {
     var pendingDelete by remember { mutableStateOf<Post?>(null) }
@@ -219,7 +221,9 @@ fun TopicDetailScreen(
     // Hoisted: the editor replaces the whole thread (and its ReplyComposer), and leaving
     // the composition disposes its state (rememberSaveable does not restore across
     // leave/re-enter) — an in-progress reply draft must survive a quick edit.
-    var replyDraft by rememberSaveable { mutableStateOf("") }
+    // Seeded from the host (initialReplyDraft) because a profile or project page shown over
+    // the topic also leaves the composition, and the host's copy is what survives that.
+    var replyDraft by rememberSaveable(topic.id) { mutableStateOf(initialReplyDraft) }
     var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
     // Typed text is a draft; a reply that is going out or has gone out is not (Sent is the
     // frame before the composer clears its text), so Sending and Sent skip the ask.
@@ -329,7 +333,10 @@ fun TopicDetailScreen(
         bottomBar = {
             ReplyComposer(
                 text = replyDraft,
-                onTextChange = { replyDraft = it },
+                onTextChange = {
+                    replyDraft = it
+                    onReplyDraftChanged(it)
+                },
                 replyState = replyState,
                 onSend = onSendReply,
                 onSent = onReplySent,

@@ -197,6 +197,19 @@ class TopicDetailViewModel(
         scrollPositions[topicId] = ScrollPosition(index, offset)
     }
 
+    // Plain storage for the reply text typed in each topic, keyed by topic ID, for the same
+    // reason as [scrollPositions]: a profile or project page shown over the topic stops
+    // TopicDetailScreen from being composed, and its `rememberSaveable` draft is forgotten.
+    private val replyDrafts = mutableMapOf<TopicId, String>()
+
+    /** The reply text last recorded for [topicId], or an empty string if none. */
+    fun replyDraftFor(topicId: TopicId): String = replyDrafts[topicId].orEmpty()
+
+    /** Records [topicId]'s reply text so it survives the screen leaving composition. */
+    fun setReplyDraft(topicId: TopicId, text: String) {
+        if (text.isEmpty()) replyDrafts.remove(topicId) else replyDrafts[topicId] = text
+    }
+
     private val _replyState = MutableStateFlow<ReplyState>(ReplyState.Idle)
     private val _deleteState = MutableStateFlow<DeleteState>(DeleteState.Idle)
     private val _editState = MutableStateFlow<EditState>(EditState.Idle)
@@ -539,6 +552,7 @@ class TopicDetailViewModel(
         loadedTopicId = null
         pendingReply = null
         scrollPositions.clear()
+        replyDrafts.clear()
         _state.value = TopicDetailState.Loading
         _replyState.value = ReplyState.Idle
         _editState.value = EditState.Idle
