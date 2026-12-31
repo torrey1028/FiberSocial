@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.notifications.JoinedChat
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
@@ -159,8 +160,8 @@ class ChatRoomHolder {
  * Frames go to [frames]. The owner stores the frame ids and decides about notifications
  * ([ChatRoomSession]); this class only holds the connection.
  *
- * @param resumeFrom The frame id to resume from on the first connect (the stored `lastFrameId`),
- *   or null to start at the present.
+ * @param resumeFrom The id to resume from on the first connect (the stored `lastFrameId`, or the
+ *   time-based id a closed connection of this room ended with), or null to start at the present.
  * @param onSessionExpired Called once when the handshake says the session is over (a 401 or a
  *   redirect to login). The connection stops after it.
  */
@@ -172,6 +173,7 @@ class JoinedRoomConnection internal constructor(
     private val resumeFrom: String?,
     private val reconnectDelayMillis: () -> Long,
     private val onSessionExpired: () -> Unit,
+    private val nowSeconds: () -> Long = { Clock.System.now().epochSeconds },
 ) : ChatRoomFeed {
 
     /** The connection of [chatId] on [apiClient]'s shared client. */
@@ -204,6 +206,30 @@ class JoinedRoomConnection internal constructor(
     // stop() cancels them with it.
     private var connectionScope: CoroutineScope? = null
 
+    // The id of the newest frame this connection saw, or [resumeFrom].
+    private var lastEventId: String? = resumeFrom
+
+    // The time-based id (`<seconds>:0`) for a room that has seen no frame; see [resumeId].
+    private var fallbackId: String? = null
+
+    /**
+     * The id a new connection of this room asks to resume from: the newest frame id seen, or,
+     * when no frame came, the time-based id (`<second>:0`, the site's own form) of the first
+     * connect. The id has no clock margin: a line sent before the first connect was already
+     * shown (the join screen read the history), so it must not come again as a notification or
+     * a missed line. Null until the first connect, if [resumeFrom] is also null. The first
+     * connect starts at the present, so a join replays nothing. A quiet room has no frame id,
+     * and without this a reconnect would start at the present too: every line sent while the
+     * connection was away would be lost. Replayed lines are de-duplicated by id and by the
+     * stored newest line id. A phone clock behind the server by N seconds replays N seconds
+     * from before the join. A phone clock ahead by N seconds can miss a line sent in the first N
+     * seconds after the join, when the first connect fails or drops before any frame arrives.
+     * An id that failed [RESUME_ID_MAX_FAILED_TRIES] tries in a row, or that the server refused,
+     * is dropped and the connection starts at the present.
+     */
+    val resumeId: String?
+        get() = lastEventId ?: fallbackId
+
     override val frames: SharedFlow<ChatLiveFrame> = _frames.asSharedFlow()
     override val status: StateFlow<ChatLiveStatus> = _status.asStateFlow()
     override val presence: StateFlow<ChatPresence?> = _presence.asStateFlow()
@@ -229,22 +255,36 @@ class JoinedRoomConnection internal constructor(
     }
 
     private suspend fun run() {
-        var lastEventId = resumeFrom
         var failures = 0
         var attempts = 0
+        // Set after a failed handshake that sent an id: the next connect sends none.
+        var skipId = false
+        // Tries in a row that sent an id and never opened, whatever the cause.
+        var idFailures = 0
         while (true) {
             val notFirst = attempts > 0
             attempts++
-            val resuming = lastEventId != null
+            // No frame yet: ask for the lines since this connection first tried, so a drop of a
+            // quiet room loses nothing. The very first connect starts at the present. No clock
+            // margin: lines from before the join were shown already.
+            if (lastEventId == null && fallbackId == null) {
+                fallbackId = "${nowSeconds()}:0"
+            }
+            val sentId = if (notFirst && !skipId) resumeId else lastEventId
+            skipId = false
+            val resuming = sentId != null
             var opened = false
+            // The server answered the handshake with an error (not a network failure).
+            var refused = false
             var heartbeat: Job? = null
             try {
-                liveClient.connect(chatId, lastEventId).collect { event ->
+                liveClient.connect(chatId, sentId).collect { event ->
                     when (event) {
                         ChatLiveEvent.Open -> {
                             opened = true
                             _status.value = ChatLiveStatus.Live
                             failures = 0
+                            idFailures = 0
                             heartbeat?.cancel()
                             heartbeat = startHeartbeat()
                             AppLog.d("joined room socket open (resume=$resuming)")
@@ -273,14 +313,22 @@ class JoinedRoomConnection internal constructor(
                 return
             } catch (e: Exception) {
                 AppLog.error("joined room socket failed", e)
+                refused = e is ChatSocketHandshakeException && e.refused
             } finally {
                 heartbeat?.cancel()
             }
-            if (resuming && !opened) {
-                // A handshake that sent an id failed before it opened: the id may be what the
-                // server refuses. Try again without it, or the room could never resume.
-                AppLog.d("joined room resume id dropped after a failed handshake")
+            if (resuming && !opened) idFailures++
+            if (resuming && !opened && (refused || idFailures >= RESUME_ID_MAX_FAILED_TRIES)) {
+                // The server refused a handshake that sent an id (the id may be what it refuses),
+                // or the id failed several tries in a row for a cause not known (an engine whose
+                // refusal has a shape not seen yet must not loop for ever). Try again without
+                // it, or the room could never resume. A network failure alone keeps the id for
+                // the first tries, so the gap replays once the phone is back online.
+                AppLog.d("joined room resume id dropped (refused=$refused tries=$idFailures)")
                 lastEventId = null
+                fallbackId = null
+                skipId = true
+                idFailures = 0
             }
             _status.value = ChatLiveStatus.Paused
             failures++

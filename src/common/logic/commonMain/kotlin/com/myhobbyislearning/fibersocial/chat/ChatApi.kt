@@ -30,6 +30,7 @@ internal class ChatApi(
 
     /** Reads the chat log the page renders (the caller-facing contract is on the facade). */
     suspend fun history(chatId: Long): ChatHistory {
+        val readAt = now()
         val html = try {
             web.scrapeHtml(
                 RavelryEndpoints.chatPage(chatId),
@@ -47,7 +48,7 @@ internal class ChatApi(
             // are not IllegalStateExceptions.
             throw ChatUnavailableException("The chat is not available right now.", e)
         }
-        val history = offMain { ChatPageParser.parseHistory(chatId, html) }
+        val history = offMain { ChatPageParser.parseHistory(chatId, html, readAt) }
             ?: throw ChatUnavailableException("The chat page has an unexpected format.")
         AppLog.d("chat history -> ${history.messages.size} lines")
         return history

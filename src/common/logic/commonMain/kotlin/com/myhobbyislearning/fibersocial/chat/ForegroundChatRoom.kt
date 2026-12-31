@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.notifications.JoinedChat
 import com.myhobbyislearning.fibersocial.notifications.JoinedChatsStore
+import com.myhobbyislearning.fibersocial.notifications.isNewerFrameId
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -28,9 +29,10 @@ import kotlinx.coroutines.launch
  * ([foreground]) and the feature switch ([enabled]) is on. It closes when the app goes to the
  * background (iOS gives no socket there; chat-7g adds the background read), on a leave ([stop]),
  * on sign-out (the leave), and on the 8 h expiry (the session leaves). It opens again on return
- * and resumes from the stored frame id. The stored room alone opens nothing: after a process
- * death nothing was joined in this process, and the cold-start clear removes the stored room
- * ([ColdStartChatClear]).
+ * and resumes from the newest frame id it saw, or, in a room where no frame came, from the time
+ * the connection first opened (see [JoinedRoomConnection.resumeId]). The stored room alone opens
+ * nothing: after a process death nothing was joined in this process, and the cold-start clear
+ * removes the stored room ([ColdStartChatClear]).
  *
  * The session checks the 8 h expiry when the room opens (so on every return) and then on its
  * 5 minute timer. Every call must come from the one thread of [scope] (iOS: the main thread).
@@ -41,8 +43,9 @@ import kotlinx.coroutines.launch
  * @param foreground Whether the app is in the foreground.
  * @param now The clock of the expiry check.
  * @param workContext Where the session does its disk work ([ChatRoomSession]).
- * @param connect Builds the connection of a room: its chat id, the stored frame id to resume from
- *   and what to do when the session is over.
+ * @param connect Builds the connection of a room: its chat id, the id to resume from (the stored
+ *   frame id, or the time id carried from an earlier connection of the room) and what to do
+ *   when the session is over.
  */
 class ForegroundChatRoom internal constructor(
     private val store: JoinedChatsStore,
@@ -92,6 +95,12 @@ class ForegroundChatRoom internal constructor(
     // connection.
     private var generation = 0
 
+    // The resume id the last closed connection of a room ended with (its newest frame id, or the
+    // time-based id of a room that saw no frame). A room that saw no frame has no stored frame
+    // id, and a new connection with none would start at the present: the lines sent while the
+    // app was away would be lost. Cleared on a leave.
+    private var carried: Pair<Long, String>? = null
+
     init {
         scope.launch {
             foreground.collect {
@@ -113,6 +122,13 @@ class ForegroundChatRoom internal constructor(
         room = null
         joinedHere.clear()
         reconcile()
+        carried = null
+    }
+
+    // The newer of the stored frame id and the id the last connection of this room ended with.
+    private fun resumePoint(stored: JoinedChat): String? {
+        val last = carried?.takeIf { it.first == stored.chatId }?.second
+        return if (last != null && isNewerFrameId(last, stored.lastFrameId)) last else stored.lastFrameId
     }
 
     private fun reconcile() {
@@ -150,7 +166,7 @@ class ForegroundChatRoom internal constructor(
                 inputs.chatMessagesEnabled,
             )
             lateinit var session: ChatRoomSession
-            val connection = connect(target.chatId, stored.lastFrameId) {
+            val connection = connect(target.chatId, resumePoint(stored)) {
                 // The session is over: leave (the request fails on its own too) and stop.
                 scope.launch { session.leave() }
             }
@@ -191,6 +207,7 @@ class ForegroundChatRoom internal constructor(
         wanted = null
         val running = live ?: return
         live = null
+        running.connection.resumeId?.let { carried = running.chatId to it }
         running.session.stop()
         running.connection.stop()
         holder.withdraw(running.connection)
@@ -215,6 +232,7 @@ class ForegroundChatRoom internal constructor(
         room = null
         joinedHere.clear()
         close()
+        carried = null
         holder.setServiceExpected(false)
     }
 }

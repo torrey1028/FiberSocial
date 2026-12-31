@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,8 +32,18 @@ class FeedScreenChatNavTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    // The page's "4:55 PM" is a Ravelry-zone clock time; the screen shows it in the device zone.
+    // Pacific is always 3 hours behind that zone, summer and winter alike.
+    private val savedZone = java.util.TimeZone.getDefault()
+
+    @Before
+    fun setZone() {
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/Los_Angeles"))
+    }
+
     @After
     fun tearDown() {
+        java.util.TimeZone.setDefault(savedZone)
         scope.cancel()
     }
 
@@ -70,7 +81,7 @@ class FeedScreenChatNavTest {
         compose.onNodeWithContentDescription("Group chat").performClick()
         compose.awaitText("KAL Hub Chat")
         compose.awaitText("Hello knitters")
-        compose.awaitText("4:55 PM")
+        compose.awaitText("1:55 PM")
         compose.awaitText("sam has joined the chat")
         compose.onNodeWithContentDescription("Back").performClick()
         compose.awaitDescription("Select group")

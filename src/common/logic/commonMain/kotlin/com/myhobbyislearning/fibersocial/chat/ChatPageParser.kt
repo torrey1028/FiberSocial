@@ -5,6 +5,14 @@ import com.fleeksoft.ksoup.nodes.Document
 import com.fleeksoft.ksoup.nodes.Element
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import kotlin.time.Instant
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
+import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -15,6 +23,9 @@ import kotlinx.serialization.json.jsonPrimitive
  * Message bodies go through [HtmlPostParser], the one flattener for Ravelry HTML.
  */
 internal object ChatPageParser {
+
+    /** The zone of the page's clock times: the capture showed UTC-5 in winter (US Eastern). */
+    val RAVELRY_ZONE: TimeZone = TimeZone.of("America/New_York")
 
     private val CHAT_LINK_REGEX = Regex("""^(?:https://www\.ravelry\.com)?/chats/(\d+)(?:[/?#]|$)""")
     private const val MESSAGE_ID_PREFIX = "chat_message_"
@@ -59,11 +70,19 @@ internal object ChatPageParser {
      * Parses a chat page into its title and log, or returns null when the page has no
      * `#talk_messages` element. An empty log is an empty list, not null. A line that has no
      * numeric id or neither a message nor a status block is skipped.
+     *
+     * The page shows each line's time as a clock time in the Ravelry zone ([RAVELRY_ZONE]) with
+     * no date. With [readAt] (when the page was read) every such time becomes an instant in
+     * [ChatMessage.sentAtEpochSeconds], so a history line shows in the device zone like a live
+     * line does (see [withEstimatedTimes]). Without it the lines keep only [ChatMessage.timeText].
+     * The day is a guess, so the shown hour can be one off only when a clock change (DST) lies
+     * between the guessed day and the real one.
      */
-    fun parseHistory(chatId: Long, chatPageHtml: String): ChatHistory? {
+    fun parseHistory(chatId: Long, chatPageHtml: String, readAt: Instant? = null): ChatHistory? {
         val document = Ksoup.parse(chatPageHtml)
         val log = document.selectFirst("#talk_messages") ?: return null
-        val messages = log.select("div.chat_message").mapNotNull(::parseLine)
+        val parsed = log.select("div.chat_message").mapNotNull(::parseLine)
+        val messages = if (readAt == null) parsed else withEstimatedTimes(parsed, readAt)
         return ChatHistory(
             chatId = chatId,
             title = document.selectFirst("#chat_title")?.text()?.trim()?.takeIf { it.isNotEmpty() },
@@ -95,6 +114,48 @@ internal object ChatPageParser {
             } ?: return null
         }
         return ChatPresence(parseUserList(Ksoup.parse(html).body()), ids)
+    }
+
+    /**
+     * Gives each line that has a clock time ([ChatMessage.timeText], "4:55 PM") its instant. The
+     * page has no date, so a line takes the latest moment at or before [readAt] (for the last
+     * line) or at or before the line after it, whose clock time in [RAVELRY_ZONE] matches. A log
+     * is oldest first, so walking back from the end puts a run that crosses midnight on the right
+     * days. The zone is the one the capture showed (UTC-5 in winter); an account that sets another
+     * zone on the site would see its own clock times shifted. A line with no readable time keeps
+     * none. A line that already has an instant is left alone.
+     */
+    private fun withEstimatedTimes(lines: List<ChatMessage>, readAt: Instant): List<ChatMessage> {
+        var cap = readAt
+        val result = lines.toMutableList()
+        for (i in result.indices.reversed()) {
+            val line = result[i]
+            if (line.sentAtEpochSeconds != null) {
+                cap = minOf(cap, Instant.fromEpochSeconds(line.sentAtEpochSeconds))
+                continue
+            }
+            val at = latestAtOrBefore(clockTimeOf(line.timeText) ?: continue, cap)
+            cap = at
+            result[i] = line.copy(sentAtEpochSeconds = at.epochSeconds)
+        }
+        return result
+    }
+
+    private fun latestAtOrBefore(time: LocalTime, cap: Instant): Instant {
+        val day = cap.toLocalDateTime(RAVELRY_ZONE).date
+        val today = LocalDateTime(day, time).toInstant(RAVELRY_ZONE)
+        return if (today <= cap) today else LocalDateTime(day.minus(1, DateTimeUnit.DAY), time).toInstant(RAVELRY_ZONE)
+    }
+
+    private val CLOCK_TIME_REGEX = Regex("""^(\d{1,2}):(\d{2})\s*([AaPp])[Mm]$""")
+
+    private fun clockTimeOf(text: String): LocalTime? {
+        val m = CLOCK_TIME_REGEX.find(text.trim()) ?: return null
+        val hour12 = m.groupValues[1].toInt()
+        val minute = m.groupValues[2].toInt()
+        if (hour12 !in 1..12 || minute !in 0..59) return null
+        val pm = m.groupValues[3].equals("p", ignoreCase = true)
+        return LocalTime(hour12 % 12 + if (pm) 12 else 0, minute)
     }
 
     /**

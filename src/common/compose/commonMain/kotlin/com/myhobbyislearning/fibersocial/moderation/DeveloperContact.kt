@@ -117,9 +117,10 @@ internal fun reportChatLineEmailUri(
 private fun reportTimeLine(line: ChatMessage, zone: TimeZone): String? {
     val shown = line.displayTime(zone).takeIf { it.isNotBlank() } ?: return null
     return if (line.sentAtEpochSeconds != null) {
-        "Time: $shown (${zone.id})"
+        // A line read from the page has only an estimate to the minute, so no exact zone claim.
+        "Time: about $shown (shown in ${zone.id})"
     } else {
-        "Time: $shown (page time, the account's zone)"
+        "Time: $shown (page time, the Ravelry zone)"
     }
 }
 

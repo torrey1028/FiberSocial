@@ -44,7 +44,7 @@ class ReportChatLineEmailUriTest {
         assertTrue(body.contains("Chat link: https://www.ravelry.com/chats/25058"))
         assertTrue(body.contains("Line ID: 9876"))
         assertTrue(body.contains("Author: @sam"))
-        assertTrue(body.contains("Time: 4:55 PM (page time, the account's zone)"))
+        assertTrue(body.contains("Time: 4:55 PM (page time, the Ravelry zone)"))
     }
 
     @Test
@@ -80,8 +80,8 @@ class ReportChatLineEmailUriTest {
         val la = body(reportChatLineEmailUri("Knit", 1, live, TimeZone.of("America/Los_Angeles")))
         val tokyo = body(reportChatLineEmailUri("Knit", 1, live, TimeZone.of("Asia/Tokyo")))
 
-        assertTrue(la.contains("Time: 1:55 PM (America/Los_Angeles)"))
-        assertTrue(tokyo.contains("Time: 6:55 AM (Asia/Tokyo)"))
+        assertTrue(la.contains("Time: about 1:55 PM (shown in America/Los_Angeles)"))
+        assertTrue(tokyo.contains("Time: about 6:55 AM (shown in Asia/Tokyo)"))
         assertFalse(la.contains("4:55 PM"))
     }
 }

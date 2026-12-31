@@ -222,7 +222,7 @@ private fun parseFrameId(id: String): Pair<Long, Long>? {
  * True when [candidate] parses and is newer than [stored]. A [stored] id that is null or does
  * not parse counts as older than any id that parses.
  */
-private fun isNewerFrameId(candidate: String, stored: String?): Boolean {
+internal fun isNewerFrameId(candidate: String, stored: String?): Boolean {
     val new = parseFrameId(candidate)
     if (new == null) {
         // The id text stays out of the log: AppLog.d prints in debug builds only.
