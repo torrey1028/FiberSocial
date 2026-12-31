@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.auth.RateLimitedException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
@@ -642,6 +643,36 @@ class FeedRepositoryTest {
         assertEquals(listOf(TopicId(100L)), page.items.map { it.id })
     }
 
+    @Test
+    fun `getMyPostsPage lets a 429 on a topic detail end the page and drops no topic`() = runTest {
+        val engine = inlineMockEngine { request ->
+            val path = request.url.encodedPath
+            when {
+                path.contains("filtered_topics") -> respond(
+                    content = """{"topics":[
+                        {"id":100,"title":"Topic 100","forum_id":42},
+                        {"id":200,"title":"Topic 200","forum_id":999}
+                    ]}""",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+                path.contains("/topics/100") -> respond(
+                    content = topicDetailJson(100L),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+                path.contains("/topics/200") -> respond("", HttpStatusCode.TooManyRequests)
+                else -> error("Unexpected: ${request.url}")
+            }
+        }
+        val client = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
+
+        assertFailsWith<RateLimitedException> { repo.getMyPostsPage(twoGroups, page = 1) }
+    }
+
     // ---- getDrawerUnread (issue #350 part 3) ----
 
     /** Group 1 sits on forum 42; group 2 on forum 77. */
@@ -673,6 +704,7 @@ class FeedRepositoryTest {
         messagesJson: String = """{"messages":[]}""",
         stickyDetailIds: Set<Long> = emptySet(),
         detailRequests: RequestRecorder<String>? = null,
+        rateLimitedDetailIds: Set<Long> = emptySet(),
     ): FeedRepository {
         val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
@@ -694,6 +726,9 @@ class FeedRepositoryTest {
             Regex("""/topics/(\d+)""").find(path)?.takeIf { !path.contains("/forums/") }?.let { m ->
                 detailRequests?.add(path)
                 val id = m.groupValues[1].toLong()
+                if (id in rateLimitedDetailIds) {
+                    return@inlineMockEngine respond("", HttpStatusCode.TooManyRequests)
+                }
                 return@inlineMockEngine respond(
                     topicDetailJson(id, sticky = id in stickyDetailIds),
                     HttpStatusCode.OK,
@@ -993,6 +1028,19 @@ class FeedRepositoryTest {
         )
 
         assertFalse(repo.getYourPostsUnread(setOf(ForumId(42L))))
+    }
+
+    @Test
+    fun `getYourPostsUnread lets a 429 on a pin check surface instead of reading not pinned`() = runTest {
+        val repo = drawerRepo(
+            topicsByForumId = emptyMap(),
+            postingJson = """{"topics":[
+                {"id":9,"title":"Left group","forum_id":999,"forum_posts_count":50,"last_read":0}
+            ]}""",
+            rateLimitedDetailIds = setOf(9L),
+        )
+
+        assertFailsWith<RateLimitedException> { repo.getYourPostsUnread(setOf(ForumId(42L))) }
     }
 
     @Test

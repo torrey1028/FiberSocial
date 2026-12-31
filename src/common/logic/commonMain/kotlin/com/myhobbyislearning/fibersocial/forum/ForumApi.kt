@@ -297,7 +297,12 @@ internal class ForumApi(
     }
 
     suspend fun markTopicRead(topicId: TopicId, lastRead: Int) {
-        json.post(RavelryEndpoints.topicRead(topicId), form = Parameters.build { append("last_read", lastRead.toString()) })
+        // Automatic, not a user action: wait for a running pause so the topic is still marked read.
+        json.post(
+            RavelryEndpoints.topicRead(topicId),
+            form = Parameters.build { append("last_read", lastRead.toString()) },
+            waitForPause = true,
+        )
     }
 
     @Serializable private data class PostsResponse(

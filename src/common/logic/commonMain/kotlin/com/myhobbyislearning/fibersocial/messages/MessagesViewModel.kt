@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.PerfLog
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
+import com.myhobbyislearning.fibersocial.auth.RateLimitedException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.KeyValueViewStateStore
@@ -13,6 +14,7 @@ import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.ViewStateStore
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.net.FAN_OUT_CONCURRENCY
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -31,6 +33,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * The folders a conversation can span, and therefore the folders every page fetch covers.
@@ -1452,8 +1456,9 @@ class MessagesViewModel(
     }
 
     /**
-     * Runs [call] for every id in parallel and returns the ids that succeeded. A failure
-     * of one never stops the others. Session expiry is signalled once and counts as a
+     * Runs [call] for every id, at most [FAN_OUT_CONCURRENCY] at once, and returns the ids that
+     * succeeded. A failure of one never stops the others, except a 429: the ids that have not
+     * started yet are then not sent. Session expiry is signalled once and counts as a
      * failure for the ids it hit.
      */
     private suspend fun runPerMessage(
@@ -1461,20 +1466,31 @@ class MessagesViewModel(
         expiry: SessionExpirySignal.Token,
         call: suspend (Long) -> Unit,
     ): Set<Long> = coroutineScope {
+        val permits = Semaphore(FAN_OUT_CONCURRENCY)
+        // Set by the first 429: the ids that have not started yet are not sent (they count as
+        // failed, like any other failure), so a rate limit ends the pass.
+        val rateLimited = MutableStateFlow(false)
         ids.map { id ->
             async {
-                try {
-                    call(id)
-                    id
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: SessionExpiredException) {
-                    AppLog.d("MessagesViewModel action session expired")
-                    sessionExpirySignal.signal(expiry)
-                    null
-                } catch (e: Exception) {
-                    AppLog.error("message action failed", e)
-                    null
+                permits.withPermit {
+                    if (rateLimited.value) return@withPermit null
+                    try {
+                        call(id)
+                        id
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: SessionExpiredException) {
+                        AppLog.d("MessagesViewModel action session expired")
+                        sessionExpirySignal.signal(expiry)
+                        null
+                    } catch (e: RateLimitedException) {
+                        AppLog.d("MessagesViewModel action rate limited")
+                        rateLimited.value = true
+                        null
+                    } catch (e: Exception) {
+                        AppLog.error("message action failed", e)
+                        null
+                    }
                 }
             }
         }.awaitAll().filterNotNull().toSet()
@@ -1614,7 +1630,8 @@ class MessagesViewModel(
         fetchingBodyIds += fetchIds
         try {
             val fetched = coroutineScope {
-                toFetch.map { async { apiClient.getMessage(it.id) } }.awaitAll()
+                val permits = Semaphore(FAN_OUT_CONCURRENCY)
+                toFetch.map { async { permits.withPermit { apiClient.getMessage(it.id) } } }.awaitAll()
             }.associateBy { it.id }
             accumulated = accumulated.map { existing ->
                 val full = fetched[existing.id] ?: return@map existing

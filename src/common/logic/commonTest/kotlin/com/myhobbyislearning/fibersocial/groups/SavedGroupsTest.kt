@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.groups
 
 import com.myhobbyislearning.fibersocial.auth.AccountSettings
+import com.myhobbyislearning.fibersocial.auth.RateLimitedException
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.FakeGroupMapStore
 import com.myhobbyislearning.fibersocial.feed.FakeGroupMembershipsStore
@@ -27,6 +28,7 @@ import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -48,6 +50,7 @@ class SavedGroupsTest {
     private class Fixture(var pageListing: List<String>) {
         val paths: RequestRecorder<String> = requestRecorder()
         val failSearches = AtomicBoolean(false)
+        val rateLimitSearches = AtomicBoolean(false)
         var onSearch: suspend () -> Unit = {}
         var onPage: suspend () -> Unit = {}
         val catalog = (1..40).map { "g$it" }
@@ -63,6 +66,9 @@ class SavedGroupsTest {
             inlineMockEngine { request ->
                 val path = request.url.encodedPath
                 paths += path
+                if (rateLimitSearches.load() && path.contains("/groups/search")) {
+                    return@inlineMockEngine respond("", HttpStatusCode.TooManyRequests, headersOf("Retry-After", "5"))
+                }
                 val body = when {
                     path.contains("memberships") -> pageListing.also { onPage() }.joinToString(
                         prefix = "<html><body>",
@@ -367,6 +373,24 @@ class SavedGroupsTest {
         assertEquals(listOf("g1", "g2"), later.groups.map { it.permalink })
         assertTrue(later.complete)
         assertEquals(setOf("g1", "g2"), map.stored.keys)
+    }
+
+    @Test
+    fun `a rate limited search is thrown and is not a missing group`() = runTest {
+        // Four narrower queries exist for this permalink: a miss would send all of them.
+        val fixture = Fixture(listOf("g1-a-b-c-d"))
+        val map = FakeGroupMapStore()
+        val memberships = FakeGroupMembershipsStore()
+        fixture.rateLimitSearches.store(true)
+
+        val e = assertFailsWith<RateLimitedException> {
+            api(fixture, map, memberships).getUserGroupsResult(me, ownMemberships = true)
+        }
+
+        assertEquals(5_000L, e.retryAfterMs)
+        assertEquals(listOf("g1-a-b-c-d"), memberships.stored)
+        assertTrue(map.stored.isEmpty())
+        assertEquals(1, fixture.searches)
     }
 
     @Test

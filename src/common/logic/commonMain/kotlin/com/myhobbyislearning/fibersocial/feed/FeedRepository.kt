@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.feed
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.PerfLog
 import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
+import com.myhobbyislearning.fibersocial.auth.RateLimitedException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.browse.BrowseLayoutException
 import com.myhobbyislearning.fibersocial.feed.browse.BrowsePage
@@ -597,6 +598,9 @@ class FeedRepository(
                                 detail.toFeedItem(group?.id ?: GroupId(0L), group?.name.orEmpty())
                             }
                         }.onFailure {
+                            // A 429 is not a topic problem: let it end the page, so no topic
+                            // is dropped for it.
+                            if (it is RateLimitedException) throw it
                             AppLog.error("getMyPostsPage: skipping topic ${topic.id}", it)
                         }.getOrNull()
                     }
@@ -738,7 +742,8 @@ private fun String.lowercaseWord(): String =
  *   it can neither light the dot nor notify, and the page resolves it on its own.
  *
  * A detail request that fails leaves the topic unresolved: any failure (a 401 included)
- * counts as not a pin (the behaviour before #458).
+ * counts as not a pin (the behaviour before #458). A 429 is the exception: it is rethrown
+ * as [RateLimitedException], because it says nothing about the topic.
  *
  * An empty [userForumIds] means the memberships are unknown, so nothing is a pin: with no
  * group list every topic would look unattributed.
@@ -760,7 +765,10 @@ internal suspend fun RavelryApiClient.resolveInjectedPins(
             async {
                 val sticky = permits.withPermit {
                     runCatching { getTopicDetail(topic.id).sticky }
-                        .onFailure { if (it is CancellationException) throw it }
+                        .onFailure {
+                            // A 429 must not read as "not pinned".
+                            if (it is CancellationException || it is RateLimitedException) throw it
+                        }
                         .getOrDefault(false)
                 }
                 topic.id.takeIf { sticky }

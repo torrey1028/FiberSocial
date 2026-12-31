@@ -8,6 +8,7 @@ import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.net.RateLimitBackoff
 import com.myhobbyislearning.fibersocial.net.RavelryJsonTransport
 import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
 import com.myhobbyislearning.fibersocial.net.resolveFormAction
@@ -124,8 +125,10 @@ class RavelryApiClient(
     groupMap: GroupMapStore? = null,
     groupMemberships: GroupMembershipsStore? = null,
 ) {
-    private val json = RavelryJsonTransport(httpClient, tokenStorage, refreshToken)
-    private val web = RavelryWebTransport(httpClient, tokenStorage)
+    // One pause for both transports: a 429 on either one holds back every request of this client.
+    private val backoff = RateLimitBackoff()
+    private val json = RavelryJsonTransport(httpClient, tokenStorage, refreshToken, backoff)
+    private val web = RavelryWebTransport(httpClient, tokenStorage, backoff)
 
 
     /** The user domain (current user, profiles, user search). */
