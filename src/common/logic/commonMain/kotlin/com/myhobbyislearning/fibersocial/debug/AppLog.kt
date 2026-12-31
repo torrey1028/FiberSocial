@@ -11,6 +11,9 @@ package com.myhobbyislearning.fibersocial.debug
  * - [error] prints in every build, but a release build gets only the exception class name.
  *   A debug build also gets the exception message.
  *
+ * A debug build also copies each printed line to a file in the app's cache directory
+ * ([DiagFileLog]), for a tester who cannot keep a console attached.
+ *
  * Every line keeps the "FiberSocial: " prefix, so the logcat filter still works.
  *
  * Login-flow lines do not use this logger. They use [DebugLog.log], which also keeps the
@@ -45,5 +48,10 @@ object AppLog {
         print("$context: $detail")
     }
 
-    private fun print(message: String) = sink("FiberSocial: $message")
+    private fun print(message: String) {
+        val line = "FiberSocial: $message"
+        sink(line)
+        // A copy goes to the diagnostic file in a debug build only ([DiagFileLog]).
+        DiagFileLog.record(line)
+    }
 }
