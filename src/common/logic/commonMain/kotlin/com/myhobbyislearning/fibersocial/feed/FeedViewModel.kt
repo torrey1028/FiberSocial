@@ -292,6 +292,17 @@ class FeedViewModel(
     private val _drawerUnread = MutableStateFlow(DrawerUnread())
     private var drawerUnreadJob: Job? = null
 
+    // True once a dots pass has finished in this session; see refreshMessagesDotAfterBlockChange.
+    private var dotsProbed = false
+
+    // The one messages-dot re-probe in flight (a read or a block change): a new one cancels it,
+    // so an older answer cannot land after a newer one (issue #814).
+    private var messagesDotJob: Job? = null
+
+    // Counts the block changes that started a re-probe. A dots pass that began before one
+    // read the old blocked set, so its messages answer is dropped (issue #814).
+    private var blockChanges = 0
+
     // The in-flight refresh or group/Posts switch. A new switch cancels it, so a late result
     // cannot overwrite the destination the user chose last (issue #537).
     private var switchJob: Job? = null
@@ -917,6 +928,8 @@ class FeedViewModel(
         drawerUnreadJob?.cancel()
         drawerUnreadJob = null
         dotsProbed = false
+        messagesDotJob?.cancel()
+        messagesDotJob = null
         groupReconcileJob?.cancel()
         groupReconcileJob = null
         _state.value = FeedState.Loading
@@ -1108,14 +1121,12 @@ class FeedViewModel(
         refreshDrawerUnreadNow()
     }
 
-    // True once a dots pass has finished in this session; see refreshMessagesDotAfterBlockChange.
-    private var dotsProbed = false
-
     private fun refreshDrawerUnreadNow() {
         drawerUnreadJob?.cancel()
         forumsViewedDuringRefresh = emptySet()
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
+        val blockChangesAtStart = blockChanges
         drawerUnreadJob = scope.launch {
             try {
                 val groups = loadedGroups()
@@ -1130,7 +1141,17 @@ class FeedViewModel(
                 // Subtract groups opened while this was in flight: their dots were already
                 // cleared, and this result predates the visit that cleared them.
                 val dots = result.unread.unreadGroupForumIds - forumsViewedDuringRefresh
-                _drawerUnread.value = result.unread.copy(unreadGroupForumIds = dots)
+                // A block change during the pass: this answer read the old blocked set, and
+                // the re-probe that the change started owns the messages dot.
+                val messages = if (blockChanges != blockChangesAtStart) {
+                    _drawerUnread.value.messagesHaveUnread
+                } else {
+                    result.unread.messagesHaveUnread
+                }
+                _drawerUnread.value = result.unread.copy(
+                    unreadGroupForumIds = dots,
+                    messagesHaveUnread = messages,
+                )
                 persistGroupLastViewed(result.groupLastViewed, generation)
                 AppLog.d(
                     "drawer unread -> ${dots.size} " +
@@ -1359,11 +1380,13 @@ class FeedViewModel(
      */
     fun refreshMessagesDotAfterBlockChange() {
         if (!dotsProbed) return
+        blockChanges++
         reprobeMessagesDot()
     }
 
     private fun reprobeMessagesDot() {
-        reprobeDot(
+        messagesDotJob?.cancel()
+        messagesDotJob = reprobeDot(
             label = "messages",
             probe = { repository.getMessagesUnread(blockedNow()) },
             read = { it.messagesHaveUnread },
@@ -1375,24 +1398,25 @@ class FeedViewModel(
 
     /**
      * Re-runs one drawer dot's probe and writes the answer into [_drawerUnread]. Shared by
-     * [refreshDrawerUnreadAfterReading] and [refreshMessagesUnreadAfterReading]; the gates
-     * stay with the callers. [label] prefixes the log lines. An answer or a session expiry
-     * from before an account reset is dropped. A failure keeps the dot as it is.
+     * [refreshDrawerUnreadAfterReading], [refreshMessagesUnreadAfterReading] and
+     * [refreshMessagesDotAfterBlockChange]; the gates stay with the callers. [label] prefixes
+     * the log lines. An answer or a session expiry from before an account reset is dropped.
+     * A failure keeps the dot as it is. Returns the job, so a caller can cancel it.
      */
     private fun reprobeDot(
         label: String,
         probe: suspend () -> Boolean,
         read: (DrawerUnread) -> Boolean,
         write: (DrawerUnread, Boolean) -> DrawerUnread,
-    ) {
+    ): Job {
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
-        scope.launch {
+        return scope.launch {
             try {
                 val unread = probe()
                 if (generation != sessionGeneration) return@launch
                 _drawerUnread.value = write(_drawerUnread.value, unread)
-                AppLog.d("$label dot after reading -> ${read(_drawerUnread.value)}")
+                AppLog.d("$label dot re-probe -> ${read(_drawerUnread.value)}")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {

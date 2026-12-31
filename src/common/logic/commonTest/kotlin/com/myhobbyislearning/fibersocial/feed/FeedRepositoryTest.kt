@@ -1390,6 +1390,71 @@ class FeedRepositoryTest {
         assertEquals(listOf("1", "25"), sizes)
     }
 
+    /** Inbox pages for the blocked-sender probe: page N+1 is [pages] N, the last has no next page. */
+    private class PagedInbox(pages: List<String?>, withMore: Boolean = true) {
+        val requested = mutableListOf<String>()
+        val repo: FeedRepository
+
+        init {
+            val engine = inlineMockEngine { request ->
+                val page = request.url.parameters["page"].orEmpty()
+                requested += page
+                val body = pages.getOrNull((page.toIntOrNull() ?: 1) - 1)
+                    ?: return@inlineMockEngine respond("boom", HttpStatusCode.InternalServerError)
+                val pageCount = if (withMore) pages.size + 1 else pages.size
+                respond(
+                    body.dropLast(1) +
+                        ""","paginator":{"page":$page,"page_count":$pageCount,"results":99}}""",
+                    HttpStatusCode.OK,
+                    headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+            }
+            val client = HttpClient(engine) {
+                install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+            }
+            repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
+        }
+    }
+
+    private val blockedOnly = setOf(Username("blocked_user"))
+
+    @Test
+    fun `getMessagesUnread reads page two when page one is all blocked and finds a friend there`() = runTest {
+        val inbox = PagedInbox(listOf(unreadFromJson("blocked_user"), unreadFromJson("friend", id = 9L)))
+
+        assertTrue(inbox.repo.getMessagesUnread(blockedOnly))
+        assertEquals(listOf("1", "2"), inbox.requested)
+    }
+
+    @Test
+    fun `getMessagesUnread lights the dot after four all-blocked pages that each have more`() = runTest {
+        val blockedPage = unreadFromJson("blocked_user")
+        val inbox = PagedInbox(List(5) { blockedPage })
+
+        assertTrue(inbox.repo.getMessagesUnread(blockedOnly))
+        assertEquals(listOf("1", "2", "3", "4"), inbox.requested)
+    }
+
+    @Test
+    fun `getMessagesUnread stays dark when page one is all blocked and there is no next page`() = runTest {
+        val inbox = PagedInbox(listOf(unreadFromJson("blocked_user")), withMore = false)
+
+        assertFalse(inbox.repo.getMessagesUnread(blockedOnly))
+        assertEquals(listOf("1"), inbox.requested)
+    }
+
+    @Test
+    fun `a failed second inbox page throws from getMessagesUnread and leaves the drawer dot dark`() = runTest {
+        // Page 2 answers 500. The probe contract is soft: the drawer pass turns the failure
+        // into "no unread mail", so the dot stays dark and the rest of the pass is kept.
+        val inbox = PagedInbox(listOf(unreadFromJson("blocked_user"), null))
+
+        assertFailsWith<Exception> { inbox.repo.getMessagesUnread(blockedOnly) }
+        val result = inbox.repo.getDrawerUnread(emptyList(), emptyMap(), now = 0L, blockedUsernames = blockedOnly)
+
+        assertFalse(result.unread.messagesHaveUnread)
+    }
+
     @Test
     fun `getDrawerUnread leaves the messages dot dark when every unread message is from a blocked sender`() =
         runTest {
