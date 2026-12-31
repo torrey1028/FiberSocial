@@ -73,6 +73,8 @@ class FeedScreenModels(
         stores.newLastDestination(),
         viewStateStore = stores.newViewState(),
         onUserKnown = { user, generation -> stores.selectAccount(user.accountKey, generation) },
+        // The Messages dot ignores unread mail from blocked users (issue #814).
+        blockedUsersStore = blockedUsersStore,
     )
 
     // Joining from the group browser changes membership, so the feed re-scrapes it and

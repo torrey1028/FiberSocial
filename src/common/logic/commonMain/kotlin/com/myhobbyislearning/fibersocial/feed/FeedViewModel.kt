@@ -29,6 +29,8 @@ import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import kotlin.time.TimeSource
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 
 /**
  * Represents the group feed screen state emitted by [FeedViewModel].
@@ -141,6 +143,7 @@ class FeedViewModel(
     private val lastDestinationStore: LastDestinationStore? = null,
     private val viewStateStore: ViewStateStore? = null,
     private val onUserKnown: suspend (RavelryUser, Long) -> Unit = { _, _ -> },
+    private val blockedUsersStore: BlockedUsersStore? = null,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : SessionScoped {
     private val _state = MutableStateFlow<FeedState>(FeedState.Loading)
@@ -288,6 +291,17 @@ class FeedViewModel(
 
     private val _drawerUnread = MutableStateFlow(DrawerUnread())
     private var drawerUnreadJob: Job? = null
+
+    // True once a dots pass has finished in this session; see refreshMessagesDotAfterBlockChange.
+    private var dotsProbed = false
+
+    // The one messages-dot re-probe in flight (a read or a block change): a new one cancels it,
+    // so an older answer cannot land after a newer one (issue #814).
+    private var messagesDotJob: Job? = null
+
+    // Counts the block changes that started a re-probe. A dots pass that began before one
+    // read the old blocked set, so its messages answer is dropped (issue #814).
+    private var blockChanges = 0
 
     // The in-flight refresh or group/Posts switch. A new switch cancels it, so a late result
     // cannot overwrite the destination the user chose last (issue #537).
@@ -913,6 +927,9 @@ class FeedViewModel(
         switchFallbackChoices = null
         drawerUnreadJob?.cancel()
         drawerUnreadJob = null
+        dotsProbed = false
+        messagesDotJob?.cancel()
+        messagesDotJob = null
         groupReconcileJob?.cancel()
         groupReconcileJob = null
         _state.value = FeedState.Loading
@@ -1109,6 +1126,7 @@ class FeedViewModel(
         forumsViewedDuringRefresh = emptySet()
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
+        val blockChangesAtStart = blockChanges
         drawerUnreadJob = scope.launch {
             try {
                 val groups = loadedGroups()
@@ -1116,12 +1134,24 @@ class FeedViewModel(
                     groups = groups,
                     groupLastViewed = loadGroupLastViewed(generation),
                     now = now(),
+                    blockedUsernames = blockedNow(),
                 )
                 if (generation != sessionGeneration) return@launch
+                dotsProbed = true
                 // Subtract groups opened while this was in flight: their dots were already
                 // cleared, and this result predates the visit that cleared them.
                 val dots = result.unread.unreadGroupForumIds - forumsViewedDuringRefresh
-                _drawerUnread.value = result.unread.copy(unreadGroupForumIds = dots)
+                // A block change during the pass: this answer read the old blocked set, and
+                // the re-probe that the change started owns the messages dot.
+                val messages = if (blockChanges != blockChangesAtStart) {
+                    _drawerUnread.value.messagesHaveUnread
+                } else {
+                    result.unread.messagesHaveUnread
+                }
+                _drawerUnread.value = result.unread.copy(
+                    unreadGroupForumIds = dots,
+                    messagesHaveUnread = messages,
+                )
                 persistGroupLastViewed(result.groupLastViewed, generation)
                 AppLog.d(
                     "drawer unread -> ${dots.size} " +
@@ -1339,34 +1369,54 @@ class FeedViewModel(
      */
     fun refreshMessagesUnreadAfterReading() {
         if (!_drawerUnread.value.messagesHaveUnread) return
-        reprobeDot(
+        reprobeMessagesDot()
+    }
+
+    /**
+     * Re-checks the "Messages" dot after the user blocked or unblocked someone (issue #814): the
+     * dot ignores unread mail from blocked users, like the Messages list. Unlike
+     * [refreshMessagesUnreadAfterReading] it runs with the dot out as well, because an unblock
+     * can light it. Does nothing before the first dots pass, which reads the list itself.
+     */
+    fun refreshMessagesDotAfterBlockChange() {
+        if (!dotsProbed) return
+        blockChanges++
+        reprobeMessagesDot()
+    }
+
+    private fun reprobeMessagesDot() {
+        messagesDotJob?.cancel()
+        messagesDotJob = reprobeDot(
             label = "messages",
-            probe = { repository.getMessagesUnread() },
+            probe = { repository.getMessagesUnread(blockedNow()) },
             read = { it.messagesHaveUnread },
             write = { dots, unread -> dots.copy(messagesHaveUnread = unread) },
         )
     }
 
+    private fun blockedNow(): Set<Username> = blockedUsersStore?.blockedUsernames?.value.orEmpty()
+
     /**
      * Re-runs one drawer dot's probe and writes the answer into [_drawerUnread]. Shared by
-     * [refreshDrawerUnreadAfterReading] and [refreshMessagesUnreadAfterReading]; the gates
-     * stay with the callers. [label] prefixes the log lines. An answer or a session expiry
-     * from before an account reset is dropped. A failure keeps the dot as it is.
+     * [refreshDrawerUnreadAfterReading], [refreshMessagesUnreadAfterReading] and
+     * [refreshMessagesDotAfterBlockChange]; the gates stay with the callers. [label] prefixes
+     * the log lines. An answer or a session expiry from before an account reset is dropped.
+     * A failure keeps the dot as it is. Returns the job, so a caller can cancel it.
      */
     private fun reprobeDot(
         label: String,
         probe: suspend () -> Boolean,
         read: (DrawerUnread) -> Boolean,
         write: (DrawerUnread, Boolean) -> DrawerUnread,
-    ) {
+    ): Job {
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
-        scope.launch {
+        return scope.launch {
             try {
                 val unread = probe()
                 if (generation != sessionGeneration) return@launch
                 _drawerUnread.value = write(_drawerUnread.value, unread)
-                AppLog.d("$label dot after reading -> ${read(_drawerUnread.value)}")
+                AppLog.d("$label dot re-probe -> ${read(_drawerUnread.value)}")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionExpiredException) {

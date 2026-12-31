@@ -1,6 +1,8 @@
 package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.auth.AccountSelection
+import com.myhobbyislearning.fibersocial.moderation.KeyValueBlockedUsersStore
+import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -2483,6 +2486,162 @@ class FeedViewModelTest {
             // If a re-probe fired it would pick this up and light the dot.
             messages.value = unreadMessagesJson
             vm.refreshMessagesUnreadAfterReading()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertFalse(vm.drawerUnread.value.messagesHaveUnread)
+        }
+
+    private val unreadFromBlockedJson =
+        """{"messages":[{"id":5,"subject":"Hi","sender":{"username":"blocked_user"},"read_message":false}]}"""
+
+    @Test
+    fun `refreshDrawerUnread leaves the messages dot dark when the unread mail is from a blocked user`() =
+        runTest(UnconfinedTestDispatcher()) {
+            // Issue #814: the Messages list hides this conversation, so the dot must stay dark.
+            val blocked = KeyValueBlockedUsersStore(FakeKeyValueStore())
+            blocked.block(Username("blocked_user"))
+            val vm = FeedViewModel(
+                drawerDotRepo(
+                    MutableStateFlow(readTopicJson),
+                    messagesPayload = MutableStateFlow(unreadFromBlockedJson),
+                ),
+                this,
+                FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(),
+                blockedUsersStore = blocked,
+            )
+
+            vm.refreshDrawerUnread()
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertFalse(vm.drawerUnread.value.messagesHaveUnread)
+        }
+
+    @Test
+    fun `refreshMessagesDotAfterBlockChange follows a block and an unblock without a restart`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val blocked = KeyValueBlockedUsersStore(FakeKeyValueStore())
+            val vm = FeedViewModel(
+                drawerDotRepo(
+                    MutableStateFlow(readTopicJson),
+                    messagesPayload = MutableStateFlow(unreadFromBlockedJson),
+                ),
+                this,
+                FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(),
+                blockedUsersStore = blocked,
+            )
+            vm.refreshDrawerUnread()
+            awaitChildren(coroutineContext[Job]!!)
+            assertTrue(vm.drawerUnread.value.messagesHaveUnread)
+
+            blocked.block(Username("blocked_user"))
+            vm.refreshMessagesDotAfterBlockChange()
+            awaitChildren(coroutineContext[Job]!!)
+            assertFalse(vm.drawerUnread.value.messagesHaveUnread)
+
+            blocked.unblock(Username("blocked_user"))
+            vm.refreshMessagesDotAfterBlockChange()
+            awaitChildren(coroutineContext[Job]!!)
+            assertTrue(vm.drawerUnread.value.messagesHaveUnread)
+        }
+
+    /**
+     * Messages answers for the re-probe order tests. Every inbox row is from `blocked_user`.
+     * A one-row request (nobody blocked) answers at once, unless [passGate] holds one; the
+     * 25-row request (someone blocked) waits for [blockedGate].
+     */
+    private fun TestScope.gatedInboxRepo(
+        blockedGate: CompletableDeferred<Unit>,
+        passGate: MutableStateFlow<CompletableDeferred<Unit>?> = MutableStateFlow(null),
+    ) = FeedRepository(
+        suspendableRoutingApiClient(dispatcher = pinToTestScheduler()) { url ->
+            val path = url.encodedPath
+            when {
+                path.contains("/messages/list") -> {
+                    if (url.parameters["page_size"] == "25") blockedGate.await() else passGate.value?.await()
+                    unreadFromBlockedJson
+                }
+                path.contains("/current_user") -> CURRENT_USER_JSON
+                path.contains("memberships") -> MEMBERSHIPS_HTML
+                path.contains("/groups/search") -> GROUPS_JSON
+                path.contains("filtered_topics") -> readTopicJson
+                path.contains("/forums/") -> topicsJson(100L)
+                path.contains("/topics/") -> topicDetailJson(100L)
+                else -> error("Unexpected: $path")
+            }
+        },
+        messagesEnabled = true,
+    )
+
+    @Test
+    fun `a block then an unblock leaves the dot lit when the block answer arrives last`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val blockedGate = CompletableDeferred<Unit>()
+            val blocked = KeyValueBlockedUsersStore(FakeKeyValueStore())
+            val vm = FeedViewModel(
+                gatedInboxRepo(blockedGate),
+                this,
+                FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(),
+                blockedUsersStore = blocked,
+            )
+            vm.refreshDrawerUnread()
+            awaitChildren(coroutineContext[Job]!!)
+            assertTrue(vm.drawerUnread.value.messagesHaveUnread)
+
+            blocked.block(Username("blocked_user"))
+            vm.refreshMessagesDotAfterBlockChange() // waits at blockedGate: it would answer "dark"
+            blocked.unblock(Username("blocked_user"))
+            vm.refreshMessagesDotAfterBlockChange() // answers "lit" at once
+            blockedGate.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertTrue(vm.drawerUnread.value.messagesHaveUnread)
+        }
+
+    @Test
+    fun `a dots pass that read the old blocked set does not relight the dot after a block`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val passGate = MutableStateFlow<CompletableDeferred<Unit>?>(null)
+            val blocked = KeyValueBlockedUsersStore(FakeKeyValueStore())
+            val vm = FeedViewModel(
+                gatedInboxRepo(CompletableDeferred<Unit>().also { it.complete(Unit) }, passGate),
+                this,
+                FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(),
+                blockedUsersStore = blocked,
+            )
+            vm.refreshDrawerUnread()
+            awaitChildren(coroutineContext[Job]!!)
+            assertTrue(vm.drawerUnread.value.messagesHaveUnread)
+
+            val release = CompletableDeferred<Unit>()
+            passGate.value = release
+            vm.refreshDrawerUnread() // reads the empty blocked set, then waits at the gate
+            blocked.block(Username("blocked_user"))
+            vm.refreshMessagesDotAfterBlockChange() // answers "dark" at once
+            assertFalse(vm.drawerUnread.value.messagesHaveUnread)
+            release.complete(Unit)
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertFalse(vm.drawerUnread.value.messagesHaveUnread)
+        }
+
+    @Test
+    fun `refreshMessagesDotAfterBlockChange sends nothing before the first dots pass`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val vm = FeedViewModel(
+                drawerDotRepo(
+                    MutableStateFlow(readTopicJson),
+                    messagesPayload = MutableStateFlow(unreadMessagesJson),
+                ),
+                this,
+                FakeGroupOrderStore(),
+                FakeGroupLastViewedStore(),
+            )
+
+            vm.refreshMessagesDotAfterBlockChange()
             awaitChildren(coroutineContext[Job]!!)
 
             assertFalse(vm.drawerUnread.value.messagesHaveUnread)

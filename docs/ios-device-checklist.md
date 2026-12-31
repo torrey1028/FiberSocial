@@ -166,7 +166,9 @@ are in section T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
 - [ ] 📱 Block the other account (a post's "More post options" → "Block user" →
       confirm): its posts and conversation vanish here only; Settings → Blocked users
       lists it; Unblock brings them back (T4). A message from it then gives no
-      notification and no row dot (T5) `[agent]`
+      notification and no row dot (T5). With its message unread, the drawer "Messages"
+      dot goes dark on the block, also after a restart, and lights again on Unblock
+      (#814) `[agent]`
 
 ## Composers & uploads
 - [ ] Attach image from your projects ✅(sim)
