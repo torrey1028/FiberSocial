@@ -1976,6 +1976,16 @@ class TopicDetailViewModelTest {
     }
 
     @Test
+    fun `clearReplyDrafts forgets every reply draft`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
+        vm.setReplyDraft(TopicId(1L), "one")
+        vm.setReplyDraft(TopicId(2L), "two")
+        vm.clearReplyDrafts()
+        assertEquals("", vm.replyDraftFor(TopicId(1L)))
+        assertEquals("", vm.replyDraftFor(TopicId(2L)))
+    }
+
+    @Test
     fun `resetSession forgets every reply draft`() = runTest(UnconfinedTestDispatcher()) {
         val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
         vm.setReplyDraft(TopicId(1L), "typed")

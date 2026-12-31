@@ -224,6 +224,11 @@ fun TopicDetailScreen(
     // Seeded from the host (initialReplyDraft) because a profile or project page shown over
     // the topic also leaves the composition, and the host's copy is what survives that.
     var replyDraft by rememberSaveable(topic.id) { mutableStateOf(initialReplyDraft) }
+    // After process death the saved text returns but the host's copy does not: report it
+    // once, so a profile page opened before the next keystroke does not lose it.
+    LaunchedEffect(topic.id) {
+        if (replyDraft != initialReplyDraft) onReplyDraftChanged(replyDraft)
+    }
     var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
     // Typed text is a draft; a reply that is going out or has gone out is not (Sent is the
     // frame before the composer clears its text), so Sending and Sent skip the ask.

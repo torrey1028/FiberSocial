@@ -210,6 +210,9 @@ class TopicDetailViewModel(
         if (text.isEmpty()) replyDrafts.remove(topicId) else replyDrafts[topicId] = text
     }
 
+    /** Forgets every stored reply text, for exits that skip the topic's own Back. */
+    fun clearReplyDrafts() = replyDrafts.clear()
+
     private val _replyState = MutableStateFlow<ReplyState>(ReplyState.Idle)
     private val _deleteState = MutableStateFlow<DeleteState>(DeleteState.Idle)
     private val _editState = MutableStateFlow<EditState>(EditState.Idle)

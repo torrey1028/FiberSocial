@@ -8,6 +8,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -18,6 +20,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.projects.ProjectLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +54,14 @@ class TopicReplyDraftOverlayTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val model = FakeFeedScreenModel(navTestApiClient(), scope)
+    private var deepLink by mutableStateOf<DeepLink?>(null)
+    private val model = FakeFeedScreenModel(
+        navTestApiClient(
+            forumTopicsBody = """{"topics":[{"id":100,"title":"Topic 100"},""" +
+                """{"id":101,"title":"Topic 101"}]}""",
+        ),
+        scope,
+    )
 
     @After
     fun tearDown() {
@@ -60,7 +70,14 @@ class TopicReplyDraftOverlayTest {
 
     private fun openTopicAndType(text: String) {
         model.feed.load()
-        compose.setContent { FeedScreen(viewModel = model, onLogout = {}) }
+        compose.setContent {
+            FeedScreen(
+                viewModel = model,
+                onLogout = {},
+                deepLink = deepLink,
+                onDeepLinkConsumed = { deepLink = null },
+            )
+        }
         compose.awaitText("Topic 100")
         compose.onNodeWithText("Topic 100").performClick()
         compose.awaitDescription("Back")
@@ -155,5 +172,55 @@ class TopicReplyDraftOverlayTest {
         compose.waitForIdle()
 
         assertEquals(listOf(""), reported)
+    }
+
+    @Test
+    fun `a deep link out of a topic drops its typed reply`() {
+        openTopicAndType("half a reply")
+
+        compose.runOnIdle { deepLink = DeepLink.Event(permalink = "spring-meetup", groupId = null) }
+        compose.awaitText("Event")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.awaitDescription("Select group")
+        compose.onNodeWithText("Topic 100").performClick()
+        compose.awaitDescription("Send reply")
+
+        assertEquals("", model.topicDetail.replyDraftFor(TopicId(100L)))
+        compose.onNodeWithText("Write a reply…").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a deep link to another topic starts that topic with an empty reply`() {
+        openTopicAndType("half a reply")
+
+        compose.runOnIdle { deepLink = DeepLink.Topic(TopicId(101L)) }
+        compose.awaitText("Topic 101")
+        compose.awaitDescription("Send reply")
+
+        compose.onNodeWithText("Write a reply…").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a reply restored after process death is reported to the host once`() {
+        val reported = mutableListOf<String>()
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            TopicDetailScreen(
+                topic = topic,
+                postsState = TopicDetailState.Loaded(emptyList()),
+                onBack = {},
+                onVote = { _, _ -> },
+                initialReplyDraft = "",
+                onReplyDraftChanged = { reported += it },
+            )
+        }
+        compose.onNode(hasSetTextAction()).performTextInput("typed")
+        reported.clear()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        compose.onNode(hasSetTextAction()).assertTextContains("typed")
+        assertEquals(listOf("typed"), reported)
     }
 }
