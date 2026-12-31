@@ -105,8 +105,11 @@ internal class RavelryWebTransport(
      * a real permalink containing "account"/"login" elsewhere (e.g. a group named
      * "login-fanatics") must not false-positive as a session-expiry redirect.
      */
-    fun isLoginRedirect(response: HttpResponse): Boolean {
-        val redirectPath = response.headers[HttpHeaders.Location]
+    fun isLoginRedirect(response: HttpResponse): Boolean = isLoginLocation(response.headers[HttpHeaders.Location])
+
+    /** [isLoginRedirect] on a bare `Location` header value (null or blank is no login page). */
+    fun isLoginLocation(location: String?): Boolean {
+        val redirectPath = location
             ?.let { runCatching { Url(it).encodedPath }.getOrDefault(it) }
             .orEmpty()
         return isLoginPath(redirectPath)

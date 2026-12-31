@@ -16,7 +16,22 @@ class NotificationDeepLinkTest {
         groupId: Long? = null,
         messages: Boolean = false,
         myPosts: Boolean = false,
-    ) = resolveNotificationDeepLink(permalink, eventGroupId?.let(::GroupId), topicId?.let(::TopicId), threadId, messageId, groupId?.let(::GroupId), messages, myPosts)
+        chatId: Long? = null,
+    ) = resolveNotificationDeepLink(
+        permalink, eventGroupId?.let(::GroupId), topicId?.let(::TopicId), threadId, messageId,
+        groupId?.let(::GroupId), messages, myPosts, chatId,
+    )
+
+    @Test
+    fun `a chat id with its group opens the room`() =
+        assertEquals(DeepLink.Chat(9L, GroupId(1L)), resolve(chatId = 9L, groupId = 1L))
+
+    @Test
+    fun `a chat id with no group opens nothing`() = assertNull(resolve(chatId = 9L))
+
+    @Test
+    fun `a message beats a chat`() =
+        assertEquals(DeepLink.Message(3L, 0L), resolve(threadId = 3L, chatId = 9L, groupId = 1L))
 
     @Test
     fun `nothing present gives no link`() = assertNull(resolve())

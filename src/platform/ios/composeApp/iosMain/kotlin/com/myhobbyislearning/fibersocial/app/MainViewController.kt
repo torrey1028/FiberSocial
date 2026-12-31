@@ -113,6 +113,9 @@ private class IosAppHost(private val authModel: IosAuthModel) : AppHost {
         IosSyncNotifier().requestAuthorization()
     }
 
+    override suspend fun ensureNotificationPermission(): Boolean =
+        IosSyncNotifier().requestAuthorizationAndAwait()
+
     // A cadence change re-baselines the next background-refresh request (iOS treats it as a
     // floor, not a schedule).
     override fun onPollCadenceChanged(pollCadence: PollCadence) {

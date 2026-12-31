@@ -6,6 +6,9 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.chat.ChatMembership
+import com.myhobbyislearning.fibersocial.chat.ChatRoomHolder
+import com.myhobbyislearning.fibersocial.chat.ChatViewModel
 import com.myhobbyislearning.fibersocial.events.EventDetailViewModel
 import com.myhobbyislearning.fibersocial.events.EventsViewModel
 import com.myhobbyislearning.fibersocial.events.NewEventViewModel
@@ -13,6 +16,8 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feedback.FeedbackViewModel
 import com.myhobbyislearning.fibersocial.feedback.SupportGroup
 import com.myhobbyislearning.fibersocial.messages.MessagesViewModel
+import com.myhobbyislearning.fibersocial.notifications.JoinedChat
+import com.myhobbyislearning.fibersocial.notifications.JoinedChatsStore
 import com.myhobbyislearning.fibersocial.profile.UserProfileViewModel
 import com.myhobbyislearning.fibersocial.projects.ProjectPageViewModel
 import com.myhobbyislearning.fibersocial.projects.ProjectPhotoPickerViewModel
@@ -25,6 +30,8 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.Json
@@ -49,10 +56,41 @@ class MemoryLastViewed : GroupLastViewedStore {
     override suspend fun save(lastViewed: Map<GroupId, Long>) { map = lastViewed }
 }
 
+/** A joined-chats store in memory (the real one needs the account-keyed stores of a device). */
+class MemoryJoinedChats : JoinedChatsStore {
+    var room: JoinedChat? = null
+
+    /** While set, [load] waits for it: the room is "not read yet". */
+    var loadGate: CompletableDeferred<Unit>? = null
+    override suspend fun load(): JoinedChat? {
+        loadGate?.await()
+        return room
+    }
+    override suspend fun join(chat: JoinedChat): JoinedChat? {
+        val previous = room
+        room = chat
+        return previous?.takeIf { it.chatId != chat.chatId }
+    }
+    override suspend fun recordActivity(chatId: Long, at: kotlin.time.Instant) {
+        room = room?.takeIf { it.chatId == chatId }?.copy(lastActivityMs = at.toEpochMilliseconds()) ?: room
+    }
+    override suspend fun recordFrameId(chatId: Long, frameId: String) = Unit
+    override suspend fun recordLineId(chatId: Long, lineId: Long) = Unit
+    override suspend fun recordSeenActivity(chatId: Long, atMs: Long) {
+        room = room?.takeIf { it.chatId == chatId }?.copy(lastSeenActivityMs = atMs) ?: room
+    }
+    override suspend fun leave(): JoinedChat? = room.also { room = null }
+}
+
 class FakeFeedScreenModel(
     api: RavelryApiClient,
     scope: CoroutineScope,
     messagesEnabled: Boolean = true,
+    val joinedChats: MemoryJoinedChats = MemoryJoinedChats(),
+    now: () -> Instant = { Clock.System.now() },
+    // Null: a socket that never opens. A test that needs the presence heartbeat passes a model
+    // whose socket opens.
+    chatModel: ((RavelryApiClient, CoroutineScope) -> ChatViewModel)? = null,
 ) : FeedScreenModel {
     private val repository = FeedRepository(api, messagesEnabled = messagesEnabled)
     override val feed = FeedViewModel(repository, scope, MemoryOrder(), MemoryLastViewed())
@@ -71,6 +109,12 @@ class FakeFeedScreenModel(
     override val eventDetail = EventDetailViewModel(api, scope)
     override val newEvent = NewEventViewModel(api, scope)
     override val messages = MessagesViewModel(api, scope)
+    // A socket that never fails: no retry, and so no page read after five failures, in the test.
+    override val chat = (chatModel ?: ChatViewModel::withIdleLiveClient)(api, scope)
+    override val chatRoomHolder = ChatRoomHolder()
+    // The "room left" signal is wired as in the real model (FeedScreenModels).
+    override val chatMembership =
+        ChatMembership(joinedChats, api::leaveChat, now, onRoomLeft = chatRoomHolder::roomLeft)
     override val persistenceScope: CoroutineScope = scope
 
     override fun attachNewTopicImage(uri: String) = Unit
@@ -80,6 +124,26 @@ class FakeFeedScreenModel(
     override fun debugForceSessionExpiry() = Unit
     override fun debugForceFeedError() = Unit
 }
+
+/** The chat id of the KAL Hub test room. */
+const val NAV_CHAT_ID = 4242L
+
+/** The chat box of the group page: the link carries [NAV_CHAT_ID]. */
+const val NAV_CHAT_BOX_HTML =
+    """<div class="box" id="chat"><div class="box_title">chat room</div><div class="box_contents">""" +
+        """<a href="https://www.ravelry.com/chats/$NAV_CHAT_ID">chat room is empty</a></div></div>"""
+
+/** The chat page of the KAL Hub room: a title, a join notice and one line. */
+const val NAV_CHAT_PAGE_HTML =
+    """<html><body><div class="chat__title" id="chat_title">KAL Hub Chat</div>""" +
+        """<div id="talk_messages">""" +
+        """<div class="chat_message" id="chat_message_1"><div class="status_message entry_message">""" +
+        """<strong>sam</strong> has joined the chat</div></div>""" +
+        """<div class="chat_message" id="chat_message_2"><div class="message">""" +
+        """<span class="message_title"><div class="name">sam</div></span>""" +
+        """<div class="time"> 4:55 PM</div>""" +
+        """<div class="message_body markdown"><p>Hello knitters</p></div></div></div>""" +
+        """</div></body></html>"""
 
 // The ISO `sent_at` values below are deliberately unparseable (not the Ravelry wire format);
 // the navigation tests do not depend on message times.
@@ -137,6 +201,10 @@ fun navTestApiClient(
     groupPageHold: () -> CompletableDeferred<Unit>? = { null },
     // While it returns true, the signed-in user's memberships also list Moss Club.
     mossClubMember: () -> Boolean = { false },
+    // While it returns true, the KAL Hub page shows a chat box (the chat id is [NAV_CHAT_ID]).
+    groupHasChat: () -> Boolean = { false },
+    // The status of the chat page request. Read per request.
+    chatPageStatus: () -> HttpStatusCode = { HttpStatusCode.OK },
     // When true, the topic detail carries a read marker past its only post, so the topic has no
     // unread posts. By default it has none, which makes the one post unread.
     topicsRead: Boolean = false,
@@ -181,6 +249,14 @@ fun navTestApiClient(
             browseLog?.add(request.url)
             if (browseFailing()) return@MockEngine respond(content = "{}", status = HttpStatusCode.InternalServerError)
         }
+        if (get && path == "/chats/$NAV_CHAT_ID") {
+            val status = chatPageStatus()
+            return@MockEngine respond(
+                content = if (status == HttpStatusCode.OK) NAV_CHAT_PAGE_HTML else "no",
+                status = status,
+                headers = headersOf("Content-Type", ContentType.Text.Html.toString()),
+            )
+        }
         val body = when {
             // Keyed on method and path, never on arrival order.
             request.method == HttpMethod.Post && path.endsWith("/topics/create.json") ->
@@ -211,7 +287,8 @@ fun navTestApiClient(
                     """<div class="what"><a href="https://www.ravelry.com/events/spring-meetup">Spring meetup</a></div>""" +
                     """<div class="when">July  8, 2099 @ 5:30 PM</div>""" +
                     """<div class="who"><a href="https://www.ravelry.com/events/spring-meetup/people">2 people</a></div>""" +
-                    """</div></div></div></body></html>"""
+                    """</div></div></div>""" +
+                    (if (groupHasChat()) NAV_CHAT_BOX_HTML else "") + """</body></html>"""
             path.contains("/groups/search") ->
                 if (request.url.parameters["query"] == "moss club") {
                     """{"groups":[{"id":12,"name":"Moss Club","permalink":"moss-club","forum_id":44}]}"""

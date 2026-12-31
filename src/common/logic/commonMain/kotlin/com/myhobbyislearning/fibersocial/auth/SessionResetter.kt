@@ -10,6 +10,9 @@ import kotlinx.coroutines.withTimeout
 /** The longest a session reset waits for Ravelry to name the signed-in account. An orchestrator default. */
 internal const val IDENTIFY_ACCOUNT_TIMEOUT_MS = 5_000L
 
+/** The longest a session reset waits for the leave request of a joined chat room. An orchestrator default. */
+internal const val LEAVE_CHAT_TIMEOUT_MS = 5_000L
+
 /** The parts of a session reset that only the operating system can do. */
 interface SessionPlatform {
     /** Stops the periodic sync and any sync that is running or queued. */
@@ -68,6 +71,17 @@ class SessionResetter(
     private val identifyAccount: suspend () -> Unit = {},
     /** The reminders listed in the old, plain notification state, used when no account is active. */
     private val legacyReminders: suspend () -> List<ScheduledReminder> = { emptyList() },
+    /**
+     * Leaves the joined chat room, if any: clears it and makes the leave request. It runs before
+     * the token is cleared, because the request needs the session, and in both sign-outs, because
+     * a joined room must not outlive the sign-out even when the settings stay. A failure or a
+     * wait of more than [LEAVE_CHAT_TIMEOUT_MS] is logged and never blocks the sign-out.
+     *
+     * With no active account (the forced sign-out when the account could not be identified)
+     * nothing is left and nothing is cleared, because the stored room is per account. The
+     * cold-start clear of chat-7e/7f covers that case.
+     */
+    private val leaveJoinedChat: suspend () -> Unit = {},
 ) {
     /** Signs out and keeps the settings of every account. */
     suspend fun signOut() = run(erase = false)
@@ -109,6 +123,17 @@ class SessionResetter(
             throw e
         } catch (e: Exception) {
             AppLog.error("session reset could not identify the account", e)
+        }
+        // While the session is valid and the account is readable: the leave request needs both.
+        // Best effort, with a short limit, so an offline sign-out is not held up.
+        try {
+            withTimeout(LEAVE_CHAT_TIMEOUT_MS) { leaveJoinedChat() }
+        } catch (e: TimeoutCancellationException) {
+            AppLog.error("session reset could not leave the chat room in time", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.error("session reset could not leave the chat room", e)
         }
         // The reminders can be cancelled only while the state that lists them is still readable.
         step("cancel reminders") {

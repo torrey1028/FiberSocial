@@ -150,6 +150,38 @@ class AndroidAppHostTest {
 
         assertEquals(WorkInfo.State.ENQUEUED, states("event_sync").last())
     }
+
+    // --- the permission ask of Join (chat-7d) ----------------------------------------
+
+    @Test
+    fun `join asks nothing when notifications are already allowed`() = runBlocking {
+        shadowOf(app).grantPermissions(NotificationPermissionPrompt.PERMISSION)
+        var asked = 0
+        val prompt = NotificationPermissionPrompt(app, 33, launchForResult = { asked++; false }) { true }
+
+        assertEquals(true, host(prompt).ensureNotificationPermission())
+        assertEquals(0, asked)
+    }
+
+    @Test
+    fun `join shows the dialog when the permission is missing and returns the answer`() = runBlocking {
+        shadowOf(app).denyPermissions(NotificationPermissionPrompt.PERMISSION)
+        var answer = true
+        val prompt = NotificationPermissionPrompt(app, 33, launchForResult = { answer }) { true }
+
+        assertEquals(true, host(prompt).ensureNotificationPermission())
+        answer = false
+        assertEquals(false, host(prompt).ensureNotificationPermission())
+    }
+
+    @Test
+    fun `below Android 13 notifications are allowed with no dialog`() = runBlocking {
+        var asked = 0
+        val prompt = NotificationPermissionPrompt(app, 32, launchForResult = { asked++; false }) { true }
+
+        assertEquals(true, host(prompt).ensureNotificationPermission())
+        assertEquals(0, asked)
+    }
 }
 
 private class TestLifecycleOwner : LifecycleOwner {

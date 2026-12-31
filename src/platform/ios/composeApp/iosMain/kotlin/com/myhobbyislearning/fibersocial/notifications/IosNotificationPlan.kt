@@ -12,6 +12,8 @@ internal object IosNotificationIds {
     fun replies(topicId: TopicId): String = "topic-replies/$topicId"
     fun messageThread(rootId: Long): String = "message-thread/$rootId"
     fun groupPosts(groupId: GroupId): String = "group-posts/$groupId"
+    fun chatLine(chatId: Long, lineId: Long): String = "chat-line/$chatId/$lineId"
+    fun chatActivity(chatId: Long): String = "chat-activity/$chatId"
     fun reminder(reminder: ScheduledReminder): String =
         "reminder/${reminder.eventPermalink}/${reminder.kind}/${reminder.fireAtEpochMs}"
 }

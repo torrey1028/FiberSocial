@@ -1,11 +1,14 @@
 package com.myhobbyislearning.fibersocial.moderation
 
+import com.myhobbyislearning.fibersocial.chat.ChatMessage
+import com.myhobbyislearning.fibersocial.chat.displayTime
 import com.myhobbyislearning.fibersocial.feed.models.FeedItem
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.messages.Message
 import com.myhobbyislearning.fibersocial.messages.NO_SUBJECT_LABEL
 import io.ktor.http.encodeURLParameter
+import kotlinx.datetime.TimeZone
 
 /**
  * Where every "contact the developer" mailto in the app is addressed — the report-post,
@@ -77,6 +80,48 @@ internal fun reportMessageEmailUri(message: Message, sender: Username?): String 
             message.sentAt?.let { "Sent: $it" },
         ),
     )
+}
+
+/**
+ * Builds the pre-addressed "report to app developer" mailto URI for the chat [line] in the room
+ * [chatId] of the group [groupName]: the chat counterpart of [reportMessageEmailUri], with the
+ * same drafts-only mechanism (the caller opens it, the user sends it themself).
+ *
+ * The draft names the group, the chat page link (`https://www.ravelry.com/chats/<chatId>`), the
+ * line id, the author and the clock time (no date: the page gives none). A line with a send
+ * time shows it in [zone] with the zone named, such as "1:38 PM (America/Los_Angeles)". A line
+ * from the page history has only the page's clock time, which is in the account's zone, so it
+ * is marked as that. The text of the line is not included: the user adds what they want the
+ * developer to see. Each of those is left out when unknown (a blank time, no author name shows
+ * "unknown").
+ */
+internal fun reportChatLineEmailUri(
+    groupName: String,
+    chatId: Long,
+    line: ChatMessage,
+    zone: TimeZone = TimeZone.currentSystemDefault(),
+): String =
+    developerMailto(
+        subject = "FiberSocial chat report: $groupName",
+        bodyLines = listOfNotNull(
+            "Please describe what's objectionable about this chat line.",
+            "",
+            "Group: $groupName",
+            "Chat link: https://www.ravelry.com/chats/$chatId",
+            "Line ID: ${line.id}",
+            "Author: ${line.authorUsername?.let { "@$it" } ?: "unknown"}",
+            reportTimeLine(line, zone),
+        ),
+    )
+
+private fun reportTimeLine(line: ChatMessage, zone: TimeZone): String? {
+    val shown = line.displayTime(zone).takeIf { it.isNotBlank() } ?: return null
+    return if (line.sentAtEpochSeconds != null) {
+        // A line read from the page has only an estimate to the minute, so no exact zone claim.
+        "Time: about $shown (shown in ${zone.id})"
+    } else {
+        "Time: $shown (page time, the Ravelry zone)"
+    }
 }
 
 /**

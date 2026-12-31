@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The joined chat room's foreground service (chat-7e). It is declared in the debug manifest
+     only while `FeatureFlags.chatJoinEnabled` is debug-only: a release manifest that declares
+     the `specialUse` type makes Play Console ask for the foreground-service declaration (with a
+     video) at the next upload, for code no release user can reach. When the flag goes on in
+     release, move the two permissions and the `<service>` into the main manifest and
+     do the Play declaration first. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+
+    <application>
+        <!-- Holds the socket of the chat room the user joined. Started on Join, stopped on any
+             leave; never started by the boot receiver. -->
+        <service
+            android:name=".chat.ChatRoomService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Live group chat room the user joined"/>
+        </service>
+    </application>
+</manifest>

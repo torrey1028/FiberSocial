@@ -74,6 +74,9 @@ import com.myhobbyislearning.fibersocial.ui.UserAvatar
  *   The master switch over the feed's per-group subscribe control — see
  *   [com.myhobbyislearning.fibersocial.notifications.SubscribedGroupsStore].
  * @param onGroupPostsEnabledChange Invoked with the new value when toggled.
+ * @param chatMessagesEnabled Whether lines of a chat room you joined notify (chat-7). A master
+ *   switch only: the opt-in is joining a room.
+ * @param onChatMessagesEnabledChange Invoked with the new value when toggled.
  * @param onSignOut Signs out. The settings of every account stay on the device, so the
  *   same account gets them back at its next login.
  * @param onSignOutAndErase Signs out and deletes the stored settings of this account.
@@ -111,6 +114,8 @@ fun SettingsScreen(
     onNewMessagesEnabledChange: (Boolean) -> Unit = {},
     groupPostsEnabled: Boolean = true,
     onGroupPostsEnabledChange: (Boolean) -> Unit = {},
+    chatMessagesEnabled: Boolean = true,
+    onChatMessagesEnabledChange: (Boolean) -> Unit = {},
     // Non-null on debug builds only: shows a "Debug panel" entry (issue #207).
     onOpenDebugPanel: (() -> Unit)? = null,
     onOpenAbout: () -> Unit = {},
@@ -250,6 +255,13 @@ fun SettingsScreen(
                         onCheckedChange = onNewMessagesEnabledChange,
                     )
                 }
+                // Like the group-posts switch, a master switch only: joining a room is the opt-in.
+                SwitchSettingRow(
+                    title = "Chat messages",
+                    subtitle = "Lines in a chat room you joined",
+                    checked = chatMessagesEnabled,
+                    onCheckedChange = onChatMessagesEnabledChange,
+                )
                 HorizontalDivider()
             }
             onOpenDebugPanel?.let { openDebug ->

@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.myhobbyislearning.fibersocial.events.EventsState
+import com.myhobbyislearning.fibersocial.events.knownChatIds
 import com.myhobbyislearning.fibersocial.feed.BackToDefaultDestination
 import com.myhobbyislearning.fibersocial.feed.CloseDrawerOnBack
 import com.myhobbyislearning.fibersocial.feed.FeedErrorState
@@ -122,10 +123,13 @@ internal fun FeedHome(
     onOpenTopic: (FeedItem) -> Unit,
     onOpenGroupSearch: () -> Unit,
     onOpenGroupEvents: (Group) -> Unit,
+    onOpenGroupChat: (Group, chatId: Long) -> Unit,
     onOpenSettings: () -> Unit,
     onSendFeedback: () -> Unit,
     onNewMessage: () -> Unit,
     onNewTopic: () -> Unit,
+    // The chat button shows a "disconnected" mark for a room not joined (chat-7d).
+    chatJoinEnabled: Boolean = false,
 ) {
     val groups = loaded?.groups ?: emptyList()
     val user = loaded?.user
@@ -137,6 +141,11 @@ internal fun FeedHome(
     val messagesView by viewModel.messages.currentView.collectAsState()
     val eventsState by viewModel.events.state.collectAsState()
     val joinState by viewModel.feed.joinState.collectAsState()
+    val joinedChat by viewModel.chatMembership.joined.collectAsState()
+    val joinedChatLoaded by viewModel.chatMembership.loaded.collectAsState()
+    val chatMissed by viewModel.chatRoomHolder.missed.collectAsState()
+    // The store is per account: read it when the home shows, so the mark is true for this account.
+    if (chatJoinEnabled) LaunchedEffect(Unit) { viewModel.chatMembership.refresh() }
     val leavingGroupId by viewModel.feed.leavingGroupId.collectAsState()
     val leaveError by viewModel.feed.leaveError.collectAsState()
     val drawerUnread by viewModel.feed.drawerUnread.collectAsState()
@@ -149,6 +158,11 @@ internal fun FeedHome(
         is EventsState.Loaded -> s.events.groupingBy { it.group.id }.eachCount()
         else -> emptyMap()
     }
+
+    // The selected group's chat room, from the same group-page scrape as the event counts.
+    // Null when the group shows no chat box (or the first scrape has not finished): no entry then.
+    // A failed refresh keeps the ids of the load it was refreshing.
+    val selectedChatId: Long? = eventsState.knownChatIds[loaded?.selectedGroup?.id]
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -399,6 +413,14 @@ internal fun FeedHome(
                             settings.setSubscribed(group.id, subscribe)
                         },
                         onGroupEventsClick = onOpenGroupEvents,
+                        onGroupChatClick = selectedChatId?.let { chatId ->
+                            { group -> onOpenGroupChat(group, chatId) }
+                        },
+                        chatDisconnected = chatJoinEnabled && joinedChatLoaded && selectedChatId != null &&
+                            joinedChat?.chatId != selectedChatId,
+                        // Missed lines are counted for the joined room only, so another group's
+                        // button shows none.
+                        chatMissed = chatMissed.takeIf { chatJoinEnabled && joinedChat?.chatId == selectedChatId } ?: 0,
                         onNewTopicClick = onNewTopic,
                     )
                 }

@@ -135,6 +135,64 @@
     know about it, and the other user is not told.
   </p>
 
+  <h2>Group chat</h2>
+  <p>
+    On a group's page, FiberSocial can open that group's chat room, if the group has one. When you
+    open it, the app gets the room's recent lines from Ravelry: who wrote each line, the time
+    Ravelry shows, and the text. While the room is open, Ravelry's chat server sends new lines to
+    the app as they are written, and the app asks Ravelry from time to time who is in the room.
+    A line you type goes straight from your device to Ravelry, under your Ravelry username, and
+    other members of the room can read it. When you open a room, Ravelry may show other members
+    that you joined, and lists you as in the room while it is open. The text of chat lines is kept only in the
+    app's memory while it runs; the app does not save it to your device. Apart from a report
+    you choose to email to the developer (below), the app sends nothing from chat to anyone other
+    than Ravelry.
+  </p>
+  <p>
+    The app cannot delete a chat line, yours or anyone's, and it cannot send a removal request
+    to Ravelry itself. If you block a user, the app hides that user's lines and notices in chat, in
+    the same way it hides their posts and messages. The block list is kept on your device only,
+    not by Ravelry, and the other user is not told. To report a line, press and hold it and choose
+    Report: the app opens Ravelry's contact page or a pre-addressed email to the developer, and
+    you send the report yourself. The email names the group, the chat link, the line ID, the
+    author and the time, but not the text of the line.
+  </p>
+
+  <h2>Chat rooms you join</h2>
+  <p>
+    If you choose Join on a group's chat room, the app keeps a connection to Ravelry's chat server
+    while you are joined, so that you can be told about new lines. Joining is your choice, and you
+    can leave at any time. The Settings switch "Chat messages" turns off notifications for chat
+    lines; the room stays joined. The app leaves the room by itself after 8 hours in which you sent
+    no line and did not open the room. Leaving, by you or by the app, asks Ravelry to show you as
+    having left the room, so other members of the room can see that you left. On iPhone the
+    app checks the 8 hours only while it is open, so it tells Ravelry at the next time you open
+    it after the 8 hours. If the phone ends the app while you are joined, no leave request is
+    sent, and Ravelry may keep showing you in the room for a while.
+  </p>
+  <p>
+    On Android, while you are joined the app runs a service with an ongoing notification. A
+    notification for a new line shows the line's author, the group's name and the start of the
+    line's text (up to 140 characters). You leave with the Leave button of the ongoing
+    notification.
+  </p>
+  <p>
+    On iPhone, the connection is open only while the app is open, and notifications for new lines
+    show while it is open. When the app is in the background, your phone may let it run for a short
+    time now and then. The app then reads the chat box on the group's page on Ravelry. If it shows
+    newer activity, the app shows a notification that says there is new activity in the group's
+    chat room. That notification has no text of any line and no names, and it cannot tell which
+    users' activity it is, so it can also appear for activity of a user you blocked. The joined
+    room is forgotten at the next start of the app after it was closed or ended by the phone,
+    and you join again to continue.
+  </p>
+  <p>
+    Whether the text of a notification shows on your lock screen is set in your phone's
+    settings. Apart from a report you choose to email (above), the app sends nothing about a chat
+    room to anyone other than Ravelry. It uses no
+    other server for this: it connects to the chat server that Ravelry's own website uses.
+  </p>
+
   <h2>What's stored on your device</h2>
   <ul>
     <li>
@@ -158,6 +216,15 @@
       attending, the app keeps a small local record: event links and titles, reminder times,
       the topics and groups it has already checked, and the number of the newest message it
       has seen. It's used only to avoid re-notifying you and to schedule reminders.
+    </li>
+    <li>
+      If you join a chat room, the app keeps a small local record of it: the room's number, the
+      group's number and name, your Ravelry username, when you joined, when you were last active
+      in the room, the numbers of the newest chat line and live message it saw and the time of
+      the newest activity it saw. It does not keep the text of
+      any chat line. It's used to resume the connection, to avoid telling you twice, and to
+      leave the room by itself. Leaving, or signing out, removes it. A phone backup can contain
+      it, but the app forgets the room at its next start.
     </li>
   </ul>
 

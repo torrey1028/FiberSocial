@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.events
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Document
 import com.fleeksoft.ksoup.nodes.Element
+import com.myhobbyislearning.fibersocial.chat.ChatPageParser
 import kotlinx.datetime.LocalDateTime
 
 /**
@@ -26,13 +27,18 @@ object GroupEventsParser {
     fun parse(groupPageHtml: String): List<EventSummary> = parseEvents(Ksoup.parse(groupPageHtml))
 
     /**
-     * The events and the moderator flag of a group page from ONE parse of [groupPageHtml].
+     * The events, the moderator flag and the chat id of a group page from ONE parse of [groupPageHtml].
      * [parse] and [parseIsModerator] each parse the whole page, so calling both costs two
      * parses of the same HTML.
      */
     fun parsePage(groupPageHtml: String): GroupPageInfo {
         val document = Ksoup.parse(groupPageHtml)
-        return GroupPageInfo(events = parseEvents(document), isModerator = isModerator(document))
+        return GroupPageInfo(
+            events = parseEvents(document),
+            isModerator = isModerator(document),
+            chatId = ChatPageParser.parseChatId(document),
+            chatBox = ChatPageParser.parseChatBox(document),
+        )
     }
 
     private fun parseEvents(document: Document): List<EventSummary> =

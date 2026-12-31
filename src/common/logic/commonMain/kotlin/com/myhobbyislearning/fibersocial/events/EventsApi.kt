@@ -52,10 +52,13 @@ internal class EventsApi(
     suspend fun getGroupPage(groupPermalink: String): GroupPageInfo {
         val html = web.scrapeHtml(RavelryEndpoints.groupPage(groupPermalink), RavelryEndpoints.GROUPS_GUARD,
             "Group page for $groupPermalink")
-        // One parse of the page, off the main thread: the events and the moderator marker
-        // both come from the same document.
+        // One parse of the page, off the main thread: the events, the moderator marker and the
+        // chat id all come from the same document.
         val info = offMain { GroupEventsParser.parsePage(html) }
-        AppLog.d("getGroupPage -> ${info.events.size} events, isModerator=${info.isModerator}")
+        AppLog.d(
+            "getGroupPage -> ${info.events.size} events, isModerator=${info.isModerator}, " +
+                "hasChat=${info.chatId != null}",
+        )
         return info
     }
 

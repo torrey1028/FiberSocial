@@ -22,6 +22,12 @@ import androidx.lifecycle.Lifecycle
 class NotificationPermissionPrompt(
     context: Context,
     private val sdkInt: Int = Build.VERSION.SDK_INT,
+    /**
+     * Shows the system dialog and waits for the answer (true: granted). It returns false at once
+     * when the dialog cannot show (the activity is stopped) or the system does not ask again.
+     * Only [requestAndAwait] uses it.
+     */
+    private val launchForResult: suspend () -> Boolean = { false },
     private val launch: () -> Boolean,
 ) {
     private val appContext = context.applicationContext
@@ -37,6 +43,18 @@ class NotificationPermissionPrompt(
         if (prefs.getBoolean(KEY_ASKED, false)) return
         if (launch()) prefs.edit(commit = true) { putBoolean(KEY_ASKED, true) }
     }
+
+    /** True when notifications may be posted: below Android 13 always, else the permission is granted. */
+    fun isAllowed(): Boolean =
+        sdkInt < 33 || appContext.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * For the Join action of the chat screen: true at once when [isAllowed], else shows the
+     * system dialog and returns the answer. Unlike [requestIfNeeded] it asks whenever the
+     * permission is missing, because the user has just chosen something that needs it. After a
+     * refusal that the system remembers, the dialog does not show and the answer is false.
+     */
+    suspend fun requestAndAwait(): Boolean = isAllowed() || launchForResult()
 
     companion object {
         /** The literal of `Manifest.permission.POST_NOTIFICATIONS`, which lint flags below API 33. */

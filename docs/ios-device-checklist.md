@@ -12,6 +12,11 @@ device-only.
 ## Setup
 - [ ] Build to device from Xcode (needs a development team selected — see
       "TestFlight & signing" in `src/platform/ios/README.md`)
+- [ ] Diagnostic log: a debug build (not TestFlight or Release) copies every `AppLog` line to
+      `Library/Caches/fibersocial-diag.log` in the app's data container, one line each with a
+      UTC time stamp, at most about 2 MB. Read it with
+      `devicectl device copy from --domain-type appDataContainer --source Library/Caches/fibersocial-diag.log`.
+      On Android the same file name is in the app's cache directory.
 - [ ] Log in with Ravelry; browse feed/topics/events ✅(sim). Also after the speed
       changes (#798, #803): My Posts, the Messages list and a conversation load as
       before; edit one of your posts and send a reply. The risk of #798 is a stale
@@ -106,6 +111,9 @@ device-only.
       opens with a quote (#797); tapping it opens that conversation `[agent]` (open
       the shade with a swipe, read it with `elements`/`ui`)
 - [ ] Settings → "New messages" switch: off stops those notifications, on restores them
+- [ ] Settings → "Chat messages" switch ("Lines in a chat room you joined") is shown, starts
+      on, and keeps its state after leaving and reopening Settings. It notifies about
+      nothing by itself: the opt-in is joining a room (chat-7)
 
 ## Feed filter
 
@@ -167,6 +175,90 @@ are in section T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
       confirm): its posts and conversation vanish here only; Settings → Blocked users
       lists it; Unblock brings them back (T4). A message from it then gives no
       notification and no row dot (T5) `[agent]`
+
+## Group chat
+Steps are in sections G and T of [`android-release-qa-plan.md`](android-release-qa-plan.md).
+On iOS the joined room's socket is open only while the app is open (chat-7f); the Android service
+of chat-7e does not apply here. In the background the refresh (chat-7g) posts "New activity in #<group name>".
+- [ ] 📱 The chat button on a group's feed opens the room with its history; send a line (G1, G2)
+      `[agent]`
+- [ ] 📱 Long-press (`swipe X Y X Y MS`) another member's line, its author name and a link inside
+      its text: the menu opens; a plain tap on the link still opens it. No menu on your own line or
+      on a join or leave notice (G3) `[agent]`
+- [ ] 📱 Report: the Ravelry page and the mail draft open (the draft has no line text; do not send
+      it); Block hides the lines with no "New messages" chip; Settings → Blocked users → Unblock
+      restores them (G4, G5) `[agent]` `[person: judging the browser page and the draft]`
+- [ ] 📱 With VoiceOver on, "Report or block" is in the line's actions (G3)
+      `[person: VoiceOver judgement]`
+- [ ] 📱 Join and Leave (G10, a debug build): the chat button shows a "disconnected"
+      mark until the room is joined; Join asks for the notification permission when it is not
+      decided, and says so and does not join when it was refused; Join posts no line; Leave posts
+      "<name> has left" and "here now" drops (one pass rule: expected about 34 s; a drop later than
+      about 1 minute means the leave request did not work, so record the time; still listed after
+      3 minutes is a hard fail); Back and Home while joined do not leave (no chat leave line;
+      "here now" still lists the user within the first minute); sign-out while joined leaves
+      `[agent]`
+- [ ] 📱 Return to the room: Back and in again, Home and back (a few seconds and about 2 minutes),
+      the screen locked and unlocked, and another app on top. A line a second account sent while
+      the phone was away shows with no pull to refresh, and the list is at the newest line (or
+      keeps your place with "New messages" when scrolled up). Do it once before any live line
+      has arrived and once after one has (G9) `[agent]`
+- [ ] 📱 Live while the app is open (I1, debug build, chat-7f). The iPhone joins the test group's
+      room; the second phone is signed in as the other test account. (a) On the feed or any other
+      screen with the app open, a line from the second phone shows a banner titled "<author> in
+      #<group name>" with the line text (140 characters at most), and Notification Center groups
+      the banners of the room into one stack. (b) A tap on the banner opens the room's chat
+      screen with the line. (c) The chat button on the group's feed shows the count of lines that
+      arrived while the room was not on screen, and the count is gone after the room opens. (d)
+      With the room on screen no banner shows for its lines. (e) Settings → "Chat messages" off:
+      no banner, the count still grows. (f) Your own line, a join or leave notice and a blocked
+      user's line give no banner. (g) Home: after about 2 minutes "here now" no longer lists the
+      iPhone (the socket is closed); back in the app the socket opens again, lines sent in the gap
+      show (the resume id), and no join line posts for the return (record it if one does).
+      (h) Leave sends one leave request ("<name> has left" within about 12 s, "here now" drops
+      within about 34 s, also when you stay on the chat screen after any leave, the tap or the 8 h expiry (iOS
+      has no notification Leave): the screen opens no socket and runs no presence poll of its own, so the Xcode
+      console shows no `chat live socket open` and no `/users` request after the leave; opening a joined room after 8 h with no activity shows
+      the auto-left notice and stays quiet until Join) and later lines give no
+      banner. (i) Joined, then the app is killed from
+      the app switcher and opened again: the chat button shows "Not joined" and no socket opens
+      until a new Join (the cold-start clear). (j) With the room open on the chat screen, Home
+      and back: the screen shows the one socket of the room. In the Xcode console after the
+      return: exactly one `joined room socket open` (`resume=false` in a quiet room, `resume=true`
+      after a line) and no `chat live socket open` (the screen's own socket); "here now" cannot
+      tell one socket from two `[agent]` `[person: the iPhone install needs the owner]`
+- [ ] 📱 Two phones: a line from the Android phone shows within a few seconds; "here now"
+      follows who is in the room (T7, T8) `[agent]`
+- [ ] 📱 Background notice (chat-7g, debug build, iPhone 15 or newer, Background App Refresh on).
+      The iPhone joins the test group's room, then Home. From the second phone (the other test
+      account) send one line. Wait for a background refresh (the system decides when; the
+      Xcode console shows `BGAppRefreshTask granted`; it may take hours). Expected: one banner
+      "New activity in #<group name>" with no line text; a tap opens the room. A second refresh
+      with no new line posts nothing. A new line later posts a new banner that replaces the
+      first (within an hour of the first banner it may not post: the page then shows hours, known
+      limit). With "Chat messages" off in Settings: no banner. A join or leave of another user can
+      also post the banner (known limit, A2). Quiet room for 30 minutes ("chat room is empty"):
+      nothing posts. After a force-quit of the app no banner posts until the user joins again (the
+      room is cleared on the next start). The same holds when iOS ended the suspended app on its
+      own (memory): the refresh then starts a new process and posts nothing until the next Join.
+      To tell: the Xcode console shows a new launch (the app's start lines) before the
+      `BGAppRefreshTask granted` line. That is not a failure of the item; record it as "app ended
+      by iOS". A very short return (Home again before the own join line arrives) can post one
+      "New activity" for the user's own join line (known limit). In the foreground the same
+      line shows the live banner only
+      `[agent]` `[person: the iPhone install needs the owner]`
+- [ ] 📱 Account switch while joined (chat-7g, touches the item "Background notice" above):
+      join the test group's room as one test account, sign out and sign in as the other test
+      account, then Home and wait for a refresh. Expected: no "New activity" banner for the first
+      account's room (the room is left at sign-out, and that leave clears the in-process marker; the
+      account switch itself stops the launcher again only when the sign-out's leave did not finish).
+      `[agent]` `[person: the iPhone install needs the owner]`
+- [ ] Line times (G7): with the iPhone in a zone other than the Ravelry account's, a line that
+      arrives while the room is open shows its time in the iPhone's zone. A line from the room's
+      history shows the clock time the Ravelry website shows (account zone, no date), and a
+      line's time can change when the room is opened again `[agent]`
+- [ ] 📱 "Here now" after a quiet period (G8): with the room open for 5 minutes and no line
+      sent, the list does not empty and keeps the names in the room `[agent]`
 
 ## Composers & uploads
 - [ ] Attach image from your projects ✅(sim)

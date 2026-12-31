@@ -71,6 +71,9 @@ Later releases decide which of these stay.
 - Login token kept in memory (#798); decoding and parsing moved off the main
   thread (#803). No visible change. Covered by F1, F4, F5, F6 and M1.
 - Message body spinner stays on while another backfill runs (#778). Covered by M2.
+- Group chat (epic #754): read a group's chat room, send a line, report and block a
+  member's line. Covered by G1 to G6 and T7 to T9. Chat notifications (chat-7) are not
+  built yet and have no checks.
 - Saved group list: the drawer and the last group show from a list kept on the phone, the
   memberships page is read behind it, and a group is searched for only when it is new.
   Covered by F12.
@@ -361,6 +364,141 @@ restore that if the owner wants it.
   every group that the shared map does not know (the map is kept; the account's list is
   not). `[agent]`
 
+### G — Group chat (only on a build that has chat)
+
+Needs a test group whose page has a chat room (the chat button shows on the group's feed), with
+at least one line from another account in its log. Never press Report's email route to the end:
+the report goes to the developer (see E6).
+
+- G1 Open the chat from the chat button on the group feed: the room shows its recent lines,
+  oldest at the top and newest at the bottom, with the author, the time and the text of each line,
+  and the group's join and leave notices as small centred text. A group with no chat has no
+  button. Rotate (Android), or press Home and `am kill` the app and come back: the room comes
+  back. `[agent]`
+- G2 Send a line from the box at the bottom: the line shows in the room with the account's own
+  name and the box clears. With the network cut, the send fails with a message and the typed text
+  stays in the box; retry after the network is back sends once. `[agent]` (the cut: on the iPhone
+  `[person: the iPhone network toggle]`)
+- G3 Line menu: long-press another member's line, then its author name, then a link inside its
+  text (post a line with a link from the other account first). Each opens a menu with "Report" and
+  "Block @name". A plain tap on the link still opens the link, and a plain tap on the author name
+  still opens that member's profile. A long press on the account's own line, on a join or leave
+  notice shows no menu. `[agent]` (long-press: `swipe X Y X Y MS`)
+- G4 Report: "Report" opens "Report chat line" with a text that says the app cannot remove a
+  line, "Report to Ravelry on the web" and "Report to app developer", and "Also block this user".
+  Ravelry's website choice opens its contact page (stop there). The developer choice opens a
+  mail draft with the group, chat link, line ID, author and time, and no text of the line (do
+  not send it). With "Also block this user" ticked, the author's lines leave the room. `[agent]`
+  up to the browser and the draft; `[person: judging the browser page and the mail draft]`
+- G5 Block: "Block @name" asks to confirm; after Confirm the member's lines and notices leave the
+  room, the room shows no "New messages" chip for it, and the name is gone from the "here now"
+  sheet. The posts and messages of that member are hidden as well (T4). Settings → Blocked
+  users lists the name; Unblock brings the lines back without leaving the room. `[agent]`
+- G6 "Here now": the count opens a sheet with the names; each name opens a profile. `[agent]`
+- G7 Line times: set the phone to a zone other than the Ravelry account's and open the test
+  group's chat room. A live line (send "FiberSocial QA - please ignore" in the test group's chat
+  only) shows its time in the phone's zone. History lines show the clock time the website shows
+  (account zone, no date), so they can differ from live lines by the zone offset, and a line's
+  time can change when the room is opened again (a history line that also arrived live shows
+  the live time). Report the phone's zone and both times. `[agent]`
+- G8 "Here now" after a quiet period: leave the room open for 5 minutes with no line sent. The
+  "here now" list does not empty and keeps the names that are in the room, and a debug build's
+  logcat has no "chat users" "unexpected format" line. A second account joining or leaving
+  still changes the list. `[agent]`
+- G9 Return to the room (each kind): open the room and send nothing. Leave it by (a) Back to
+  the group and in again, (b) Home and back after a few seconds, (c) Home and back after about
+  2 minutes, (d) the screen off and on, (e) another app on top and back. For (b) to (e) a second
+  account sends "FiberSocial QA - please ignore" while the phone is away. Each time the list
+  shows the line sent in the gap (no pull to refresh) and is at the newest line when you were at
+  the bottom. Repeat (b) with the list scrolled up: it stays at your place and "New messages"
+  shows. Do (b) once before any line has arrived since you opened the room, and once after a
+  live line has arrived. `[agent]`
+- G10 Join and Leave (chat-7d and chat-7e; a debug build only, because the buttons, the mark and
+  the service are behind `FeatureFlags.chatJoinEnabled`). In the test group's chat, with a second account that
+  has the room open:
+  (a) the group's chat button shows a small "disconnected" mark, and a screen reader says "Group
+  chat, Not joined"; the room shows "Join room". After Join the room shows "Leave chat" and, back
+  on the group's feed, the chat button has no mark.
+  (b) Join posts no line: the second account sees no "has joined" line from the join, and the
+  Join tap makes no leave request (logcat has no chat leave line: neither "-> sent for room" nor
+  "request failed"). The service starts its socket and the 60 s users poll, which post no line.
+  (c) Permission: on Android 13 and later, with the notification permission not granted, Join
+  asks for it; when you refuse, the room shows "Not joined: allow notifications to join this
+  room." and stays on "Join room". With the permission granted and Settings → "Chat messages"
+  off, Join joins and shows "Joined. Chat notifications are off in Settings."
+  (d) Leave: tap "Leave chat". The second account sees "<name> has left", and the leaver drops
+  from its "here now". Record both times. One pass rule: the line within about 12 s and the drop
+  within about 34 s (L1, with the request). A drop later than about 1 minute means the leave
+  request did not work (record the time): that is a fail for the request, because the server's
+  own timeout, without the request, is 1.5 to 2.6 minutes. Still listed after 3 minutes is a
+  hard fail. This holds when the tester stays on the chat screen after any leave (the tap or the
+  notification's Leave, also after a rotation, also a tap while the service is still starting): the screen
+  stays open with its lines but opens no socket and polls no `/users` (logcat shows neither
+  after the leave). Opening a joined room after 8 h with no activity shows the auto-left notice
+  and stays quiet until Join. Logcat shows one "chat leave -> sent for room" line. "Leave chat" is gone and "Join
+  room" is back.
+  (e) Back or Home while joined makes no leave: the room stays joined, logcat shows no chat
+  leave line (neither "-> sent for room" nor "request failed"), and the second account sees no
+  "has left" line. With the service of chat-7e the user stays under "here now" for as long as the
+  room is joined, also after the first minute.
+  (f) Joining a second group's room leaves the first (a "has left" line in the first room, and
+  one "chat leave -> sent for room" line for the first room).
+  (g) Sign out while joined: the second account sees "has left" for the room (one "chat leave ->
+  sent for room" line), and after the next sign-in the room is not joined.
+  (h) After 8 hours with no activity, opening the room shows "Join room" and "You left this room
+  after 8 hours with no activity." (set the phone's clock forward, or use the unit test).
+  This debug build can test (a) to (h) (chat-7e added the service, so the user also stays listed
+  under "here now" after the first minute of a Back or Home). `[agent]`
+- G11 Chat notifications (chat-7e, Android, a debug build only). Join the test room, with a
+  second account that sends the lines (at most five, only in the test group):
+  (a) Persistent notification: while joined, a low-importance "In a chat room" notification
+  titled "In #<group name>" shows with the text "Live notifications on. Leaves after 8 hours
+  with no activity." and one action, Leave. It makes no sound. Tapping it opens the room.
+  (b) Leave action: tap Leave on it. The notification goes, "Leave chat" turns back to "Join
+  room", the second account sees "<name> has left", and logcat shows one "chat leave -> sent for
+  room" line. (Same timing rule as G10 (d).) With no network the notification stays until the
+  leave request fails (up to 30 s); the room is already left: that is not a failure.
+  (c) A line from the second account, with the app in the background, posts a notification titled
+  "<author> in #<group name>" with the line's text (cut to 140 characters). Lines stack under one
+  summary and do not replace each other; the summary says "N new lines" and N counts every line
+  posted since the room was last opened, also one that was swiped away. Opening the room starts
+  the count again: three lines, open the room, one more line: the summary says "1 new line".
+  Tapping a line opens the room, and the
+  count on the chat button is gone. A burst of lines (the second account sends five in a row)
+  shows no stall of the app on screen: the per-frame work runs off the main thread.
+  (d) These do not notify: your own line (send one from the website or another device), a
+  join or leave notice, a line from a blocked user, a line while the room is on screen, and any
+  line with Settings → "Chat messages" off (the persistent notification stays then). With
+  "Chat messages" off the chat button still counts the lines (see (e)): that is not a bug.
+  (e) The chat button of the joined group shows a count of the lines missed while the room was not
+  on screen. Joins and leaves, your own lines and blocked users do not count. Opening the room
+  clears the count. A group that is not joined shows the "Not joined" mark and no count.
+  (f) One socket: with the room open on screen, the second account's line shows once, and a
+  joined room shows "here now" with you listed once (the screen opens no second socket; logcat
+  shows one "joined room socket open" and no "chat live socket open" for it).
+  (g) 8 h auto-leave: with a debug clock, or the phone's clock set forward 8 h (the service checks
+  on every frame and every 5 minutes), the room leaves by itself: the notification goes, the
+  second account sees "<name> has left". Opening the room shows "You left this room after 8
+  hours with no activity."
+  (h) Kill and reboot do not rejoin: force-stop the app from Settings. The notification goes and
+  nothing rejoins. The next start shows "Join room" and the "Not joined" mark. The same after a
+  reboot (the boot receiver starts nothing).
+  (i) A network switch replays: turn Wi-Fi off, have the second account send a line, turn Wi-Fi
+  on. The service socket reconnects and the line arrives (it notifies once; the replay does not
+  notify older lines again).
+  (j) D1: swipe the persistent notification away (Android 14 and later). Record whether it goes
+  and whether the service keeps running (a second line still notifies). D2: screen off and
+  `adb shell dumpsys deviceidle force-idle`, then a line: record whether it notifies and how
+  late. `[agent]`
+  (k) A Join that the system refuses, on Android 12 or later, on a device where the notification
+  permission is not granted yet: tap Join, press Home while the permission dialog is open, then
+  allow the permission (the start of a foreground service from the background is refused when the
+  app is no longer in front). Evidence: logcat (debug build) shows `chat room service start
+  refused`; the service itself logs `chat room service foreground start refused`, so search for
+  `start refused`. With either line: the app shows "Join room" when opened again, and no room
+  notification was posted (the stored room was cleared, nothing is joined). Without that line
+  the start was not refused: record "not reproduced" (not a pass, not a failure). `[agent]`
+
 ### M — Messages
 
 - M1 Messages list loads, unread state right, pull-to-refresh (#714). Previews
@@ -431,7 +569,8 @@ restore that if the owner wants it.
   a profile (#707).
 - E5 Project page: photos, comments, Back to the previous project page (#577),
   scroll kept (#618).
-- E6 Settings: every row opens and works; About shows the release's version;
+- E6 Settings: every row opens and works (the "Chat messages" switch is shown, on by default,
+  and keeps its state; it notifies about nothing until a room is joined); About shows the release's version;
   Blocked users screen opens (block/unblock only if local-only, else not run;
   the 'Also notify the developer' option opens an email draft (nothing is sent
   automatically); check the draft opens, then discard it without sending);
@@ -524,6 +663,18 @@ judgement and judging a browser page need a person.
   message" from a conversation, rotate (Android) or press Home and `am kill` the app,
   come back: the dialog is still open with its target, not empty or closed.
   `[agent]`
+- T7 Chat line, both ways: A sends a line in the test group's chat room. B has the room open:
+  the line shows within a few seconds with no refresh, and does not raise a "New messages" chip
+  when B is at the bottom (it does when B has scrolled up). Then B sends a line and A sees it the
+  same way.
+  `[agent]`
+- T8 Chat presence: B opens the room: A's "here now" count rises by one within a few seconds
+  after the join notice shows (the 60 s heartbeat is the fallback) and the sheet lists B; B
+  leaves the room: the count drops again.
+  `[agent]`
+- T9 Chat block: A blocks B from a line in the room (G5). B sends a line: it does not show on A (no
+  chip), and B's phone is unchanged. A unblocks in Settings → Blocked users: B's earlier lines
+  show again. `[agent]`
 
 ### P — Play open-testing build (owner-run)
 

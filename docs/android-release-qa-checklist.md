@@ -171,6 +171,79 @@ is the quick pass.
 - [ ] Settings notification switches ("New messages", "Replies to your topics", "New
       group events", event reminders, "New posts in subscribed groups"): off stops
       that kind of notification, on restores it `[agent]`
+- [ ] Settings → "Chat messages" switch ("Lines in a chat room you joined") is shown, starts
+      on, and keeps its state after leaving and reopening Settings. It notifies about
+      nothing by itself: the opt-in is joining a room (chat-7) `[agent]`
+
+## Group chat
+Details are in sections G and T of
+[`android-release-qa-plan.md`](android-release-qa-plan.md).
+- [ ] The chat button on a group's feed opens the room with its history (a group with no chat
+      has no button) (G1) `[agent]`
+- [ ] Send a line: it shows with your name and the box clears; a failed send keeps the text (G2)
+      `[agent]`
+- [ ] Long-press another member's line, its author name and a link inside its text: the menu
+      opens; a plain tap on the link still opens it. No menu on your own line or on a join or
+      leave notice (G3) `[agent]`
+- [ ] Report: both routes open (the Ravelry page, a mail draft without the line text; do not send
+      it); "Also block this user" hides the author (G4) `[agent]` `[person: judging the browser page]`
+- [ ] Block: the line leaves with no "New messages" chip; Settings → Blocked users → Unblock
+      brings it back (G5) `[agent]`
+- [ ] Two phones: a line from the other account shows within a few seconds; "here now" follows
+      who is in the room (T7, T8) `[agent]`
+- [ ] Line times: with the phone in a zone that is not the Ravelry account's zone, a
+      line that arrives while the room is open shows its time in the phone's zone. A
+      line read from the room's history shows the clock time the Ravelry website shows
+      (the account's zone, no date), so history and live lines can differ by the zone
+      offset, and a line's time can change when the room is opened again (G7) `[agent]`
+- [ ] Join and Leave (G10, a debug build): the chat button shows a "disconnected"
+      mark until the room is joined; Join posts no line; with the notification permission
+      refused Join says so and does not join; with "Chat messages" off Join joins and says so;
+      Leave posts "<name> has left" and "here now" drops (one pass rule: expected about 34 s, also when
+      you stay on the chat screen after any leave (the tap, also tapped while the service is still starting, or the notification's Leave): logcat shows no `chat live socket open` and no
+      `/users` request after the leave (opening a joined room after 8 h with no activity shows the auto-left notice and stays quiet until Join); a drop later than about 1 minute means the leave request did not work, so record the time;
+      still listed after 3 minutes is a hard fail) and logcat shows one "chat leave -> sent for
+      room" line; Back and Home while joined do not leave (no chat leave line, neither "-> sent
+      for room" nor "request failed"; "here now" still lists the user after the first minute);
+      sign-out while joined leaves `[agent]`
+- [ ] Chat notifications (G11, a debug build): while joined, a low-importance "In #<group name>"
+      notification shows "Live notifications on. Leaves after 8 hours with no activity." with
+      a Leave action and no sound; tapping it opens the room; Leave leaves and the notification
+      goes `[agent]`
+- [ ] A line from another account notifies with the title "<author> in #<group name>" and the
+      text; lines stack under one summary; tapping opens the room. Your own lines, join and leave
+      notices, blocked users, the room on screen and Settings → "Chat messages" off do not notify
+      (with "Chat messages" off the chat button still counts the lines) `[agent]`
+- [ ] Chat notifications (G11 (c)): the summary says "N new lines" with N every line posted since
+      the room was last opened (three lines, open the room, one more: "1 new line"); five lines in
+      a row cause no stall on screen `[agent]`
+- [ ] Chat notifications (G11 (k)): a Join refused by the system (notification permission not
+      granted yet: tap Join, press Home while the dialog is open, then allow; Android 12 or
+      later). Search logcat for `start refused` (the launcher logs `chat room service start
+      refused`, the service logs `chat room service foreground start refused`). With either line:
+      "Join room" on the screen and no room notification. Without a line: record "not reproduced"
+      `[agent]`
+- [ ] The group's chat button shows the count of missed lines while joined and the room is not
+      on screen (no joins, leaves, own or blocked lines); opening the room clears it `[agent]`
+- [ ] The room open on screen uses the one socket of the service: a line shows once and the user
+      is listed once in "here now" `[agent]`
+- [ ] 8 hours with no activity leave the room by themselves (debug clock or the phone's clock set
+      forward 8 h); the notification goes `[agent]`
+- [ ] Force-stop from Settings and a reboot do not rejoin: the next start shows "Join room" and
+      the "Not joined" mark `[agent]`
+- [ ] Wi-Fi off, a line sent by the other account, Wi-Fi on: the line arrives on reconnect and
+      notifies once (replay) `[agent]`
+- [ ] Swipe the persistent notification away (Android 14 and later) and record whether it goes and
+      whether the service keeps running (D1); screen off and `adb shell dumpsys deviceidle
+      force-idle`, then a line: record whether it notifies and how late (D2) `[agent]`
+- [ ] Return to the room: Back and in again, Home and back (a few seconds and about 2 minutes),
+      the screen off and on, and another app on top. A line a second account sent while the
+      phone was away shows with no pull to refresh, and the list is at the newest line (or keeps
+      your place with "New messages" when scrolled up). Do it once before any live line has
+      arrived and once after one has (G9) `[agent]`
+- [ ] "Here now" after a quiet period: with the room open for 5 minutes and no line sent, the
+      list does not empty and a debug build logs no "unexpected format" line for the users
+      call (G8) `[agent]`
 
 ## Notifications
 - [ ] New-post/reply notification arrives and tapping it opens the right topic

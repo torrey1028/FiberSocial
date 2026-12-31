@@ -63,7 +63,7 @@ fun messagePreviewLine(message: Message?, maxLength: Int = MESSAGE_PREVIEW_MAX_L
     return flattenPreview(message.messageDocument(), maxLength)
 }
 
-private fun flattenPreview(document: PostDocument, maxLength: Int): String =
+internal fun flattenPreview(document: PostDocument, maxLength: Int): String =
     document.previewInlines(maxLength, skipQuotes = true).toPlainText()
         .replace(WHITESPACE_RUN, " ")
         .trim()

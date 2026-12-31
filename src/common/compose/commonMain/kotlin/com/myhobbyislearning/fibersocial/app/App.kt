@@ -221,6 +221,7 @@ fun App(host: AppHost, models: FeedScreenModels) {
                                 blockedUsersStore = blockedUsersStore,
                                 lastDestinationStore = lastDestinationStore,
                                 onPollCadenceChanged = { host.onPollCadenceChanged(it) },
+                                ensureNotificationPermission = { host.ensureNotificationPermission() },
                                 debugPanelEnabled = host.isDebugBuild,
                                 onRunNotificationSync = { host.runNotificationSync() },
                                 deviceInfo = host.deviceInfo,

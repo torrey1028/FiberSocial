@@ -52,6 +52,9 @@ sealed interface Screen {
     data class NewEvent(val group: Group) : Screen { override val layer get() = LAYER_NEW_EVENT }
     data class Events(val group: Group) : Screen { override val layer get() = LAYER_EVENTS }
 
+    /** The read-only chat of [group], room [chatId] (from the group page). */
+    data class Chat(val group: Group, val chatId: Long) : Screen { override val layer get() = LAYER_CHAT }
+
     companion object {
         // The old early-return order of FeedScreen, top first. The view model overlays
         // use the two shared layers below: an open thread sits under the composer and over
@@ -65,6 +68,7 @@ sealed interface Screen {
         const val LAYER_BROWSE = 40
         const val LAYER_EVENT_DETAIL = 30
         const val LAYER_NEW_EVENT = 20
+        const val LAYER_CHAT = 12
         const val LAYER_EVENTS = 10
     }
 }
@@ -161,6 +165,7 @@ private fun encode(screen: Screen): List<Any?> = when (screen) {
     is Screen.EventDetail -> listOf("eventDetail", screen.permalink)
     is Screen.NewEvent -> listOf("newEvent", encodeGroup(screen.group))
     is Screen.Events -> listOf("events", encodeGroup(screen.group))
+    is Screen.Chat -> listOf("chat", encodeGroup(screen.group), screen.chatId)
 }
 
 /**
@@ -184,6 +189,7 @@ private fun decode(saved: List<Any?>): Screen? = runCatching {
         "eventDetail" -> Screen.EventDetail(saved[1] as String)
         "newEvent" -> Screen.NewEvent(decodeGroup(saved[1] as List<Any?>))
         "events" -> Screen.Events(decodeGroup(saved[1] as List<Any?>))
+        "chat" -> Screen.Chat(decodeGroup(saved[1] as List<Any?>), (saved[2] as Number).toLong())
         else -> null
     }
 }.getOrNull()

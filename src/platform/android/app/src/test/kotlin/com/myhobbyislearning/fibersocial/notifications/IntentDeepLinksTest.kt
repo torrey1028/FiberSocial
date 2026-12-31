@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import android.content.Intent
+import com.myhobbyislearning.fibersocial.chat.EXTRA_CHAT_ID
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import org.junit.Test
@@ -149,5 +150,16 @@ class IntentDeepLinksTest {
                 .putExtra(EXTRA_EVENT_GROUP_ID, 0L)
                 .toDeepLink(),
         )
+    }
+
+    @Test
+    fun `a chat line notification maps to its room and group`() {
+        val intent = Intent().putExtra(EXTRA_CHAT_ID, 25058L).putExtra(EXTRA_GROUP_ID, 3L)
+        assertEquals(DeepLink.Chat(25058L, GroupId(3L)), intent.toDeepLink())
+    }
+
+    @Test
+    fun `a chat id with no group opens nothing`() {
+        assertNull(Intent().putExtra(EXTRA_CHAT_ID, 25058L).toDeepLink())
     }
 }

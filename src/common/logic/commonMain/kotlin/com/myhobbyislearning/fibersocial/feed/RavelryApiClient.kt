@@ -5,6 +5,13 @@ import com.myhobbyislearning.fibersocial.auth.MessageReadScopeRequiredException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.auth.UnexpectedResponseException
+import com.myhobbyislearning.fibersocial.chat.ChatApi
+import com.myhobbyislearning.fibersocial.chat.ChatHistory
+import com.myhobbyislearning.fibersocial.chat.ChatLiveClient
+import com.myhobbyislearning.fibersocial.chat.KtorChatLiveClient
+import com.myhobbyislearning.fibersocial.chat.ChatMessage
+import com.myhobbyislearning.fibersocial.chat.ChatPresence
+import com.myhobbyislearning.fibersocial.chat.ChatUnavailableException
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
@@ -164,6 +171,9 @@ class RavelryApiClient private constructor(
     /** The upload domain (image upload and attachment creation). */
     private val upload = UploadApi(json, httpClient)
 
+    /** The chat domain (read-only history of a group's chat room). */
+    private val chat = ChatApi(web)
+
     /** The events domain (group page and activity scrape, event detail, RSVP, creation). */
     private val events = EventsApi(json, web)
 
@@ -292,6 +302,53 @@ class RavelryApiClient private constructor(
      * @throws IllegalStateException on any other non-2xx response.
      */
     suspend fun getGroupPage(groupPermalink: String): GroupPageInfo = events.getGroupPage(groupPermalink)
+
+    /**
+     * Reads the log of a group's chat room from the chat page (`/chats/{chatId}`). Live lines
+     * come from [chatLiveClient]. [GroupPageInfo.chatId] gives the id.
+     *
+     * @return the room title and its lines, oldest first. Each line's time is the clock text
+     *   the page shows (see [ChatMessage.timeText]).
+     * @throws SessionExpiredException if the session cookie is rejected (401, or a redirect
+     *   to the login page).
+     * @throws ForbiddenException on 403 — valid session, no permission for this chat.
+     * @throws ChatUnavailableException on any other error status, or when the page holds no
+     *   chat log. It is not a [com.myhobbyislearning.fibersocial.auth.RavelryException]
+     *   (that type is sealed): a caller that handles every Ravelry failure must catch it
+     *   as well.
+     */
+    suspend fun getChatHistory(chatId: Long): ChatHistory = chat.history(chatId)
+
+    /**
+     * Reads who is in a chat room (`/chats/{chatId}/users`), as the site's script does on a join
+     * or leave. [compare] is the id list of the last answer. Same errors as [getChatHistory].
+     */
+    suspend fun getChatUsers(chatId: Long, compare: List<Long> = emptyList()): ChatPresence? =
+        chat.users(chatId, compare)
+
+    /**
+     * Tells the site that the user leaves the chat room [chatId] (`GET /chats/{chatId}/leave_onunload`).
+     * Best effort: it never throws except for cancellation, and a failure is logged. Call it once,
+     * on an explicit leave only (see [ChatApi.leave]).
+     */
+    suspend fun leaveChat(chatId: Long) = chat.leave(chatId)
+
+    /**
+     * The live socket of a chat room, on a client derived from the shared one (it shares the
+     * engine and is never closed). [com.myhobbyislearning.fibersocial.chat.ChatViewModel] uses it.
+     */
+    internal fun chatLiveClient(): ChatLiveClient = KtorChatLiveClient(httpClient, web)
+
+    /**
+     * Sends one line to a group's chat room (`POST /chats/{chatId}/talk`). The text goes in the
+     * form body only. Returns nothing: read the history again to see the line.
+     *
+     * @throws SessionExpiredException on a login redirect or 401.
+     * @throws ForbiddenException on 403 — valid session, no permission to talk here.
+     * @throws ChatUnavailableException on 404.
+     * @throws IllegalStateException on any other status that is not a 2xx.
+     */
+    suspend fun sendChatMessage(chatId: Long, text: String) = chat.send(chatId, text)
 
     /**
      * Returns the full details of an event, or null when [eventPermalink] doesn't

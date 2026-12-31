@@ -366,6 +366,7 @@ class SettingsScreenTest {
         compose.onNodeWithText("New group events").assertDoesNotExist()
         compose.onNodeWithText("Replies to your topics").assertDoesNotExist()
         compose.onNodeWithText("New messages").assertDoesNotExist()
+        compose.onNodeWithText("Chat messages").assertDoesNotExist()
     }
 
     @Test
@@ -411,6 +412,35 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun `toggling chat messages invokes its callback with the flipped value`() {
+        var chat: Boolean? = null
+        compose.setContent {
+            SettingsScreen(
+                user = user, onBack = {}, onSignOut = {},
+                pollCadence = PollCadence.A_FEW_TIMES_A_DAY,
+                chatMessagesEnabled = true,
+                onChatMessagesEnabledChange = { chat = it },
+            )
+        }
+        compose.onNodeWithText("Chat messages").performScrollTo()
+        compose.onNodeWithText("Lines in a chat room you joined").assertIsDisplayed()
+        compose.onNodeWithText("Chat messages").performClick()
+        compose.runOnIdle { assertEquals(false, chat) }
+    }
+
+    @Test
+    fun `the chat messages row reflects a disabled setting`() {
+        compose.setContent {
+            SettingsScreen(
+                user = user, onBack = {}, onSignOut = {},
+                pollCadence = PollCadence.A_FEW_TIMES_A_DAY,
+                chatMessagesEnabled = false,
+            )
+        }
+        compose.onNodeWithText("Chat messages").performScrollTo().assertIsOff()
+    }
+
+    @Test
     fun `toggling a notification kind invokes its callback with the flipped value`() {
         var replies: Boolean? = null
         compose.setContent {
@@ -449,7 +479,7 @@ class SettingsScreenTest {
                 newMessagesEnabled = false,
             )
         }
-        compose.onNodeWithText("New messages").assertIsOff()
+        compose.onNodeWithText("New messages").performScrollTo().assertIsOff()
     }
 
     // App Store guideline 5.1.1(v) — the rejection of 1.0 (3001) on 2026-08-07. The row

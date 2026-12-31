@@ -66,6 +66,8 @@ class AndroidAppHost(
         schedulePeriodic(context, pollCadence)
     }
 
+    override suspend fun ensureNotificationPermission(): Boolean = permissionPrompt.requestAndAwait()
+
     override fun runNotificationSync() {
         EventSyncWorker.runOnce(context)
     }

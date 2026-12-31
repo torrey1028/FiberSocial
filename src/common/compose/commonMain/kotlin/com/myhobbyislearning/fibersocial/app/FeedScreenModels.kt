@@ -7,6 +7,11 @@ import com.myhobbyislearning.fibersocial.auth.SessionPlatform
 import com.myhobbyislearning.fibersocial.auth.SessionResetter
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
+import com.myhobbyislearning.fibersocial.chat.ChatMembership
+import com.myhobbyislearning.fibersocial.chat.ChatRoomHolder
+import com.myhobbyislearning.fibersocial.chat.ChatRoomLauncher
+import com.myhobbyislearning.fibersocial.chat.ColdStartChatClear
+import com.myhobbyislearning.fibersocial.chat.ChatViewModel
 import com.myhobbyislearning.fibersocial.events.EventDetailViewModel
 import com.myhobbyislearning.fibersocial.events.EventsViewModel
 import com.myhobbyislearning.fibersocial.events.NewEventViewModel
@@ -27,6 +32,7 @@ import com.myhobbyislearning.fibersocial.projects.ProjectPageViewModel
 import com.myhobbyislearning.fibersocial.projects.ProjectPhotoPickerViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
@@ -53,6 +59,10 @@ class FeedScreenModels(
     sessionPlatform: SessionPlatform,
     private val readImage: suspend (uri: String) -> UploadableImage?,
     onAttendanceChanged: () -> Unit,
+    /** The process-wide holder of the joined room's connection; Android shares it with its service. */
+    override val chatRoomHolder: ChatRoomHolder = ChatRoomHolder(),
+    /** Starts and stops what holds the joined room's connection (Android's service). */
+    private val chatRoomLauncher: ChatRoomLauncher = ChatRoomLauncher.None,
 ) : FeedScreenModel {
 
     /**
@@ -72,7 +82,7 @@ class FeedScreenModels(
         // for the Messages leg; both wrap the same prefs file or defaults namespace.
         stores.newLastDestination(),
         viewStateStore = stores.newViewState(),
-        onUserKnown = { user, generation -> stores.selectAccount(user.accountKey, generation) },
+        onUserKnown = { user, generation -> onAccountKnown(user.accountKey, generation) },
     )
 
     // Joining from the group browser changes membership, so the feed re-scrapes it and
@@ -109,7 +119,62 @@ class FeedScreenModels(
     override val events = EventsViewModel(apiClient, scope)
 
     // Private-message conversation list (issue #370, epic #365).
-    override val messages = MessagesViewModel(apiClient, scope, viewStateStore = stores.newViewState())
+    override val messages =
+        MessagesViewModel(apiClient, scope, viewStateStore = stores.newViewState())
+
+    // Group chat history (chat-3 of epic #754); read-only.
+    override val chat = ChatViewModel(apiClient, scope)
+
+    // Join and Leave (chat-7d). The sign-out leaves through the same instance, so the screens
+    // and the reset agree on what is joined.
+    // The launcher runs after the flag is set, so the cold-start clear sees a service that is
+    // on its way and leaves the stored room alone.
+    override val chatMembership = ChatMembership(
+        stores.newJoinedChats(),
+        apiClient::leaveChat,
+        onJoined = { room ->
+            chatRoomHolder.setServiceExpected(true)
+            chatRoomLauncher.start(room)
+        },
+        onRoomLeft = chatRoomHolder::roomLeft,
+        onLeft = {
+            chatRoomHolder.setServiceExpected(false)
+            chatRoomLauncher.stop()
+        },
+    )
+    private val coldStartChatClear = ColdStartChatClear(stores.newJoinedChats(), chatRoomHolder)
+
+    // The account whose joined room [chatMembership] shows, or null before the first one and
+    // after a sign-out.
+    private var chatAccountKey: String? = null
+
+    /**
+     * Selects the account in the stores, then (chat-7e) clears a joined room that no service
+     * holds, which is what a process death leaves behind, and reads the joined room again for the
+     * screens. The clear runs once per account and process; see [ColdStartChatClear].
+     */
+    internal suspend fun onAccountKnown(accountKey: String, generation: Long): Boolean {
+        val selected = stores.selectAccount(accountKey, generation)
+        if (selected) {
+            // Only an account change forgets the joined state: a feed refresh of the same
+            // account keeps it, so the chat button keeps its count. Sign-out resets it itself.
+            if (accountKey != chatAccountKey) {
+                chatMembership.reset()
+                // In the normal switch the sign-out's own leave already stopped the launcher and
+                // cleared chatAccountKey, so this line does not run. It runs when that leave did
+                // not finish before chatAccountKey was cleared. If the request timed out, the
+                // launcher was already stopped, so this second stop changes nothing. If the store
+                // failed, it is needed: it drops what holds the previous account's room, so the
+                // iOS "joined in this process" marker (a chat id, no account) cannot name a room
+                // of the new account. Not for the first account of the process.
+                if (chatAccountKey != null) chatRoomLauncher.stop()
+            }
+            chatAccountKey = accountKey
+            coldStartChatClear.onAccountSelected(accountKey)
+            chatMembership.refresh()
+        }
+        return selected
+    }
     override val newEvent = NewEventViewModel(
         apiClient,
         scope,
@@ -145,6 +210,7 @@ class FeedScreenModels(
         SessionViewModel(feedbackImage, feedbackImage.sessionExpired),
         SessionViewModel(events, events.sessionExpired),
         SessionViewModel(messages, messages.sessionExpired),
+        SessionViewModel(chat, chat.sessionExpired),
         SessionViewModel(newEvent, newEvent.sessionExpired),
         SessionViewModel(eventDetail, eventDetail.sessionExpired),
     )
@@ -155,6 +221,12 @@ class FeedScreenModels(
     init {
         // Keep the events list's "N going" counts in step with RSVP changes made on
         // the detail screen — the counts come from a one-time scrape (issue #74).
+        // The service can leave on its own (the notification's Leave, the 8 h auto-leave): read
+        // the stored room again whenever its connection is published or withdrawn.
+        scope.launch { chatRoomHolder.active.drop(1).collect { chatMembership.refresh() } }
+        // A service that failed to start clears the stored room and then stops: that is the only
+        // change a screen sees, because no connection was published.
+        scope.launch { chatRoomHolder.serviceExpected.drop(1).collect { chatMembership.refresh() } }
         scope.launch {
             eventDetail.attendanceChanged.collect { change ->
                 events.applyAttendanceChange(change.permalink, change.attending)
@@ -180,6 +252,10 @@ class FeedScreenModels(
             }
         },
         legacyReminders = { stores.legacyScheduledReminders() },
+        leaveJoinedChat = {
+            chatMembership.leaveForSignOut()
+            chatAccountKey = null
+        },
     )
 
     /**

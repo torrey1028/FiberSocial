@@ -11,16 +11,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
+import com.myhobbyislearning.fibersocial.debug.DIAG_LOG_FILE_NAME
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
+import com.myhobbyislearning.fibersocial.debug.DiagFileLog
 import com.myhobbyislearning.fibersocial.net.SessionCookieCache
 import com.myhobbyislearning.fibersocial.net.isRavelryHost
 import com.myhobbyislearning.fibersocial.net.mergeCookieHeader
 import com.myhobbyislearning.fibersocial.storage.AUTH_PREFS_NAME
+import com.myhobbyislearning.fibersocial.storage.FileDiagStore
 import com.myhobbyislearning.fibersocial.storage.encryptedKeyValueStore
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
+import java.io.File
 
 /**
  * Provides the app-wide Coil [ImageLoader].
@@ -40,6 +44,8 @@ class FiberSocialApplication : Application(), SingletonImageLoader.Factory {
         // gate here so background logs work in debug builds. It fails closed if it is missed.
         DebugFlags.initDebugBuild(BuildConfig.DEBUG)
         DebugFlags.initPerfLogging(BuildConfig.PERF_BUILD)
+        // A debug build copies its log lines to a file in the cache directory (debug only).
+        DiagFileLog.install(FileDiagStore(File(cacheDir, DIAG_LOG_FILE_NAME)))
         // A revoke of the exact-alarm permission cancels the exact alarms and sends no broadcast.
         // Arm the reminders again at every start, from the persisted state; this is idempotent.
         CoroutineScope(Dispatchers.IO).launch {

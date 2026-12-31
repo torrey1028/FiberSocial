@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.notifications
 
 import android.content.Intent
+import com.myhobbyislearning.fibersocial.chat.EXTRA_CHAT_ID
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 
@@ -27,4 +28,5 @@ internal fun Intent.toDeepLink(): DeepLink? = resolveNotificationDeepLink(
     groupId = getLongExtra(EXTRA_GROUP_ID, 0L).takeIf { it != 0L }?.let(::GroupId),
     openMessages = getBooleanExtra(EXTRA_OPEN_MESSAGES, false),
     openMyPosts = getBooleanExtra(EXTRA_OPEN_MY_POSTS, false),
+    chatId = getLongExtra(EXTRA_CHAT_ID, 0L).takeIf { it != 0L },
 )

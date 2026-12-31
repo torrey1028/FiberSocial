@@ -156,8 +156,12 @@ object NotificationSync {
     /**
      * One sync cycle; returns false on failure. Skips (successfully) when logged out. With
      * [savedEventsOnly] it runs the saved-events leg alone and leaves the throttle alone.
+     *
+     * [chatActivity] runs the chat leg for the joined room (chat-7g): only the background refresh
+     * sets it. In the foreground the live socket delivers the lines, so a sync then would only
+     * repeat them as "New activity". Behind [FeatureFlags.chatJoinEnabled], like the rest of chat.
      */
-    private suspend fun syncNow(savedEventsOnly: Boolean = false): Boolean {
+    private suspend fun syncNow(savedEventsOnly: Boolean = false, chatActivity: Boolean = false): Boolean {
         AppLog.d("NotificationSync starting")
         var cyclePin: AccountPin? = null
         val outcome = runNotificationSync(
@@ -168,6 +172,7 @@ object NotificationSync {
                 NotificationSyncStorage(::NsUserDefaultsKeyValueStore).also { cyclePin = it.pin }
             },
             messagesEnabled = FeatureFlags.messagesEnabled,
+            chatActivityEnabled = chatActivity && FeatureFlags.chatJoinEnabled,
             now = Clock.System.now(),
             timeZone = TimeZone.currentSystemDefault(),
             savedEventsOnly = savedEventsOnly,
@@ -206,6 +211,7 @@ object NotificationSync {
         // conversation into a single banner (see IosSyncNotifier.showNewMessages).
         if (FeatureFlags.messagesEnabled) notifier.showNewMessages(plan.newMessageNotifications)
         plan.newGroupPostsNotifications.forEach { notifier.showGroupPosts(it) }
+        plan.newChatActivityNotifications.forEach { notifier.showChatActivity(it) }
         plan.remindersToCancel.forEach { notifier.cancelReminder(it) }
         // Re-arm every future reminder (see remindersToArm); re-adding an identical pending
         // request is idempotent.
@@ -241,7 +247,7 @@ object NotificationSync {
             backgroundJob = self
             var ok = false
             try {
-                ok = syncNow()
+                ok = syncNow(chatActivity = true)
             } finally {
                 if (backgroundJob === self) backgroundJob = null
                 complete(ok)

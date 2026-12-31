@@ -77,4 +77,18 @@ sealed interface DeepLink {
      * right one to open — the messages counterpart of [MyPosts].
      */
     data object Messages : DeepLink
+
+    /**
+     * Opens a group chat room, from a chat line notification (chat-7c).
+     *
+     * Both ids travel: [chatId] names the room, and [groupId] gives the group the room
+     * belongs to, which the chat screen needs (`Screen.Chat(group, chatId)`). `FeedScreen`
+     * resolves the group against the groups the feed has loaded and drops the link if the
+     * user has left that group, as for [Group].
+     *
+     * Android's chat notifications (chat-7e) carry both ids as intent extras
+     * ([NotificationPayloadKeys.CHAT_ID] and [NotificationPayloadKeys.GROUP_ID]); iOS (chat-7f)
+     * carries them as strings in the notification's `userInfo` ([NotificationPayload.chatLine]).
+     */
+    data class Chat(val chatId: Long, val groupId: GroupId) : DeepLink
 }

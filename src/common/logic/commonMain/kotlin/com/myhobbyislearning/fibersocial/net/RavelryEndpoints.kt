@@ -84,6 +84,38 @@ internal object RavelryEndpoints {
     fun eventPath(eventPermalink: String) = "/events/$eventPermalink"
     const val LOCATIONS_STATES = "$RAVELRY_WWW_URL/locations/states"
 
+    /** The chat page: its HTML holds the room's log. [chatId] is the number in the group page's chat link. */
+    fun chatPage(chatId: Long) = "$RAVELRY_WWW_URL/chats/$chatId"
+
+    /** The chat send endpoint: a form POST whose body carries the line (never the query). */
+    fun chatTalk(chatId: Long) = "$RAVELRY_WWW_URL/chats/$chatId/talk"
+
+    /**
+     * The "who is here" call of the chat page (`GET /chats/<chatId>/users?compare=<ids>`). The
+     * site's script calls it every 60 s and on every join or leave frame, with the ids of the
+     * last answer as `compare`. The answer is a script, not JSON.
+     */
+    fun chatUsers(chatId: Long, compare: List<Long> = emptyList()) =
+        "$RAVELRY_WWW_URL/chats/$chatId/users?compare=${compare.joinToString(",")}"
+
+    /**
+     * The leave call (`GET /chats/<chatId>/leave_onunload`). The name says the site's page makes
+     * it when it unloads (inference: no caller is in the site's script). The app makes it once,
+     * on an explicit leave only.
+     */
+    fun chatLeave(chatId: Long) = "$RAVELRY_WWW_URL/chats/$chatId/leave_onunload"
+
+    /**
+     * The Nchan WebSocket that pushes a room's new lines (`wss://websocket2.ravelry.com/nchan/sub`
+     * with the channel `chat<chatId>`). [lastEventId] is the id of the last frame seen, which the
+     * site's own script adds as `last_event_id` on a reconnect.
+     */
+    fun chatSocket(chatId: Long, lastEventId: String? = null): String =
+        "$CHAT_SOCKET_URL?id=chat$chatId" + lastEventId?.let { "&last_event_id=$it" }.orEmpty()
+
+    /** The Nchan subscribe endpoint, without its query. */
+    const val CHAT_SOCKET_URL = "wss://websocket2.ravelry.com/nchan/sub"
+
     /**
      * `discuss/browse`: topics in a given order and status, 50 a page (issue #779). [forumId]
      * narrows them to one forum, and is left out for the topics of every forum (My Posts).
@@ -105,5 +137,6 @@ internal object RavelryEndpoints {
     const val EVENTS_SAVED_GUARD = "/events/saved"
     const val EVENTS_NEW_GUARD = "/events/new"
     const val FORUM_POSTS_GUARD = "/forum_posts/"
+    const val CHATS_GUARD = "/chats/"
     const val DISCUSS_GUARD = "/discuss/"
 }

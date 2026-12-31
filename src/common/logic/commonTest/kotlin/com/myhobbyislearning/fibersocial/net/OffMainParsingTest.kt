@@ -1,5 +1,9 @@
 package com.myhobbyislearning.fibersocial.net
 
+import com.myhobbyislearning.fibersocial.chat.CHAT_PAGE_HISTORY_HTML
+import com.myhobbyislearning.fibersocial.chat.CHAT_USERS_RESPONSE
+import com.myhobbyislearning.fibersocial.chat.GROUP_PAGE_CHAT_BOX_HTML
+import com.myhobbyislearning.fibersocial.chat.ChatPageParser
 import com.myhobbyislearning.fibersocial.events.GROUP_PAGE_HTML
 import com.myhobbyislearning.fibersocial.events.GroupEventsParser
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
@@ -192,6 +196,29 @@ class OffMainParsingTest {
         val info = GroupEventsParser.parsePage(GROUP_PAGE_HTML)
         assertEquals(GroupEventsParser.parse(GROUP_PAGE_HTML), info.events)
         assertEquals(GroupEventsParser.parseIsModerator(GROUP_PAGE_HTML), info.isModerator)
+    }
+
+    @Test
+    fun `a chat history is parsed off the caller's dispatcher`() = runTest {
+        val client = htmlClient("<html><body>$CHAT_PAGE_HISTORY_HTML</body></html>")
+        val dispatched = recording { client.getChatHistory(25058L) }
+        assertTrue(dispatched > 0)
+    }
+
+    @Test
+    fun `the chat users answer is parsed off the caller's dispatcher`() = runTest {
+        val client = htmlClient(CHAT_USERS_RESPONSE)
+        val dispatched = recording { client.getChatUsers(25058L) }
+        assertTrue(dispatched > 0)
+    }
+
+    @Test
+    fun `the chat id of a group page is the same from either reader`() {
+        // The fixture page has no chat box (both readers give null); the chat box page has one.
+        val withChat = "<html><body>$GROUP_PAGE_CHAT_BOX_HTML</body></html>"
+        assertEquals(GroupEventsParser.parsePage(GROUP_PAGE_HTML).chatId, ChatPageParser.parseChatId(GROUP_PAGE_HTML))
+        assertEquals(25058L, GroupEventsParser.parsePage(withChat).chatId)
+        assertEquals(GroupEventsParser.parsePage(withChat).chatId, ChatPageParser.parseChatId(withChat))
     }
 
     @Test

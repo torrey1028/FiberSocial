@@ -64,6 +64,8 @@ sealed interface NotificationSyncOutcome {
  *
  * [storage] is called only after the login check, inside the try.
  *
+ * [chatActivityEnabled] switches on the chat leg for the joined room (chat-7g, the iOS background
+ * refresh): it reads the room's group page and plans "New activity in #<group>".
  * With [savedEventsOnly] only the saved-events leg runs (see [NotificationSyncRunner.sync]).
  *
  * Cancellation propagates as a [CancellationException] and is never turned into an outcome.
@@ -76,6 +78,7 @@ suspend fun runNotificationSync(
     clientSecret: String,
     storage: () -> NotificationSyncStorage,
     messagesEnabled: Boolean,
+    chatActivityEnabled: Boolean = false,
     now: Instant,
     timeZone: TimeZone,
     httpClient: HttpClient = ravelryHttpClient(),
@@ -105,6 +108,8 @@ suspend fun runNotificationSync(
             accountSettings = stores.accountSettings,
             accountPin = stores.pin,
             messagesEnabled = messagesEnabled,
+            joinedChatsStore = if (chatActivityEnabled) KeyValueJoinedChatsStore(stores.state) else null,
+            chatActivityEnabled = chatActivityEnabled,
         )
         val cycleGeneration = AccountSelection.generation
         val plan = runner.sync(now, timeZone, savedEventsOnly)

@@ -29,6 +29,7 @@ kotlin {
                 // HttpClient in their signatures, so it must resolve on consumers' classpath.
                 api(libs.ktor.client.core)
                 implementation(libs.ktor.client.content.negotiation)
+                implementation(libs.ktor.client.websockets)
                 implementation(libs.ktor.serialization.kotlinx.json)
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.serialization.json)
@@ -48,7 +49,7 @@ kotlin {
         }
         androidMain {
             dependencies {
-                implementation(libs.ktor.client.android)
+                implementation(libs.ktor.client.okhttp)
             }
         }
         iosMain {
@@ -60,7 +61,7 @@ kotlin {
             dependencies {
                 // Only used by the jvm() target's `ravelryHttpClient()` actual, which
                 // exists solely so :common:jvmTest can compile — the jvm() target isn't
-                // shipped. The Android app gets the Android-engine actual below.
+                // shipped. The Android app gets the OkHttp-engine actual below.
                 implementation(libs.ktor.client.cio)
             }
         }
