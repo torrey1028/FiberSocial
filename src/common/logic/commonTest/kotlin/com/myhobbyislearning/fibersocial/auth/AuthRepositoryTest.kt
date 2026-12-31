@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.auth
 
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
@@ -130,7 +131,7 @@ class AuthRepositoryTest {
         val release = kotlinx.coroutines.CompletableDeferred<Unit>()
         val reached = kotlinx.coroutines.CompletableDeferred<Unit>()
         val client = RavelryOAuthClient(
-            io.ktor.client.HttpClient(io.ktor.client.engine.mock.MockEngine {
+            io.ktor.client.HttpClient(inlineMockEngine {
                 reached.complete(Unit)
                 release.await()
                 respond(

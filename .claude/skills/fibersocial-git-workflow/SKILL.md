@@ -14,7 +14,7 @@ This is the single source of truth for how changes ship here. Other skills defer
 3. **Never merge a PR into `main` yourself.** `gh pr merge` (and any equivalent) is forbidden for it. Hand the PR URL to the user and wait. Exception: a PR into a long-lived feature branch (a base other than `main` or `release/*`) may be merged without the owner, under these conditions:
    - **Long-lived feature branch** = a branch the owner set up as an integration branch for an epic, branched from `main` (e.g. `feat/group-chat`). An ordinary per-change PR branch (even one named `feat/<slug>`) is not one.
    - **Who merges:** the agent that assigned the work and ran its independent review, never the agent that wrote the PR.
-   - **How:** squash (one commit per PR), at the reviewed head SHA.
+   - **How:** squash (one commit per PR), at the reviewed head SHA. Exception: a main-sync PR is merged with a merge commit (`gh pr merge --merge --match-head-commit <sha>`). A main-sync PR is one whose commits include a merge of `origin/main` into the branch (a merge commit with a `main` commit as a parent) and which carries no change beyond that merge, its conflict resolution (including a fix for a conflict that compiles but fails a test) and merges of the base branch; its title says so too (for example "merge main into <branch>"), but the commits are what count. The reviewers confirm that the PR changes nothing beyond these (the diff of the merge against a plain merge of its parents shows only conflict resolution). A squash drops `main` as a parent, so the merge base does not move and the branch conflicts with `main` again on the same files.
    - **When:** no blocking review finding is open, and every check has finished green: every check finished and none failed. A skipped check (for example by a path filter on a docs PR) counts as finished. A PR with no checks, or without the expected named checks, is not green; CLAUDE.md's "CI coverage gate and shared steps" section, bullet "PRs into a long-lived feature branch (CI)", says which checks.
    - A **long-lived** feature branch goes into `main` by the owner, with a merge commit (not a squash), so its history is kept.
    - **Release branches `release/X.Y`:** the exception above never covers them. The owner merges every PR into a `release/*` branch; an agent never runs `gh pr merge` on one. Each such PR gets both reviewers whatever its size, and its body says "Refs #N".
@@ -80,8 +80,8 @@ Done = the **fast** checks are green **and** the PR is mergeable. The fast check
 Do **not** sit and wait on the slow macOS job **Common module iOS (Kotlin/Native) tests** (`common-ios-tests`, ~6 min).
 
 - **CORRECTION to older memory:** that Kotlin/Native job DOES run on PRs and CAN fail the PR — it is not skipped. You just don't *block* on it before moving to the next task; if it later goes red the user pings you.
-- The truly PR-skipped job is the main-only **iOS app build + hosted XCTests** (`ios-app-build`, gated `if: github.event_name == 'push' && github.ref == 'refs/heads/main'`). It never runs on a PR.
-- **EXCEPTION:** if the PR touches `iosMain` or any Swift, the iOS jobs ARE the gate — wait for `common-ios-tests` (and expect `ios-app-build` to be your real signal only after merge to main).
+- **iOS app build + hosted XCTests** (`ios-app-build`) runs on every push to `main`, and on a PR only when it changes an iOS path (`iosMain`, `src/platform/ios/`, the iOS CI actions and `setup-android-build`, `tests.yml`, Gradle files and the gradlew wrapper, the commonMain `storage/` directory; the exact list is the comment in `tests.yml`; the `ios` output of `Detect code changes`). It takes about 37 min.
+- **EXCEPTION:** if the PR touches `iosMain` or any Swift, the iOS jobs ARE the gate — wait for `common-ios-tests` and `ios-app-build`.
 
 For diagnosing a red check, see the `fix-ci` skill.
 

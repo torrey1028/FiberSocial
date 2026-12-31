@@ -2,11 +2,13 @@ package com.myhobbyislearning.fibersocial.feed
 
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.HttpException
+import com.myhobbyislearning.fibersocial.auth.RateLimitedException
 import com.myhobbyislearning.fibersocial.auth.RavelryException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -33,7 +35,7 @@ class RavelryApiClientHttpStatusTest {
         storage: FakeFeedTokenStorage = FakeFeedTokenStorage(),
         refresh: (suspend () -> Unit)? = null,
     ): RavelryApiClient {
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             respond(body, status, headersOf("Content-Type", contentType.toString()))
         }
         val http = HttpClient(engine) {
@@ -86,7 +88,7 @@ class RavelryApiClientHttpStatusTest {
 
     @Test
     fun `the HttpException message holds no status digits and no path`() = runTest {
-        for (status in listOf(HttpStatusCode.NotFound, HttpStatusCode.TooManyRequests)) {
+        for (status in listOf(HttpStatusCode.NotFound, HttpStatusCode.InternalServerError)) {
             val e = assertFailsWith<HttpException> { client(status, "{}").getTopicPosts(TopicId(4242L)) }
             val message = e.message.orEmpty()
             assertFalse(status.value.toString() in message)
@@ -94,6 +96,15 @@ class RavelryApiClientHttpStatusTest {
             assertFalse("topics" in message)
             assertTrue(e.path.isNotEmpty())
         }
+    }
+
+    @Test
+    fun `a 429 is a RateLimitedException whose message holds no status digits`() = runTest {
+        val e = assertFailsWith<RateLimitedException> {
+            client(HttpStatusCode.TooManyRequests, "{}").getTopicPosts(TopicId(4242L))
+        }
+        assertFalse("429" in e.message.orEmpty())
+        assertFalse("4242" in e.message.orEmpty())
     }
 
     @Test
@@ -107,7 +118,7 @@ class RavelryApiClientHttpStatusTest {
     @Test
     fun `a 401 refreshes and retries and then succeeds`() = runTest {
         var calls = 0
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             calls++
             if (calls == 1) respond("", HttpStatusCode.Unauthorized)
             else respond("{}", HttpStatusCode.OK, headersOf("Content-Type", "application/json"))
@@ -128,7 +139,7 @@ class RavelryApiClientHttpStatusTest {
     @Test
     fun `a non-2xx status after a refresh retry throws HttpException`() = runTest {
         var calls = 0
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             calls++
             if (calls == 1) respond("", HttpStatusCode.Unauthorized)
             else respond("{}", HttpStatusCode.InternalServerError)

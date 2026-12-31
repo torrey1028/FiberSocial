@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -58,7 +59,7 @@ class GroupSearchViewModelTest {
         expireJoin: Boolean = false,
         joinGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null,
     ): GroupSearchViewModel {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             when {
                 request.url.encodedPath.endsWith("/search.json") ->
                     respond(

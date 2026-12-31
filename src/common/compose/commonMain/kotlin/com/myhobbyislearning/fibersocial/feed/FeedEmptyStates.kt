@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -104,6 +105,7 @@ internal fun FeedErrorState(
  */
 @Composable
 internal fun UnreadFilterEmptyState(
+    message: String = UiStrings.NO_UNREAD_TOPICS,
     hasMore: Boolean = false,
     loadingMore: Boolean = false,
     onLoadMore: () -> Unit = {},
@@ -117,7 +119,7 @@ internal fun UnreadFilterEmptyState(
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            text = if (hasMore) "No unread topics in what's loaded so far" else "No unread topics",
+            text = if (hasMore) "$message in what's loaded so far" else message,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -132,6 +134,20 @@ internal fun UnreadFilterEmptyState(
             }
         }
     }
+}
+
+/**
+ * The note above a group feed that fell back to the plain list because the sort or filter
+ * could not be read from Ravelry (issue #779). Plain words, so state is not only a colour.
+ */
+@Composable
+internal fun FeedFallbackNote(note: String, modifier: Modifier = Modifier) {
+    Text(
+        text = note,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 /**

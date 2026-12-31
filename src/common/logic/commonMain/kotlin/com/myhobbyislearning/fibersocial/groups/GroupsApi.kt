@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.groups
 
+import com.myhobbyislearning.fibersocial.auth.RateLimitedException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugLog
@@ -56,6 +57,10 @@ internal const val GROUP_ENTRY_STALE_AFTER_MS = 60L * 60 * 1000
  * [GROUP_SEARCH_CONCURRENCY] searches run at once. That limit is per instance: the app and the
  * background sync each have their own [GroupsApi], so up to twice that many searches can run
  * together, and the one search of a join ([rememberJoined]) takes no permit.
+ *
+ * A search that fails because Ravelry answered 429 ([RateLimitedException]) is not a miss: it
+ * is thrown, which ends the pass (the other searches are cancelled), and no group is
+ * reported as not found.
  *
  * The one-empty-page rule of [saveOwnList] is also per instance. The background sync builds a
  * new client on every run, so the sync never believes an empty page: it then prunes nothing.
@@ -351,6 +356,9 @@ internal class GroupsApi(
     private suspend fun searchGroupByQuery(query: String, permalink: String): Group? = try {
         searchGroups(query = query, pageSize = 25).groups.find { it.permalink == permalink }
     } catch (e: SessionExpiredException) {
+        throw e
+    } catch (e: RateLimitedException) {
+        // Not "not found": the caller stops its pass, and the group keeps its place.
         throw e
     } catch (e: Exception) {
         AppLog.d("getGroup search failed: ${e::class.simpleName}")

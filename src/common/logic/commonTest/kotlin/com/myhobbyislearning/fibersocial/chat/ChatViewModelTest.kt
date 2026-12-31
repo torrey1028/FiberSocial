@@ -4,6 +4,7 @@ import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.pinToTestScheduler
 import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
 import io.ktor.client.HttpClient
@@ -18,6 +19,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -34,6 +36,11 @@ import kotlinx.coroutines.test.runTest
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModelTest {
+    @BeforeTest
+    fun pinParsing() {
+        restoreParseDispatcher()
+    }
+
     @AfterTest
     fun restoreParsing() {
         restoreParseDispatcher()
@@ -62,7 +69,7 @@ class ChatViewModelTest {
         respond(body, status, headersOf(HttpHeaders.ContentType, ContentType.Text.Html.toString()))
 
     private fun clientFor(body: String = page, status: HttpStatusCode = HttpStatusCode.OK) =
-        client(MockEngine { html(body, status) })
+        client(inlineMockEngine { html(body, status) })
 
     private val emptyRoom = "<html><body><div id=\"talk_messages\"></div>$CHAT_PAGE_INPUT_HTML</body></html>"
 
@@ -119,7 +126,7 @@ class ChatViewModelTest {
 
     @Test
     fun `a network failure shows the generic load error`() = runTest(UnconfinedTestDispatcher()) {
-        val vm = ChatViewModel(client(MockEngine { throw Exception("offline") }), this)
+        val vm = ChatViewModel(client(inlineMockEngine { throw Exception("offline") }), this)
         vm.load(1)
         awaitChildren(coroutineContext[Job]!!)
         assertEquals(ChatViewModel.CHAT_LOAD_FAILED_MESSAGE, assertIs<ChatState.Error>(vm.state.value).message)

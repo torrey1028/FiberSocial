@@ -14,6 +14,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
@@ -33,6 +35,8 @@ import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.ui.ChoiceGroup
+import com.myhobbyislearning.fibersocial.ui.UiStrings
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -1004,5 +1008,199 @@ class GroupDrawerTest {
             )
         }
         compose.onNodeWithText("Account").assertIsDisplayed()
+    }
+
+    // ---- Sort and unread only (issue #779) ----
+
+    private val viewGroups = listOf(
+        Group(id = GroupId(1L), name = "Mohair", permalink = "m", forumId = ForumId(41L)),
+        Group(id = GroupId(2L), name = "apple", permalink = "a", forumId = ForumId(42L)),
+        Group(id = GroupId(3L), name = "Zebra", permalink = "z", forumId = ForumId(43L)),
+    )
+
+    private fun setViewDrawer(
+        sort: String? = null,
+        show: String? = null,
+        unread: Set<ForumId> = setOf(ForumId(43L)),
+        selected: Group? = viewGroups.first(),
+        onChoice: (ChoiceGroup, String) -> Unit = { _, _ -> },
+    ) {
+        compose.setContent {
+            GroupDrawer(
+                groups = viewGroups,
+                selectedGroup = selected,
+                unreadGroupForumIds = unread,
+                drawerSort = sort,
+                drawerShow = show,
+                onDrawerChoice = onChoice,
+                eventCounts = emptyMap(),
+                user = user,
+                onGroupSelected = {},
+                onGroupEventsClick = {},
+                onSettingsClick = {},
+            )
+        }
+    }
+
+    private fun rowOrder(vararg names: String) =
+        names.sortedBy { compose.onNodeWithText(it).topInRoot() }
+
+    @Test
+    fun `the default view lists the groups in custom order and Edit works`() {
+        setViewDrawer()
+
+        assertEquals(listOf("Mohair", "apple", "Zebra"), rowOrder("Zebra", "apple", "Mohair"))
+        compose.onNodeWithText("Edit").assertIsEnabled()
+        compose.onNodeWithTag("DrawerEditNote").assertDoesNotExist()
+        compose.onNodeWithTag("DrawerChips").assertDoesNotExist()
+    }
+
+    @Test
+    fun `name order lists by name and Edit says why it is off`() {
+        setViewDrawer(sort = "name")
+
+        assertEquals(listOf("apple", "Mohair", "Zebra"), rowOrder("Zebra", "apple", "Mohair"))
+        compose.onNodeWithText("Edit").assertIsNotEnabled()
+        compose.onNodeWithText(UiStrings.EDIT_CUSTOM_ORDER_ONLY).assertIsDisplayed()
+    }
+
+    @Test
+    fun `new activity first puts the groups with a dot first`() {
+        setViewDrawer(sort = "activity")
+
+        assertEquals(listOf("Zebra", "Mohair", "apple"), rowOrder("Zebra", "apple", "Mohair"))
+    }
+
+    @Test
+    fun `unread only lists the groups with a dot and the selected group`() {
+        setViewDrawer(show = "unread")
+
+        compose.onNodeWithText("Zebra").assertIsDisplayed()
+        compose.onNodeWithText("Mohair").assertIsDisplayed()
+        compose.onNodeWithText("apple").assertDoesNotExist()
+        compose.onNodeWithText("Edit").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `unread only with no dot and no selected group says there is nothing`() {
+        setViewDrawer(show = "unread", unread = emptySet(), selected = null)
+
+        compose.onNodeWithText(UiStrings.NO_GROUPS_WITH_ACTIVITY).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the filter icon opens the sheet and a choice reports its group and id`() {
+        val chosen = mutableListOf<Pair<String, String>>()
+        setViewDrawer { group, id -> chosen += group.id to id }
+
+        compose.onNodeWithTag("DrawerFilterButton").performClick()
+        compose.onNodeWithText(UiStrings.NAME_AZ).performClick()
+        compose.onNodeWithText(UiStrings.UNREAD_ONLY).performClick()
+
+        compose.runOnIdle { assertEquals(listOf("sort" to "name", "show" to "unread"), chosen) }
+    }
+
+    @Test
+    fun `a chip names the active view and clears it to the default`() {
+        val chosen = mutableListOf<Pair<String, String>>()
+        setViewDrawer(sort = "name", show = "unread") { group, id -> chosen += group.id to id }
+
+        compose.onNodeWithContentDescription("${UiStrings.CLEAR} ${UiStrings.NAME_AZ}").performClick()
+        compose.onNodeWithContentDescription("${UiStrings.CLEAR} ${UiStrings.UNREAD_ONLY}").performClick()
+
+        compose.runOnIdle { assertEquals(listOf("sort" to "custom", "show" to "all"), chosen) }
+    }
+
+    @Test
+    fun `the chip of new activity first is short so it is not cut`() {
+        val chosen = mutableListOf<Pair<String, String>>()
+        setViewDrawer(sort = "activity") { group, id -> chosen += group.id to id }
+
+        compose.onNodeWithText(UiStrings.NEW_ACTIVITY_CHIP).assertIsDisplayed()
+        compose.onNodeWithContentDescription("${UiStrings.CLEAR} ${UiStrings.NEW_ACTIVITY_CHIP}").performClick()
+
+        compose.runOnIdle { assertEquals(listOf("sort" to "custom"), chosen) }
+    }
+
+    @Test
+    fun `the filter icon is off while editing and Edit stays on to finish`() {
+        setViewDrawer()
+
+        compose.onNodeWithText("Edit").performClick()
+
+        compose.onNodeWithTag("DrawerFilterButton").assertIsNotEnabled()
+        compose.onNodeWithText("Done").assertIsEnabled()
+    }
+
+    // The drawer with a sort the test can change while it is shown, like a saved choice that
+    // arrives after Edit was tapped.
+    private fun setSwitchableDrawer(sort: androidx.compose.runtime.MutableState<String?>, onReorder: (List<Group>) -> Unit) {
+        compose.setContent {
+            GroupDrawer(
+                groups = viewGroups,
+                selectedGroup = viewGroups.first(),
+                drawerSort = sort.value,
+                eventCounts = emptyMap(),
+                user = user,
+                onGroupSelected = {},
+                onGroupEventsClick = {},
+                onSettingsClick = {},
+                onReorder = onReorder,
+            )
+        }
+    }
+
+    private fun handleCount(name: String) = compose.onAllNodes(
+        androidx.compose.ui.test.hasContentDescription("Reorder $name"),
+        useUnmergedTree = true,
+    ).fetchSemanticsNodes().size
+
+    @Test
+    fun `edit mode ends when the sort changes to a view and no move can reach the custom order`() {
+        val sort = mutableStateOf<String?>(null)
+        val reordered = mutableListOf<List<Group>>()
+        setSwitchableDrawer(sort) { reordered += it }
+        compose.onNodeWithText("Edit").performClick()
+        compose.runOnIdle {
+            assertEquals(1, handleCount("Mohair"))
+            assertEquals(listOf("Move down"), compose.onNodeWithText("Mohair").customActionLabels())
+        }
+
+        sort.value = "name"
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Edit").assertIsNotEnabled()
+        compose.runOnIdle {
+            assertEquals(0, handleCount("Mohair"))
+            assertEquals(emptyList(), compose.onNodeWithText("Mohair").customActionLabels())
+            assertEquals(emptyList(), reordered)
+        }
+        // Back to custom order: the drawer does not come back in edit mode.
+        sort.value = null
+        compose.waitForIdle()
+        compose.onNodeWithText("Edit").assertIsEnabled()
+        compose.runOnIdle { assertEquals(0, handleCount("Mohair")) }
+    }
+
+    @Test
+    fun `a drag after switching from name back to custom commits the custom order with the move`() {
+        val sort = mutableStateOf<String?>("name")
+        var reordered: List<Group>? = null
+        setSwitchableDrawer(sort) { reordered = it }
+        sort.value = null
+        compose.waitForIdle()
+        compose.onNodeWithText("Edit").performClick()
+        val rowHeight = compose.onNodeWithText("Mohair").fetchSemanticsNode().size.height
+
+        compose.onNodeWithContentDescription("Reorder Mohair", useUnmergedTree = true)
+            .performTouchInput {
+                down(center)
+                repeat(8) { moveBy(Offset(0f, rowHeight * 0.12f)) }
+                up()
+            }
+
+        compose.runOnIdle {
+            assertEquals(listOf(GroupId(2L), GroupId(1L), GroupId(3L)), reordered?.map { it.id })
+        }
     }
 }

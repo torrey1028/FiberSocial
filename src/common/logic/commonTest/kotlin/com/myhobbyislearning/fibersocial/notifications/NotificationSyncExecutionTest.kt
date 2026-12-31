@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.KeyValueStore
 import com.myhobbyislearning.fibersocial.storage.StoreNames
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -32,7 +33,7 @@ class NotificationSyncExecutionTest {
 
     private val now = Instant.parse("2026-07-03T12:00:00Z")
 
-    private fun client() = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
+    private fun client() = HttpClient(inlineMockEngine { respondError(HttpStatusCode.InternalServerError) })
 
     // An account is signed in: without one, a cycle does nothing (see NotificationSyncRunner).
     private val files = mutableMapOf(
@@ -106,7 +107,7 @@ class NotificationSyncExecutionTest {
         // The cycle first asks who owns the token (account 1, the active one); the reminders
         // leg then fails at once for lack of a session cookie.
         val client = HttpClient(
-            MockEngine { request ->
+            inlineMockEngine { request ->
                 if (request.url.encodedPath.contains("current_user")) {
                     respond(
                         """{"user":{"id":1,"username":"yarnie"}}""",
@@ -140,7 +141,7 @@ class NotificationSyncExecutionTest {
     fun aSignOutWhileTheStateIsSavedAppliesNothing() = runTest {
         allLegsOffStorage()
         val client = HttpClient(
-            MockEngine {
+            inlineMockEngine {
                 respond(
                     """{"user":{"id":1,"username":"yarnie"}}""",
                     HttpStatusCode.OK,

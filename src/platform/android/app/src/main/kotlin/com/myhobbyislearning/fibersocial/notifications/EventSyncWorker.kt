@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.myhobbyislearning.fibersocial.BuildConfig
 import com.myhobbyislearning.fibersocial.auth.KeyValueTokenStorage
 import com.myhobbyislearning.fibersocial.debug.AppLog
@@ -55,6 +56,7 @@ class EventSyncWorker(
                 messagesEnabled = FeatureFlags.messagesEnabled,
                 now = Clock.System.now(),
                 timeZone = TimeZone.currentSystemDefault(),
+                savedEventsOnly = inputData.getBoolean(KEY_SAVED_EVENTS_ONLY, false),
                 apply = ::apply,
             )
         } catch (e: CancellationException) {
@@ -100,6 +102,9 @@ class EventSyncWorker(
         private const val UNIQUE_WORK_NAME = "event_sync"
         private const val UNIQUE_ONCE_WORK_NAME = "event_sync_once"
 
+        /** Input flag: run the saved-events leg alone (see [runSavedEventsOnce]). */
+        internal const val KEY_SAVED_EVENTS_ONLY = "saved_events_only"
+
         /**
          * Registers (or re-registers, when [cadence] changed) the periodic sync.
          * UPDATE keeps the existing schedule's timing when nothing changed.
@@ -129,7 +134,16 @@ class EventSyncWorker(
         }
 
         /** Runs one sync immediately; used by the debug panel. */
-        fun runOnce(context: Context) {
+        fun runOnce(context: Context) = enqueueOnce(context, savedEventsOnly = false)
+
+        /**
+         * Runs the saved-events leg alone, for a change of an RSVP: the reminders follow the
+         * RSVPs, and no group, topic or message request is needed. Replaces a queued or
+         * running one-time sync, like [runOnce].
+         */
+        fun runSavedEventsOnce(context: Context) = enqueueOnce(context, savedEventsOnly = true)
+
+        private fun enqueueOnce(context: Context, savedEventsOnly: Boolean) {
             // Same network constraint as the periodic work: offline, an unconstrained
             // request would enter the retry path and keep rescheduling in the
             // background — surprising for a manual debug tap.
@@ -140,12 +154,16 @@ class EventSyncWorker(
             WorkManager.getInstance(context).enqueueUniqueWork(
                 UNIQUE_ONCE_WORK_NAME,
                 ExistingWorkPolicy.REPLACE,
-                OneTimeWorkRequestBuilder<EventSyncWorker>()
-                    .setConstraints(
-                        Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build(),
-                    )
-                    .build(),
+                onceRequest(savedEventsOnly),
             )
         }
+
+        /** The one-time request: network constraint, and the leg mode as input data. */
+        internal fun onceRequest(savedEventsOnly: Boolean) = OneTimeWorkRequestBuilder<EventSyncWorker>()
+            .setConstraints(
+                Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build(),
+            )
+            .setInputData(workDataOf(KEY_SAVED_EVENTS_ONLY to savedEventsOnly))
+            .build()
     }
 }

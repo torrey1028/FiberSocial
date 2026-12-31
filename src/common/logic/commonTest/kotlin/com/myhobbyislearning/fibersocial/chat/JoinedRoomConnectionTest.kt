@@ -2,11 +2,11 @@ package com.myhobbyislearning.fibersocial.chat
 
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
+import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.testing.pinToTestScheduler
 import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
-import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
-import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -14,6 +14,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -45,6 +46,16 @@ private fun frameEvent(id: Long) = ChatLiveEvent.Line(sessionFrame(id, "Ann"))
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class JoinedRoomConnectionTest {
+    @BeforeTest
+    fun pinParsing() {
+        restoreParseDispatcher()
+    }
+
+    @AfterTest
+    fun restoreParsing() {
+        restoreParseDispatcher()
+    }
+
     private fun TestScope.connection(
         live: ChatLiveClient,
         resume: String? = null,
@@ -291,6 +302,11 @@ class JoinedRoomConnectionTest {
 /** The chat screen shows the one connection of the joined room and opens no socket of its own. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatScreenSharedFeedTest {
+    @BeforeTest
+    fun pinParsing() {
+        restoreParseDispatcher()
+    }
+
     private val page = "<html><body>" + CHAT_PAGE_HISTORY_HTML + CHAT_PAGE_INPUT_HTML + "</body></html>"
 
     @AfterTest

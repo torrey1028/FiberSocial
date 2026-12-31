@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.messages
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.testing.awaitArrival
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.pinToTestScheduler
 import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
@@ -17,6 +18,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -26,6 +28,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -90,6 +93,18 @@ private class Mailbox(
         return gate
     }
 
+    /** The method whose requests [actionGate] holds and [maxInFlight] counts, e.g. "DELETE". */
+    var gatedMethod: String? = null
+    var actionGate: CompletableDeferred<Unit>? = null
+
+    /** Completes when four requests of [gatedMethod] are in flight at once. */
+    val fourInFlight = CompletableDeferred<Unit>()
+    var maxInFlight = 0
+    private var inFlight = 0
+
+    /** Answers every request of this method with 429 (Retry-After 0). */
+    var rateLimitMethod: String? = null
+
     /** Requests arrive in parallel (one per message), so the log needs a lock. */
     private val callsLock = Mutex()
 
@@ -116,7 +131,18 @@ private class Mailbox(
             val key = if (folder != null) "GET $folder" else "${request.method.value} $path"
             arrival(key).complete(Unit)
             holds[key]?.await()
-            if (path in failing) {
+            if (request.method.value == gatedMethod) {
+                callsLock.withLock {
+                    inFlight++
+                    maxInFlight = maxOf(maxInFlight, inFlight)
+                    if (inFlight == 4) fourInFlight.complete(Unit)
+                }
+                actionGate?.await()
+                callsLock.withLock { inFlight-- }
+            }
+            if (request.method.value == rateLimitMethod) {
+                respond("{}", HttpStatusCode.TooManyRequests, headersOf("Retry-After", "0"))
+            } else if (path in failing) {
                 respond("{}", HttpStatusCode.InternalServerError, jsonHeaders)
             } else if (path == "/messages/list.json") {
                 respond(body, HttpStatusCode.OK, jsonHeaders)
@@ -126,7 +152,7 @@ private class Mailbox(
         }
         val engine = MockEngine(
             MockEngineConfig().apply {
-                dispatcher?.let { this.dispatcher = it }
+                this.dispatcher = dispatcher ?: Dispatchers.Unconfined
                 addHandler(handler)
             },
         )
@@ -145,6 +171,11 @@ private class Mailbox(
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MessageThreadActionsTest {
+    @BeforeTest
+    fun startWithInlineParsing() {
+        restoreParseDispatcher()
+    }
+
     @AfterTest
     fun restoreParsing() {
         restoreParseDispatcher()
@@ -296,6 +327,61 @@ class MessageThreadActionsTest {
         awaitChildren(coroutineContext[Job]!!)
 
         assertEquals(1, box.calls.count { it == "GET /messages/list.json" } - 2)
+    }
+
+    /** One conversation of [count] messages: the root 1 in the inbox and replies 2..count. */
+    private fun bigConversation(count: Int, content: String? = "<p>Hi</p>") = Mailbox(
+        inbox = listOf(msg(1, "Big", read = true, content = content)) +
+            (2..count).map { msg(it.toLong(), "Re: Big", parent = 1, content = content) },
+    )
+
+    @Test
+    fun `a delete sends at most four requests at the same time`() = runTest(UnconfinedTestDispatcher()) {
+        val box = bigConversation(10)
+        val vm = loaded(box, pinToTestScheduler())
+        box.gatedMethod = "DELETE"
+        box.actionGate = CompletableDeferred()
+
+        vm.deleteThread(1)
+        box.fourInFlight.awaitArrival()
+        box.actionGate!!.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+
+        assertEquals(10, box.calls.count { it.startsWith("DELETE ") })
+        assertEquals(4, box.maxInFlight)
+    }
+
+    @Test
+    fun `a 429 on a delete stops the requests that have not started and keeps those messages`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val box = bigConversation(10)
+            val vm = loaded(box)
+            box.rateLimitMethod = "DELETE"
+
+            vm.deleteThread(1)
+            awaitChildren(coroutineContext[Job]!!)
+
+            val sent = box.calls.count { it.startsWith("DELETE ") }
+            assertTrue(sent in 1..4, "DELETE requests sent: $sent")
+            assertEquals(listOf(1L), vm.rootIds())
+            assertEquals(MessageActionKind.FAILED, vm.actionEvents.first().kind)
+        }
+
+    @Test
+    fun `the body backfill requests at most four messages at the same time`() =
+        runTest(UnconfinedTestDispatcher()) {
+        val box = bigConversation(10, content = null)
+        val vm = loaded(box, pinToTestScheduler())
+        box.gatedMethod = "GET"
+        box.actionGate = CompletableDeferred()
+
+        vm.openThread(rootId = 1)
+        box.fourInFlight.awaitArrival()
+        box.actionGate!!.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+
+        assertEquals(10, box.calls.count { it.startsWith("GET /messages/") && !it.endsWith("list.json") })
+        assertEquals(4, box.maxInFlight)
     }
 
     @Test

@@ -116,6 +116,16 @@ internal object RavelryEndpoints {
     /** The Nchan subscribe endpoint, without its query. */
     const val CHAT_SOCKET_URL = "wss://websocket2.ravelry.com/nchan/sub"
 
+    /**
+     * `discuss/browse`: topics in a given order and status, 50 a page (issue #779). [forumId]
+     * narrows them to one forum, and is left out for the topics of every forum (My Posts).
+     * [status] and [sort] are Ravelry's own parameter values, `page` is 1-based.
+     */
+    fun discussBrowse(forumId: ForumId?, status: String, sort: String, page: Int): String {
+        val forum = forumId?.let { "forum_id=$it&" }.orEmpty()
+        return "$RAVELRY_WWW_URL/discuss/browse?${forum}status=$status&sort=$sort&page=$page"
+    }
+
     fun forumPostPage(postId: Long) = "$RAVELRY_WWW_URL/forum_posts/$postId"
     fun forumPostPrepareFlag(postId: Long) = "$RAVELRY_WWW_URL/forum_posts/$postId/prepare_flag"
 
@@ -128,4 +138,5 @@ internal object RavelryEndpoints {
     const val EVENTS_NEW_GUARD = "/events/new"
     const val FORUM_POSTS_GUARD = "/forum_posts/"
     const val CHATS_GUARD = "/chats/"
+    const val DISCUSS_GUARD = "/discuss/"
 }

@@ -220,6 +220,7 @@ private fun encodeItem(i: FeedItem): List<Any?> = listOf(
     listOf(i.author.username.value, i.author.avatarUrl, i.author.id),
     i.title, i.bodySummary, i.bodySummaryHtml, i.postCount, i.unreadCount,
     i.firstUnreadPostNumber, i.sticky, i.createdAt?.toEpochMilliseconds(),
+    i.startedLabel, i.lastPostLabel,
 )
 
 @Suppress("UNCHECKED_CAST")
@@ -243,5 +244,7 @@ private fun decodeItem(s: List<Any?>): FeedItem {
         firstUnreadPostNumber = (s[10] as Number?)?.toInt(),
         sticky = s[11] as Boolean,
         createdAt = (s[12] as Number?)?.let { Instant.fromEpochMilliseconds(it.toLong()) },
+        startedLabel = s.getOrNull(13) as String? ?: "",
+        lastPostLabel = s.getOrNull(14) as String? ?: "",
     )
 }

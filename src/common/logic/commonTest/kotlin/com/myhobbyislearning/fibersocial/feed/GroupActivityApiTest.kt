@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
@@ -33,7 +34,7 @@ class GroupActivityApiTest {
     /** Captures the URL of the last request the client made. */
     private fun capturingClient(body: String, captured: RequestRecorder<Url>) =
         htmlClient(
-            MockEngine { request ->
+            inlineMockEngine { request ->
                 captured += request.url
                 respondHtml(body, HttpStatusCode.OK)
             },
@@ -78,7 +79,7 @@ class GroupActivityApiTest {
 
     @Test
     fun `returns the parsed page`() = runTest {
-        val page = htmlClient(MockEngine { respondHtml(GROUP_ACTIVITY_PAGE_HTML) })
+        val page = htmlClient(inlineMockEngine { respondHtml(GROUP_ACTIVITY_PAGE_HTML) })
             .getGroupActivityPage("example-fiber-circle", page = 1)
 
         assertEquals(9, page.items.size)
@@ -94,7 +95,7 @@ class GroupActivityApiTest {
             <div id="recent_activity"></div>
             </body></html>
         """.trimIndent()
-        val page = htmlClient(MockEngine { respondHtml(lastPage) }).getGroupActivityPage("g", page = 3)
+        val page = htmlClient(inlineMockEngine { respondHtml(lastPage) }).getGroupActivityPage("g", page = 3)
         assertFalse(page.hasMore)
     }
 
@@ -104,7 +105,7 @@ class GroupActivityApiTest {
     fun `throws ForbiddenException on 403 rather than bouncing to login`() = runTest {
         // 403 means the cookie is fine but this group's activity is off-limits — a
         // permission problem, not an expired session, so it must not force a re-login.
-        val client = htmlClient(MockEngine { respond("", HttpStatusCode.Forbidden) })
+        val client = htmlClient(inlineMockEngine { respond("", HttpStatusCode.Forbidden) })
         val e = assertFailsWith<ForbiddenException> { client.getGroupActivityPage("g", 1) }
         // FeedErrorState pattern-matches "401"/"403" in error text to detect expiry, so the
         // message must not contain either or this routes back to the session-expired UI.
@@ -115,7 +116,7 @@ class GroupActivityApiTest {
 
     @Test
     fun `throws SessionExpiredException on 401`() = runTest {
-        val client = htmlClient(MockEngine { respond("", HttpStatusCode.Unauthorized) })
+        val client = htmlClient(inlineMockEngine { respond("", HttpStatusCode.Unauthorized) })
         assertFailsWith<SessionExpiredException> { client.getGroupActivityPage("g", 1) }
     }
 
@@ -125,7 +126,7 @@ class GroupActivityApiTest {
         // which Ktor follows to a 200 with no activity markup. Parsing that as an empty
         // page would render an expired session as "this group is quiet".
         val client = htmlClient(
-            MockEngine { request ->
+            inlineMockEngine { request ->
                 if (request.url.encodedPath.startsWith("/groups/")) {
                     respond(
                         "",
@@ -142,7 +143,7 @@ class GroupActivityApiTest {
 
     @Test
     fun `throws on any other non-2xx response`() = runTest {
-        val client = htmlClient(MockEngine { respond("", HttpStatusCode.InternalServerError) })
+        val client = htmlClient(inlineMockEngine { respond("", HttpStatusCode.InternalServerError) })
         assertFailsWith<IllegalStateException> { client.getGroupActivityPage("g", 1) }
     }
 }

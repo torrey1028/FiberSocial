@@ -10,6 +10,8 @@ import com.myhobbyislearning.fibersocial.feed.FlagPostResult
 import com.myhobbyislearning.fibersocial.feed.PostsPage
 import com.myhobbyislearning.fibersocial.feed.TopicsPage
 import com.myhobbyislearning.fibersocial.feed.VoteResult
+import com.myhobbyislearning.fibersocial.feed.browse.BrowsePage
+import com.myhobbyislearning.fibersocial.feed.browse.BrowsePageParser
 import com.myhobbyislearning.fibersocial.feed.html.withParsedBody
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Post
@@ -58,6 +60,25 @@ internal class ForumApi(
             page = paginator?.page ?: page,
             hasMore = paginator != null && paginator.page < paginator.pageCount,
         )
+    }
+
+    suspend fun getBrowsePage(
+        forumId: ForumId?,
+        status: String,
+        sort: String,
+        page: Int,
+    ): BrowsePage {
+        val html = web.scrapeHtml(
+            RavelryEndpoints.discussBrowse(forumId, status, sort, page),
+            RavelryEndpoints.DISCUSS_GUARD,
+            "Browse of forum $forumId",
+        )
+        val parsed = offMain { BrowsePageParser.parse(html, page) }
+        AppLog.d(
+            "getBrowsePage(forum=$forumId status=$status sort=$sort page=$page) -> " +
+                "${parsed.rows.size} rows, page ${parsed.page} of ${parsed.lastPage}",
+        )
+        return parsed
     }
 
     suspend fun getMyTopics(
@@ -276,7 +297,12 @@ internal class ForumApi(
     }
 
     suspend fun markTopicRead(topicId: TopicId, lastRead: Int) {
-        json.post(RavelryEndpoints.topicRead(topicId), form = Parameters.build { append("last_read", lastRead.toString()) })
+        // Automatic, not a user action: wait for a running pause so the topic is still marked read.
+        json.post(
+            RavelryEndpoints.topicRead(topicId),
+            form = Parameters.build { append("last_read", lastRead.toString()) },
+            waitForPause = true,
+        )
     }
 
     @Serializable private data class PostsResponse(

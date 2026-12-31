@@ -32,6 +32,19 @@ class HttpException(
 ) : RavelryException("Ravelry could not complete the request. Try again later.")
 
 /**
+ * Ravelry answered 429: too many requests. The request may work later, so the UI
+ * offers a retry, and it is never a "not found" or an empty result.
+ *
+ * The message has no status digits (see [HttpException]).
+ *
+ * @property retryAfterMs How long Ravelry asked the client to wait (the `Retry-After` header),
+ * or `null` when the header is missing or cannot be read.
+ */
+class RateLimitedException(
+    val retryAfterMs: Long?,
+) : RavelryException("Ravelry is busy. Try again in a moment.")
+
+/**
  * Ravelry answered with a success status, but the body does not have the expected shape.
  * The message is safe to show to users.
  */

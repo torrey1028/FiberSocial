@@ -6,7 +6,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.myhobbyislearning.fibersocial.feed.FeedTopBar
-import com.myhobbyislearning.fibersocial.feed.feedFilterSort
+import com.myhobbyislearning.fibersocial.feed.groupFeedFilterSort
 import com.myhobbyislearning.fibersocial.feed.models.ForumId
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
@@ -40,7 +40,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [33], qualifiers = "w360dp-h640dp-xhdpi")
+@Config(qualifiers = "w360dp-h640dp-xhdpi")
 class FilterSortRenderTest {
 
     companion object {
@@ -80,7 +80,7 @@ class FilterSortRenderTest {
 
     private fun bar(unread: Boolean) = @Composable {
         Column {
-            val state = feedFilterSort(showUnreadOnly = unread)
+            val state = groupFeedFilterSort(if (unread) "unread" else null, null)
             FeedTopBar(
                 title = "KAL Hub", selectedGroup = group, onOpenDrawer = {}, filterSort = state,
             )
@@ -98,7 +98,7 @@ class FilterSortRenderTest {
                 ),
                 selectedId = "a", defaultId = "a",
             ),
-            show = feedFilterSort(showUnreadOnly = true).show,
+            show = groupFeedFilterSort("unread", null).show,
         )
         FilterSortSheetContent(state) { _, _ -> }
     }
@@ -112,7 +112,7 @@ class FilterSortRenderTest {
     // My Posts (step 3): "before" is what main shows (a Show section only, no sort chip).
     private fun myPostsBar(sort: String?, before: Boolean) = @Composable {
         Column {
-            val state = if (before) feedFilterSort(false) else myPostsFilterSort(false, sort)
+            val state = if (before) groupFeedFilterSort(null, null) else myPostsFilterSort(null, null, sort, listOf(group))
             FeedTopBar(title = "Posts", selectedGroup = null, onOpenDrawer = {}, filterSort = state)
             FilterSortChips(state, onClear = { _, _ -> })
         }
@@ -120,7 +120,7 @@ class FilterSortRenderTest {
 
     private fun myPostsSheet(sort: String?, before: Boolean) = @Composable {
         FilterSortSheetContent(
-            if (before) feedFilterSort(false) else myPostsFilterSort(false, sort),
+            if (before) groupFeedFilterSort(null, null) else myPostsFilterSort(null, null, sort, listOf(group)),
         ) { _, _ -> }
     }
 

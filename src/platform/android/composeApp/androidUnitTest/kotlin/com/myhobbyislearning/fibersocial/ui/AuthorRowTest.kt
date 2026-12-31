@@ -1,7 +1,8 @@
 package com.myhobbyislearning.fibersocial.ui
 
 import com.myhobbyislearning.fibersocial.feed.models.Username
-import kotlin.time.Instant
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
@@ -48,7 +49,7 @@ class AuthorRowTest {
     @Test
     fun `a timestamp shows its relative time`() {
         compose.setContent {
-            AuthorRow(null, Username("knitter"), MaterialTheme.typography.labelMedium, 32.dp, timestamp = Instant.parse("2020-01-01T00:00:00Z"))
+            AuthorRow(null, Username("knitter"), MaterialTheme.typography.labelMedium, 32.dp, timestamp = Clock.System.now() - 21.days)
         }
         compose.onNodeWithText("w ago", substring = true).assertIsDisplayed()
     }

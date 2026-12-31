@@ -4,8 +4,9 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.ContentType
@@ -44,6 +45,8 @@ class SyncLegIsolationTest {
         // A second group ("Spare Yarn Club", id 2), listed in the memberships page.
         var secondGroup: Boolean = false,
         var secondGroupStatus: HttpStatusCode = HttpStatusCode.OK,
+        // The forum topics page of the second group (the group posts leg).
+        var secondGroupTopicsStatus: HttpStatusCode = HttpStatusCode.OK,
         var secondGroupEvents: List<String> = listOf("spare-event"),
         // True: the group search finds nothing for the second group (incomplete membership list).
         var secondGroupLookupFails: Boolean = false,
@@ -52,7 +55,7 @@ class SyncLegIsolationTest {
     )
 
     private fun client(site: Site): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             fun ok(body: String, type: ContentType, status: HttpStatusCode = HttpStatusCode.OK) =
                 respond(body, status, headersOf("Content-Type", type.toString()))
@@ -65,6 +68,11 @@ class SyncLegIsolationTest {
                         site.myTopicsStatus,
                     )
                 }
+                path == "/forums/10/topics.json" -> ok(
+                    """{"topics":[]}""",
+                    ContentType.Application.Json,
+                    site.secondGroupTopicsStatus,
+                )
                 path.contains("/messages/list") -> ok("""{"messages":[${site.inbox}]}""", ContentType.Application.Json)
                 path.contains("current_user") -> {
                     site.currentUserThrows?.let { throw it }
@@ -186,6 +194,37 @@ class SyncLegIsolationTest {
         // The group page works again: the event it always listed is not announced as new.
         val healed = secondSync(store, Site(topicPosts = 5))
         assertTrue(healed.newEventNotifications.isEmpty())
+    }
+
+    @Test
+    fun `a group whose events page failed keeps its mark and its known events through a full cycle`() = runTest {
+        val store = Store()
+        val subscribed = KeyValueSubscribedGroupsStore(FakeKeyValueStore())
+        subscribed.setSubscribed(GroupId(2), true)
+        fun runner(site: Site) = NotificationSyncRunner(
+            client(site), store, Settings(), messagesEnabled = true, subscribedGroupsStore = subscribed,
+        )
+        runner(Site(secondGroup = true)).sync(now, zone)
+        val seed = store.state!!
+        assertTrue("spare-event" in seed.knownEvents)
+        val mark = KnownGroupPosts(latestActivityMs = 4L, lastSeenMs = now.toEpochMilliseconds())
+        store.state = seed.copy(knownGroups = seed.knownGroups + (GroupId(2) to mark))
+
+        val plan = runner(
+            Site(
+                secondGroup = true,
+                secondGroupStatus = HttpStatusCode.Forbidden,
+                secondGroupTopicsStatus = HttpStatusCode.Forbidden,
+            ),
+        ).sync(now, zone)
+
+        assertEquals(setOf(SyncLeg.GROUP_EVENTS, SyncLeg.GROUP_POSTS), plan.failedLegs)
+        assertEquals(seed.knownEvents["spare-event"], plan.newState.knownEvents["spare-event"])
+        assertEquals(mark, plan.newState.knownGroups[GroupId(2)])
+        // The pages work again: nothing is announced as new.
+        val healed = runner(Site(secondGroup = true)).sync(now, zone)
+        assertTrue(healed.newEventNotifications.isEmpty())
+        assertTrue(healed.newGroupPostsNotifications.isEmpty())
     }
 
     @Test

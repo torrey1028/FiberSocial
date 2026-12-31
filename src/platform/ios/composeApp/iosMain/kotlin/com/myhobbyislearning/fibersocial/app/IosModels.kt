@@ -12,6 +12,7 @@ import com.myhobbyislearning.fibersocial.debug.DebugLog
 import com.myhobbyislearning.fibersocial.featureflags.FeatureFlags
 import com.myhobbyislearning.fibersocial.feed.FeedRepository
 import com.myhobbyislearning.fibersocial.feed.FeedScreenModel
+import com.myhobbyislearning.fibersocial.feed.FeedState
 import com.myhobbyislearning.fibersocial.feed.readPickedImage
 import com.myhobbyislearning.fibersocial.net.ravelryApiClient
 import com.myhobbyislearning.fibersocial.net.ravelryAuthRepository
@@ -24,6 +25,8 @@ import com.myhobbyislearning.fibersocial.storage.KeychainKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.NsUserDefaultsKeyValueStore
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * iOS counterpart of `AuthAndroidViewModel`: owns the auth flow and its client graph.
@@ -140,10 +143,20 @@ class IosFeedModel private constructor(private val parts: Parts) : FeedScreenMod
             stores = stores,
             sessionPlatform = IosSessionPlatform(),
             readImage = ::readPickedImage,
-            onAttendanceChanged = { NotificationSync.runOnce() },
+            // An RSVP change moves only the reminders: the saved-events leg alone.
+            onAttendanceChanged = { NotificationSync.runSavedEventsOnce() },
             chatRoomHolder = chatRoomHolder,
             chatRoomLauncher = chatRoom,
         )
+
+        init {
+            // The first feed state that is not Loading (content or an error) releases the
+            // foreground sync that a cold-start activation held back.
+            scope.launch {
+                models.feed.state.first { it !is FeedState.Loading }
+                NotificationSync.onFeedContent()
+            }
+        }
     }
 
     internal val tokenStorage get() = parts.tokenStorage

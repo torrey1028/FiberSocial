@@ -40,7 +40,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [33], qualifiers = "w320dp-h640dp-xhdpi")
+@Config(qualifiers = "w320dp-h640dp-xhdpi")
 class FontScaleRenderTest {
 
     @get:Rule

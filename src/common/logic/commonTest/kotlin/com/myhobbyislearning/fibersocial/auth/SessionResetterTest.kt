@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 
 class SessionResetterTest {
 
@@ -349,6 +350,39 @@ class SessionResetterTest {
         resetter.signOut()
 
         assertEquals(false, cycleActed)
+    }
+
+    @Test
+    fun `the background sync is stopped before the sign out count is bumped`() = runTest {
+        val f = Fixture()
+        f.seed(reminder)
+        val before = AccountSelection.generation
+        var generationWhenStopped = -1L
+        val platform = object : SessionPlatform {
+            override suspend fun cancelBackgroundSync() {
+                // A stopper that waits for the running cycle, like the iOS cancelAll.
+                yield()
+                generationWhenStopped = AccountSelection.generation
+            }
+            override suspend fun cancelReminders(reminders: List<ScheduledReminder>) {}
+            override suspend fun clearDeliveredNotifications() {}
+            override suspend fun clearWebSession() {}
+        }
+        val resetter = SessionResetter(
+            authRepository = AuthRepository(mockOAuthClient(TOKEN_JSON), f.tokenStorage),
+            viewModels = listOf(f.viewModel),
+            accountStores = f.device.accountStores,
+            accountScopedStores = f.device.scopedStores,
+            notificationState = f.device.state,
+            platform = platform,
+            clearApiCache = {},
+        )
+
+        resetter.signOut()
+
+        // The cycle that the stopper waited for could still pass its generation check.
+        assertEquals(before, generationWhenStopped)
+        assertTrue(AccountSelection.generation > before)
     }
 
     @Test

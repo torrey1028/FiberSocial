@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.RavelryUser
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -97,7 +98,7 @@ class MessageReportTest {
 
     /** Serves [inbox] and [sent] as single list pages; no other request is expected. */
     private fun client(inbox: List<String>, sent: List<String>): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val listed = when (request.url.parameters["folder"]) {
                 "inbox" -> inbox
                 "sent" -> sent

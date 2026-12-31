@@ -3,6 +3,7 @@ package com.myhobbyislearning.fibersocial.events
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
 import com.myhobbyislearning.fibersocial.feed.RequestGate
 import com.myhobbyislearning.fibersocial.feed.gatedApiClient
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.http.ContentType
 import kotlinx.coroutines.CompletableDeferred
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
@@ -13,15 +14,20 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.nullMessageApiClient
 import com.myhobbyislearning.fibersocial.feed.routingApiClient
 import com.myhobbyislearning.fibersocial.feed.sessionExpiredApiClient
+import com.myhobbyislearning.fibersocial.testing.awaitArrival
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.pinToTestScheduler
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -163,7 +169,7 @@ class EventsViewModelTest {
      * every request, so a test can change it between loads.
      */
     private fun partialClient(failing: Set<String>, status: HttpStatusCode = HttpStatusCode.Forbidden): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             if (request.method != HttpMethod.Get) unexpectedRequests += "${request.method} $path"
             if (failing.any { path == "/groups/$it" }) {
@@ -428,4 +434,52 @@ class EventsViewModelTest {
             assertTrue(assertIs<EventsState.Loaded>(vm.state.value).refreshing)
             awaitChildren(coroutineContext[Job]!!)
         }
+
+    @Test
+    fun `a 429 in one group page ends the whole load and is not a skipped group`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val vm = EventsViewModel(
+                partialClient(failing = setOf("spinners"), status = HttpStatusCode.TooManyRequests),
+                this,
+            )
+            vm.load(listOf(group("knitters"), group("spinners")))
+            awaitChildren(coroutineContext[Job]!!)
+
+            assertIs<EventsState.Error>(vm.state.value)
+        }
+
+    @OptIn(ExperimentalAtomicApi::class)
+    @Test
+    fun `at most four group pages are requested at the same time`() = runTest(UnconfinedTestDispatcher()) {
+        val running = AtomicInt(0)
+        val highest = AtomicInt(0)
+        val fourRunning = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val engine = MockEngine(
+            MockEngineConfig().apply {
+                dispatcher = pinToTestScheduler()
+                addHandler { request ->
+                    val now = running.addAndFetch(1)
+                    if (now > highest.load()) highest.store(now)
+                    if (now == 4) fourRunning.complete(Unit)
+                    release.await()
+                    running.addAndFetch(-1)
+                    respond(
+                        eventBox(Triple("${request.url.encodedPath.substringAfterLast('/')}-event", "Ev", "July 3, 2026 @ 9:00 AM")),
+                        HttpStatusCode.OK,
+                        headersOf("Content-Type", "text/html"),
+                    )
+                }
+            },
+        )
+        val vm = EventsViewModel(RavelryApiClient(HttpClient(engine), FakeFeedTokenStorage()), this)
+
+        vm.load((1..10).map { group("g$it") })
+        fourRunning.awaitArrival()
+        release.complete(Unit)
+        awaitChildren(coroutineContext[Job]!!)
+
+        assertEquals(10, assertIs<EventsState.Loaded>(vm.state.value).events.size)
+        assertEquals(4, highest.load())
+    }
 }

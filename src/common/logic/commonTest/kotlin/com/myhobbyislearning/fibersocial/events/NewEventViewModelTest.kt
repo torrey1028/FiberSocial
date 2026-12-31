@@ -9,6 +9,7 @@ import com.myhobbyislearning.fibersocial.notifications.NotificationStateStore
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -314,7 +315,7 @@ class NewEventViewModelTest {
         counts: MutableMap<String, Int>,
         route: MockRequestHandleScope.(method: HttpMethod, path: String) -> HttpResponseData?,
     ): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val key = "${request.method.value} ${request.url.encodedPath}"
             counts[key] = (counts[key] ?: 0) + 1
             route(request.method, request.url.encodedPath) ?: respondError(HttpStatusCode.NotFound)

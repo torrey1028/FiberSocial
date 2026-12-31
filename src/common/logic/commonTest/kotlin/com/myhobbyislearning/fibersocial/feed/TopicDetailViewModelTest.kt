@@ -10,6 +10,7 @@ import com.myhobbyislearning.fibersocial.feed.models.VoteType
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -93,7 +94,7 @@ class TopicDetailViewModelTest {
         // Read is marked on the way out based on how far the user scrolled (issue #206),
         // not eagerly on load — opening a long thread must not mark its first page read.
         val readCalls = RequestCounter()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.url.encodedPath.endsWith("/read.json")) {
                 readCalls.increment()
                 respond("", HttpStatusCode.OK, headersOf())
@@ -119,7 +120,7 @@ class TopicDetailViewModelTest {
         var readPath: String? = null
         var readMethod: String? = null
         var readLastRead: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             readPath = request.url.encodedPath
             readMethod = request.method.value
             readLastRead = (request.body as io.ktor.client.request.forms.FormDataContent)
@@ -142,7 +143,7 @@ class TopicDetailViewModelTest {
     fun `markRead does nothing for a non-positive last read`() = runTest(UnconfinedTestDispatcher()) {
         // Nothing was seen (furthest scrolled = 0), so there's no marker to advance — no POST.
         val readCalls = RequestCounter()
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             readCalls.increment()
             respond("", HttpStatusCode.OK, headersOf())
         }
@@ -164,7 +165,7 @@ class TopicDetailViewModelTest {
             // dot the read just cleared — the ordering below is the whole contract.
             var postSeen = false
             var markedAfterPost: Boolean? = null
-            val engine = MockEngine {
+            val engine = inlineMockEngine {
                 postSeen = true
                 respond("", HttpStatusCode.OK,
                     headersOf("Content-Type", ContentType.Application.Json.toString()))
@@ -219,7 +220,7 @@ class TopicDetailViewModelTest {
     fun `a vote that outlives logout does not signal sessionExpired`() = runTest(UnconfinedTestDispatcher()) {
         val voteStarted = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<Unit>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.url.encodedPath.contains("vote")) {
                 voteStarted.complete(Unit)
                 gate.await()
@@ -271,7 +272,7 @@ class TopicDetailViewModelTest {
         // session out.
         val started = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<Unit>()
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             started.complete(Unit)
             gate.await()
             throw SessionExpiredException("Token expired")
@@ -290,7 +291,7 @@ class TopicDetailViewModelTest {
 
     /** MockEngine that pages posts: page N returns [pageContents]`[N]`, plus a paginator. */
     private fun pagedPostsClient(pages: Map<Int, String>, pageCount: Int): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val body = if (request.url.encodedPath.endsWith("/read.json")) {
                 ""
             } else {
@@ -331,7 +332,7 @@ class TopicDetailViewModelTest {
     @Test
     fun `loadMore does nothing when the thread has no more pages`() = runTest(UnconfinedTestDispatcher()) {
         val postsRequests = RequestCounter()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val body = if (request.url.encodedPath.endsWith("/read.json")) {
                 ""
             } else {
@@ -379,7 +380,7 @@ class TopicDetailViewModelTest {
         failPage: Int,
         status: HttpStatusCode? = null,
     ): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             when {
                 request.url.encodedPath.endsWith("/read.json") ->
                     respond("", HttpStatusCode.OK, headersOf())
@@ -452,7 +453,7 @@ class TopicDetailViewModelTest {
     @Test
     fun `loadUntilPost stops as soon as the target is reached without fetching further pages`() = runTest(UnconfinedTestDispatcher()) {
         val requestedPages = requestRecorder<Int>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.url.encodedPath.endsWith("/read.json")) {
                 respond("", HttpStatusCode.OK, headersOf())
             } else {
@@ -555,7 +556,7 @@ class TopicDetailViewModelTest {
     @Test
     fun `loadUntilPost does nothing when the thread has no more pages`() = runTest(UnconfinedTestDispatcher()) {
         val postsRequests = RequestCounter()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val body = if (request.url.encodedPath.endsWith("/read.json")) "" else {
                 postsRequests.increment()
                 postsJson(1L) // no paginator -> hasMore = false
@@ -658,7 +659,7 @@ class TopicDetailViewModelTest {
 
     @Test
     fun `load error message falls back to default when exception has null message`() = runTest(UnconfinedTestDispatcher()) {
-        val engine = MockEngine { throw RuntimeException() }
+        val engine = inlineMockEngine { throw RuntimeException() }
         val httpClient = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
@@ -769,7 +770,7 @@ class TopicDetailViewModelTest {
     @Test
     fun `toggleVote computes direction from current state rather than a stale post parameter`() = runTest {
         val capturedVotedParams = requestRecorder<String?>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.url.encodedPath.contains("vote")) {
                 val voted = request.url.parameters["vote"]
                 capturedVotedParams.add(voted)
@@ -810,7 +811,7 @@ class TopicDetailViewModelTest {
 
     @Test
     fun `toggleVote reverts optimistic update when the vote call fails`() = runTest(UnconfinedTestDispatcher()) {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.url.encodedPath.contains("vote")) {
                 error("Simulated network error")
             } else {
@@ -833,7 +834,7 @@ class TopicDetailViewModelTest {
 
     @Test
     fun `toggleVote reverts and signals sessionExpired when session expires`() = runTest(UnconfinedTestDispatcher()) {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.url.encodedPath.contains("vote")) {
                 throw SessionExpiredException("expired")
             } else {
@@ -892,7 +893,7 @@ class TopicDetailViewModelTest {
     @Test
     fun `toggleVote reverts when clearing an already-cast vote fails with a generic exception`() =
         runTest(UnconfinedTestDispatcher()) {
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 if (request.url.encodedPath.contains("vote")) {
                     error("Simulated network error")
                 } else {
@@ -921,7 +922,7 @@ class TopicDetailViewModelTest {
     @Test
     fun `toggleVote reverts and signals sessionExpired when clearing an already-cast vote fails`() =
         runTest(UnconfinedTestDispatcher()) {
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 if (request.url.encodedPath.contains("vote")) {
                     throw SessionExpiredException("expired")
                 } else {
@@ -1317,7 +1318,7 @@ class TopicDetailViewModelTest {
     @Test
     fun `a reply to a partly loaded topic lands last once the final page loads`() =
         runTest(UnconfinedTestDispatcher()) {
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 val path = request.url.encodedPath
                 val body = when {
                     path.contains("/reply.json") -> replyResponseJson(id = 99L)
@@ -1380,7 +1381,7 @@ class TopicDetailViewModelTest {
     @Test
     fun `sendReply trims whitespace before submitting`() = runTest(UnconfinedTestDispatcher()) {
         var sentBody: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method == HttpMethod.Post) {
                 sentBody = (request.body as io.ktor.client.request.forms.FormDataContent)
                     .formData["body"]
@@ -1434,7 +1435,7 @@ class TopicDetailViewModelTest {
         gate: CompletableDeferred<Unit>,
         postOutcome: suspend () -> String,
     ): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method == HttpMethod.Post) {
                 gate.await()
                 respond(postOutcome(), HttpStatusCode.OK,
@@ -1525,7 +1526,7 @@ class TopicDetailViewModelTest {
             val postCount = RequestCounter()
             // Gate only the reply POST, not the posts fetch — gating that would park
             // load() before it reaches Loaded and inflate the reply count this asserts on.
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 if (request.method == HttpMethod.Post && request.url.encodedPath.endsWith("/reply.json")) {
                     postCount.increment()
                     releaseFirst.await()
@@ -1557,7 +1558,7 @@ class TopicDetailViewModelTest {
             val releasePost = CompletableDeferred<Unit>()
             // Gate only the reply POST — the posts fetch must fall through so the thread
             // can reach Loaded.
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 if (request.method == HttpMethod.Post && request.url.encodedPath.endsWith("/reply.json")) {
                     releasePost.await()
                     respond(replyResponseJson(id = 99L), HttpStatusCode.OK,
@@ -1592,7 +1593,7 @@ class TopicDetailViewModelTest {
     fun `a failed delete that outlives its topic shows no stale error dialog`() =
         runTest(UnconfinedTestDispatcher()) {
             val releaseDelete = CompletableDeferred<Unit>()
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 when {
                     request.method == HttpMethod.Post && request.url.encodedPath.startsWith("/forum_posts/") -> {
                         releaseDelete.await()
@@ -1627,7 +1628,7 @@ class TopicDetailViewModelTest {
     fun `a successful delete that outlives its topic leaves the new thread untouched`() =
         runTest(UnconfinedTestDispatcher()) {
             val releaseDelete = CompletableDeferred<Unit>()
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 when {
                     request.method == HttpMethod.Post && request.url.encodedPath.startsWith("/forum_posts/") -> {
                         releaseDelete.await()
@@ -1668,7 +1669,7 @@ class TopicDetailViewModelTest {
             // it resolved), even though nothing about the topic actually changed.
             val releaseDelete = CompletableDeferred<Unit>()
             val loadCount = RequestCounter()
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 when {
                     request.method == HttpMethod.Post && request.url.encodedPath.startsWith("/forum_posts/") -> {
                         releaseDelete.await()
@@ -1714,7 +1715,7 @@ class TopicDetailViewModelTest {
     fun `an edit that outlives its topic touches neither the new thread nor the editor`() =
         runTest(UnconfinedTestDispatcher()) {
             val releaseEdit = CompletableDeferred<Unit>()
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 if (request.method == HttpMethod.Post && request.url.encodedPath.startsWith("/forum_posts/")) {
                     releaseEdit.await()
                     respond(forumPostJson(id = 7L, body = "late edit", bodyHtml = "<p>late edit</p>"),
@@ -1750,7 +1751,7 @@ class TopicDetailViewModelTest {
     fun `a stale delete session expiry still signals but leaves delete state alone`() =
         runTest(UnconfinedTestDispatcher()) {
             val releaseDelete = CompletableDeferred<Unit>()
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 when {
                     request.method == HttpMethod.Post && request.url.encodedPath.startsWith("/forum_posts/") -> {
                         releaseDelete.await()
@@ -1786,7 +1787,7 @@ class TopicDetailViewModelTest {
     fun `a stale edit failure does not surface an error on the new topic`() =
         runTest(UnconfinedTestDispatcher()) {
             val releaseEdit = CompletableDeferred<Unit>()
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 if (request.method == HttpMethod.Post && request.url.encodedPath.startsWith("/forum_posts/")) {
                     releaseEdit.await()
                     respond("<html>down for maintenance</html>", HttpStatusCode.OK,
@@ -1817,7 +1818,7 @@ class TopicDetailViewModelTest {
     fun `a stale edit session expiry still signals but leaves editor state alone`() =
         runTest(UnconfinedTestDispatcher()) {
             val releaseEdit = CompletableDeferred<Unit>()
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 if (request.method == HttpMethod.Post && request.url.encodedPath.startsWith("/forum_posts/")) {
                     releaseEdit.await()
                     respond("", HttpStatusCode.Unauthorized)
@@ -1948,6 +1949,50 @@ class TopicDetailViewModelTest {
         assertEquals(ScrollPosition(9, 40), vm.scrollPositionFor(TopicId(2L)))
     }
 
+    // --- Reply draft kept across a profile or project page shown over the topic ---
+
+    @Test
+    fun `replyDraftFor is empty for a topic never typed in`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
+        assertEquals("", vm.replyDraftFor(TopicId(5L)))
+    }
+
+    @Test
+    fun `reply drafts are kept per topic and do not leak into another topic`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
+        vm.setReplyDraft(TopicId(1L), "for one")
+        vm.setReplyDraft(TopicId(2L), "for two")
+        assertEquals("for one", vm.replyDraftFor(TopicId(1L)))
+        assertEquals("for two", vm.replyDraftFor(TopicId(2L)))
+        assertEquals("", vm.replyDraftFor(TopicId(3L)))
+    }
+
+    @Test
+    fun `an empty reply draft clears the stored one`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
+        vm.setReplyDraft(TopicId(1L), "typed")
+        vm.setReplyDraft(TopicId(1L), "")
+        assertEquals("", vm.replyDraftFor(TopicId(1L)))
+    }
+
+    @Test
+    fun `clearReplyDrafts forgets every reply draft`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
+        vm.setReplyDraft(TopicId(1L), "one")
+        vm.setReplyDraft(TopicId(2L), "two")
+        vm.clearReplyDrafts()
+        assertEquals("", vm.replyDraftFor(TopicId(1L)))
+        assertEquals("", vm.replyDraftFor(TopicId(2L)))
+    }
+
+    @Test
+    fun `resetSession forgets every reply draft`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = TopicDetailViewModel(routingApiClient { postsJson(1L) }, this)
+        vm.setReplyDraft(TopicId(1L), "typed")
+        vm.resetSession()
+        assertEquals("", vm.replyDraftFor(TopicId(1L)))
+    }
+
     // --- Report a post (issue #409) ---
 
     /**
@@ -1989,7 +2034,7 @@ class TopicDetailViewModelTest {
         releaseSubmit: CompletableDeferred<Unit>? = null,
         onFlagPost: () -> Unit = {},
     ): RavelryApiClient {
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             when {
                 path.contains("/flag") && request.method == HttpMethod.Post -> {
@@ -2052,7 +2097,7 @@ class TopicDetailViewModelTest {
                 reportedPost.id to releaseFirstForm,
                 secondPost.id to releaseSecondForm,
             )
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 val path = request.url.encodedPath
                 when {
                     path.contains("prepare_flag") -> {
@@ -2127,7 +2172,7 @@ class TopicDetailViewModelTest {
             // always had a local rethrow — this test pins the newly-central one on a
             // path that was genuinely broken.
             val releaseDelete = CompletableDeferred<Unit>()
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 when {
                     request.url.encodedPath.contains("/forum_posts/") -> {
                         releaseDelete.await()
@@ -2202,7 +2247,7 @@ class TopicDetailViewModelTest {
             // The GET (form fetch) and POST (submission) share a path, so — unlike
             // reportRoutingClient's other uses above — this needs to distinguish them by
             // method: the GET must still return a parseable form, only the POST rejects.
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 val path = request.url.encodedPath
                 val body = when {
                     path.contains("/posts.json") -> postsJson(1L)
@@ -2239,11 +2284,11 @@ class TopicDetailViewModelTest {
             // show the FIRST attempt's stale error alongside the (unrelated) session
             // expiry — the two are different failures.
             val posts = RequestCounter()
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 val path = request.url.encodedPath
                 if (path.contains("/flag") && request.method == HttpMethod.Post) {
                     if (posts.increment() == 1) {
-                        return@MockEngine respond(
+                        return@inlineMockEngine respond(
                             """<ul class="brief_error_messages"><li>Reason is required</li></ul>""",
                             HttpStatusCode.UnprocessableEntity,
                             headersOf("Content-Type", ContentType.Text.Html.toString()),
@@ -2281,7 +2326,7 @@ class TopicDetailViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             // Fetching the form succeeds normally; only the POST that submits it expires —
             // distinct from openReportDialog's own session-expiry test above.
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 if (request.method == HttpMethod.Post && request.url.encodedPath.contains("/flag")) {
                     throw SessionExpiredException("Session expired")
                 }
@@ -2313,7 +2358,7 @@ class TopicDetailViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             // Distinct from the ValidationFailed-result and SessionExpiredException paths
             // above: an ordinary thrown exception (e.g. a network failure) from flagPost.
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 when {
                     request.method == HttpMethod.Post && request.url.encodedPath.contains("/flag") ->
                         error("Simulated network failure")
@@ -2343,7 +2388,7 @@ class TopicDetailViewModelTest {
             // untouched": switching topics mid-submit must not resurrect (or clobber) a
             // report dialog for a post that's no longer on screen.
             val releaseSubmit = CompletableDeferred<Unit>()
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 when {
                     request.method == HttpMethod.Post && request.url.encodedPath.contains("/flag") -> {
                         releaseSubmit.await()
@@ -2668,7 +2713,7 @@ class TopicDetailViewModelRefreshTest {
             // MockEngine runs the handler on its own threads, not the test's: a plain list lost
             // appends when two requests overlapped.
             val pagesServed = Channel<Int>(Channel.UNLIMITED)
-            val engine = MockEngine { request ->
+            val engine = inlineMockEngine { request ->
                 val page = request.url.parameters["page"]?.toInt() ?: 1
                 pagesServed.trySend(page)
                 if (page == 2) {

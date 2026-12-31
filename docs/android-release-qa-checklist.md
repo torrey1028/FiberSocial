@@ -32,14 +32,90 @@ is the quick pass.
       account's data. Then force a token refresh (or wait for one): requests still
       work (see the saved-choice account switch below) `[agent]`
 - [ ] Open a topic; posts render fully, reply composer works
+- [ ] Back from a reply with text asks before discarding: in a topic type a reply and press
+      Back (system Back and the top-bar arrow): "Discard this reply?" shows. Keep editing keeps the
+      text; Discard leaves. Back with an empty reply leaves at once. The same for editing your
+      own post (change the text, then Back: "Discard this edit?") and for a project comment
+      ("Discard this comment?"); a conversation reply already asked `[agent]`
+- [ ] A typed reply survives opening a profile or project page from the topic: type a reply (do not
+      send), tap the author's name (or a project link in a post), then Back: the text is still there.
+      Back out of the topic with Discard, and open it again: the reply is empty `[agent]`
 - [ ] Groups list and a group's events/forum load
-- [ ] Filter and sort (#789): on a group's feed, the filter icon in the top bar opens
-      a bottom sheet with a "Show" section (All topics / Unread only) and no "Sort by"
-      section. Choose "Unread only": the sheet closes, read topics disappear, an
-      "Unread only" chip shows under the top bar, and the icon is tinted. Tap the chip:
-      all topics are back and the chip is gone `[agent]`
-- [ ] Saved choice (#799): choose "Unread only", force-stop and reopen the app: the
-      choice and chip are still set, and it applies to every group. Switch to a second
+- [ ] Feed pull-to-refresh (performance note D7): a pull on a group's feed reloads its topics
+      fast, with no group list read. A group joined on the website shows after the drawer's
+      pull or a restart, not after a feed pull, and a group left on the website stays selected
+      until then (expected).
+- [ ] Rotation on the feed (performance note D19): rotate the phone (or switch dark mode)
+      on a loaded feed. The feed shows no spinner and the app sends no Ravelry requests (watch
+      logcat). A sign-out and a new login still load the new account's feed `[agent]`
+      Also: put the app in the background, switch dark mode in system Settings, and return
+      to the app. The drawer dots refresh on the return (the dots requests appear in logcat)
+- [ ] Filter and sort (#789, #779): on a group's feed, the filter icon in the top bar opens
+      a bottom sheet with "Sort by" (Newest activity / Newest started / Oldest started)
+      and "Show" (All topics / Unread only / Started by me). The sheet stays open after a
+      choice, so both can be set. A choice other than the defaults shows a chip under the
+      top bar and tints the icon. Tap the chip: that choice is back to its default `[agent]`
+- [ ] Group feed sort and Show choices (#779), on a group with more than one page of
+      topics (more than 50): choose "Newest started": the list reloads from the top,
+      newest original post first (compare with the same group on the Ravelry website,
+      Sort "started"). "Oldest started" is the exact reverse. Scroll to the end: the
+      next 50 continue the order with no repeated topic. "Newest activity" is the
+      normal list again. "Unread only" lists only topics with unread posts, and "Started
+      by me" only topics you started. Each shows the unread count and post count on the
+      card, and tapping a card opens that topic `[agent]`
+- [ ] Pinned topics (#779): in a group that has a pinned topic, the pinned section stays
+      above the list for every sort and Show choice, also with "Unread only" and "Started
+      by me", and the pinned topic is not repeated in the list below `[agent]`
+- [ ] Empty results (#779): "Started by me" in a group where you started no topic, and
+      "Unread only" in a group with nothing unread, say so ("You have not started a
+      topic here", "No unread topics"), under the pinned section if the group has one.
+      They show no note about an unavailable filter `[agent]`
+- [ ] Fallback note (#779): a tester cannot make only the browse read fail, so the line
+      "That sort or filter is not available right now. Showing the normal list." is
+      covered by the automated tests (a 500, a 403, a changed page and a row that cannot
+      be read). By hand: with a sort chosen, cut the network for the app and pick another
+      sort: the screen waits for the request, then the old list is back with the old
+      choice, and no note shows. After the network is back, the sort works. If the
+      session had expired, you are asked to sign in instead and no note shows `[agent]`
+- [ ] My Posts group filter and unread only (#779): in My Posts, the filter icon opens a
+      sheet with "Sort by", "Show" (All posts / Unread only) and "Group" (All groups, then
+      each of your groups). Choose a group: the list is that group's topics you posted in,
+      the same as Ravelry's "posting" view of that group, in the chosen sort, and the group
+      shows as a chip. Choose "Unread only" with all groups: only unread topics, with an
+      "Unread only" chip; the sheet says Ravelry lists all your unread topics, not only the
+      ones you posted in, so topics of groups you never posted in can show. Choose both: the
+      chip reads "Unread in group" (the sheet option reads "Unread topics in this group"),
+      both chips show their clear icon on a 360 dp screen, also with a long group name
+      (the name is cut with an ellipsis; with a third chip the row scrolls), and the sheet
+      says Ravelry lists the unread topics of the group, not only the ones you posted in.
+      Scroll to the end of a long view: the next 50 continue the order with no repeated
+      topic. Each chip clears its own choice. These choices are apart from the group feed's
+      `[agent]`
+- [ ] Drawer sort and unread only (#779): in the drawer, the filter icon next to "Edit"
+      opens a sheet with "Sort by" (Custom order, Name A to Z, New activity first) and "Show"
+      (All groups, Unread only). Name A to Z lists the groups by name, ignoring case. New
+      activity first puts the groups with the unread dot first, the others after them, each
+      part in your custom order. Unread only lists the groups with a dot, and the group you
+      are in stays in the list even without a dot. A choice other than the default shows as
+      a chip that clears it. Back to Custom order: the list is the order you had before, not
+      the name order. With another sort or Unread only, "Edit" is greyed out and a line says
+      it works in custom order with all groups shown; the filter icon is greyed out while
+      you edit. The first group in your custom order is still the default group (Back from
+      another group goes to it) whatever the view. The choices survive a force-quit and
+      relaunch, per account, and a plain sign-out keeps them `[agent]`
+- [ ] My Posts empty results and fallback (#779): a group where you have not posted shows
+      "You have no posts in this group"; "Unread only" with nothing unread shows "No unread
+      topics", and with a group "No unread topics in this group". They show no note about an
+      unavailable filter. The note "That sort or filter is not available right now. Showing
+      the normal list." needs a browse read that fails while the list read works, which a
+      tester cannot make; the automated tests cover it. With the network cut, picking a
+      group waits for the request, then the old list and the old choices are back `[agent]`
+- [ ] My Posts saved choices (#779): the group and Show choices survive a force-stop and
+      relaunch, the first page already shows that view, and a second account has its own.
+      A saved group you have left counts as "All groups" `[agent]`
+- [ ] Saved choice (#799, #779): choose "Unread only" and "Oldest started", force-stop and
+      reopen the app: both choices and their chips are still set, the first page already
+      shows that view, and they apply to every group. Switch to a second
       account: it starts at "All topics" (or its own saved choice), and switching back
       restores the first account's choice. Plain sign-out then sign back in as the
       same account: the choice is still set. Sign out with "erase settings" and sign
@@ -48,10 +124,10 @@ is the quick pass.
       After one earlier start with the account signed in, force-stop and reopen: the
       drawer lists the same groups in the same order as soon as the feed shows.
       Join a group on the Ravelry website with the test account (a group the test plan
-      allows), then pull down to refresh or force-stop and reopen: after about a second
+      allows), then pull the drawer's group list down or force-stop and reopen: after about a second
       the drawer adds it at the end. Leave it on the website: it drops out the same
-      way. If it was the selected group, it stays selected until the next load (expected;
-      the drawer no longer lists it). Leaving every group on the website shows after a pull to refresh, not after a force-stop alone (the first empty page is not believed) (expected).
+      way. If it was the selected group, it stays selected until the drawer's pull or a restart,
+      not a feed pull (expected; the drawer no longer lists it). Leaving every group on the website shows after the drawer's pull, not after a force-stop alone (the first empty page is not believed) (expected).
       A group renamed on the website shows its new name within a few starts (one
       saved group is checked per start, the oldest first, at most once an hour) `[agent]`
 
@@ -260,7 +336,9 @@ build, so no automated job runs against minified code.
       check each listed change/fix actually works as described
 
 ## Look & feel
+- [ ] About shows the installed version and build
 - [ ] With TalkBack on, a link in a post can be found and opened
+- [ ] A post over a year old shows its month and year (for example "Mar 2024"), not "104w ago"
 - [ ] App icon, light/dark theme (and in-app override) look right
 - [ ] No obvious layout breakage on a phone and a tablet/large-screen size, if
       available

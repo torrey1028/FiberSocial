@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.feed
 
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -29,7 +30,7 @@ fun gatedApiClient(
     contentType: ContentType,
     body: (path: String) -> String,
 ): RavelryApiClient {
-    val engine = MockEngine { request ->
+    val engine = inlineMockEngine { request ->
         gate.hold?.await()
         if (gate.failing) error("Simulated network error")
         respond(

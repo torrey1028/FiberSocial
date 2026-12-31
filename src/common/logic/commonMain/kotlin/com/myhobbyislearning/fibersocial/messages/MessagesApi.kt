@@ -69,7 +69,8 @@ internal class MessagesApi(
 
     suspend fun markMessageRead(messageId: Long) {
         withMessageReadScopeMessage {
-            json.post(RavelryEndpoints.messageMarkRead(messageId))
+            // Automatic, not a user action: wait for a running pause.
+            json.post(RavelryEndpoints.messageMarkRead(messageId), waitForPause = true)
         }
     }
 

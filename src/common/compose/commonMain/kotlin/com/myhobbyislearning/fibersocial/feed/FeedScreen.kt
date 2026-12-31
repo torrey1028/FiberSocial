@@ -121,6 +121,7 @@ fun FeedScreen(
     debugPanelEnabled: Boolean = false,
     onRunNotificationSync: () -> Unit = {},
     deviceInfo: String = "",
+    appVersion: String = "",
     // Flag for Messages (on in every build). A parameter so a test can run the
     // screen with Messages off; production always uses the flag value.
     messagesEnabled: Boolean = FeatureFlags.messagesEnabled,
@@ -157,7 +158,7 @@ fun FeedScreen(
     val feedEverLoaded = remember { mutableStateOf(false) }
     if (state is FeedState.Loaded) feedEverLoaded.value = true
     LaunchedEffect(foregroundTick, feedEverLoaded.value) {
-        if (feedEverLoaded.value) viewModel.feed.refreshDrawerUnread()
+        if (feedEverLoaded.value) viewModel.feed.refreshDrawerUnreadOnce(foregroundTick)
     }
     // Hoisted above the topic-detail early-return below so the feed's scroll position
     // survives opening a topic and coming back (issue #204): FeedList is removed from
@@ -190,14 +191,18 @@ fun FeedScreen(
     // group, so a list state owned down inside MessagesScreen would reset scroll (and
     // re-trigger paging from the top) on every visit.
     val messagesListState = rememberLazyListState()
-    // "Unread only" filter (issue #210, saved per account by #779): a purely client-side filter
-    // over the already-loaded feed. It lives in the view model, which saves it. Unlike
-    // feedListState above, it is intentionally NOT scoped per group: it is a standing
-    // preference the user sets once and expects to carry across group switches.
+    // The group feed's Show choice (issue #210, saved per account by #779): all, unread or started
+    // by me, read from Ravelry. It lives in the view model, which saves it. Unlike feedListState
+    // above, it is intentionally NOT scoped per group: it is a standing preference the user sets
+    // once and expects to carry across group switches.
     val savedShowChoice by viewModel.feed.showChoice.collectAsState()
-    val showUnreadOnly = feedShowsUnreadOnly(savedShowChoice)
-    // My Posts' sort (#779), saved per account by the view model like the Show choice.
+    // The group feed's Sort choice (#779), saved per account like the Show choice. Together they
+    // pick the view: the default stays on the JSON list, any other reads Ravelry's browse page.
+    val feedSort by viewModel.feed.feedSortChoice.collectAsState()
+    // My Posts' own sort, Show and Group choices (#779), saved per account, apart from the feed's.
     val myPostsSort by viewModel.feed.myPostsSortChoice.collectAsState()
+    val myPostsShow by viewModel.feed.myPostsShowChoice.collectAsState()
+    val myPostsGroup by viewModel.feed.myPostsGroupChoice.collectAsState()
     // Collapsed state of the pinned-topics section. Hoisted here (not owned by FeedList)
     // for the same reason as feedListState: FeedList is removed from composition while a
     // topic is open, so state owned by it would reset on return. Like the unread filter it
@@ -324,8 +329,8 @@ fun FeedScreen(
     // screens, not one with a nullable, so "new message" and "reply to thread 0" never mix.
     // The delete-account page (issues #478, #481) carries the username it was OPENED for
     // in Screen.DeleteAccount: the feed's copy of the signed-in user is null for a moment
-    // while the feed reloads after a rotation (issue #406), and the allowlist must not
-    // follow that.
+    // while the feed reloads (after a process death or a new session, issue #406), and the
+    // allowlist must not follow that.
 
     // Deep-link ids parked until the feed data needed to act on them arrives; see the
     // two resolver effects below for why each resolution has to be deferred.
@@ -363,6 +368,8 @@ fun FeedScreen(
         viewModel.newEvent.reset()
         viewModel.projectPicker.dismiss()
         viewModel.userProfile.dismiss()
+        // The topic is left without Back or Discard, so its typed reply goes too.
+        viewModel.topicDetail.clearReplyDrafts()
     }
 
     // Deleting the opening post deletes the whole topic on Ravelry (issue #247): close
@@ -372,6 +379,7 @@ fun FeedScreen(
         viewModel.topicDetail.topicDeleted.collect {
             viewModel.replyImage.reset()
             viewModel.projectPicker.dismiss()
+            viewModel.topicDetail.clearReplyDrafts()
             stack.removeAll { it is Screen.Topic }
             viewModel.feed.refresh()
         }
@@ -615,7 +623,7 @@ fun FeedScreen(
     // knocks eventsState out of Loaded — visibly blinking every calendar badge off.
     val memberGroupIds = groups.map { it.id }.toSet()
     LaunchedEffect(memberGroupIds) {
-        if (groups.isNotEmpty()) viewModel.events.load(groups, refresh = true)
+        if (groups.isNotEmpty()) viewModel.events.loadOnce(groups)
     }
 
     // Opens a topic from the feed or a group preview. Reset on open as well as on back, so
@@ -747,7 +755,7 @@ fun FeedScreen(
                     onLogout()
                 },
             )
-            Screen.About -> AboutRoute(onBack = { stack.remove(Screen.About) })
+            Screen.About -> AboutRoute(appVersion = appVersion, onBack = { stack.remove(Screen.About) })
             Screen.BlockedUsers ->
                 BlockedUsersRoute(blockedUsersStore, moderationViewModel, onBack = { stack.remove(Screen.BlockedUsers) })
             Screen.Settings -> {
@@ -945,10 +953,16 @@ fun FeedScreen(
         showingMyPosts = showingMyPosts,
         feedListState = feedListState,
         messagesListState = messagesListState,
-        showUnreadOnly = showUnreadOnly,
-        onShowUnreadOnlyChange = { viewModel.feed.setShowChoice(if (it) FEED_SHOW_UNREAD else FEED_SHOW_ALL) },
+        feedShow = savedShowChoice,
+        onFeedShowChange = { viewModel.feed.setShowChoice(it) },
+        feedSort = feedSort,
+        onFeedSortChange = { viewModel.feed.setFeedSortChoice(it) },
         myPostsSort = myPostsSort,
         onMyPostsSortChange = { viewModel.feed.setMyPostsSortChoice(it) },
+        myPostsShow = myPostsShow,
+        onMyPostsShowChange = { viewModel.feed.setMyPostsShowChoice(it) },
+        myPostsGroup = myPostsGroup,
+        onMyPostsGroupChange = { viewModel.feed.setMyPostsGroupChoice(it) },
         pinnedCollapsed = pinnedCollapsed,
         onTogglePinnedCollapsed = { pinnedCollapsed = !pinnedCollapsed },
         notificationSettings = notificationSettings,

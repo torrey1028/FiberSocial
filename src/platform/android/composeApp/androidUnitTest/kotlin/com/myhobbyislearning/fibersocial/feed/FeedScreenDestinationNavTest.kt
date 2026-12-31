@@ -1458,7 +1458,7 @@ class FeedScreenDestinationNavTest {
 
         hold = CompletableDeferred()
         member = true
-        compose.runOnIdle { model.feed.load() }
+        compose.runOnIdle { model.feed.refreshGroups() }
         // The new membership starts a background reload. It must not drop the events for Loading.
         compose.awaitState {
             val state = model.events.state.value

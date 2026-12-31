@@ -70,6 +70,8 @@ internal fun TopicRoute(
             // next topic's draft.
             viewModel.replyImage.reset()
             viewModel.projectPicker.dismiss()
+            // Leaving the topic for good: its draft must not show up in another topic.
+            viewModel.topicDetail.setReplyDraft(topic.id, "")
             onClose()
         },
         // A reply bumps its topic to the top of the website's feed; refresh here so
@@ -135,6 +137,9 @@ internal fun TopicRoute(
         // tearing TopicDetailScreen (and its rememberLazyListState) down; the ViewModel's
         // plain field is what survives to seed it back on return.
         initialScrollPosition = viewModel.topicDetail.scrollPositionFor(topic.id),
+        // Same teardown as the scroll position: the typed reply comes back with the topic.
+        initialReplyDraft = viewModel.topicDetail.replyDraftFor(topic.id),
+        onReplyDraftChanged = { viewModel.topicDetail.setReplyDraft(topic.id, it) },
         onScrollPositionChanged = { index, offset ->
             viewModel.topicDetail.setScrollPosition(topic.id, index, offset)
         },
