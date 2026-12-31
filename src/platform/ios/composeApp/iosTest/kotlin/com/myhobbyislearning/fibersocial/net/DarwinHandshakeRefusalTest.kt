@@ -10,8 +10,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DarwinHandshakeRefusalTest {
-    private fun darwin(domain: String, code: Long) =
-        DarwinHttpRequestException(NSError.errorWithDomain(domain, code, null))
+    private fun darwin(domain: String?, code: Long) =
+        DarwinHttpRequestException(NSError.errorWithDomain(domain.orEmpty(), code, null))
 
     @Test
     fun `a bad server response is a refused handshake`() {
