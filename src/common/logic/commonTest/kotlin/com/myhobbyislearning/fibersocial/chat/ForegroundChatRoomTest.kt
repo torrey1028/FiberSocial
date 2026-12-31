@@ -75,6 +75,7 @@ class ForegroundChatRoomTest {
         val holder = ChatRoomHolder()
         val joinedHere = JoinedInProcess()
         val foreground = MutableStateFlow(true)
+        val resumes = MutableStateFlow(0)
         val posted = mutableListOf<ChatLineNotification>()
         val leaveRequests = mutableListOf<Long>()
         var chatMessagesEnabled = true
@@ -90,6 +91,7 @@ class ForegroundChatRoomTest {
             scope = scope,
             enabled = enabled,
             foreground = foreground,
+            resumes = resumes,
             connect = { chatId, resume, expired ->
                 JoinedRoomConnection(chatId, live, { _, _ -> null }, scope, resume, { 7_000L }, expired)
             },
@@ -149,6 +151,65 @@ class ForegroundChatRoomTest {
             assertEquals(listOf<Pair<Long, String?>>(7L to null, 7L to "1798322017:0"), rig.live.connects)
             assertEquals(7L, rig.holder.active.value?.chatId)
         }
+
+    @Test
+    fun `a return that the foreground state never showed opens a new socket and replays the gap once`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            rig.live.sessions += {
+                emit(ChatLiveEvent.Open)
+                emit(ChatLiveEvent.Line(sessionFrame(17L, "Ann", "before")))
+                awaitCancellation()
+            }
+            rig.join(room())
+            runCurrent()
+            val old = assertNotNull(rig.holder.active.value)
+            assertEquals(1, rig.posted.size)
+
+            // The process was frozen: the "false" never reached this class, the socket looks open.
+            // The return count rises while the foreground state stays true.
+            rig.live.sessions += {
+                emit(ChatLiveEvent.Open)
+                emit(ChatLiveEvent.Line(sessionFrame(18L, "Ann", "gap one")))
+                emit(ChatLiveEvent.Line(sessionFrame(19L, "Ann", "gap two")))
+                awaitCancellation()
+            }
+            rig.resumes.value = 1
+            runCurrent()
+
+            assertEquals(listOf<Pair<Long, String?>>(7L to null, 7L to "1798322017:0"), rig.live.connects)
+            assertEquals(ChatLiveStatus.Off, old.status.value)
+            val fresh = assertNotNull(rig.holder.active.value)
+            assertEquals(ChatLiveStatus.Live, fresh.status.value)
+            // Each missed line was handled once: one notification each, no repeat of line 17.
+            assertEquals(listOf("before", "gap one", "gap two"), rig.posted.map { it.body })
+            assertEquals(2, fresh.frames.replayCache.size)
+        }
+
+    @Test
+    fun `a return that the foreground collector already handled opens only one new socket`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            rig.join(room())
+            runCurrent()
+            rig.foreground.value = false
+            runCurrent()
+            // As AppForeground.set(true) does: the count first, then the state.
+            rig.resumes.value = 1
+            rig.foreground.value = true
+            runCurrent()
+            assertEquals(2, rig.live.connects.size)
+            assertEquals(7L, rig.holder.active.value?.chatId)
+        }
+
+    @Test
+    fun `a return opens nothing when no room is joined`() = runTest(UnconfinedTestDispatcher()) {
+        val rig = rig()
+        rig.resumes.value = 1
+        runCurrent()
+        assertEquals(emptyList<Pair<Long, String?>>(), rig.live.connects)
+        assertNull(rig.holder.active.value)
+    }
 
     @Test
     fun `a join while in the background opens nothing until the foreground`() = runTest(UnconfinedTestDispatcher()) {

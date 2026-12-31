@@ -90,8 +90,9 @@ class ChatLiveFrameTest {
     fun `merging gives a known line the send time of the live copy`() {
         val merged = mergeChatMessages(listOf(line(1)), listOf(line(1, sentAt = 99)))
         assertEquals(99L, merged.single().sentAtEpochSeconds)
-        // A time already there is kept.
-        assertEquals(5L, mergeChatMessages(listOf(line(1, 5)), listOf(line(1, 99))).single().sentAtEpochSeconds)
+        // A time read from the page is replaced by the exact live one; a copy with none changes nothing.
+        assertEquals(99L, mergeChatMessages(listOf(line(1, 5)), listOf(line(1, 99))).single().sentAtEpochSeconds)
+        assertEquals(5L, mergeChatMessages(listOf(line(1, 5)), listOf(line(1))).single().sentAtEpochSeconds)
     }
 }
 

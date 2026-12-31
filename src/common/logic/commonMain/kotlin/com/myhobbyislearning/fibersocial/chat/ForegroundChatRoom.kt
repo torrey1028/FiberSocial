@@ -39,6 +39,10 @@ import kotlinx.coroutines.launch
  * @param sink Posts a line notification (iOS: a banner through `UNUserNotificationCenter`).
  * @param enabled The feature switch, read each time the room would open.
  * @param foreground Whether the app is in the foreground.
+ * @param resumes Counts the returns from the background ([com.myhobbyislearning.fibersocial.app.AppForeground.resumes]).
+ *   A rise opens the room's socket again, even when [foreground] never showed "false" to this
+ *   class: a socket that lived through a background may be dead and still look open. The new one
+ *   resumes from the stored frame id, so the lines of the gap arrive once.
  * @param now The clock of the expiry check.
  * @param workContext Where the session does its disk work ([ChatRoomSession]).
  * @param connect Builds the connection of a room: its chat id, the stored frame id to resume from
@@ -53,6 +57,7 @@ class ForegroundChatRoom internal constructor(
     private val scope: CoroutineScope,
     private val enabled: () -> Boolean,
     foreground: StateFlow<Boolean>,
+    private val resumes: StateFlow<Int>,
     private val connect: (chatId: Long, resumeFrom: String?, onSessionExpired: () -> Unit) -> JoinedRoomConnection,
     private val now: () -> Instant = { Clock.System.now() },
     private val workContext: CoroutineContext = Dispatchers.Default,
@@ -69,8 +74,9 @@ class ForegroundChatRoom internal constructor(
         scope: CoroutineScope,
         enabled: () -> Boolean,
         foreground: StateFlow<Boolean>,
+        resumes: StateFlow<Int>,
     ) : this(
-        store, apiClient::leaveChat, holder, inputs, sink, scope, enabled, foreground,
+        store, apiClient::leaveChat, holder, inputs, sink, scope, enabled, foreground, resumes,
         { chatId, resumeFrom, onSessionExpired ->
             JoinedRoomConnection(chatId, apiClient, scope, resumeFrom, onSessionExpired)
         },
@@ -92,11 +98,25 @@ class ForegroundChatRoom internal constructor(
     // connection.
     private var generation = 0
 
+    // The count of returns that the open room was opened under, and the last count handled.
+    private var openedUnder = resumes.value
+
     init {
         scope.launch {
             foreground.collect {
                 isForeground = it
                 reconcile()
+            }
+        }
+        scope.launch {
+            resumes.collect { count ->
+                // A socket opened under an older count lived through a background: replace it.
+                // One opened since the return (the foreground collector was first) is new enough.
+                if (count != openedUnder && wanted != null) {
+                    AppLog.d("chat room reopened after a return from the background")
+                    close()
+                    reconcile()
+                }
             }
         }
     }
@@ -128,6 +148,7 @@ class ForegroundChatRoom internal constructor(
 
     private fun open(target: JoinedChat) {
         val mine = ++generation
+        openedUnder = resumes.value
         // Undispatched: it runs up to its first real suspension at once. The collector of the
         // foreground flow runs on Dispatchers.Main, so the open starts a turn of the main loop
         // after the event itself; the screen of the joined room waits for the connection

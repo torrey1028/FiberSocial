@@ -24,12 +24,12 @@ enum class ChatMessageKind {
  * @property avatarUrl Always null for now. No capture has shown an avatar in a chat line, so
  *   the selector is not known and the parser reads none.
  * @property timeText The time as the page shows it, for example "4:55 PM". It is a clock time
- *   only: no date, and its zone is not known (the account's time-zone setting is the likely
- *   source, as on the website). Do not convert it or add a date to it. Show it only when
+ *   only: no date, in the Ravelry zone, not the device zone. Show it only when
  *   [sentAtEpochSeconds] is null (see [displayTime]). Empty for a presence notice, which shows
  *   no time.
- * @property sentAtEpochSeconds The real send time when a source with a full time exists (the
- *   id of a live frame is Unix seconds). Null for lines read from the page history.
+ * @property sentAtEpochSeconds The send time as an instant: exact for a live frame (the id of a
+ *   frame is Unix seconds), to the minute for a line read from the page history (see
+ *   [ChatPageParser.parseHistory]). Null for a notice, or when the page time cannot be read.
  * @property body The line, parsed with the shared post parser. For a [ChatMessageKind.Presence]
  *   line it holds the notice text.
  */
@@ -131,8 +131,8 @@ class ChatUnavailableException(message: String, cause: Throwable? = null) : Exce
 
 /**
  * Joins [extra] lines to [base] without repeating one: a line is the same when its id is the same.
- * The line already in [base] stays, but it takes the send time of the [extra] line when it has none
- * (a line read from the page has no time, a live one has). New lines are placed by id, because ids
+ * The line already in [base] stays, but it takes the send time of the [extra] line when that has
+ * one: a live line's time is exact, the page's is read to the minute from a clock time. New lines are placed by id, because ids
  * increase over time. The order of [base] is not changed when nothing is added.
  */
 internal fun mergeChatMessages(base: List<ChatMessage>, extra: Collection<ChatMessage>): List<ChatMessage> {
@@ -141,7 +141,7 @@ internal fun mergeChatMessages(base: List<ChatMessage>, extra: Collection<ChatMe
     val known = base.mapTo(HashSet()) { it.id }
     val filled = base.map { line ->
         val sentAt = extraById[line.id]?.sentAtEpochSeconds
-        if (line.sentAtEpochSeconds == null && sentAt != null) line.copy(sentAtEpochSeconds = sentAt) else line
+        if (sentAt != null && line.sentAtEpochSeconds != sentAt) line.copy(sentAtEpochSeconds = sentAt) else line
     }
     val added = extraById.values.filter { it.id !in known }
     return if (added.isEmpty()) filled else (filled + added).sortedBy { it.id }
@@ -150,10 +150,9 @@ internal fun mergeChatMessages(base: List<ChatMessage>, extra: Collection<ChatMe
 /**
  * The time to show beside the line. A live line has its real send time
  * ([sentAtEpochSeconds]), shown as a 12-hour clock time in [zone] (the device zone), because the
- * page's [timeText] is in the Ravelry account's zone. A line read from the page history has no
- * instant and no known zone, so it keeps the page's clock time as text, the same as the website
- * shows it, with no conversion and no date. A line that also arrived live shows the live time,
- * so its time can change when the room is opened again. Empty when there is nothing to show.
+ * page's [timeText] is in the Ravelry zone. A line read from the page history has an instant
+ * too (its page time read in that zone), so both paths show the same time. A line with no
+ * instant keeps the page's text. Empty when there is nothing to show.
  */
 fun ChatMessage.displayTime(zone: TimeZone): String {
     val seconds = sentAtEpochSeconds ?: return timeText

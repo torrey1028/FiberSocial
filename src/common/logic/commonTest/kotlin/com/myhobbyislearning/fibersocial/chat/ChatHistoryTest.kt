@@ -138,7 +138,8 @@ class ChatHistoryTest {
         assertEquals(ChatMessageKind.Message, line.kind)
         assertEquals(Username("[REDACTED]"), line.authorUsername)
         assertEquals("4:55 PM", line.timeText)
-        assertNull(line.sentAtEpochSeconds)
+        // The page time became an instant: shown in the Ravelry zone it is the page's own text.
+        assertEquals("4:55 PM", line.displayTime(ChatPageParser.RAVELRY_ZONE))
         assertNull(line.avatarUrl)
         assertEquals("FiberSocial QA - please ignore", line.text())
     }

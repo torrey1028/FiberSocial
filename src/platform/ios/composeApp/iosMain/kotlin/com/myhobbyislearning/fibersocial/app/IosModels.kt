@@ -133,6 +133,7 @@ class IosFeedModel private constructor(private val parts: Parts) : FeedScreenMod
             scope = scope,
             enabled = { FeatureFlags.chatJoinEnabled },
             foreground = AppForeground.active,
+            resumes = AppForeground.resumes,
         )
         val models = FeedScreenModels(
             apiClient = apiClient,
