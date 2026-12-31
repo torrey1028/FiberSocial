@@ -56,12 +56,18 @@ internal class ChatSocketHandshakeException(val status: Int?, cause: Throwable?)
     Exception("The chat socket handshake answered ${status ?: "an error"}", cause) {
     /**
      * The server refused the request: a 4xx, or an answer with no status. A 5xx is a server or
-     * proxy fault that says nothing about the resume id, so it is not a refusal.
+     * proxy fault that says nothing about the resume id, so it is not a refusal. On iOS every
+     * non-101 answer has no status (Ktor's Darwin engine does not pass it on, see
+     * `isEngineHandshakeRefusal`), so a 5xx there counts as refused and drops the id.
      */
     val refused: Boolean get() = status == null || status in 400..499
 }
 
-/** Tries in a row that sent a resume id and never opened, after which the id is dropped. */
+/**
+ * Tries in a row that sent a resume id and never opened, after which the id is dropped. A try
+ * that failed with no network (`isNoNetworkFailure`) is not counted, so a dead spot of any length
+ * keeps the id; a server refusal drops it at once (see [ChatSocketHandshakeException.refused]).
+ */
 internal const val RESUME_ID_MAX_FAILED_TRIES = 3
 
 /**
@@ -165,7 +171,7 @@ internal class KtorChatLiveClient(
                 return HandshakeStatus(response.status.value, response.headers[HttpHeaders.Location])
             }
             // The engine's own shape of a handshake the server answered with an error and no
-            // status (Darwin: an NSError, no response). Nothing else is known about it.
+            // status (Darwin: NSURLErrorBadServerResponse, no response). Nothing else is known.
             if (isEngineHandshakeRefusal(cause)) return HandshakeStatus(null, null)
             // CIO: "expected status code 101 but was 403". OkHttp: "Expected HTTP 101 response but
             // was '403 Forbidden'". Neither names a Location, so only a ResponseException can

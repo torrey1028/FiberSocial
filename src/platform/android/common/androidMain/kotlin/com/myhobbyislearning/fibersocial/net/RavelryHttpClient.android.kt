@@ -11,6 +11,10 @@ import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.http.HttpMethod
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
+import java.nio.channels.UnresolvedAddressException
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
@@ -70,3 +74,18 @@ actual fun ravelryHttpClient(): HttpClient = HttpClient(OkHttp) {
 
 /** CIO and OkHttp put the status in the exception text, which the caller reads. */
 actual fun isEngineHandshakeRefusal(e: Throwable): Boolean = false
+
+/**
+ * No route, a host that does not resolve, a connect that fails or times out. Keep this in step
+ * with the jvm actual, except for the timeout (see below).
+ *
+ * The chat socket client has no read timeout (`socketTimeoutMillis` is infinite, so OkHttp's
+ * read timeout is 0), so a `java.net.SocketTimeoutException` in a socket handshake can only be
+ * OkHttp's connect timeout (`connectTimeoutMillis`, 10 s). OkHttp hands it on as it is: Ktor's
+ * `ConnectTimeoutException` does not appear on this path. It happens before any request is sent,
+ * so it says nothing about a resume id. Only [isNoNetworkFailure]'s callers (the chat loops) use
+ * this, so no other request reads a timeout as "no network".
+ */
+actual fun isEngineNoNetwork(e: Throwable): Boolean =
+    e is UnknownHostException || e is UnresolvedAddressException || e is NoRouteToHostException ||
+        e is ConnectException || e is java.net.SocketTimeoutException
