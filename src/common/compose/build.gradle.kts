@@ -88,6 +88,13 @@ compose.resources {
 }
 
 tasks.withType<Test>().configureEach {
+    // Gradle starts a test JVM with a 512 MB heap unless told otherwise. One JVM runs every test
+    // class of the module, and Robolectric keeps one sandbox per SDK it has seen: it loads that
+    // SDK's framework resources (ShadowArscApkAssets9) and does not release them while the JVM
+    // lives. The live heap at the end of a full run was about 420 MB of the 512 MB, so a run that
+    // saw one more SDK or one more big sandbox ran out of memory, in whichever class came
+    // next (FontScaleFitTest, which loads four SDKs, hit it twice in CI).
+    maxHeapSize = "2g"
     // robolectric.properties pins the Robolectric SDK to 26. The tests ran on SDK 26 (the minSdk)
     // under AGP 8, which set the unit-test targetSdk to the minSdk. AGP 9 sets it to the compileSdk
     // (37), which Robolectric cannot run on Java 17, and tests that pass on 26 fail on 33 and above.
