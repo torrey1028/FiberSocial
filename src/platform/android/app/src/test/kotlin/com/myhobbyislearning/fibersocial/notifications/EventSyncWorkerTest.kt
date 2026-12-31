@@ -175,6 +175,25 @@ class EventSyncWorkerTest {
     }
 
     @Test
+    fun `runOnce queues a full sync`() {
+        assertEquals(false, EventSyncWorker.onceRequest(savedEventsOnly = false).workSpec.input.getBoolean(EventSyncWorker.KEY_SAVED_EVENTS_ONLY, true))
+    }
+
+    @Test
+    fun `the saved events only request carries the flag`() {
+        assertEquals(true, EventSyncWorker.onceRequest(savedEventsOnly = true).workSpec.input.getBoolean(EventSyncWorker.KEY_SAVED_EVENTS_ONLY, false))
+    }
+
+    @Test
+    fun `runSavedEventsOnce is the one-time work with a network constraint`() {
+        EventSyncWorker.runSavedEventsOnce(app)
+
+        val infos = WorkManager.getInstance(app).getWorkInfosForUniqueWork("event_sync_once").get()
+        assertEquals(1, infos.size)
+        assertEquals(NetworkType.CONNECTED, infos.single().constraints.requiredNetworkType)
+    }
+
+    @Test
     fun `runOnce replaces a queued one-time sync`() {
         EventSyncWorker.runOnce(app)
         val first = WorkManager.getInstance(app).getWorkInfosForUniqueWork("event_sync_once").get().single().id

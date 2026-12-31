@@ -59,7 +59,7 @@ class FeedAndroidViewModel private constructor(private val parts: Parts) :
             stores = stores,
             sessionPlatform = AndroidSessionPlatform(app),
             readImage = { uri -> readImageForUpload(app, Uri.parse(uri)) },
-            onAttendanceChanged = { EventSyncWorker.runOnce(app) },
+            onAttendanceChanged = { EventSyncWorker.runSavedEventsOnce(app) },
         )
     }
 

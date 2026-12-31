@@ -19,7 +19,7 @@ val DEFAULT_FOREGROUND_SYNC_INTERVAL: Duration = 15.minutes
 /**
  * Decides whether a foreground activation should start a sync.
  *
- * The time of the last *successful* sync is kept in [store], so a relaunch does not
+ * The time of the last *successful* sync (see [recordIfComplete]) is kept in [store], so a relaunch does not
  * reset the window. Foreground, background-refresh and manual syncs all call
  * [recordSuccess]. A failed or cancelled sync records nothing, so the next foreground
  * tries again. The window belongs to the account: [clearAccountData] ends it on logout
@@ -44,11 +44,22 @@ class ForegroundSyncThrottle(
     }
 
     /**
-     * Starts the window only when [plan] is complete: a leg that failed kept its old
-     * baseline, so the next foreground must try again.
+     * Starts the window unless [plan] has a failed leg that must be retried soon. The legs
+     * of [PER_GROUP_LEGS] are not such a leg: they run once per group, so one group that
+     * keeps failing (a forum the user may not read) would otherwise start the whole sync
+     * on every activation. A failed group keeps its saved baseline, so nothing is lost or
+     * announced twice. The sync tries that group again when the window ends, or in the
+     * next background run. Any other failed leg (the user, the memberships, the saved
+     * events with their reminders, the replies, the messages) keeps the window closed, so
+     * the next foreground tries again.
+     *
+     * The exception also covers a cycle in which every group failed (for example the
+     * network dropped after the memberships loaded): the window starts, and the next
+     * foreground sync comes after [minInterval] or with the next background run. The legs
+     * that load the groups themselves (the memberships, the user) still keep it closed.
      */
     suspend fun recordIfComplete(plan: NotificationSyncPlan) {
-        if (plan.failedLegs.isEmpty()) recordSuccess()
+        if ((plan.failedLegs - PER_GROUP_LEGS).isEmpty()) recordSuccess()
     }
 
     override suspend fun clearAccountData() {
@@ -57,6 +68,7 @@ class ForegroundSyncThrottle(
 
     private companion object {
         const val KEY = LAST_SUCCESS_KEY
+        val PER_GROUP_LEGS = setOf(SyncLeg.GROUP_EVENTS, SyncLeg.GROUP_POSTS)
     }
 }
 
