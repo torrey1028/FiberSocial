@@ -7,7 +7,9 @@ import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.TOKEN_PAGE_HTML
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
+import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -19,6 +21,8 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -39,6 +43,16 @@ import kotlinx.coroutines.test.runTest
 /** Sending a chat line: the request shape, each error, and the view model's send state. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatSendTest {
+    @BeforeTest
+    fun pinParsing() {
+        restoreParseDispatcher()
+    }
+
+    @AfterTest
+    fun restoreParsing() {
+        restoreParseDispatcher()
+    }
+
     private class Sent(val method: HttpMethod, val url: String, val form: Map<String, String>)
 
     private val page = "<html><body>$CHAT_PAGE_HISTORY_HTML$CHAT_PAGE_INPUT_HTML$CHAT_PAGE_SIDEBAR_HTML</body></html>"
@@ -50,7 +64,7 @@ class ChatSendTest {
     private fun engine(
         sent: com.myhobbyislearning.fibersocial.testing.RequestRecorder<Sent> = requestRecorder(),
         talk: MockRequestHandleScope.() -> io.ktor.client.request.HttpResponseData = { html(" ") },
-    ) = MockEngine { request ->
+    ) = inlineMockEngine { request ->
         when (request.url.encodedPath) {
             "", "/" -> html(TOKEN_PAGE_HTML)
             "/chats/7/talk" -> {

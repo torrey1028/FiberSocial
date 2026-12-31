@@ -300,9 +300,11 @@ class ChatPresenceScreenTest {
         compose.setContent {
             ChatScreen(state = loaded(listOf(line(1))), fallbackTitle = "x", onBack = {}, onRefresh = {})
         }
-        // No profile opener: nothing to tap, so no 48 dp box around the name.
-        val box = compose.onNodeWithText("@sam", useUnmergedTree = true).getBoundsInRoot()
-        assertTrue(box.bottom - box.top < 48.dp, "name box is ${box.bottom - box.top} tall")
+        // No profile opener: nothing to tap, so no 48 dp box around the name. The box would
+        // push the body down, so the body starts less than 48 dp below the top of the line.
+        val line = compose.onNodeWithTag("ChatLine-1", useUnmergedTree = true).getBoundsInRoot()
+        val body = compose.onNodeWithText("Line number 1", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue(body.top - line.top < 48.dp, "body starts ${body.top - line.top} below the line top")
     }
 
     /** The vertical middle (in px, root coordinates) of the first line of glyphs of a text. */

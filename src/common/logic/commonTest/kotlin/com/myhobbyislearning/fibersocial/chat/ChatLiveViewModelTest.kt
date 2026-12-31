@@ -18,6 +18,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -59,6 +60,11 @@ private fun line(id: Long, eventId: String = "${1798322000 + id % 1000}:0") =
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatLiveViewModelTest {
+    @BeforeTest
+    fun pinParsing() {
+        restoreParseDispatcher()
+    }
+
     @AfterTest
     fun restoreParsing() {
         restoreParseDispatcher()

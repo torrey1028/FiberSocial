@@ -17,6 +17,7 @@ import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
+import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -27,6 +28,8 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -62,6 +65,16 @@ private class ChatLegFixedSettings(private val settings: NotificationSettings) :
 
 /** The chat leg of the sync (chat-7g): the group page of the joined room says "New activity". */
 class NotificationSyncChatLegTest {
+    @BeforeTest
+    fun pinParsing() {
+        restoreParseDispatcher()
+    }
+
+    @AfterTest
+    fun restoreParsing() {
+        restoreParseDispatcher()
+    }
+
 
     /** Serves the test group's membership and group page; [chatBox] is read at every request. */
     private class Site(var chatBox: () -> String, var pageStatus: HttpStatusCode = HttpStatusCode.OK) {

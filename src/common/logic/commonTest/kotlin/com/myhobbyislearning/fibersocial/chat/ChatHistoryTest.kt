@@ -7,7 +7,9 @@ import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.html.PostBlock
 import com.myhobbyislearning.fibersocial.feed.html.toPlainText
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
+import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -17,6 +19,8 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import io.ktor.http.headersOf
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -30,6 +34,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 
 class ChatHistoryTest {
+    @BeforeTest
+    fun pinParsing() {
+        restoreParseDispatcher()
+    }
+
+    @AfterTest
+    fun restoreParsing() {
+        restoreParseDispatcher()
+    }
+
 
     private val page = "<html><body>$CHAT_PAGE_HISTORY_HTML$CHAT_PAGE_INPUT_HTML$CHAT_PAGE_SIDEBAR_HTML" +
         "</body></html>"
@@ -42,7 +56,7 @@ class ChatHistoryTest {
     ) = respond(body, status, headersOf(HttpHeaders.ContentType, ContentType.Text.Html.toString()))
 
     private fun clientFor(body: String, status: HttpStatusCode = HttpStatusCode.OK) =
-        client(MockEngine { html(body, status) })
+        client(inlineMockEngine { html(body, status) })
 
     private fun ChatMessage.text(): String =
         body.blocks.filterIsInstance<PostBlock.Paragraph>().joinToString("\n") { it.content.toPlainText() }
@@ -70,7 +84,7 @@ class ChatHistoryTest {
     @Test
     fun `getGroupPage reports the chat id from the same fetch`() = runTest {
         val requests = requestRecorder<Url>()
-        val api = client(MockEngine { request ->
+        val api = client(inlineMockEngine { request ->
             requests += request.url
             html("<html><body>$GROUP_PAGE_CHAT_BOX_HTML</body></html>")
         })
@@ -89,7 +103,7 @@ class ChatHistoryTest {
     fun `history requests the chat page with the session cookie`() = runTest {
         val requests = requestRecorder<Url>()
         val cookies = requestRecorder<String?>()
-        val api = client(MockEngine { request ->
+        val api = client(inlineMockEngine { request ->
             requests += request.url
             cookies += request.headers[HttpHeaders.Cookie]
             html(page)
@@ -147,7 +161,7 @@ class ChatHistoryTest {
 
     @Test
     fun `a logged-out redirect to login is session expiry`() = runTest {
-        val api = client(MockEngine { request ->
+        val api = client(inlineMockEngine { request ->
             if (request.url.encodedPath.startsWith("/chats/")) {
                 respond("", HttpStatusCode.Found,
                     headersOf(HttpHeaders.Location, "https://www.ravelry.com/account/login"))

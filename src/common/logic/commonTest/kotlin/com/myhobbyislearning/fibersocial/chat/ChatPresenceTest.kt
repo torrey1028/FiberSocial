@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.html.HtmlPostParser
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.pinToTestScheduler
 import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
 import io.ktor.client.HttpClient
@@ -16,6 +17,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -210,6 +212,11 @@ private class ScriptedLiveClient : ChatLiveClient {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatPresenceViewModelTest {
+    @BeforeTest
+    fun pinParsing() {
+        restoreParseDispatcher()
+    }
+
     @AfterTest
     fun restoreParsing() {
         restoreParseDispatcher()
@@ -600,7 +607,7 @@ class ChatPresenceViewModelTest {
     @Test
     fun `the users call gives null for an empty or blank answer and the list for a real one`() = runTest {
         suspend fun call(body: String): ChatPresence? {
-            val engine = MockEngine { respond(body, HttpStatusCode.OK) }
+            val engine = inlineMockEngine { respond(body, HttpStatusCode.OK) }
             return RavelryApiClient(HttpClient(engine), FakeFeedTokenStorage()).getChatUsers(1, listOf(1000002L))
         }
         assertNull(call(""))
@@ -736,14 +743,14 @@ class ChatPresenceViewModelTest {
 
     @Test
     fun `the users call fails with the chat unavailable error on a bad answer`() = runTest {
-        val engine = MockEngine { respond("<html>x</html>", HttpStatusCode.OK) }
+        val engine = inlineMockEngine { respond("<html>x</html>", HttpStatusCode.OK) }
         val client = RavelryApiClient(HttpClient(engine), FakeFeedTokenStorage())
         assertFailsWith<ChatUnavailableException> { client.getChatUsers(1) }
     }
 
     @Test
     fun `the users call fails with the chat unavailable error on a server error`() = runTest {
-        val engine = MockEngine { respond("no", HttpStatusCode.InternalServerError) }
+        val engine = inlineMockEngine { respond("no", HttpStatusCode.InternalServerError) }
         val client = RavelryApiClient(HttpClient(engine), FakeFeedTokenStorage())
         assertFailsWith<ChatUnavailableException> { client.getChatUsers(1) }
     }

@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.notifications.KeyValueJoinedChatsStore
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -36,7 +37,7 @@ class ChatLeaveRequestTest {
     fun `leave sends a GET to the leave_onunload path with the session cookie and the XHR headers`() = runTest {
         val seen = requestRecorder<Seen>()
         val api = client(
-            MockEngine { request ->
+            inlineMockEngine { request ->
                 seen += Seen(
                     request.method,
                     request.url.toString(),
@@ -60,7 +61,7 @@ class ChatLeaveRequestTest {
     private suspend fun leaveRequestsFor(handler: MockRequestHandler): Int {
         var count = 0
         client(
-            MockEngine { request ->
+            inlineMockEngine { request ->
                 if (request.url.encodedPath.contains("/leave_onunload")) count++
                 handler(this, request)
             },
