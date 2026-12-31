@@ -357,6 +357,8 @@ fun FeedScreen(
         viewModel.newEvent.reset()
         viewModel.projectPicker.dismiss()
         viewModel.userProfile.dismiss()
+        // The topic is left without Back or Discard, so its typed reply goes too.
+        viewModel.topicDetail.clearReplyDrafts()
     }
 
     // Deleting the opening post deletes the whole topic on Ravelry (issue #247): close
@@ -366,6 +368,7 @@ fun FeedScreen(
         viewModel.topicDetail.topicDeleted.collect {
             viewModel.replyImage.reset()
             viewModel.projectPicker.dismiss()
+            viewModel.topicDetail.clearReplyDrafts()
             stack.removeAll { it is Screen.Topic }
             viewModel.feed.refresh()
         }

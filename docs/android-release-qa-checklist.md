@@ -37,6 +37,9 @@ is the quick pass.
       text; Discard leaves. Back with an empty reply leaves at once. The same for editing your
       own post (change the text, then Back: "Discard this edit?") and for a project comment
       ("Discard this comment?"); a conversation reply already asked `[agent]`
+- [ ] A typed reply survives opening a profile or project page from the topic: type a reply (do not
+      send), tap the author's name (or a project link in a post), then Back: the text is still there.
+      Back out of the topic with Discard, and open it again: the reply is empty `[agent]`
 - [ ] Groups list and a group's events/forum load
 - [ ] Feed pull-to-refresh (performance note D7): a pull on a group's feed reloads its topics
       fast, with no group list read. A group joined on the website shows after the drawer's
