@@ -103,8 +103,8 @@ type does. It is a switch of its own: `AppLog.d` and the other log lines stay de
 - Build: the `perf` build above. The first run used commit `c5e540b8` (not minified, see the round 1
   re-measurement); the round 1 numbers come from the head of this PR after the fixes. Baseline:
   the published v1.0.2 release app.
-- Account: FiberSocialTester. 15 groups. The feed measured is "Sock Knitters Anonymous": 8 pinned
-  topics, 50 topics on page 1.
+- Account: FiberSocialTester. 15 groups. The feed measured is the first pass's 50-topic group:
+  8 pinned topics, 50 topics on page 1.
 - Each scenario ran 7 times, in a scripted sequence (stop the app, launch, wait for the feed, open
   the first topic, back, scroll to the end of page 1, open Messages, open a conversation, switch
   to two other groups). Every run started with a process stop, so each start was a cold start.
@@ -281,3 +281,123 @@ python3 -I ../../../scripts/perf_logcat_summary.py cold.txt
 
 Sign in once first (the `.debug` id has its own login). The summary prints the marks and every
 request of that cold start with seconds after the process start.
+
+## Re-measurement (2026-12-31)
+
+Ranks, D and M numbers: `performance-deep-analysis.md`, section 6.
+
+Owner request: after the performance work merged, measure again and say how much changed. This
+section adds measurements only. No product code changed; the first pass's `PerfLog` marks and the
+request log are still in the code, so no new marks were needed.
+
+### How this run was done
+
+- **Same device, account, build type and tools as the first pass:** OnePlus 9 Pro, FiberSocialTester,
+  the minified `perf` build (`:app:assemblePerf`, R8 ran), the same logcat marks and
+  `scripts/perf_logcat_summary.py`. Cold start = process stop, launch, 14 s wait, `logcat`.
+- **Two builds, same day, same phone, same network, one after the other:**
+  "before" = `66f50bd9` (the first pass's merge commit, which has the marks and the minified `perf`
+  type but none of the later work) and "after" = `main` at `03d1761e`. Installing one over the other
+  keeps the login. Measuring both on one day removes the day-to-day network difference that
+  affected the first pass (see "Round 1 re-measurement").
+- **The group differs from the first pass.** The first pass used a 15-group account feed of 50
+  topics (the first pass's 50-topic group). This run was limited to the test group ("FiberSocial App Test
+  Group"), which has 20 topics on page 1 and one page, so the feed makes 20 detail requests, not 50.
+  Absolute times are therefore lower than in the first pass for the same code, and **the 4.82 s / 68
+  request figure cannot be compared with the "after" column.** Compare the "before" and "after"
+  columns, which share group and day.
+- Runs: cold start 7 (before) and 8 (after); open a topic 9; pull-to-refresh 9; hot start 3 sets of
+  4 foreground starts; activity restart (rotate to landscape and back) 3; jank 3 (first 14 s after a
+  cold start, then 4 swipes down and 4 up through page 1, from `dumpsys gfxinfo` before and after).
+  Scenario runs started with a process stop.
+- Spread = min to max. Every request in every run returned 200 (no 429).
+
+### Result (Android, OnePlus 9 Pro, test group, 20 topics)
+
+| Scenario | Before (`66f50bd9`) | After (`main` `03d1761e`) | Change | Main PRs |
+|---|---|---|---|---|
+| Cold start: process start to first feed content | 3.06 s (3.01 to 3.87) | 1.87 s (1.73 to 2.55) | -1.19 s, -39 % | #831, #803, #798 |
+| Cold start: topic list request returns | 2.15 s (2.09 to 2.19) | 0.84 s (0.79 to 0.85) | -1.3 s | #831 |
+| Cold start: requests before the topic list request | 17 (`current_user`, memberships, 15 `groups/search`) | 1 (`current_user`) | -16 | #831 |
+| Cold start: requests before first content | 38 | 24 (`current_user`, the list, 20 details, 2 not identified) | -14 | #831 |
+| Cold start: first frame (`Displayed`) | 250 ms (234 to 267) | 250 ms (237 to 265) | none | #854 (see below) |
+| Cold start: main-thread stalls (`Skipped N frames`) | 2 in 7 of 7 runs: 31 to 37 and 49 to 56 frames | 0 in 8 of 8 runs | both gone | #803 |
+| Cold start: janky frames in the first 14 s | 23 to 25 of 247 to 390 (about 6 to 10 %) | 4 of 198 to 214 (about 2 %) | -80 % | #803 |
+| Scroll page 1 (8 swipes): janky frames | 4 to 5 of 388 to 402 | 3 to 4 of 408 to 423 | none (about 1 %) | n/a |
+| Requests in the 3 s after first content | 32 | 32 | none | not done (D11 to D13) |
+| Pull-to-refresh in the feed | 1.07 s (1.01 to 1.36); 38 requests per pull | 0.89 s (0.82 to 1.36); 21 requests per pull | -0.18 s, -17 requests | #838 |
+| Activity restart (rotate to landscape and back, 3 runs) | 200 requests, 6 feed loads (unit not recorded in the notes) | 0 requests, 0 feed loads | all gone | #850 |
+| Open a topic | 0.21 s (0.17 to 0.52), 1 request | 0.20 s (0.14 to 0.21), 1 request | none | n/a |
+| Hot start (4 foreground starts) | 68 requests (17 each: 15 dots, `filtered_topics`, `messages/list`) | 68 requests | none | not done (D12) |
+
+Not measured this time (and why):
+
+- **Page 2, group switch (50 topics):** need a second, large group; the order allowed the test group
+  only, and its feed has one page. Not repeated; the first-pass figures (2.7 s and 2.3 s, 51
+  requests) still stand for the old code. The first-pass analysis said ranks 3 and 5 do not change
+  them, so no change is expected until D3 and D4 (ranks 4 and 6) are done.
+- **Open Messages, open a conversation:** not a bottleneck in the first pass (0.2 s) and no
+  merged PR targets them.
+- **Hot start duration:** Android logs no `Displayed` line for a resumed activity, so only the
+  request count was measured, not the 68 ms of the first pass.
+- **First start with an empty group map** (a new install, which still pays the 17 requests): not
+  measured, because clearing the app's data would lose the login. The "after" runs all had a saved
+  map.
+- **iPhone 15:** not repeated. The first pass timed the published v1.0.2 app on the owner's account.
+  The app now on the phone is version 0.0.2 (2), which is neither v1.0.2 nor a build of `main`, and a
+  `main` build was not installed in this pass (possible through the iPhone gate's build step, a
+  follow-up). A number from that
+  build would not measure this work. The Kotlin code is shared, so the request counts above apply
+  to iOS. The iOS-only change to measure is #851 (sync after first content); that needs a TestFlight
+  build.
+
+### Does the measured gain match the estimate?
+
+| Item (analysis rank) | Estimate | Measured |
+|---|---|---|
+| Saved group map (3) | Group stage 1.06 s and 15 requests to 0; first content "2.3 s earlier" together with rank 4 | The topic list returns at 0.84 s instead of 2.15 s (-1.3 s), 16 fewer requests. Matches |
+| Off the main thread (2) | Both stalls gone; 1.0 to 1.4 s of first content "if D2 holds" | Both stalls gone, start-up jank -80 %. The stage after the list went from 0.91 s (3.06 - 2.15) to 1.03 s (1.87 - 0.84), so this run shows no first-content gain from rank 2; its measured effect is the stalls and the jank. D2 only partly holds |
+| Token in memory (1) | 0.3 to 1.4 s of main-thread time | Not separable from the other two; `current_user` still returns at 0.70 s (0.72 s before) |
+| Pull-to-refresh (5) | 68 to 51 requests; measured earlier 23 to 21 | 38 to 21 requests per pull and 1.07 to 0.89 s. Matches |
+| No reload on activity restart (10) | About 100 requests and 4.6 s to 0 | 0 requests after the restart. The 200 requests of the "before" row are for 3 runs and their unit was not recorded; #850 measured 86 per restart on main. Matches in direction |
+| Baseline profile (17) | First frame 0.22 s to about 0.18 s | No change (250 ms before and after). The `perf` build is installed with `adb install`; ART compiles the profile only in a later background dexopt, so this run may have measured the uncompiled code. Check on a Play install |
+| Fan-outs of 4, 429 handling (12) | Protection, no speed gain | No speed change; no 429 seen in about 1500 requests |
+| Sync after first content (9) | iOS cold start: fewer competing requests | Not measured: the sync is not in these logs, and the iOS effect needs a TestFlight build |
+
+### What is still slow (Android, test group, median 1.87 s)
+
+Where the 1.87 s goes: 0.2 s to the first frame, `current_user` returns at 0.70 s, the topic list
+at 0.84 s, then the 20 detail requests (4 at a time) take 1.03 s. For the 50-topic group in the
+first pass this last stage was 2.3 s, so it is the biggest part of the wait there.
+
+1. **Details are still fetched for every topic before the first card** (rank 4, D3 + D5). It is
+   now about 55 % of the wait here, and more with a 50-topic group. Not done.
+2. **`current_user` still comes before the topic list** (rank 8, D16): 0.5 s that the list does not
+   need now that the group map is saved. Not done.
+3. **32 requests start at first content and 17 on every foreground start** (rank 7, D11 to D13):
+   15 drawer dot requests (`forums/N/topics`), `filtered_topics`, `messages/list` and about 15 group
+   page scrapes (0.25 to 0.7 s each). Four foreground starts cost 68 requests. Not done.
+4. A group switch and page 2 still cost one list request plus one detail request per topic (ranks
+   4 and 6). Not done, not re-measured.
+5. A first start with no saved group map still pays the 17 requests of the first pass. Needed once.
+
+### Ranks 15 and 16
+
+- **Rank 15 (D10, ETags for dots and sync): not worth doing now.** The dot and sync requests are
+  small JSON responses that take 125 to 160 ms. A 304 answer saves bytes, not the round trip, so
+  the time gain is close to nothing, and it needs a cache for every response. The real cost of the
+  burst is the number of requests (17 per foreground start, 32 after first content), which D11 and
+  D12 (rank 7) remove directly: fewer requests, and a minimum interval. Do rank 7 first; look at
+  ETags only if the request count still matters after it. Not measured (M5 needs response
+  headers, which the request log does not print and no code was changed here).
+- **Rank 16 (D17, one shared engine and preconnect): still worth a cheap check, not a build.** A
+  connection's first request is slow: `current_user` takes 0.42 to 0.46 s, later API calls 0.12 to
+  0.16 s. Part of that 0.3 s is DNS and TLS setup, and it sits on the critical path (rank 8 moves
+  it off the list request but does not remove it). The app creates several `HttpClient`s
+  (`AuthAndroidViewModel`, `FeedAndroidViewModel`, the sync). The check needed first is M5: log the
+  protocol and whether a connection was reused. If every client opens its own connection, one
+  shared client saves one handshake per start (about 0.1 to 0.3 s). Small, low risk; after ranks 4,
+  7 and 8.
+- **Ranks 4 and 8 are the ones left that change what the user waits for:** with both done, first
+  content would fall from about 1.9 s to about 0.9 s on this group, and by much more on a
+  50-topic group.
