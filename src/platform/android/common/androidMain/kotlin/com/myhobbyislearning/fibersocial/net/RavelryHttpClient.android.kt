@@ -76,10 +76,16 @@ actual fun ravelryHttpClient(): HttpClient = HttpClient(OkHttp) {
 actual fun isEngineHandshakeRefusal(e: Throwable): Boolean = false
 
 /**
- * No route, a host that does not resolve, a connect that fails. A `java.net.SocketTimeoutException`
- * is a read timeout on an open connection, not a missing network: it is not counted here. (Ktor's
- * own connect timeout is read by [isNoNetworkFailure].)
+ * No route, a host that does not resolve, a connect that fails or times out. Keep this in step
+ * with the jvm actual, except for the timeout (see below).
+ *
+ * The chat socket client has no read timeout (`socketTimeoutMillis` is infinite, so OkHttp's
+ * read timeout is 0), so a `java.net.SocketTimeoutException` in a socket handshake can only be
+ * OkHttp's connect timeout (`connectTimeoutMillis`, 10 s). OkHttp hands it on as it is: Ktor's
+ * `ConnectTimeoutException` does not appear on this path. It happens before any request is sent,
+ * so it says nothing about a resume id. Only [isNoNetworkFailure]'s callers (the chat loops) use
+ * this, so no other request reads a timeout as "no network".
  */
 actual fun isEngineNoNetwork(e: Throwable): Boolean =
     e is UnknownHostException || e is UnresolvedAddressException || e is NoRouteToHostException ||
-        e is ConnectException
+        e is ConnectException || e is java.net.SocketTimeoutException

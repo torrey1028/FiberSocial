@@ -37,13 +37,17 @@ class DarwinHandshakeRefusalTest {
     }
 
     @Test
-    fun `no internet a lost connection and an unknown host are no network`() {
+    fun `no internet and an unknown host are no network`() {
         listOf(
             NSURLErrorNotConnectedToInternet,
-            NSURLErrorNetworkConnectionLost,
             NSURLErrorCannotFindHost,
-            NSURLErrorTimedOut,
         ).forEach { assertTrue(isEngineNoNetwork(darwin(NSURLErrorDomain, it))) }
+    }
+
+    @Test
+    fun `a lost connection or a timeout can follow a sent request so it is not no network`() {
+        assertFalse(isEngineNoNetwork(darwin(NSURLErrorDomain, NSURLErrorNetworkConnectionLost)))
+        assertFalse(isEngineNoNetwork(darwin(NSURLErrorDomain, NSURLErrorTimedOut)))
     }
 
     @Test

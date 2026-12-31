@@ -628,6 +628,27 @@ class ChatLiveViewModelTest {
         }
 
     @Test
+    fun `a refused handshake wins over a no network cause and drops the resume id at once`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val fake = FakeChatLiveClient().apply {
+                sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
+                sessions += { throw ChatSocketHandshakeException(400, ConnectTimeoutException("offline")) }
+                sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+            }
+            val vm = viewModel(api(page()), fake)
+            vm.load(25058)
+            vm.startLive(25058)
+            runCurrent()
+            vm.stopLive()
+            vm.startLive(25058)
+            runCurrent()
+            advanceTimeBy(7_000)
+            runCurrent()
+            assertEquals(listOf<String?>(null, "100:0", null), fake.lastEventIds)
+            vm.stopLive()
+        }
+
+    @Test
     fun `a handshake with a 5xx status keeps the resume id`() = runTest(UnconfinedTestDispatcher()) {
         val fake = FakeChatLiveClient().apply {
             sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }

@@ -304,6 +304,20 @@ class JoinedRoomConnectionTest {
         }
 
     @Test
+    fun `a refused handshake wins over a no network cause and drops the id at once`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val live = CountingLiveClient().apply {
+                sessions += { throw ChatSocketHandshakeException(400, ConnectTimeoutException("offline")) }
+            }
+            val connection = connection(live, resume = "1798322000:0")
+            connection.start()
+            advanceTimeBy(7_001)
+            runCurrent()
+            assertEquals(listOf<Pair<Long, String?>>(7L to "1798322000:0", 7L to null), live.connects.take(2))
+            connection.stop()
+        }
+
+    @Test
     fun `a handshake with a 5xx status keeps the id`() = runTest(UnconfinedTestDispatcher()) {
         val live = CountingLiveClient().apply { sessions += { throw ChatSocketHandshakeException(502, null) } }
         val connection = connection(live, resume = "1798322000:0")
