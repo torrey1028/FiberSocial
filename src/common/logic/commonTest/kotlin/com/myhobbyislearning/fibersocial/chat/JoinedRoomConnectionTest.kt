@@ -11,6 +11,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlin.test.AfterTest
@@ -266,6 +267,39 @@ class JoinedRoomConnectionTest {
             advanceTimeBy(120_000)
             runCurrent()
             assertEquals(List(5) { "1798322000:0" }, live.connects.take(5).map { it.second })
+            connection.stop()
+        }
+
+    @Test
+    fun `a long offline spell keeps the id and the gap replays once`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val live = CountingLiveClient().apply {
+                repeat(8) { sessions += { throw ConnectTimeoutException("offline") } }
+                sessions += { emit(ChatLiveEvent.Open); emit(frameEvent(30)) }
+            }
+            val connection = connection(live, resume = "1798322000:0")
+            connection.start()
+            advanceTimeBy(600_000)
+            runCurrent()
+            assertEquals(List(9) { "1798322000:0" }, live.connects.take(9).map { it.second })
+            connection.stop()
+        }
+
+    @Test
+    fun `tries with no network are not counted but three unknown failures still drop the id`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val live = CountingLiveClient().apply {
+                repeat(2) { sessions += { throw ConnectTimeoutException("offline") } }
+                repeat(3) { sessions += { throw IllegalStateException("unknown shape") } }
+            }
+            val connection = connection(live, resume = "1798322000:0")
+            connection.start()
+            advanceTimeBy(600_000)
+            runCurrent()
+            assertEquals(
+                List(5) { "1798322000:0" } + listOf<String?>(null),
+                live.connects.take(6).map { it.second },
+            )
             connection.stop()
         }
 

@@ -2,6 +2,10 @@ package com.myhobbyislearning.fibersocial.net
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
+import java.nio.channels.UnresolvedAddressException
 
 /**
  * Exists only so the jvm() target (used by `:common:jvmTest`, never shipped) satisfies
@@ -13,3 +17,8 @@ actual fun ravelryHttpClient(): HttpClient = HttpClient(CIO) {
 
 /** CIO and OkHttp put the status in the exception text, which the caller reads. */
 actual fun isEngineHandshakeRefusal(e: Throwable): Boolean = false
+
+/** No route, a host that does not resolve, a connect that fails. */
+actual fun isEngineNoNetwork(e: Throwable): Boolean =
+    e is UnknownHostException || e is UnresolvedAddressException || e is NoRouteToHostException ||
+        e is ConnectException

@@ -11,6 +11,10 @@ import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.http.HttpMethod
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
+import java.nio.channels.UnresolvedAddressException
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
@@ -70,3 +74,12 @@ actual fun ravelryHttpClient(): HttpClient = HttpClient(OkHttp) {
 
 /** CIO and OkHttp put the status in the exception text, which the caller reads. */
 actual fun isEngineHandshakeRefusal(e: Throwable): Boolean = false
+
+/**
+ * No route, a host that does not resolve, a connect that fails. A `java.net.SocketTimeoutException`
+ * is a read timeout on an open connection, not a missing network: it is not counted here. (Ktor's
+ * own connect timeout is read by [isNoNetworkFailure].)
+ */
+actual fun isEngineNoNetwork(e: Throwable): Boolean =
+    e is UnknownHostException || e is UnresolvedAddressException || e is NoRouteToHostException ||
+        e is ConnectException

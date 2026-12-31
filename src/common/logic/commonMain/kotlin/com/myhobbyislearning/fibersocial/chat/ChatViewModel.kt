@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
+import com.myhobbyislearning.fibersocial.net.isNoNetworkFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -438,6 +439,8 @@ class ChatViewModel internal constructor(
             var opened = false
             // The server answered the handshake with an error (not a network failure).
             var refused = false
+            // The request never reached the server: the device has no network.
+            var noNetwork = false
             var framesSinceOpen = 0
             var replayWindow: Job? = null
             var heartbeat: Job? = null
@@ -493,11 +496,13 @@ class ChatViewModel internal constructor(
             } catch (e: Exception) {
                 AppLog.error("chat live socket failed", e)
                 refused = e is ChatSocketHandshakeException && e.refused
+                noNetwork = isNoNetworkFailure(e)
             } finally {
                 replayWindow?.cancel()
                 heartbeat?.cancel()
             }
-            if (resuming && !opened) idFailures++
+            // A failure with no network says nothing about the id: it does not count.
+            if (resuming && !opened && !noNetwork) idFailures++
             if (resuming && !opened && (refused || idFailures >= RESUME_ID_MAX_FAILED_TRIES)) {
                 // The server refused a handshake that sent an id, or the id failed several tries
                 // in a row for a cause not known (a refusal shape not seen yet must not loop for

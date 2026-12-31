@@ -13,6 +13,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -576,6 +577,53 @@ class ChatLiveViewModelTest {
             advanceTimeBy(120_000)
             runCurrent()
             assertEquals(listOf<String?>(null, "100:0", "100:0", "100:0", null), fake.lastEventIds)
+            vm.stopLive()
+        }
+
+    @Test
+    fun `a long offline spell keeps the resume id and the gap replays once`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val fake = FakeChatLiveClient().apply {
+                sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
+                repeat(8) { sessions += { throw ConnectTimeoutException("offline") } }
+                sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+            }
+            val vm = viewModel(api(page()), fake)
+            vm.load(25058)
+            vm.startLive(25058)
+            runCurrent()
+            vm.stopLive()
+            vm.startLive(25058)
+            runCurrent()
+            advanceTimeBy(600_000)
+            runCurrent()
+            assertEquals(listOf<String?>(null) + List(9) { "100:0" }, fake.lastEventIds.take(10))
+            assertEquals(ChatLiveStatus.Live, vm.liveStatus.value)
+            vm.stopLive()
+        }
+
+    @Test
+    fun `tries with no network are not counted but three unknown failures still drop the resume id`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val fake = FakeChatLiveClient().apply {
+                sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
+                repeat(2) { sessions += { throw ConnectTimeoutException("offline") } }
+                repeat(3) { sessions += { throw IllegalStateException("unknown shape") } }
+                sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+            }
+            val vm = viewModel(api(page()), fake)
+            vm.load(25058)
+            vm.startLive(25058)
+            runCurrent()
+            vm.stopLive()
+            vm.startLive(25058)
+            runCurrent()
+            advanceTimeBy(600_000)
+            runCurrent()
+            assertEquals(
+                listOf<String?>(null) + List(5) { "100:0" } + listOf<String?>(null),
+                fake.lastEventIds.take(7),
+            )
             vm.stopLive()
         }
 
