@@ -22,6 +22,7 @@ import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.messages.MessageFolder
+import com.myhobbyislearning.fibersocial.moderation.containsUsername
 import com.myhobbyislearning.fibersocial.net.FAN_OUT_CONCURRENCY
 import com.myhobbyislearning.fibersocial.net.offMain
 import kotlinx.coroutines.CancellationException
@@ -123,6 +124,13 @@ private const val GROUP_ACTIVITY_PAGE_SIZE = 10
 // 1 + groups.size requests, so it fetches the smallest page that can answer it.
 private const val MESSAGES_UNREAD_PROBE_PAGE_SIZE = 1
 
+// Messages per request when the user has blocked someone (issue #814). The first unread row
+// may then be from a blocked sender, so the probe needs the senders of a real page. At most
+// MESSAGES_UNREAD_BLOCKED_MAX_PAGES pages are read; an inbox with more unread mail from
+// blocked senders than that is rare, and lights the dot rather than hide mail.
+private const val MESSAGES_UNREAD_BLOCKED_PAGE_SIZE = 25
+private const val MESSAGES_UNREAD_BLOCKED_MAX_PAGES = 4
+
 /**
  * Translates raw Ravelry API data into [FeedItem]s ready for display.
  *
@@ -197,14 +205,16 @@ class FeedRepository(
      * @param groups The user's groups, in drawer order.
      * @param groupLastViewed Group id → epoch millis when the group was last opened.
      * @param now Current epoch millis, used to seed groups that have no entry yet.
+     * @param blockedUsernames Blocked users, whose unread messages do not light the Messages dot.
      */
     suspend fun getDrawerUnread(
         groups: List<Group>,
         groupLastViewed: Map<GroupId, Long>,
         now: Long,
+        blockedUsernames: Set<Username> = emptySet(),
     ): DrawerUnreadResult = coroutineScope {
         val posting = async { getYourPostsUnread(groups.map { it.forumId }.toSet()) }
-        val messages = async { probeMessagesUnread() }
+        val messages = async { probeMessagesUnread(blockedUsernames) }
         val activity = async { getGroupActivity(groups) }
         val dots = resolveGroupDots(
             groups = groups,
@@ -257,18 +267,41 @@ class FeedRepository(
      * re-checking the dot after the user reads a message costs one request instead of a
      * full `2 + groups.size` pass — the message-side twin of [getYourPostsUnread].
      *
+     * With [blockedUsernames] (issue #814) unread mail from a blocked sender does not count,
+     * like the Messages list. That costs one request of up to 25 rows instead of one row, and
+     * more requests (at most four) only while every unread row so far is from a blocked sender.
+     * With nobody blocked it is the one-row request as before.
+     *
      * Throws on failure. [getDrawerUnread] softens that itself (see
      * [probeMessagesUnread]); the ViewModel's narrow re-probe catches it there.
      */
-    suspend fun getMessagesUnread(): Boolean =
-        messagesEnabled && apiClient
-            .getMessages(
+    suspend fun getMessagesUnread(blockedUsernames: Set<Username> = emptySet()): Boolean {
+        if (!messagesEnabled) return false
+        if (blockedUsernames.isEmpty()) {
+            return apiClient
+                .getMessages(
+                    folder = MessageFolder.INBOX,
+                    pageSize = MESSAGES_UNREAD_PROBE_PAGE_SIZE,
+                    unreadOnly = true,
+                )
+                .messages
+                .isNotEmpty()
+        }
+        // The Messages list hides every conversation with a blocked user (filterBlockedThreads),
+        // so the dot must ignore their unread mail too. The probe now needs the senders: read
+        // real pages until one unread message is from someone who is not blocked.
+        for (page in 1..MESSAGES_UNREAD_BLOCKED_MAX_PAGES) {
+            val result = apiClient.getMessages(
                 folder = MessageFolder.INBOX,
-                pageSize = MESSAGES_UNREAD_PROBE_PAGE_SIZE,
+                page = page,
+                pageSize = MESSAGES_UNREAD_BLOCKED_PAGE_SIZE,
                 unreadOnly = true,
             )
-            .messages
-            .isNotEmpty()
+            if (result.messages.any { !blockedUsernames.containsUsername(it.sender?.username) }) return true
+            if (!result.hasMore) return false
+        }
+        return true
+    }
 
     /** What the drawer's inbox probe learned. */
     private enum class MessagesProbe { UNREAD, NONE, NEEDS_SIGN_IN }
@@ -285,9 +318,9 @@ class FeedRepository(
      * instead of being skipped silently. It is a [com.myhobbyislearning.fibersocial.auth.ForbiddenException],
      * not session expiry, so it is never rethrown.
      */
-    private suspend fun probeMessagesUnread(): MessagesProbe =
+    private suspend fun probeMessagesUnread(blockedUsernames: Set<Username>): MessagesProbe =
         try {
-            if (getMessagesUnread()) MessagesProbe.UNREAD else MessagesProbe.NONE
+            if (getMessagesUnread(blockedUsernames)) MessagesProbe.UNREAD else MessagesProbe.NONE
         } catch (e: SessionExpiredException) {
             throw e
         } catch (e: CancellationException) {

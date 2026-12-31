@@ -29,6 +29,8 @@ import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import kotlin.time.TimeSource
 import com.myhobbyislearning.fibersocial.feed.models.TopicId
+import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.moderation.BlockedUsersStore
 
 /**
  * Represents the group feed screen state emitted by [FeedViewModel].
@@ -141,6 +143,7 @@ class FeedViewModel(
     private val lastDestinationStore: LastDestinationStore? = null,
     private val viewStateStore: ViewStateStore? = null,
     private val onUserKnown: suspend (RavelryUser, Long) -> Unit = { _, _ -> },
+    private val blockedUsersStore: BlockedUsersStore? = null,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : SessionScoped {
     private val _state = MutableStateFlow<FeedState>(FeedState.Loading)
@@ -913,6 +916,7 @@ class FeedViewModel(
         switchFallbackChoices = null
         drawerUnreadJob?.cancel()
         drawerUnreadJob = null
+        dotsProbed = false
         groupReconcileJob?.cancel()
         groupReconcileJob = null
         _state.value = FeedState.Loading
@@ -1104,6 +1108,9 @@ class FeedViewModel(
         refreshDrawerUnreadNow()
     }
 
+    // True once a dots pass has finished in this session; see refreshMessagesDotAfterBlockChange.
+    private var dotsProbed = false
+
     private fun refreshDrawerUnreadNow() {
         drawerUnreadJob?.cancel()
         forumsViewedDuringRefresh = emptySet()
@@ -1116,8 +1123,10 @@ class FeedViewModel(
                     groups = groups,
                     groupLastViewed = loadGroupLastViewed(generation),
                     now = now(),
+                    blockedUsernames = blockedNow(),
                 )
                 if (generation != sessionGeneration) return@launch
+                dotsProbed = true
                 // Subtract groups opened while this was in flight: their dots were already
                 // cleared, and this result predates the visit that cleared them.
                 val dots = result.unread.unreadGroupForumIds - forumsViewedDuringRefresh
@@ -1339,13 +1348,30 @@ class FeedViewModel(
      */
     fun refreshMessagesUnreadAfterReading() {
         if (!_drawerUnread.value.messagesHaveUnread) return
+        reprobeMessagesDot()
+    }
+
+    /**
+     * Re-checks the "Messages" dot after the user blocked or unblocked someone (issue #814): the
+     * dot ignores unread mail from blocked users, like the Messages list. Unlike
+     * [refreshMessagesUnreadAfterReading] it runs with the dot out as well, because an unblock
+     * can light it. Does nothing before the first dots pass, which reads the list itself.
+     */
+    fun refreshMessagesDotAfterBlockChange() {
+        if (!dotsProbed) return
+        reprobeMessagesDot()
+    }
+
+    private fun reprobeMessagesDot() {
         reprobeDot(
             label = "messages",
-            probe = { repository.getMessagesUnread() },
+            probe = { repository.getMessagesUnread(blockedNow()) },
             read = { it.messagesHaveUnread },
             write = { dots, unread -> dots.copy(messagesHaveUnread = unread) },
         )
     }
+
+    private fun blockedNow(): Set<Username> = blockedUsersStore?.blockedUsernames?.value.orEmpty()
 
     /**
      * Re-runs one drawer dot's probe and writes the answer into [_drawerUnread]. Shared by

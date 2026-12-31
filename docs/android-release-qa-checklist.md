@@ -189,8 +189,9 @@ Details, steps and who can run each are in section T of
 - [ ] A reply in a test-group topic shows on the other phone, with its unread count
       and notification (T2) `[agent]`
 - [ ] Blocking the other account hides its posts, its messages and their
-      notification here only; unblocking brings them back (T4, T5). The drawer
-      "Messages" dot still shows while its message is unread (known gap, #814) `[agent]`
+      notification here only; unblocking brings them back (T4, T5). While its message is
+      unread, the drawer "Messages" dot stays dark after the block, also after a
+      restart, and lights again on unblock (#814) `[agent]`
 
 ## R8 / minified build
 The release build is minified (R8) and resource-shrunk. CI only tests the debug

@@ -1338,6 +1338,76 @@ class FeedRepositoryTest {
         assertFalse(repo.getMessagesUnread())
     }
 
+    private fun unreadFromJson(vararg senders: String, id: Long = 5L) =
+        """{"messages":[""" + senders.mapIndexed { i, sender ->
+            """{"id":${id + i},"subject":"Hi","sender":{"username":"$sender"},"read_message":false}"""
+        }.joinToString(",") + "]}"
+
+    @Test
+    fun `getMessagesUnread ignores unread mail from a blocked sender`() = runTest {
+        val repo = drawerRepo(topicsByForumId = emptyMap(), messagesJson = unreadFromJson("blocked_user"))
+
+        assertFalse(repo.getMessagesUnread(setOf(Username("Blocked_User"))))
+    }
+
+    @Test
+    fun `getMessagesUnread counts unread mail from a sender who is not blocked`() = runTest {
+        val repo = drawerRepo(
+            topicsByForumId = emptyMap(),
+            messagesJson = unreadFromJson("blocked_user", "friend"),
+        )
+
+        assertTrue(repo.getMessagesUnread(setOf(Username("blocked_user"))))
+    }
+
+    @Test
+    fun `getMessagesUnread lights again once the sender is unblocked`() = runTest {
+        val repo = drawerRepo(topicsByForumId = emptyMap(), messagesJson = unreadFromJson("blocked_user"))
+
+        assertFalse(repo.getMessagesUnread(setOf(Username("blocked_user"))))
+        assertTrue(repo.getMessagesUnread(emptySet()))
+    }
+
+    @Test
+    fun `getMessagesUnread asks for a full page only when someone is blocked`() = runTest {
+        val sizes = mutableListOf<String>()
+        val engine = inlineMockEngine { request ->
+            sizes += request.url.parameters["page_size"].orEmpty()
+            respond(
+                unreadFromJson("blocked_user"),
+                HttpStatusCode.OK,
+                headersOf("Content-Type", ContentType.Application.Json.toString()),
+            )
+        }
+        val client = HttpClient(engine) {
+            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        }
+        val repo = FeedRepository(RavelryApiClient(client, FakeFeedTokenStorage()), messagesEnabled = true)
+
+        repo.getMessagesUnread(emptySet())
+        repo.getMessagesUnread(setOf(Username("blocked_user")))
+
+        assertEquals(listOf("1", "25"), sizes)
+    }
+
+    @Test
+    fun `getDrawerUnread leaves the messages dot dark when every unread message is from a blocked sender`() =
+        runTest {
+            val repo = drawerRepo(
+                topicsByForumId = mapOf(42L to """{"topics":[]}""", 77L to """{"topics":[]}"""),
+                messagesJson = unreadFromJson("blocked_user"),
+            )
+
+            val result = repo.getDrawerUnread(
+                dotGroups,
+                emptyMap(),
+                now = 0L,
+                blockedUsernames = setOf(Username("blocked_user")),
+            )
+
+            assertFalse(result.unread.messagesHaveUnread)
+        }
+
     @Test
     fun `getDrawerUnread prunes last-viewed entries for groups the user left`() = runTest {
         // Otherwise the map grows forever — same maintenance rule as reconcileGroupOrder.

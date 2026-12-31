@@ -152,6 +152,13 @@ fun FeedScreen(
     LaunchedEffect(foregroundTick, feedEverLoaded.value) {
         if (feedEverLoaded.value) viewModel.feed.refreshDrawerUnreadOnce(foregroundTick)
     }
+    // A block or unblock changes which unread mail counts for the Messages dot (issue #814).
+    // The current set is skipped: only a later change re-checks the dot.
+    LaunchedEffect(blockedUsersStore) {
+        blockedUsersStore?.blockedUsernames?.drop(1)?.collect {
+            viewModel.feed.refreshMessagesDotAfterBlockChange()
+        }
+    }
     // Hoisted above the topic-detail early-return below so the feed's scroll position
     // survives opening a topic and coming back (issue #204): FeedList is removed from
     // composition while a topic is open, so a list state owned by it would reset to top.
