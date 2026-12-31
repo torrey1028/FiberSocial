@@ -31,7 +31,7 @@ import kotlin.test.assertTrue
  * the top bar, so the field fills the space and starts below the top bar.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33], qualifiers = "w411dp-h891dp")
+@Config(qualifiers = "w411dp-h891dp")
 class EditPostLayoutTest {
 
     @get:Rule

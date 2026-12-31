@@ -6,6 +6,7 @@ import com.myhobbyislearning.fibersocial.feed.models.GroupId
 import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.notifications.KnownGroupPosts
 import com.myhobbyislearning.fibersocial.notifications.NotificationState
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -80,7 +81,7 @@ class GroupForumIdTest {
     fun `the forum id and not the group id builds the forum topics path`() = runTest {
         val group = Group(id = GroupId(10L), name = "G", permalink = "g", forumId = ForumId(77L))
         var path: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             path = request.url.encodedPath
             respond(
                 content = """{"topics":[]}""",

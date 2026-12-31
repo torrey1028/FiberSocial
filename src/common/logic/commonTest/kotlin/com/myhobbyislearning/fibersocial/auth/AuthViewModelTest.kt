@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial.auth
 
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -17,13 +18,11 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 
-// Ktor's HttpClientEngineBase sets coroutineContext = Dispatchers.IO, so even MockEngine
-// runs engine calls on real IO threads. advanceUntilIdle() only advances the test
-// scheduler and cannot complete those IO-dispatched coroutines.
-//
-// Fix: UnconfinedTestDispatcher runs launched coroutines eagerly until they first
-// suspend (at the IO boundary). We then join() child jobs directly, which suspends
-// the test until the real IO work finishes — dispatcher-agnostic.
+// The mock engines of these tests are inline engines (inlineMockEngine): a handler that does
+// not suspend answers on the calling thread. UnconfinedTestDispatcher runs launched coroutines
+// eagerly until they first suspend. We join() child jobs directly, which suspends the test
+// until the work finishes whichever thread it ends on — dispatcher-agnostic. advanceUntilIdle()
+// only advances the test scheduler and cannot complete work that runs on another thread.
 @OptIn(ExperimentalCoroutinesApi::class)
 class AuthViewModelTest {
     @Test
@@ -55,7 +54,7 @@ class AuthViewModelTest {
     @Test
     fun `onAuthCodeReceived falls back to a default message when the failure has none`() =
         runTest(UnconfinedTestDispatcher()) {
-            val failClient = HttpClient(MockEngine {
+            val failClient = HttpClient(inlineMockEngine {
                 throw RuntimeException()
             }) {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
@@ -74,7 +73,7 @@ class AuthViewModelTest {
     @Test
     fun `onAuthCodeReceived transitions to Error on network failure`() =
         runTest(UnconfinedTestDispatcher()) {
-            val failClient = HttpClient(MockEngine {
+            val failClient = HttpClient(inlineMockEngine {
                 throw kotlinx.io.IOException("Simulated network failure")
             }) {
                 install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }

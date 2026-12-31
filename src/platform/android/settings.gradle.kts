@@ -15,6 +15,7 @@ dependencyResolutionManagement {
 }
 rootProject.name = "FiberSocial"
 include(":app")
+include(":baselineprofile")
 include(":common")
 project(":common").projectDir = file("../../common/logic")
 include(":composeApp")

@@ -8,11 +8,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /** The full-page launch loading screen (issue #233). */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
 class LaunchLoadingScreenTest {
 
     @get:Rule

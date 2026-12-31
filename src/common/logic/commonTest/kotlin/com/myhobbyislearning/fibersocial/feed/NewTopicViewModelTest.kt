@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
 import com.myhobbyislearning.fibersocial.testing.awaitChildren
 import com.myhobbyislearning.fibersocial.testing.awaitSignal
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -47,7 +48,7 @@ class NewTopicViewModelTest {
     @Test
     fun `create forwards a trimmed summary to the api and drops a blank one`() = runTest(UnconfinedTestDispatcher()) {
         val sentSummaries = requestRecorder<String?>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             sentSummaries += (request.body as FormDataContent).formData["summary"]
             respond(
                 content = topicCreateResponseJson(),
@@ -78,7 +79,7 @@ class NewTopicViewModelTest {
     @Test
     fun `create clamps overlong titles to the Ravelry limit`() = runTest(UnconfinedTestDispatcher()) {
         var sentTitle: String? = null
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             sentTitle = (request.body as FormDataContent).formData["title"]
             respond(
                 content = topicCreateResponseJson(),
@@ -99,7 +100,7 @@ class NewTopicViewModelTest {
     fun `double submits and mid-send resets are ignored while Sending`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
         val requests = RequestCounter()
-        val engine = MockEngine { _ ->
+        val engine = inlineMockEngine { _ ->
             requests.increment()
             gate.await()
             respond(
@@ -157,7 +158,7 @@ class NewTopicViewModelTest {
 
     @Test
     fun `a 403 is a plain Error here with no membership state`() = runTest(UnconfinedTestDispatcher()) {
-        val engine = MockEngine { respond("", HttpStatusCode.Forbidden, headersOf()) }
+        val engine = inlineMockEngine { respond("", HttpStatusCode.Forbidden, headersOf()) }
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
@@ -170,7 +171,7 @@ class NewTopicViewModelTest {
     @Test
     fun `a send that was in flight during resetSession is dropped`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
-        val engine = MockEngine { _ ->
+        val engine = inlineMockEngine { _ ->
             gate.await()
             respond(
                 content = topicCreateResponseJson(),
@@ -196,7 +197,7 @@ class NewTopicViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             for (status in listOf(HttpStatusCode.InternalServerError, HttpStatusCode.Unauthorized)) {
                 val gate = CompletableDeferred<Unit>()
-                val engine = MockEngine { _ ->
+                val engine = inlineMockEngine { _ ->
                     gate.await()
                     respond("", status, headersOf())
                 }

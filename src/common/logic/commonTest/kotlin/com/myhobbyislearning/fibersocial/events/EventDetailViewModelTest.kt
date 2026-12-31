@@ -5,6 +5,7 @@ import com.myhobbyislearning.fibersocial.feed.gatedApiClient
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.models.Username
 import com.myhobbyislearning.fibersocial.testing.RequestCounter
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
@@ -68,7 +69,7 @@ private fun rsvpApiClient(
     pageHtml: () -> String = { EVENT_PAGE_WITH_TOKEN },
     peopleHtml: () -> String = { peoplePage("knitter_alpha") },
 ): RavelryApiClient {
-    val engine = MockEngine { request ->
+    val engine = inlineMockEngine { request ->
         if (request.method == HttpMethod.Post) {
             postedUrls.add(request.url.toString())
             respond("R.popover.close();", postStatus(),
@@ -134,7 +135,7 @@ class EventDetailViewModelTest {
     @Test
     fun `a load that fails with 401 after resetSession does not signal`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.url.encodedPath.endsWith("/people")) {
                 respond(peoplePage(), HttpStatusCode.OK, headersOf("Content-Type", ContentType.Text.Html.toString()))
             } else {
@@ -160,7 +161,7 @@ class EventDetailViewModelTest {
     @Test
     fun `a cancelled load does not publish an Error state`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
-        val engine = MockEngine {
+        val engine = inlineMockEngine {
             gate.await()
             respond(MINIMAL_EVENT_PAGE, HttpStatusCode.OK,
                 headersOf("Content-Type", ContentType.Text.Html.toString()))
@@ -269,7 +270,7 @@ class EventDetailViewModelToggleAttendanceTest {
         // user has navigated to a different event.
         val releasePost = CompletableDeferred<Unit>()
         var pageTitle = "Cozy Meetup"
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method == HttpMethod.Post) {
                 releasePost.await()
                 respond("nope", HttpStatusCode.Forbidden, headersOf("Content-Type", "text/html"))
@@ -318,7 +319,7 @@ class EventDetailViewModelToggleAttendanceTest {
     fun `a toggle that fails with 401 after resetSession does not signal`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
         val posts = RequestCounter()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method == HttpMethod.Post) {
                 posts.increment()
                 gate.await()
@@ -510,7 +511,7 @@ class EventDetailViewModelToggleAttendanceTest {
     fun `a slow detail fetch for an earlier event does not overwrite a newer one`() = runTest(UnconfinedTestDispatcher()) {
         // VM-B2: open A, then B before A's page arrives. A's late result must not replace B.
         val releaseA = CompletableDeferred<Unit>()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             val path = request.url.encodedPath
             val body = when {
                 path.endsWith("/people") -> peoplePage("knitter_alpha")
@@ -547,7 +548,7 @@ class EventDetailViewModelToggleAttendanceTest {
         val firstFetchStarted = CompletableDeferred<Unit>()
         val releaseFirst = CompletableDeferred<Unit>()
         val peopleCalls = RequestCounter()
-        val engine = MockEngine { request ->
+        val engine = inlineMockEngine { request ->
             if (request.method == HttpMethod.Post) {
                 respond("R.popover.close();", HttpStatusCode.OK,
                     headersOf("Content-Type", "text/javascript"))
@@ -626,7 +627,7 @@ class EventDetailViewModelToggleAttendanceTest {
 
     @Test
     fun `a failed load shows the friendly text and not the raw message`() = runTest(UnconfinedTestDispatcher()) {
-        val engine = MockEngine { throw RuntimeException("raw failure detail") }
+        val engine = inlineMockEngine { throw RuntimeException("raw failure detail") }
         val client = HttpClient(engine) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         }
@@ -639,7 +640,7 @@ class EventDetailViewModelToggleAttendanceTest {
 
 /** Serves the tokened event page on GET but throws [SessionExpiredException] on POST. */
 private fun sessionExpiredThenPageApiClient(): RavelryApiClient {
-    val engine = MockEngine { request ->
+    val engine = inlineMockEngine { request ->
         if (request.method == HttpMethod.Post) {
             throw SessionExpiredException("Token expired")
         }

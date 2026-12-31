@@ -57,6 +57,8 @@ internal fun TopicDetailRoute(
     onAttachmentInserted: () -> Unit = {},
     onPickFromProjects: (() -> Unit)? = null,
     initialScrollPosition: ScrollPosition = ScrollPosition.TOP,
+    initialReplyDraft: String = "",
+    onReplyDraftChanged: (String) -> Unit = {},
     onScrollPositionChanged: (index: Int, offset: Int) -> Unit = { _, _ -> },
 ) {
     // ReplyState is transient — it flips Sent -> Idle again as soon as the composer
@@ -105,6 +107,8 @@ internal fun TopicDetailRoute(
         onAttachmentInserted = onAttachmentInserted,
         onPickFromProjects = onPickFromProjects,
         initialScrollPosition = initialScrollPosition,
+        initialReplyDraft = initialReplyDraft,
+        onReplyDraftChanged = onReplyDraftChanged,
         onScrollPositionChanged = onScrollPositionChanged,
     )
 }

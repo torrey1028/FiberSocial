@@ -54,6 +54,20 @@ class ForegroundSyncThrottleTest {
     }
 
     @Test
+    fun `a plan whose only failures are per group legs starts the window`() = runTest {
+        val t = throttle()
+        t.recordIfComplete(emptyPlan.copy(failedLegs = setOf(SyncLeg.GROUP_EVENTS, SyncLeg.GROUP_POSTS)))
+        assertFalse(t.isDue())
+    }
+
+    @Test
+    fun `a per group failure next to another failed leg does not start the window`() = runTest {
+        val t = throttle()
+        t.recordIfComplete(emptyPlan.copy(failedLegs = setOf(SyncLeg.GROUP_EVENTS, SyncLeg.MY_TOPICS)))
+        assertTrue(t.isDue())
+    }
+
+    @Test
     fun `a complete plan starts the window`() = runTest {
         val t = throttle()
         t.recordIfComplete(emptyPlan)

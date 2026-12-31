@@ -1,5 +1,6 @@
 package com.myhobbyislearning.fibersocial.events
 
+import com.myhobbyislearning.fibersocial.auth.RateLimitedException
 import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
@@ -7,6 +8,7 @@ import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.models.Group
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.net.FAN_OUT_CONCURRENCY
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -17,6 +19,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /** An upcoming event paired with the group whose page listed it. */
 data class GroupEvent(val group: Group, val event: EventSummary)
@@ -104,6 +108,27 @@ class EventsViewModel(
      *   for a retry ([EventsState.Error.stale]).
      */
     fun load(groups: List<Group>, refresh: Boolean = false) {
+        requestedGroupIds = groups.map { it.id }.toSet()
+        start(groups, refresh)
+    }
+
+    // The group set of the last [load] or [loadOnce]; null before the first and after a reset.
+    private var requestedGroupIds: Set<GroupId>? = null
+
+    /**
+     * Background scrape for the drawer's calendar badges (D19): loads when [groups] is a group
+     * set this session has not asked for yet, or when the last scrape failed. A repeat with the
+     * same set sends nothing, so an activity restart (which composes the feed screen again)
+     * does not scrape every group page again. A join or a leave changes the set and loads.
+     */
+    fun loadOnce(groups: List<Group>) {
+        val ids = groups.map { it.id }.toSet()
+        if (ids == requestedGroupIds && _state.value !is EventsState.Error) return
+        requestedGroupIds = ids
+        start(groups, refresh = true)
+    }
+
+    private fun start(groups: List<Group>, refresh: Boolean) {
         val generation = sessionGeneration
         val expiryToken = sessionExpirySignal.token()
         val stale = if (refresh) {
@@ -122,14 +147,18 @@ class EventsViewModel(
             if (generation != sessionGeneration) return@launch
             AppLog.d("EventsViewModel.load(${groups.size} groups)")
             val result = try {
-                // One group's failed page skips only that group (issue #329). Session expiry
-                // and cancellation still propagate: they are not a per-group failure.
+                // One group's failed page skips only that group (issue #329). Session expiry,
+                // a 429 and cancellation still propagate: they are not a per-group failure.
+                val permits = Semaphore(FAN_OUT_CONCURRENCY)
                 val outcomes = coroutineScope {
                     groups.map { group ->
                         async {
                             group to try {
-                                Result.success(apiClient.getGroupPage(group.permalink))
+                                Result.success(permits.withPermit { apiClient.getGroupPage(group.permalink) })
                             } catch (e: SessionExpiredException) {
+                                throw e
+                            } catch (e: RateLimitedException) {
+                                // Ravelry says stop: end the pass, do not skip one group.
                                 throw e
                             } catch (e: CancellationException) {
                                 throw e
@@ -179,6 +208,7 @@ class EventsViewModel(
     override fun resetSession() {
         sessionGeneration++
         sessionExpirySignal.drain()
+        requestedGroupIds = null
         _state.value = EventsState.Loading
     }
 

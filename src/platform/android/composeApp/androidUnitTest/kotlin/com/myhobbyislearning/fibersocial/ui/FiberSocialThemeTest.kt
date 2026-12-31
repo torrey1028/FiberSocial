@@ -19,7 +19,6 @@ import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
 class FiberSocialThemeTest {
 
     @get:Rule
@@ -52,13 +51,13 @@ class FiberSocialThemeTest {
     }
 
     @Test
-    @Config(sdk = [33], qualifiers = "night")
+    @Config(qualifiers = "night")
     fun `SYSTEM follows a dark device setting`() {
         assertEquals(darkColorScheme().background, backgroundFor(ThemeMode.SYSTEM))
     }
 
     @Test
-    @Config(sdk = [33], qualifiers = "night")
+    @Config(qualifiers = "night")
     fun `LIGHT override wins over a dark device setting`() {
         assertEquals(lightColorScheme().background, backgroundFor(ThemeMode.LIGHT))
     }
@@ -78,7 +77,7 @@ class FiberSocialThemeTest {
     }
 
     @Test
-    @Config(sdk = [33], qualifiers = "night")
+    @Config(qualifiers = "night")
     fun `dark logo follows the in-app override even though resources follow the system`() {
         // qualifiers=night + LIGHT override: resource night/dark selection would pick
         // wrong; the explicit LocalDarkTheme selection must not.

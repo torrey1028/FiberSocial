@@ -1,6 +1,7 @@
 package com.myhobbyislearning.fibersocial
 
 import android.content.Context
+import com.myhobbyislearning.fibersocial.about.formatAppVersion
 import com.myhobbyislearning.fibersocial.app.AppHost
 import com.myhobbyislearning.fibersocial.auth.AuthViewModel
 import com.myhobbyislearning.fibersocial.feedback.deviceContext
@@ -28,6 +29,9 @@ class AndroidAppHost(
     override val isDebugBuild: Boolean = BuildConfig.DEBUG
 
     override val deviceInfo: String = deviceContext()
+
+    override val appVersion: String =
+        formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toString())
 
     private val _deepLink = MutableStateFlow<DeepLink?>(null)
 

@@ -4,8 +4,12 @@ import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
 import com.myhobbyislearning.fibersocial.auth.HttpException
 import com.myhobbyislearning.fibersocial.auth.OAuthRejectedException
+import com.myhobbyislearning.fibersocial.auth.RateLimitedException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
+import com.myhobbyislearning.fibersocial.testing.Barrier
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
+import com.myhobbyislearning.fibersocial.testing.slowRefreshWindow
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -23,15 +27,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 
 /** Direct tests for [RavelryJsonTransport]: status mapping, the Bearer header and refresh. */
 class RavelryJsonTransportTest {
@@ -42,12 +40,122 @@ class RavelryJsonTransportTest {
         storage: FakeFeedTokenStorage = FakeFeedTokenStorage(),
         refresh: (suspend () -> Unit)? = null,
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
-    ) = RavelryJsonTransport(HttpClient(MockEngine(handler)), storage, refresh)
+    ) = RavelryJsonTransport(HttpClient(inlineMockEngine(handler)), storage, refresh)
 
     @Test
     fun `a 2xx response returns the body`() = runTest {
         val t = transport { respond("""{"ok":true}""", HttpStatusCode.OK) }
         assertEquals("""{"ok":true}""", t.get("/x.json"))
+    }
+
+    @Test
+    fun `a 429 is a rate limit with its Retry-After and not an HttpException`() = runTest {
+        val t = transport {
+            respond("slow down", HttpStatusCode.TooManyRequests, headersOf(HttpHeaders.RetryAfter, "7"))
+        }
+        val e = assertFailsWith<RateLimitedException> { t.get("/x.json") }
+        assertEquals(7_000L, e.retryAfterMs)
+    }
+
+    @Test
+    fun `a write during a pause fails at once and sends nothing while a read waits`() = runTest {
+        var clock = 5_000L
+        val waits = mutableListOf<Long>()
+        val methods = mutableListOf<HttpMethod>()
+        var calls = 0
+        val t = RavelryJsonTransport(
+            HttpClient(
+                inlineMockEngine { request ->
+                    methods += request.method
+                    if (calls++ == 0) {
+                        respond("", HttpStatusCode.TooManyRequests, headersOf(HttpHeaders.RetryAfter, "9"))
+                    } else {
+                        respond("{}", HttpStatusCode.OK)
+                    }
+                },
+            ),
+            FakeFeedTokenStorage(),
+            backoff = RateLimitBackoff(now = { clock }, pause = { waits += it; clock += it }),
+        )
+        assertFailsWith<RateLimitedException> { t.get("/x.json") }
+
+        val post = assertFailsWith<RateLimitedException> { t.post("/y.json") }
+        val delete = assertFailsWith<RateLimitedException> { t.delete("/y.json") }
+
+        assertEquals(9_000L, post.retryAfterMs)
+        assertEquals(9_000L, delete.retryAfterMs)
+        assertEquals(listOf(HttpMethod.Get), methods)
+        assertEquals(emptyList(), waits)
+        assertEquals("{}", t.get("/x.json"))
+        assertEquals(listOf(9_000L), waits)
+    }
+
+    @Test
+    fun `a post with waitForPause waits for the pause like a read and then goes out`() = runTest {
+        var clock = 5_000L
+        val waits = mutableListOf<Long>()
+        val methods = mutableListOf<HttpMethod>()
+        var calls = 0
+        val t = RavelryJsonTransport(
+            HttpClient(
+                inlineMockEngine { request ->
+                    methods += request.method
+                    if (calls++ == 0) {
+                        respond("", HttpStatusCode.TooManyRequests, headersOf(HttpHeaders.RetryAfter, "9"))
+                    } else {
+                        respond("{}", HttpStatusCode.OK)
+                    }
+                },
+            ),
+            FakeFeedTokenStorage(),
+            backoff = RateLimitBackoff(now = { clock }, pause = { waits += it; clock += it }),
+        )
+        assertFailsWith<RateLimitedException> { t.get("/x.json") }
+
+        assertEquals("{}", t.post("/y.json", waitForPause = true))
+
+        assertEquals(listOf(9_000L), waits)
+        assertEquals(listOf(HttpMethod.Get, HttpMethod.Post), methods)
+    }
+
+    @Test
+    fun `a write goes out when no pause runs`() = runTest {
+        val t = transport { respond("{}", HttpStatusCode.OK) }
+        assertEquals("{}", t.post("/y.json"))
+        assertEquals("{}", t.delete("/y.json"))
+    }
+
+    @Test
+    fun `a 429 without a readable Retry-After has no wait in the exception`() = runTest {
+        val t = transport { respond("", HttpStatusCode.TooManyRequests) }
+        assertEquals(null, assertFailsWith<RateLimitedException> { t.get("/x.json") }.retryAfterMs)
+    }
+
+    @Test
+    fun `after a 429 the next request waits for the Retry-After and then goes out`() = runTest {
+        var clock = 5_000L
+        val waits = mutableListOf<Long>()
+        var calls = 0
+        val t = RavelryJsonTransport(
+            HttpClient(
+                inlineMockEngine {
+                    if (calls++ == 0) {
+                        respond("", HttpStatusCode.TooManyRequests, headersOf(HttpHeaders.RetryAfter, "9"))
+                    } else {
+                        respond("{}", HttpStatusCode.OK)
+                    }
+                },
+            ),
+            FakeFeedTokenStorage(),
+            backoff = RateLimitBackoff(now = { clock }, pause = { waits += it; clock += it }),
+        )
+        assertFailsWith<RateLimitedException> { t.get("/x.json") }
+        assertEquals(emptyList(), waits)
+
+        assertEquals("{}", t.get("/x.json"))
+
+        assertEquals(listOf(9_000L), waits)
+        assertEquals(2, calls)
     }
 
     @Test
@@ -211,29 +319,10 @@ class RavelryJsonTransportTest {
         assertEquals(listOf<String?>("Bearer new"), auths)
     }
 
-    // The handler holds every "Bearer old" request until all [expected] have arrived, then
-    // answers 401 to all of them together, so every caller gets a 401 for the stale token.
-    // What the barrier does not guarantee is when each caller's 401 is back on the test thread
-    // and reaches tryRefresh: that is why slowRefreshWindow below uses real time. Checked by
-    // mutation: with refreshMutex.withLock removed, both concurrency tests below fail. With
-    // the mutex made per-instance, the cross-instance test fails.
-    private class Barrier(private val expected: Int) {
-        private val gate = CompletableDeferred<Unit>()
-        private val lock = Mutex()
-        private var arrived = 0
-
-        suspend fun await() {
-            lock.withLock { if (++arrived == expected) gate.complete(Unit) }
-            gate.await()
-        }
-    }
-
-    // Keeps the first refresh in flight for 50 ms of real time. The other callers' 401s arrive
-    // from IO threads, so a virtual-time or yield() window could end before a second caller
-    // reaches tryRefresh. Real time costs 50 ms and never fails correct code: with the lock in
-    // place the window length does not matter. Without it, a second caller almost always still
-    // sees the old token and refreshes again.
-    private suspend fun slowRefreshWindow() = withContext(Dispatchers.Default) { delay(50) }
+    // The handler holds every "Bearer old" request at a Barrier until all of them have arrived,
+    // then answers 401 to all of them together, so every caller gets a 401 for the stale token.
+    // Checked by mutation: with refreshMutex.withLock removed, both concurrency tests below
+    // fail. With the mutex made per-instance, the cross-instance test fails.
 
     private fun contendedHandler(
         barrier: Barrier,

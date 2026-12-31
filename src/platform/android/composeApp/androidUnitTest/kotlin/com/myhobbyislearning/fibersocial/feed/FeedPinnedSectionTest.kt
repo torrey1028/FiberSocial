@@ -22,7 +22,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /**
  * The collapsible pinned-topics section in [FeedList]: sticky topics render under a
@@ -30,7 +29,6 @@ import org.robolectric.annotation.Config
  * non-sticky topics stay visible either way.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
 class FeedPinnedSectionTest {
 
     @get:Rule
@@ -221,5 +219,57 @@ class FeedPinnedSectionTest {
 
         compose.onNodeWithText("Group rules").assertDoesNotExist()
         compose.onNodeWithText("Show us your WIPs").assertIsDisplayed()
+    }
+
+    private fun setPinnedOnly(emptyMessage: String?) {
+        compose.setContent {
+            FeedList(
+                items = listOf(item(id = 1, title = "Group rules", sticky = true)),
+                hasMore = false,
+                loadingMore = false,
+                onLoadMore = {},
+                emptyMessage = emptyMessage,
+                onTopicClick = {},
+            )
+        }
+    }
+
+    @Test
+    fun `a list of only pinned topics shows the empty words under them`() {
+        setPinnedOnly("You have not started a topic here")
+
+        compose.onNodeWithText("Group rules").assertIsDisplayed()
+        compose.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasText("You have not started a topic here"))
+        compose.onNodeWithText("You have not started a topic here").assertIsDisplayed()
+        compose.onNodeWithText("You're all caught up").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a list of only pinned topics with no empty words ends with all caught up`() {
+        setPinnedOnly(null)
+
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("You're all caught up"))
+        compose.onNodeWithText("You're all caught up").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the empty words do not replace all caught up while a regular topic shows`() {
+        compose.setContent {
+            FeedList(
+                items = listOf(
+                    item(id = 1, title = "Group rules", sticky = true),
+                    item(id = 2, title = "A regular topic", sticky = false),
+                ),
+                hasMore = false,
+                loadingMore = false,
+                onLoadMore = {},
+                emptyMessage = "You have not started a topic here",
+                onTopicClick = {},
+            )
+        }
+
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("You're all caught up"))
+        compose.onNodeWithText("You have not started a topic here").assertDoesNotExist()
     }
 }

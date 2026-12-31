@@ -14,9 +14,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
@@ -25,7 +25,6 @@ import kotlin.time.Instant
  * summary rendered in full (omitted when absent), the post count, and an unread badge.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
 class TopicCardTest {
 
     @get:Rule
@@ -41,6 +40,8 @@ class TopicCardTest {
         sticky: Boolean = false,
         lastPostAt: Instant? = null,
         createdAt: Instant? = null,
+        startedLabel: String = "",
+        lastPostLabel: String = "",
     ) = FeedItem(
         id = TopicId(1L),
         groupId = GroupId(10L),
@@ -54,6 +55,8 @@ class TopicCardTest {
         unreadCount = unreadCount,
         sticky = sticky,
         createdAt = createdAt,
+        startedLabel = startedLabel,
+        lastPostLabel = lastPostLabel,
     )
 
     @Test
@@ -102,7 +105,7 @@ class TopicCardTest {
         // Issue #242: the card should surface the topic's original start time, not just
         // its last-reply time.
         compose.setContent {
-            TopicCard(item = item(author = "yarnie", createdAt = Instant.parse("2020-01-01T00:00:00Z")), onClick = {})
+            TopicCard(item = item(author = "yarnie", createdAt = Clock.System.now() - 2.days), onClick = {})
         }
         compose.onNodeWithText("ago by @yarnie", substring = true).assertIsDisplayed()
     }
@@ -252,5 +255,31 @@ class TopicCardTest {
             )
         }
         compose.onNodeWithText("see this pattern").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a card from a browse row shows the page's own words for the times`() {
+        compose.setContent {
+            TopicCard(
+                item = item(startedLabel = "on July 6, 2026", lastPostLabel = "2 days ago"),
+                onClick = {},
+            )
+        }
+        compose.onNodeWithText("Started on July 6, 2026 by @yarnie").assertIsDisplayed()
+        compose.onNodeWithText("Last post 2 days ago").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a time stamp wins over the page's words`() {
+        val now = Clock.System.now()
+        compose.setContent {
+            TopicCard(
+                item = item(createdAt = now - 3.hours, lastPostAt = now - 1.hours, startedLabel = "today"),
+                onClick = {},
+            )
+        }
+        compose.onNodeWithText("Started today by @yarnie").assertDoesNotExist()
+        compose.onNodeWithText("Started 3h ago by @yarnie").assertIsDisplayed()
+        compose.onNodeWithText("Last post 1h ago").assertIsDisplayed()
     }
 }

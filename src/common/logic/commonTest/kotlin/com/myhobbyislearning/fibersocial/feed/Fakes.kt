@@ -4,6 +4,8 @@ import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.auth.TokenStorage
 import com.myhobbyislearning.fibersocial.feed.models.GroupId
+import com.myhobbyislearning.fibersocial.net.ParseDispatcher
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -14,6 +16,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -21,13 +24,21 @@ import kotlinx.serialization.json.Json
 /** The group ids [ids], in order. Shortens the many `listOf(GroupId(1L), GroupId(2L))` in tests. */
 fun groupIds(vararg ids: Long): List<GroupId> = ids.map(::GroupId)
 
-/** In-memory [GroupOrderStore]; [stored] exposes what the code under test persisted. */
+/**
+ * In-memory [GroupOrderStore]; [stored] exposes what the code under test persisted and
+ * [saveCount] how many times it saved, also a save of the same order.
+ */
 class FakeGroupOrderStore(initial: List<GroupId>? = null) : GroupOrderStore {
     var stored: List<GroupId>? = initial
         private set
+    var saveCount = 0
+        private set
 
     override suspend fun load(): List<GroupId>? = stored
-    override suspend fun save(order: List<GroupId>) { stored = order }
+    override suspend fun save(order: List<GroupId>) {
+        saveCount++
+        stored = order
+    }
 }
 
 /** In-memory [GroupLastViewedStore]; [stored] exposes what the code under test persisted. */
@@ -49,15 +60,13 @@ class FakeLastDestinationStore(initial: LastDestination? = null) : LastDestinati
 }
 
 /**
- * In-memory [TokenStorage]. Mutex-guarded (issue #299): Ktor engines — including
- * [MockEngine] — always dispatch request handling via `withContext(Dispatchers.IO)`
- * regardless of the calling coroutine's own dispatcher, so a request made from inside
- * `runTest`'s "virtual time" scope still genuinely executes on a real background
- * thread. The concurrent-401-refresh tests in RavelryApiClientTest rely on [load]
- * promptly observing another (real) thread's [save] — a plain unsynchronized `var`
- * has no such guarantee under the JVM memory model, which is exactly the kind of gap
- * that reproduces as CI-only flakiness (real thread scheduling) that's near-impossible
- * to hit locally on a mostly-idle machine.
+ * In-memory [TokenStorage]. Mutex-guarded (issue #299). A raw [MockEngine] dispatches request
+ * handling on `Dispatchers.IO`, and a handler that suspends (`delay`, a gate) can resume on
+ * another thread, so [load] and [save] can run on different threads. A plain unsynchronized
+ * `var` has no visibility guarantee under the JVM memory model, which reproduces as CI-only
+ * flakiness that is near-impossible to hit locally on a mostly-idle machine. The engines of
+ * [inlineMockEngine] answer on the calling thread, but a handler that suspends still can
+ * resume elsewhere, so the guard stays.
  */
 class FakeFeedTokenStorage(
     initial: AuthToken? = AuthToken("test-token", "test-refresh", Long.MAX_VALUE, "sess=test"),
@@ -76,7 +85,7 @@ fun routingApiClient(
     groupMemberships: com.myhobbyislearning.fibersocial.groups.GroupMembershipsStore? = null,
     route: (path: String) -> String,
 ): RavelryApiClient {
-    val engine = MockEngine { request ->
+    val engine = inlineMockEngine { request ->
         respond(
             content = route(request.url.encodedPath),
             status = status(request.url.encodedPath),
@@ -95,9 +104,11 @@ fun routingApiClient(
  * deterministically construct an in-flight-request race window.
  *
  * Give [dispatcher] a dispatcher on the test's scheduler when two coroutines of the code
- * under test wait on requests at the same time. Without it, the engine answers on its own threads,
- * and coroutines on an unconfined test dispatcher then continue on those threads at the
- * same time as each other and as the test. The app runs them on one main thread.
+ * under test wait on requests at the same time (see `pinToTestScheduler`, which also pins
+ * `ParseDispatcher`; this function leaves `ParseDispatcher` alone then). Without it, the
+ * engine answers on the calling thread and `ParseDispatcher` is set to `Unconfined`, as
+ * [inlineMockEngine] does. A suspended handler can then resume on another thread, at the same
+ * time as the test. The app runs these coroutines on one main thread.
  */
 fun suspendableRoutingApiClient(
     storage: TokenStorage = FakeFeedTokenStorage(),
@@ -106,9 +117,10 @@ fun suspendableRoutingApiClient(
     groupMemberships: com.myhobbyislearning.fibersocial.groups.GroupMembershipsStore? = null,
     route: suspend (url: io.ktor.http.Url) -> String,
 ): RavelryApiClient {
+    if (dispatcher == null) ParseDispatcher.dispatcher = Dispatchers.Unconfined
     val engine = MockEngine(
         MockEngineConfig().apply {
-            dispatcher?.let { this.dispatcher = it }
+            this.dispatcher = dispatcher ?: Dispatchers.Unconfined
             addHandler { request ->
                 respond(
                     content = route(request.url),
@@ -129,7 +141,7 @@ fun routingApiClientCapturing(
     onRequest: (io.ktor.http.Url) -> Unit,
     route: (path: String) -> String,
 ): RavelryApiClient {
-    val engine = MockEngine { request ->
+    val engine = inlineMockEngine { request ->
         onRequest(request.url)
         respond(
             content = route(request.url.encodedPath),
@@ -144,7 +156,7 @@ fun routingApiClientCapturing(
 }
 
 fun errorApiClient(storage: TokenStorage = FakeFeedTokenStorage()): RavelryApiClient {
-    val engine = MockEngine { error("Simulated network error") }
+    val engine = inlineMockEngine { error("Simulated network error") }
     val client = HttpClient(engine) {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
@@ -152,7 +164,7 @@ fun errorApiClient(storage: TokenStorage = FakeFeedTokenStorage()): RavelryApiCl
 }
 
 fun sessionExpiredApiClient(storage: TokenStorage = FakeFeedTokenStorage()): RavelryApiClient {
-    val engine = MockEngine { throw SessionExpiredException("Token expired") }
+    val engine = inlineMockEngine { throw SessionExpiredException("Token expired") }
     val client = HttpClient(engine) {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
@@ -160,7 +172,7 @@ fun sessionExpiredApiClient(storage: TokenStorage = FakeFeedTokenStorage()): Rav
 }
 
 fun nullMessageApiClient(storage: TokenStorage = FakeFeedTokenStorage()): RavelryApiClient {
-    val engine = MockEngine { throw RuntimeException() }
+    val engine = inlineMockEngine { throw RuntimeException() }
     val client = HttpClient(engine) {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }

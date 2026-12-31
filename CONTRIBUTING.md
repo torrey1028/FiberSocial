@@ -144,7 +144,8 @@ blank Ravelry credentials** (the real ones are only injected on `main`). APKs fr
 PR runs therefore install but can't log in. A maintainer verifies login-dependent
 changes. First-time contributors' workflows need a maintainer to click "Approve
 and run" before CI starts. On PRs, a macOS job runs the shared code's iOS (Kotlin/Native)
-tests, so CI can take a while. The full iOS app build and hosted XCTests run only after merge.
+tests, so CI can take a while. The full iOS app build and hosted XCTests run on PRs that change an iOS path
+(see the `changes` job in `tests.yml`) and on every push to `main`.
 
 Releases, signing keys and CI secrets are **maintainer-only**; contributors never
 need them.

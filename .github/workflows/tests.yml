@@ -6,7 +6,7 @@ on:
   # for the same commit on every feat PR, running the whole suite twice.
   push:
     branches: ["main"]
-  # Also PRs into the long-lived feat/group-chat branch (epic #754) and into
+  # Also PRs into the long-lived feat/group-chat (epic #754) branch and into
   # every release branch. Add a new long-lived feature branch here by name; a
   # feat/** pattern would also match every short-lived branch that happens to
   # be a PR base. release/* is safe as a pattern: every release branch is
@@ -41,6 +41,7 @@ jobs:
       pull-requests: read
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      ios: ${{ steps.filter.outputs.ios }}
     steps:
       - name: Check for changes outside docs and skills
         id: filter
@@ -52,6 +53,7 @@ jobs:
           set -euo pipefail
           if [ "$EVENT_NAME" != "pull_request" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "ios=true" >> "$GITHUB_OUTPUT"
             echo "Not a pull request: run all jobs."
             exit 0
           fi
@@ -74,6 +76,25 @@ jobs:
           echo "::stop-commands::$stop_token"
           sed 's/^/  /' files.txt
           echo "::$stop_token::"
+          # iOS paths: the iosMain source sets (the real ones sit under
+          # src/platform/ios/), the Xcode project and Swift host, the two iOS CI
+          # actions, this workflow, and the Gradle files that change the framework
+          # build (any *.gradle.kts, the version catalog and source roots in
+          # src/platform/android/gradle/, build-logic, gradle.properties, the
+          # gradlew wrapper), and the setup-android-build action (the macOS job
+          # uses it). The Swift sources call one commonMain API, KeyValueStore,
+          # so the commonMain storage/ directory is listed. Remaining gap: any
+          # other commonMain change is left out (common-ios-tests covers shared
+          # code); a commonMain change that breaks Swift outside storage/ shows
+          # only on the post-merge main run. Markdown never starts the job. An
+          # empty list runs the job (fail-open).
+          ios_files=$(grep -Ev '\.md$' files.txt || true)
+          if [ ! -s files.txt ] || grep -Eq '(^|/)iosMain/|^src/platform/ios/|^\.github/actions/(select-xcode|run-ios-xctests|setup-android-build)/|^\.github/workflows/tests\.yml$|\.gradle\.kts$|^src/platform/android/(gradle|build-logic)/|^src/platform/android/gradlew(\.bat)?$|^src/common/logic/commonMain/.*/storage/|(^|/)gradle\.properties$' <<< "$ios_files"; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ios=false" >> "$GITHUB_OUTPUT"
+            echo "No iOS paths changed: skip the iOS app build."
+          fi
           # Docs-only paths: .claude/ (skills), docs/, legal/ and any Markdown file.
           # An empty list is not docs-only: run the jobs.
           if [ ! -s files.txt ] || grep -Evq '^(\.claude/|docs/|legal/)|\.md$' files.txt; then
@@ -178,15 +199,20 @@ jobs:
 
   ios-app-build:
     name: iOS app build + hosted XCTests
-    # Main only: the Xcode-project build is the expensive half of the macOS
-    # spend (another cold Kotlin/Native link plus a simulator boot), and the
-    # Kotlin/Native job above already guards shared code on PRs. A broken
-    # Xcode project or Swift host therefore surfaces on the post-merge main
-    # run rather than blocking PRs — the accepted trade for shorter PR CI.
+    # Runs on every push to main, and on a pull request only when it changes
+    # an iOS path (the `ios` output of the `changes` job above; fail-open on an
+    # empty or failed file list). Pull requests into a long-lived feature branch
+    # or release/* follow the same rule. The Xcode-project build is the
+    # expensive half of the macOS spend (another cold Kotlin/Native link plus a
+    # simulator boot, about 37 min), so a docs-only, commonMain-only or
+    # Android-only PR skips it; the Kotlin/Native job above still guards shared
+    # code on every PR. The job reads no secrets: the Ravelry credentials stay
+    # blank here, as in android-build.yml PR runs.
     # The hosted XCTests (the only coverage of the Keychain store against a
     # real keychain daemon) ride along here since they add ~1min on top of
     # the build they need anyway.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.ios != 'false') }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:

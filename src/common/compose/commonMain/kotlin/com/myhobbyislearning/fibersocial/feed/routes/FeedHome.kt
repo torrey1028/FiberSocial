@@ -43,15 +43,21 @@ import com.myhobbyislearning.fibersocial.feed.FeedTopBar
 import com.myhobbyislearning.fibersocial.feed.GroupDrawer
 import com.myhobbyislearning.fibersocial.feed.LastDestination
 import com.myhobbyislearning.fibersocial.feed.NoGroupsOnboarding
-import com.myhobbyislearning.fibersocial.feed.FEED_SHOW_UNREAD
+import com.myhobbyislearning.fibersocial.feed.MY_POSTS_GROUP_SECTION
+import com.myhobbyislearning.fibersocial.feed.MY_POSTS_SHOW_UNREAD
+import com.myhobbyislearning.fibersocial.feed.myPostsEmptyMessage
+import com.myhobbyislearning.fibersocial.feed.FeedFallbackNote
+import com.myhobbyislearning.fibersocial.feed.browse.BrowseSort
+import com.myhobbyislearning.fibersocial.feed.browse.BrowseStatus
+import com.myhobbyislearning.fibersocial.feed.groupFeedFilterSort
+import com.myhobbyislearning.fibersocial.feed.shouldAutoLoadMore
 import com.myhobbyislearning.fibersocial.feed.UnreadFilterEmptyState
-import com.myhobbyislearning.fibersocial.feed.MY_POSTS_SORT_GROUP
-import com.myhobbyislearning.fibersocial.feed.feedFilterSort
+import com.myhobbyislearning.fibersocial.feed.SORT_GROUP
+import com.myhobbyislearning.fibersocial.feed.routeDrawerChoice
 import com.myhobbyislearning.fibersocial.feed.myPostsFilterSort
 import com.myhobbyislearning.fibersocial.forum.MyPostsSort
 import com.myhobbyislearning.fibersocial.feed.backGoesToDefault
 import com.myhobbyislearning.fibersocial.feed.filterBlocked
-import com.myhobbyislearning.fibersocial.feed.filterUnread
 import com.myhobbyislearning.fibersocial.ui.ChoiceGroup
 import com.myhobbyislearning.fibersocial.ui.FilterSortChips
 import com.myhobbyislearning.fibersocial.ui.FilterSortSheet
@@ -94,11 +100,17 @@ internal fun FeedHome(
     showingMyPosts: Boolean,
     feedListState: LazyListState,
     messagesListState: LazyListState,
-    showUnreadOnly: Boolean,
-    onShowUnreadOnlyChange: (Boolean) -> Unit,
+    feedShow: String?,
+    onFeedShowChange: (String) -> Unit,
+    feedSort: String?,
+    onFeedSortChange: (String) -> Unit,
     // The saved My Posts sort id (null: none saved), and the change of it.
     myPostsSort: String?,
     onMyPostsSortChange: (String) -> Unit,
+    myPostsShow: String?,
+    onMyPostsShowChange: (String) -> Unit,
+    myPostsGroup: String?,
+    onMyPostsGroupChange: (String) -> Unit,
     pinnedCollapsed: Boolean,
     onTogglePinnedCollapsed: () -> Unit,
     notificationSettings: NotificationSettings?,
@@ -137,6 +149,8 @@ internal fun FeedHome(
     val leavingGroupId by viewModel.feed.leavingGroupId.collectAsState()
     val leaveError by viewModel.feed.leaveError.collectAsState()
     val drawerUnread by viewModel.feed.drawerUnread.collectAsState()
+    val drawerSort by viewModel.feed.drawerSortChoice.collectAsState()
+    val drawerShow by viewModel.feed.drawerShowChoice.collectAsState()
 
     // Per-group upcoming-event counts for the drawer badges. Events listed by several
     // groups are attributed to the first group that listed them (see EventsViewModel).
@@ -227,10 +241,20 @@ internal fun FeedHome(
                     viewModel.feed.selectGroup(group)
                 },
                 onReorder = { viewModel.feed.reorderGroups(it) },
+                drawerSort = drawerSort,
+                drawerShow = drawerShow,
+                onDrawerChoice = { group, optionId ->
+                    routeDrawerChoice(
+                        group,
+                        optionId,
+                        onSort = viewModel.feed::setDrawerSortChoice,
+                        onShow = viewModel.feed::setDrawerShowChoice,
+                    )
+                },
                 onFindGroups = onFindGroups,
                 isRefreshing = state is FeedState.Refreshing,
                 onRefresh = {
-                    viewModel.feed.refresh()
+                    viewModel.feed.refreshGroups()
                     // Re-check the unread dots on a drawer pull-to-refresh (unread indicators).
                     viewModel.feed.refreshDrawerUnread()
                 },
@@ -262,13 +286,13 @@ internal fun FeedHome(
             )
         }
         // The shared filter-and-sort sheet (#779). It replaces the old two-item dropdown.
-        // FeedScreen owns the unread flag, from the saved Show choice, shared across groups.
+        // FeedScreen owns the saved choices of each screen (the feed's and My Posts' are separate).
         val filterSort = if (showingMessages) {
             messagesFilterSort(messagesFilter, messagesView)
         } else if (showingMyPosts) {
-            myPostsFilterSort(showUnreadOnly, myPostsSort)
+            myPostsFilterSort(myPostsShow, myPostsGroup, myPostsSort, groups)
         } else {
-            feedFilterSort(showUnreadOnly)
+            groupFeedFilterSort(feedShow, feedSort)
         }
         var filterSheetOpen by remember { mutableStateOf(false) }
         // Which screen's sheet was last composed, to close a sheet left open across the switch.
@@ -276,18 +300,35 @@ internal fun FeedHome(
         val applyFilterChoice = { group: ChoiceGroup, optionId: String ->
             if (showingMessages) {
                 viewModel.messages.setUnreadOnly(optionId == MESSAGES_SHOW_UNREAD)
-            } else if (group.id == MY_POSTS_SORT_GROUP) {
+            } else if (showingMyPosts && group.id == SORT_GROUP) {
                 onMyPostsSortChange(optionId)
+            } else if (showingMyPosts && group.id == MY_POSTS_GROUP_SECTION) {
+                onMyPostsGroupChange(optionId)
+            } else if (showingMyPosts) {
+                onMyPostsShowChange(optionId)
+            } else if (group.id == SORT_GROUP) {
+                onFeedSortChange(optionId)
             } else {
-                onShowUnreadOnlyChange(optionId == FEED_SHOW_UNREAD)
+                onFeedShowChange(optionId)
             }
         }
         // A new sort starts at the top: the list reloads from page 1 in the new order.
-        val sortKey = MyPostsSort.fromId(myPostsSort)
+        val sortKey = Triple(
+            MyPostsSort.fromId(myPostsSort), myPostsShow == MY_POSTS_SHOW_UNREAD, myPostsGroup,
+        )
         var shownSortKey by remember { mutableStateOf(sortKey) }
         LaunchedEffect(sortKey) {
             if (sortKey != shownSortKey) {
                 shownSortKey = sortKey
+                feedListState.scrollToItem(0)
+            }
+        }
+        // The same for the group feed's Show and Sort choices (#779).
+        val groupViewKey = BrowseStatus.fromId(feedShow) to BrowseSort.fromId(feedSort)
+        var shownGroupViewKey by remember { mutableStateOf(groupViewKey) }
+        LaunchedEffect(groupViewKey) {
+            if (groupViewKey != shownGroupViewKey) {
+                shownGroupViewKey = groupViewKey
                 feedListState.scrollToItem(0)
             }
         }
@@ -462,7 +503,35 @@ internal fun FeedHome(
                         onRefresh = { viewModel.feed.refresh() },
                         modifier = Modifier.padding(padding),
                     ) {
-                        val displayedItems = filterBlocked(filterUnread(loaded.items, showUnreadOnly), blockedUsernames)
+                        // Both screens show what Ravelry lists: no client filter of unread rows. A list
+                        // that fell back to the plain list says so instead (#779).
+                        val displayedItems = filterBlocked(loaded.items, blockedUsernames)
+                        val groupShow = BrowseStatus.fromId(feedShow)
+                        val serverFiltered = loaded.fallbackNote == null && if (showingMyPosts) {
+                            loaded.myPostsView.usesBrowse
+                        } else {
+                            groupShow != BrowseStatus.ANY || BrowseSort.fromId(feedSort) != BrowseSort.DEFAULT
+                        }
+                        val emptyMessage = when {
+                            loaded.fallbackNote != null -> null
+                            showingMyPosts -> myPostsEmptyMessage(loaded.myPostsView)
+                            groupShow == BrowseStatus.UNREAD -> UiStrings.NO_UNREAD_TOPICS
+                            groupShow == BrowseStatus.MINE -> "You have not started a topic here"
+                            else -> null
+                        }
+                        // The Q5 rule for a list with no card to scroll (an empty list only): load up to
+                        // MAX_AUTO_LOAD_PAGES by itself, then wait for the "Load more" button.
+                        var autoLoaded by remember(serverFiltered, groupShow, feedSort, myPostsShow, myPostsGroup) {
+                            mutableStateOf(0)
+                        }
+                        LaunchedEffect(displayedItems.size, loaded.hasMore, loaded.loadingMore, autoLoaded) {
+                            if (serverFiltered && displayedItems.isEmpty() &&
+                                shouldAutoLoadMore(loaded.hasMore, loaded.loadingMore, autoLoaded)
+                            ) {
+                                autoLoaded++
+                                viewModel.feed.loadMore()
+                            }
+                        }
                         // A brand-new Ravelry user with no groups would otherwise land on a
                         // blank page (issue #431) — welcome them and point at the same
                         // in-app group browser the drawer offers. Checked before the
@@ -470,27 +539,37 @@ internal fun FeedHome(
                         // with a misleading "No unread topics". Group feed only: Messages has
                         // its own empty presentation; My Posts renders a bare empty list for
                         // a zero-groups user — a known gap tracked as issue #456.
-                        if (loaded.groups.isEmpty() && !loaded.myPosts) {
-                            NoGroupsOnboarding(onFindGroups = onFindGroups)
-                        } else if (showUnreadOnly && displayedItems.isEmpty()) {
-                            UnreadFilterEmptyState(
-                                hasMore = loaded.hasMore,
-                                loadingMore = loaded.loadingMore,
-                                onLoadMore = { viewModel.feed.loadMore() },
-                            )
-                        } else {
-                            FeedList(
-                                items = displayedItems,
-                                hasMore = loaded.hasMore,
-                                loadingMore = loaded.loadingMore,
-                                onLoadMore = { viewModel.feed.loadMore() },
-                                listState = feedListState,
-                                pinnedCollapsed = pinnedCollapsed,
-                                onTogglePinnedCollapsed = onTogglePinnedCollapsed,
-                                pinnedSectionEnabled = !showingMyPosts,
-                                showGroupNames = showingMyPosts,
-                                onTopicClick = onOpenTopic,
-                            )
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            loaded.fallbackNote?.let { FeedFallbackNote(it) }
+                            if (loaded.groups.isEmpty() && !loaded.myPosts) {
+                                NoGroupsOnboarding(onFindGroups = onFindGroups)
+                            } else if (emptyMessage != null && displayedItems.isEmpty()) {
+                                UnreadFilterEmptyState(
+                                    message = emptyMessage,
+                                    hasMore = loaded.hasMore,
+                                    loadingMore = loaded.loadingMore,
+                                    onLoadMore = {
+                                        autoLoaded = 0
+                                        viewModel.feed.loadMore()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                FeedList(
+                                    items = displayedItems,
+                                    hasMore = loaded.hasMore,
+                                    loadingMore = loaded.loadingMore,
+                                    onLoadMore = { viewModel.feed.loadMore() },
+                                    listState = feedListState,
+                                    pinnedCollapsed = pinnedCollapsed,
+                                    onTogglePinnedCollapsed = onTogglePinnedCollapsed,
+                                    pinnedSectionEnabled = !showingMyPosts,
+                                    showGroupNames = showingMyPosts,
+                                    emptyMessage = emptyMessage,
+                                    onTopicClick = onOpenTopic,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }

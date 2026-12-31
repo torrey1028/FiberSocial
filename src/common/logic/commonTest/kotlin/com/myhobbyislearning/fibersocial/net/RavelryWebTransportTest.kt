@@ -2,8 +2,10 @@ package com.myhobbyislearning.fibersocial.net
 
 import com.myhobbyislearning.fibersocial.auth.AuthToken
 import com.myhobbyislearning.fibersocial.auth.ForbiddenException
+import com.myhobbyislearning.fibersocial.auth.RateLimitedException
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
 import com.myhobbyislearning.fibersocial.feed.FakeFeedTokenStorage
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -39,12 +41,40 @@ class RavelryWebTransportTest {
         storage: FakeFeedTokenStorage = FakeFeedTokenStorage(),
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
     ) = RavelryWebTransport(
-        HttpClient(MockEngine(handler)) { followRedirects = false },
+        HttpClient(inlineMockEngine(handler)) { followRedirects = false },
         storage,
     )
 
     private suspend fun RavelryWebTransport.post(xhr: WebXhr? = null) =
         postWebForm("https://www.ravelry.com/x", Parameters.build { append("a", "b") }, "Test action", xhr)
+
+    @Test
+    fun `a scrape that gets a 429 is a rate limit and holds the next scrape back`() = runTest {
+        var clock = 1_000L
+        val waits = mutableListOf<Long>()
+        var calls = 0
+        val t = RavelryWebTransport(
+            HttpClient(
+                inlineMockEngine {
+                    if (calls++ == 0) {
+                        respond("", HttpStatusCode.TooManyRequests, headersOf(HttpHeaders.RetryAfter, "4"))
+                    } else {
+                        respond("<html>ok</html>", HttpStatusCode.OK)
+                    }
+                },
+            ) { followRedirects = false },
+            storageWithCookie("c=1"),
+            RateLimitBackoff(now = { clock }, pause = { waits += it; clock += it }),
+        )
+        val limited = assertFailsWith<RateLimitedException> {
+            t.scrapeHtml("https://www.ravelry.com/groups/x", "/groups", "Group page")
+        }
+        assertEquals(4_000L, limited.retryAfterMs)
+
+        t.scrapeHtml("https://www.ravelry.com/groups/x", "/groups", "Group page")
+
+        assertEquals(listOf(4_000L), waits)
+    }
 
     @Test
     fun `a redirect to the login page is session expiry`() = runTest {
@@ -255,7 +285,7 @@ class RavelryWebTransportTest {
         var dead = true
         val loginPage = """<meta name="authenticity-token" content="login-page-tok">"""
         val client = HttpClient(
-            MockEngine { request ->
+            inlineMockEngine { request ->
                 gets++
                 when {
                     dead && request.url.encodedPath != "/login" ->

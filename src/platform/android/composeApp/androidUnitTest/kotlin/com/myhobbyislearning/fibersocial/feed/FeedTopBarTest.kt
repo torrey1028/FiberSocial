@@ -14,12 +14,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 
 /** The feed top bar layout: group badge + name on the left, drawer nav icon (issue #207). */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
 class FeedTopBarTest {
 
     @get:Rule
@@ -62,7 +60,7 @@ class FeedTopBarTest {
                 title = "KAL Hub",
                 selectedGroup = group,
                 onOpenDrawer = {},
-                filterSort = feedFilterSort(showUnreadOnly = false),
+                filterSort = groupFeedFilterSort(null, null),
                 onOpenFilterSheet = { opened++ },
             )
         }
@@ -79,7 +77,7 @@ class FeedTopBarTest {
                 title = "KAL Hub",
                 selectedGroup = group,
                 onOpenDrawer = {},
-                filterSort = feedFilterSort(showUnreadOnly = true),
+                filterSort = groupFeedFilterSort("unread", null),
             )
         }
 

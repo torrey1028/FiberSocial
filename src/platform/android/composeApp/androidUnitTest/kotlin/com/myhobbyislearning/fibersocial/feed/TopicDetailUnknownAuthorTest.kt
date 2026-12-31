@@ -14,12 +14,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 
 /** A topic with no creator shows the unknown-user label, not a link to the "unknown" account. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
 class TopicDetailUnknownAuthorTest {
 
     @get:Rule

@@ -33,6 +33,12 @@ import kotlin.time.Instant
  * @property sticky Whether a moderator pinned this topic to the top of the forum.
  * @property createdAt When the topic was first posted (issue #242), shown on the card alongside
  *   [lastPostAt] so "started" and "last reply" are both visible. Null when the API omits it.
+ * @property startedLabel The started time as the `discuss/browse` page words it (for example
+ *   `today` or `on July 6, 2026`), for an item built from a browse row, which has no time stamp.
+ *   The card shows it only when [createdAt] is null. Empty for an item from the JSON API.
+ * @property lastPostLabel The latest post time as the browse page words it (for example
+ *   `2 days ago`). The card shows it only when the time stamp is null. Empty for an item from
+ *   the JSON API.
  */
 data class FeedItem(
     val id: TopicId,
@@ -48,6 +54,8 @@ data class FeedItem(
     val firstUnreadPostNumber: Int? = null,
     val sticky: Boolean = false,
     val createdAt: Instant? = null,
+    val startedLabel: String = "",
+    val lastPostLabel: String = "",
     /**
      * The summary parsed once, off the main thread, where the item is built. Read it through
      * `FeedItem.summaryDocument()`, which checks it still matches the summary text.

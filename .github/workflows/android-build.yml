@@ -6,7 +6,7 @@ on:
   # for the same commit on every feat PR, building twice.
   push:
     branches: ["main"]
-  # Also PRs into the long-lived feat/group-chat branch (epic #754) and into
+  # Also PRs into the long-lived feat/group-chat (epic #754) branch and into
   # every release branch. Add a new long-lived feature branch here by name; a
   # feat/** pattern would also match every short-lived branch that happens to
   # be a PR base. release/* is safe as a pattern: every release branch is

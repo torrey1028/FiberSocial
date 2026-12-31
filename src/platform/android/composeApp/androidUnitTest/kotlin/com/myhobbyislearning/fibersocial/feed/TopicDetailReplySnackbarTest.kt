@@ -14,14 +14,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import javax.imageio.ImageIO
 
 /** A reply to a partly loaded topic is not in the list, so the screen says it went out. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TopicDetailReplySnackbarTest {
 

@@ -23,6 +23,7 @@ class AboutScreenTest {
     fun `shows the non-affiliation statement`() {
         compose.setContent {
             AboutScreen(
+                appVersion = "",
                 onBack = {},
                 onOpenRepo = {},
                 onOpenPrivacyPolicy = {},
@@ -43,6 +44,7 @@ class AboutScreenTest {
         var backs = 0
         compose.setContent {
             AboutScreen(
+                appVersion = "",
                 onBack = { backs++ },
                 onOpenRepo = {},
                 onOpenPrivacyPolicy = {},
@@ -59,6 +61,7 @@ class AboutScreenTest {
         var backs = 0
         compose.setContent {
             AboutScreen(
+                appVersion = "",
                 onBack = { backs++ },
                 onOpenRepo = {},
                 onOpenPrivacyPolicy = {},
@@ -77,6 +80,7 @@ class AboutScreenTest {
         var opened = 0
         compose.setContent {
             AboutScreen(
+                appVersion = "",
                 onBack = {},
                 onOpenRepo = { opened++ },
                 onOpenPrivacyPolicy = {},
@@ -96,6 +100,7 @@ class AboutScreenTest {
         var opened = 0
         compose.setContent {
             AboutScreen(
+                appVersion = "",
                 onBack = {},
                 onOpenRepo = {},
                 onOpenPrivacyPolicy = { opened++ },
@@ -112,6 +117,7 @@ class AboutScreenTest {
         var opened = 0
         compose.setContent {
             AboutScreen(
+                appVersion = "",
                 onBack = {},
                 onOpenRepo = {},
                 onOpenPrivacyPolicy = {},
@@ -128,6 +134,7 @@ class AboutScreenTest {
         var opened = 0
         compose.setContent {
             AboutScreen(
+                appVersion = "",
                 onBack = {},
                 onOpenRepo = {},
                 onOpenPrivacyPolicy = {},
@@ -140,5 +147,20 @@ class AboutScreenTest {
         // scroll it into view before clicking.
         compose.onNodeWithText("Report a child safety concern").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, opened) }
+    }
+
+    @Test
+    fun `shows the app version line as given`() {
+        compose.setContent {
+            AboutScreen(
+                appVersion = formatAppVersion("1.2.3", "1020300"),
+                onBack = {},
+                onOpenRepo = {},
+                onOpenPrivacyPolicy = {},
+                onOpenTermsOfUse = {},
+                onReportChildSafetyConcern = {},
+            )
+        }
+        compose.onNodeWithText("Version 1.2.3 (build 1020300)").performScrollTo().assertIsDisplayed()
     }
 }
