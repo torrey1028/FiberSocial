@@ -516,8 +516,8 @@ class ChatLiveViewModelTest {
         runTest(UnconfinedTestDispatcher()) {
             val fake = FakeChatLiveClient().apply {
                 sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
-                // The handshake that sends the id fails before it opens.
-                sessions += { throw IllegalStateException("refused") }
+                // The server answers the handshake that sends the id with an error.
+                sessions += { throw ChatSocketHandshakeException(400, null) }
                 sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
             }
             val vm = viewModel(api(page()), fake)
@@ -531,6 +531,29 @@ class ChatLiveViewModelTest {
             advanceTimeBy(7_000)
             runCurrent()
             assertEquals(listOf<String?>(null, "100:0", null), fake.lastEventIds)
+            assertEquals(ChatLiveStatus.Live, vm.liveStatus.value)
+            vm.stopLive()
+        }
+
+    @Test
+    fun `a network failure before the socket opens keeps the resume id`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val fake = FakeChatLiveClient().apply {
+                sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
+                // The phone is offline when the handshake that sends the id runs.
+                sessions += { throw IllegalStateException("offline") }
+                sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+            }
+            val vm = viewModel(api(page()), fake)
+            vm.load(25058)
+            vm.startLive(25058)
+            runCurrent()
+            vm.stopLive()
+            vm.startLive(25058)
+            runCurrent()
+            advanceTimeBy(7_000)
+            runCurrent()
+            assertEquals(listOf<String?>(null, "100:0", "100:0"), fake.lastEventIds)
             assertEquals(ChatLiveStatus.Live, vm.liveStatus.value)
             vm.stopLive()
         }

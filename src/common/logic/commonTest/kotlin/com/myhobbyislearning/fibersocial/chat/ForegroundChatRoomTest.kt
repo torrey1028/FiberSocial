@@ -33,10 +33,28 @@ private class RecordingLiveClient : ChatLiveClient {
     val connects = mutableListOf<Pair<Long, String?>>()
     val sessions = ArrayDeque<suspend FlowCollector<ChatLiveEvent>.() -> Unit>()
 
+    /**
+     * Frames the fake server holds. A connect that sends an id, with no queued session, gets
+     * the frames sent after that second, as the real server does.
+     */
+    val serverLog = mutableListOf<ChatLiveFrame>()
+
     override fun connect(chatId: Long, lastEventId: String?): Flow<ChatLiveEvent> {
         connects += chatId to lastEventId
         val session = sessions.removeFirstOrNull()
-        return flow { if (session != null) session() else awaitCancellation() }
+        return flow {
+            when {
+                session != null -> session()
+                lastEventId != null && serverLog.isNotEmpty() -> {
+                    emit(ChatLiveEvent.Open)
+                    val after = lastEventId.substringBefore(':').toLong()
+                    serverLog.filter { it.eventId.substringBefore(':').toLong() > after }
+                        .forEach { emit(ChatLiveEvent.Line(it)) }
+                    awaitCancellation()
+                }
+                else -> awaitCancellation()
+            }
+        }
     }
 }
 
@@ -52,6 +70,12 @@ class ForegroundChatRoomTest {
 
         /** Runs once, right after the next read returned (a write that lands between two reads). */
         var afterNextLoad: (suspend () -> Unit)? = null
+
+        /** True: a frame id is not stored (the write lags behind the connection). */
+        var dropFrameIds = false
+        override suspend fun recordFrameId(chatId: Long, frameId: String) {
+            if (!dropFrameIds) inner.recordFrameId(chatId, frameId)
+        }
         override suspend fun load(): JoinedChat? {
             gate?.await()
             val room = inner.load()
@@ -176,8 +200,8 @@ class ForegroundChatRoomTest {
             rig.foreground.value = true
             runCurrent()
 
-            // The id is the time of the first open, less the clock margin of 60 s.
-            assertEquals(listOf<Pair<Long, String?>>(7L to null, 7L to "1798322440:0"), rig.live.connects)
+            // The id is the time of the first connect, with no margin: nothing from before it.
+            assertEquals(listOf<Pair<Long, String?>>(7L to null, 7L to "1798322500:0"), rig.live.connects)
             assertEquals(ChatLiveStatus.Live, assertNotNull(rig.holder.active.value).status.value)
             assertEquals(listOf("gap one", "gap two"), rig.posted.map { it.body })
         }
@@ -193,7 +217,7 @@ class ForegroundChatRoomTest {
             runCurrent()
             rig.live.sessions += {
                 emit(ChatLiveEvent.Open)
-                emit(ChatLiveEvent.Line(sessionFrame(30L, "Ann", "gap")))
+                emit(ChatLiveEvent.Line(sessionFrame(600L, "Ann", "gap")))
                 awaitCancellation()
             }
             rig.foreground.value = true
@@ -203,9 +227,65 @@ class ForegroundChatRoomTest {
             rig.foreground.value = true
             runCurrent()
             assertEquals(
-                listOf<Pair<Long, String?>>(7L to null, 7L to "1798322440:0", 7L to "1798322030:0"),
+                listOf<Pair<Long, String?>>(7L to null, 7L to "1798322500:0", 7L to "1798322600:0"),
                 rig.live.connects,
             )
+        }
+
+    @Test
+    fun `a stored frame id newer than the carried time id is the one sent on return`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            rig.live.sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+            rig.join(room())
+            runCurrent()
+            rig.foreground.value = false
+            runCurrent()
+            // The background read stored a frame id newer than the time the room was joined.
+            rig.store.recordFrameId(7L, "1798322900:0")
+            rig.foreground.value = true
+            runCurrent()
+            assertEquals("1798322900:0", rig.live.connects.last().second)
+        }
+
+    @Test
+    fun `a carried frame id newer than the stored one is the one sent on return`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            rig.gated.dropFrameIds = true
+            rig.live.sessions += {
+                emit(ChatLiveEvent.Open)
+                emit(ChatLiveEvent.Line(sessionFrame(600L, "Ann", "seen")))
+                awaitCancellation()
+            }
+            rig.join(room())
+            runCurrent()
+            // An older id is stored; the write of frame 600 did not land.
+            rig.store.recordFrameId(7L, "1798322100:0")
+            rig.foreground.value = false
+            runCurrent()
+            rig.foreground.value = true
+            runCurrent()
+            assertEquals("1798322600:0", rig.live.connects.last().second)
+        }
+
+    @Test
+    fun `a line sent shortly before the join is not replayed or counted after a return`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rig = rig()
+            // Sent 20 s before the join (the join connects at second 500): the user saw it in the
+            // history of the join screen.
+            rig.live.serverLog += sessionFrame(480L, "Ann", "before the join")
+            rig.live.sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+            rig.join(room())
+            runCurrent()
+            rig.foreground.value = false
+            runCurrent()
+            rig.foreground.value = true
+            runCurrent()
+            assertEquals("1798322500:0", rig.live.connects.last().second)
+            assertEquals(emptyList<String>(), rig.posted.map { it.body })
+            assertEquals(0, rig.holder.missed.value)
         }
 
     @Test

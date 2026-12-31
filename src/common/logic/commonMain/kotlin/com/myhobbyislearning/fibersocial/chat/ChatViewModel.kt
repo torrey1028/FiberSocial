@@ -434,6 +434,8 @@ class ChatViewModel internal constructor(
             // debug log shows whether the server replays. Counts only, never text or names.
             val resuming = lastEventId != null
             var opened = false
+            // The server answered the handshake with an error (not a network failure).
+            var refused = false
             var framesSinceOpen = 0
             var replayWindow: Job? = null
             var heartbeat: Job? = null
@@ -487,13 +489,15 @@ class ChatViewModel internal constructor(
                 return
             } catch (e: Exception) {
                 AppLog.error("chat live socket failed", e)
+                refused = e is ChatSocketHandshakeException
             } finally {
                 replayWindow?.cancel()
                 heartbeat?.cancel()
             }
-            if (resuming && !opened) {
-                // A handshake that sent an id failed before it opened: the id may be what the
-                // server refuses. Try again without it, or the room could never resume.
+            if (resuming && !opened && refused) {
+                // The server answered a handshake that sent an id with an error: the id may be
+                // what it refuses. Try again without it, or the room could never resume. A
+                // network failure keeps the id, so the gap replays once the phone is online.
                 AppLog.d("chat resume id dropped after a failed handshake")
                 lastEventId = null
                 resumeEventId = null

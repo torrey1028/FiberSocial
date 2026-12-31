@@ -149,12 +149,12 @@ class JoinedRoomConnectionTest {
             connection.start()
             // The first connect starts at the present: it replays nothing from before the join.
             assertEquals(listOf<Pair<Long, String?>>(7L to null), live.connects)
-            assertEquals("1798322440:0", connection.resumeId)
+            assertEquals("1798322500:0", connection.resumeId)
             advanceTimeBy(7_001)
             runCurrent()
-            // The lines sent while the socket was away are asked for by time, with the margin.
+            // The lines sent while the socket was away are asked for by time, from the first connect.
             assertEquals(
-                listOf<Pair<Long, String?>>(7L to null, 7L to "1798322440:0"),
+                listOf<Pair<Long, String?>>(7L to null, 7L to "1798322500:0"),
                 live.connects,
             )
             // A frame replaces the time: the next reconnect resumes from it.
@@ -166,19 +166,46 @@ class JoinedRoomConnectionTest {
         }
 
     @Test
-    fun `a failed handshake of a time based resume retries once without an id`() =
+    fun `a handshake the server answers with an error retries once without the time id`() =
         runTest(UnconfinedTestDispatcher()) {
             val live = CountingLiveClient().apply {
                 sessions += { throw IllegalStateException("first handshake") }
-                sessions += { throw IllegalStateException("handshake with the time id") }
+                sessions += { throw ChatSocketHandshakeException(400, null) }
             }
             val connection = connection(live)
             connection.start()
             advanceTimeBy(30_000)
             runCurrent()
             assertEquals(
-                listOf<Pair<Long, String?>>(7L to null, 7L to "1798322440:0", 7L to null),
+                listOf<Pair<Long, String?>>(7L to null, 7L to "1798322500:0", 7L to null),
                 live.connects.take(3),
+            )
+            connection.stop()
+        }
+
+    @Test
+    fun `a network failure keeps the time id for the next try`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val live = CountingLiveClient().apply {
+                // The first connect opens and drops; the phone is offline for the two retries.
+                sessions += { emit(ChatLiveEvent.Open) }
+                sessions += { throw IllegalStateException("offline") }
+                sessions += { throw IllegalStateException("still offline") }
+                sessions += { emit(ChatLiveEvent.Open); emit(frameEvent(30)) }
+            }
+            val connection = connection(live)
+            connection.start()
+            advanceTimeBy(60_000)
+            runCurrent()
+            // The id survives both failed tries: the gap replays once the network is back.
+            assertEquals(
+                listOf<Pair<Long, String?>>(
+                    7L to null,
+                    7L to "1798322500:0",
+                    7L to "1798322500:0",
+                    7L to "1798322500:0",
+                ),
+                live.connects.take(4),
             )
             connection.stop()
         }
@@ -198,7 +225,7 @@ class JoinedRoomConnectionTest {
 
     @Test
     fun `a failed handshake that sent an id retries without it`() = runTest(UnconfinedTestDispatcher()) {
-        val live = CountingLiveClient().apply { sessions += { throw IllegalStateException("handshake") } }
+        val live = CountingLiveClient().apply { sessions += { throw ChatSocketHandshakeException(400, null) } }
         val connection = connection(live, resume = "1798322000:0")
         connection.start()
         advanceTimeBy(7_001)
