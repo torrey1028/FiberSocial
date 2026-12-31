@@ -118,15 +118,30 @@ const val DEFAULT_USER_SEARCH_LIMIT = 25
  *   Any other 403 is a valid token without permission, which refreshing cannot fix, and
  *   surfaces as [ForbiddenException] instead.
  */
-class RavelryApiClient(
+class RavelryApiClient private constructor(
     private val httpClient: HttpClient,
     private val tokenStorage: TokenStorage,
-    private val refreshToken: (suspend () -> Unit)? = null,
-    groupMap: GroupMapStore? = null,
-    groupMemberships: GroupMembershipsStore? = null,
-) {
+    private val refreshToken: (suspend () -> Unit)?,
+    groupMap: GroupMapStore?,
+    groupMemberships: GroupMembershipsStore?,
     // One pause for both transports: a 429 on either one holds back every request of this client.
-    private val backoff = RateLimitBackoff()
+    private val backoff: RateLimitBackoff,
+) {
+    constructor(
+        httpClient: HttpClient,
+        tokenStorage: TokenStorage,
+        refreshToken: (suspend () -> Unit)? = null,
+        groupMap: GroupMapStore? = null,
+        groupMemberships: GroupMembershipsStore? = null,
+    ) : this(httpClient, tokenStorage, refreshToken, groupMap, groupMemberships, RateLimitBackoff())
+
+    /** For a test that sets its own clock and wait for the 429 pause. */
+    internal constructor(
+        httpClient: HttpClient,
+        tokenStorage: TokenStorage,
+        backoff: RateLimitBackoff,
+    ) : this(httpClient, tokenStorage, null, null, null, backoff)
+
     private val json = RavelryJsonTransport(httpClient, tokenStorage, refreshToken, backoff)
     private val web = RavelryWebTransport(httpClient, tokenStorage, backoff)
 

@@ -11,6 +11,7 @@ import com.myhobbyislearning.fibersocial.feed.models.VoteType
 import com.myhobbyislearning.fibersocial.feed.models.hasVoted
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -459,8 +460,15 @@ class TopicDetailViewModel(
     fun markRead(topicId: TopicId, lastRead: Int, onMarked: () -> Unit = {}) {
         if (lastRead <= 0) return
         val expiry = sessionExpirySignal.token()
-        scope.launch { if (markReadBestEffort(topicId, lastRead, expiry)) onMarked() }
+        // A tracked job, so resetSession can cancel a call that still waits on a 429 pause.
+        // Without that, the call would send after the wait with the next account's token.
+        val job = scope.launch { if (markReadBestEffort(topicId, lastRead, expiry)) onMarked() }
+        markReadJobs += job
+        job.invokeOnCompletion { markReadJobs -= job }
     }
+
+    /** The mark-read calls of this session that are still running; [resetSession] cancels them. */
+    private val markReadJobs = mutableSetOf<Job>()
 
     /**
      * Advances Ravelry's read marker for [topicId] to [lastRead]; swallows failures.
@@ -546,10 +554,12 @@ class TopicDetailViewModel(
     private var reportRequestGeneration = 0
 
     /**
-     * Forgets the open topic and every composer state. Bumping both generations makes a
+     * Forgets the open topic and every composer state. Cancels the mark-read calls that still run. Bumping both generations makes a
      * send, an edit, a delete or a report fetch that is still in flight drop its result.
      */
     override fun resetSession() {
+        markReadJobs.toList().forEach { it.cancel() }
+        markReadJobs.clear()
         topicGeneration++
         reportRequestGeneration++
         loadedTopicId = null
