@@ -29,7 +29,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 private fun hit(username: String, displayName: String = username) = UserSearchResult(
     id = 7,
@@ -44,7 +43,6 @@ private val RESULTS = RecipientSearchState.Results(listOf(hit("yarnbarn"), hit("
 private data class Sent(val recipient: UserSearchResult?, val subject: String, val body: String)
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
 class NewMessageScreenTest {
 
     @get:Rule

@@ -376,11 +376,11 @@ class SettingsScreenTest {
                 pollCadence = PollCadence.A_FEW_TIMES_A_DAY,
             )
         }
-        compose.onNodeWithText("Event reminders").assertIsDisplayed()
-        compose.onNodeWithText("New group events").assertIsDisplayed()
-        compose.onNodeWithText("Replies to your topics").assertIsDisplayed()
-        compose.onNodeWithText("New messages").assertIsDisplayed()
-        compose.onNodeWithText("New posts in subscribed groups").assertIsDisplayed()
+        compose.onNodeWithText("Event reminders").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("New group events").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Replies to your topics").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("New messages").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("New posts in subscribed groups").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -394,7 +394,7 @@ class SettingsScreenTest {
                 onGroupPostsEnabledChange = { groupPosts = it },
             )
         }
-        compose.onNodeWithText("New posts in subscribed groups").performClick()
+        compose.onNodeWithText("New posts in subscribed groups").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(false, groupPosts) }
     }
 
@@ -421,7 +421,7 @@ class SettingsScreenTest {
                 onTopicRepliesEnabledChange = { replies = it },
             )
         }
-        compose.onNodeWithText("Replies to your topics").performClick()
+        compose.onNodeWithText("Replies to your topics").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(false, replies) }
     }
 
@@ -436,7 +436,7 @@ class SettingsScreenTest {
                 onNewMessagesEnabledChange = { messages = it },
             )
         }
-        compose.onNodeWithText("New messages").performClick()
+        compose.onNodeWithText("New messages").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(false, messages) }
     }
 

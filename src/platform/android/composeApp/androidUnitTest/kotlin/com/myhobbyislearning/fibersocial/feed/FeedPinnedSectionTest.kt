@@ -22,7 +22,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /**
  * The collapsible pinned-topics section in [FeedList]: sticky topics render under a
@@ -30,7 +29,6 @@ import org.robolectric.annotation.Config
  * non-sticky topics stay visible either way.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
 class FeedPinnedSectionTest {
 
     @get:Rule

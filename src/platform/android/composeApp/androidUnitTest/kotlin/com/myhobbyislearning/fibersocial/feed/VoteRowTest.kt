@@ -18,14 +18,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /**
  * Declutter of the post reactions (issue #219): only reactions that already have votes
  * show; the rest hide behind a [+] the user can expand to add a new reaction.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
 class VoteRowTest {
 
     @get:Rule

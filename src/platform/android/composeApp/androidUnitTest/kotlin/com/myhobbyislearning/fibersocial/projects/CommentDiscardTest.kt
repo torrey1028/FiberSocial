@@ -16,12 +16,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 
 /** Back from the project page asks before it throws away a typed comment. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
 class CommentDiscardTest {
 
     @get:Rule

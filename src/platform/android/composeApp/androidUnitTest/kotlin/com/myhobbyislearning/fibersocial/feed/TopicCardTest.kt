@@ -14,7 +14,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -26,7 +25,6 @@ import kotlin.time.Instant
  * summary rendered in full (omitted when absent), the post count, and an unread badge.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
 class TopicCardTest {
 
     @get:Rule

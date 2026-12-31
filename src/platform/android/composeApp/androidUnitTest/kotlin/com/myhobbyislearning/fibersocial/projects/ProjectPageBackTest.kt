@@ -46,7 +46,7 @@ import javax.imageio.ImageIO
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [33], qualifiers = "w360dp-h640dp-xhdpi")
+@Config(qualifiers = "w360dp-h640dp-xhdpi")
 class ProjectPageBackTest {
 
     @get:Rule
