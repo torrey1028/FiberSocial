@@ -67,3 +67,6 @@ actual fun ravelryHttpClient(): HttpClient = HttpClient(OkHttp) {
     installRavelryEngine()
     installRavelryDefaults()
 }
+
+/** CIO and OkHttp put the status in the exception text, which the caller reads. */
+actual fun isEngineHandshakeRefusal(e: Throwable): Boolean = false

@@ -234,6 +234,63 @@ class JoinedRoomConnectionTest {
         connection.stop()
     }
 
+    @Test
+    fun `an id that fails three tries in a row with no refusal is dropped on the fourth`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val live = CountingLiveClient().apply {
+                repeat(3) { sessions += { throw IllegalStateException("unknown shape") } }
+            }
+            val connection = connection(live, resume = "1798322000:0")
+            connection.start()
+            advanceTimeBy(120_000)
+            runCurrent()
+            assertEquals(
+                listOf<String?>("1798322000:0", "1798322000:0", "1798322000:0", null),
+                live.connects.take(4).map { it.second },
+            )
+            connection.stop()
+        }
+
+    @Test
+    fun `an id that opened between failures is not counted as failed in a row`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val live = CountingLiveClient().apply {
+                sessions += { throw IllegalStateException("offline") }
+                sessions += { throw IllegalStateException("offline") }
+                sessions += { emit(ChatLiveEvent.Open) }
+                sessions += { throw IllegalStateException("offline") }
+                sessions += { throw IllegalStateException("offline") }
+            }
+            val connection = connection(live, resume = "1798322000:0")
+            connection.start()
+            advanceTimeBy(120_000)
+            runCurrent()
+            assertEquals(List(5) { "1798322000:0" }, live.connects.take(5).map { it.second })
+            connection.stop()
+        }
+
+    @Test
+    fun `a handshake with a 5xx status keeps the id`() = runTest(UnconfinedTestDispatcher()) {
+        val live = CountingLiveClient().apply { sessions += { throw ChatSocketHandshakeException(502, null) } }
+        val connection = connection(live, resume = "1798322000:0")
+        connection.start()
+        advanceTimeBy(7_001)
+        runCurrent()
+        assertEquals(listOf("1798322000:0", "1798322000:0"), live.connects.map { it.second })
+        connection.stop()
+    }
+
+    @Test
+    fun `a handshake error with no status drops the id`() = runTest(UnconfinedTestDispatcher()) {
+        val live = CountingLiveClient().apply { sessions += { throw ChatSocketHandshakeException(null, null) } }
+        val connection = connection(live, resume = "1798322000:0")
+        connection.start()
+        advanceTimeBy(7_001)
+        runCurrent()
+        assertEquals(listOf<String?>("1798322000:0", null), live.connects.map { it.second })
+        connection.stop()
+    }
+
     private fun presenceFrameEvent(id: Long) = ChatLiveEvent.Line(sessionFrame(id, "Ann", presence = true))
 
     @Test

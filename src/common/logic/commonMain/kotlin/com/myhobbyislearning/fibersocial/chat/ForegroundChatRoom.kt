@@ -43,8 +43,9 @@ import kotlinx.coroutines.launch
  * @param foreground Whether the app is in the foreground.
  * @param now The clock of the expiry check.
  * @param workContext Where the session does its disk work ([ChatRoomSession]).
- * @param connect Builds the connection of a room: its chat id, the stored frame id to resume from
- *   and what to do when the session is over.
+ * @param connect Builds the connection of a room: its chat id, the id to resume from (the stored
+ *   frame id, or the time id carried from an earlier connection of the room) and what to do
+ *   when the session is over.
  */
 class ForegroundChatRoom internal constructor(
     private val store: JoinedChatsStore,

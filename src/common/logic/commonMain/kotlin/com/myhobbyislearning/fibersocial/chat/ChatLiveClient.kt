@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.debug.describeSessionCookie
 import com.myhobbyislearning.fibersocial.debug.describeUrlForLog
 import com.myhobbyislearning.fibersocial.net.RavelryEndpoints
 import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
+import com.myhobbyislearning.fibersocial.net.isEngineHandshakeRefusal
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpTimeoutConfig
@@ -47,9 +48,21 @@ internal interface ChatLiveClient {
     fun connect(chatId: Long, lastEventId: String?): Flow<ChatLiveEvent>
 }
 
-/** The failure of a handshake that did not upgrade, and the status the server answered. */
-internal class ChatSocketHandshakeException(val status: Int, cause: Throwable?) :
-    Exception("The chat socket handshake answered $status", cause)
+/**
+ * The failure of a handshake that did not upgrade, and the status the server answered. [status]
+ * is null when the engine reports an answer that is not a 101 but gives no status (iOS).
+ */
+internal class ChatSocketHandshakeException(val status: Int?, cause: Throwable?) :
+    Exception("The chat socket handshake answered ${status ?: "an error"}", cause) {
+    /**
+     * The server refused the request: a 4xx, or an answer with no status. A 5xx is a server or
+     * proxy fault that says nothing about the resume id, so it is not a refusal.
+     */
+    val refused: Boolean get() = status == null || status in 400..499
+}
+
+/** Tries in a row that sent a resume id and never opened, after which the id is dropped. */
+internal const val RESUME_ID_MAX_FAILED_TRIES = 3
 
 /**
  * The [ChatLiveClient] on Ktor's WebSocket plugin.
@@ -129,19 +142,20 @@ internal class KtorChatLiveClient(
      */
     private fun handshakeFailure(e: Exception): Exception {
         val status = handshakeStatus(e) ?: return e
+        val code = status.code ?: return ChatSocketHandshakeException(null, e)
         return when {
-            status.code == HttpStatusCode.Unauthorized.value ->
+            code == HttpStatusCode.Unauthorized.value ->
                 SessionExpiredException("The chat socket answered 401")
-            status.code == HttpStatusCode.Forbidden.value -> ForbiddenException("The chat socket answered 403")
-            status.code == HttpStatusCode.OK.value ->
+            code == HttpStatusCode.Forbidden.value -> ForbiddenException("The chat socket answered 403")
+            code == HttpStatusCode.OK.value ->
                 SessionExpiredException("The chat socket answered a page (a followed redirect to login)")
-            status.code in 300..399 && web.isLoginLocation(status.location) ->
+            code in 300..399 && web.isLoginLocation(status.location) ->
                 SessionExpiredException("The chat socket redirected to login")
-            else -> ChatSocketHandshakeException(status.code, e)
+            else -> ChatSocketHandshakeException(code, e)
         }
     }
 
-    private class HandshakeStatus(val code: Int, val location: String?)
+    private class HandshakeStatus(val code: Int?, val location: String?)
 
     private fun handshakeStatus(e: Throwable): HandshakeStatus? {
         var cause: Throwable? = e
@@ -150,6 +164,9 @@ internal class KtorChatLiveClient(
                 val response = cause.response
                 return HandshakeStatus(response.status.value, response.headers[HttpHeaders.Location])
             }
+            // The engine's own shape of a handshake the server answered with an error and no
+            // status (Darwin: an NSError, no response). Nothing else is known about it.
+            if (isEngineHandshakeRefusal(cause)) return HandshakeStatus(null, null)
             // CIO: "expected status code 101 but was 403". OkHttp: "Expected HTTP 101 response but
             // was '403 Forbidden'". Neither names a Location, so only a ResponseException can
             // show a redirect target.

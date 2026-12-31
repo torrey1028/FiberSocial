@@ -35,3 +35,10 @@ internal fun HttpClientConfig<*>.installRavelryDefaults() {
 
 /** A [HttpClient] configured for calling the Ravelry API, using the platform's engine. */
 expect fun ravelryHttpClient(): HttpClient
+
+/**
+ * Whether [e] is this engine's report of a WebSocket handshake that the server answered with an
+ * error but whose status the exception does not carry. The text of the other engines' failures
+ * is read in `KtorChatLiveClient`; Darwin gives an `NSError` and no status.
+ */
+expect fun isEngineHandshakeRefusal(e: Throwable): Boolean

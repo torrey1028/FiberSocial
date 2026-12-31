@@ -424,6 +424,8 @@ class ChatViewModel internal constructor(
         var lastEventId = resumeEventId.takeIf { resumeEventRoom == chatId }
         var attempts = 0
         var failures = 0
+        // Tries in a row that sent an id and never opened, whatever the cause.
+        var idFailures = 0
         val expiryToken = sessionExpirySignal.token()
         while (true) {
             // Every connect after the first one may have missed lines: read the page again.
@@ -446,6 +448,7 @@ class ChatViewModel internal constructor(
                             opened = true
                             _liveStatus.value = ChatLiveStatus.Live
                             failures = 0
+                            idFailures = 0
                             heartbeat?.cancel()
                             heartbeat = startHeartbeat(chatId, generation, expiryToken)
                             if (resuming) {
@@ -489,19 +492,22 @@ class ChatViewModel internal constructor(
                 return
             } catch (e: Exception) {
                 AppLog.error("chat live socket failed", e)
-                refused = e is ChatSocketHandshakeException
+                refused = e is ChatSocketHandshakeException && e.refused
             } finally {
                 replayWindow?.cancel()
                 heartbeat?.cancel()
             }
-            if (resuming && !opened && refused) {
-                // The server answered a handshake that sent an id with an error: the id may be
-                // what it refuses. Try again without it, or the room could never resume. A
-                // network failure keeps the id, so the gap replays once the phone is online.
-                AppLog.d("chat resume id dropped after a failed handshake")
+            if (resuming && !opened) idFailures++
+            if (resuming && !opened && (refused || idFailures >= RESUME_ID_MAX_FAILED_TRIES)) {
+                // The server refused a handshake that sent an id, or the id failed several tries
+                // in a row for a cause not known (a refusal shape not seen yet must not loop for
+                // ever). Try again without it, or the room could never resume. A network
+                // failure alone keeps the id for the first tries.
+                AppLog.d("chat resume id dropped (refused=$refused tries=$idFailures)")
                 lastEventId = null
                 resumeEventId = null
                 resumeEventRoom = null
+                idFailures = 0
             }
             _liveStatus.value = ChatLiveStatus.Paused
             failures++

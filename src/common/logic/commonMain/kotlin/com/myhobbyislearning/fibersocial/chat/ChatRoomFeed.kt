@@ -222,7 +222,10 @@ class JoinedRoomConnection internal constructor(
      * and without this a reconnect would start at the present too: every line sent while the
      * connection was away would be lost. Replayed lines are de-duplicated by id and by the
      * stored newest line id. A phone clock behind the server by N seconds replays N seconds
-     * from before the join.
+     * from before the join. A phone clock ahead by N seconds can miss a line sent in the first N
+     * seconds after the join, when the first connect fails or drops before any frame arrives.
+     * An id that failed [RESUME_ID_MAX_FAILED_TRIES] tries in a row, or that the server refused,
+     * is dropped and the connection starts at the present.
      */
     val resumeId: String?
         get() = lastEventId ?: fallbackId
@@ -256,6 +259,8 @@ class JoinedRoomConnection internal constructor(
         var attempts = 0
         // Set after a failed handshake that sent an id: the next connect sends none.
         var skipId = false
+        // Tries in a row that sent an id and never opened, whatever the cause.
+        var idFailures = 0
         while (true) {
             val notFirst = attempts > 0
             attempts++
@@ -279,6 +284,7 @@ class JoinedRoomConnection internal constructor(
                             opened = true
                             _status.value = ChatLiveStatus.Live
                             failures = 0
+                            idFailures = 0
                             heartbeat?.cancel()
                             heartbeat = startHeartbeat()
                             AppLog.d("joined room socket open (resume=$resuming)")
@@ -307,19 +313,22 @@ class JoinedRoomConnection internal constructor(
                 return
             } catch (e: Exception) {
                 AppLog.error("joined room socket failed", e)
-                refused = e is ChatSocketHandshakeException
+                refused = e is ChatSocketHandshakeException && e.refused
             } finally {
                 heartbeat?.cancel()
             }
-            if (resuming && !opened && refused) {
-                // The server answered a handshake that sent an id with an error: the id may be
-                // what it refuses. Try again without it, or the room could never resume. A
-                // network failure says nothing about the id and keeps it, so the gap replays
-                // once the phone is back online.
-                AppLog.d("joined room resume id dropped after a failed handshake")
+            if (resuming && !opened) idFailures++
+            if (resuming && !opened && (refused || idFailures >= RESUME_ID_MAX_FAILED_TRIES)) {
+                // The server refused a handshake that sent an id (the id may be what it refuses),
+                // or the id failed several tries in a row for a cause not known (an engine whose
+                // refusal has a shape not seen yet must not loop for ever). Try again without
+                // it, or the room could never resume. A network failure alone keeps the id for
+                // the first tries, so the gap replays once the phone is back online.
+                AppLog.d("joined room resume id dropped (refused=$refused tries=$idFailures)")
                 lastEventId = null
                 fallbackId = null
                 skipId = true
+                idFailures = 0
             }
             _status.value = ChatLiveStatus.Paused
             failures++

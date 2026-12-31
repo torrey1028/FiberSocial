@@ -559,6 +559,67 @@ class ChatLiveViewModelTest {
         }
 
     @Test
+    fun `an id that fails three tries in a row with no refusal is dropped on the fourth`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val fake = FakeChatLiveClient().apply {
+                sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
+                repeat(3) { sessions += { throw IllegalStateException("unknown shape") } }
+                sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+            }
+            val vm = viewModel(api(page()), fake)
+            vm.load(25058)
+            vm.startLive(25058)
+            runCurrent()
+            vm.stopLive()
+            vm.startLive(25058)
+            runCurrent()
+            advanceTimeBy(120_000)
+            runCurrent()
+            assertEquals(listOf<String?>(null, "100:0", "100:0", "100:0", null), fake.lastEventIds)
+            vm.stopLive()
+        }
+
+    @Test
+    fun `a handshake with a 5xx status keeps the resume id`() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeChatLiveClient().apply {
+            sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
+            sessions += { throw ChatSocketHandshakeException(502, null) }
+            sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+        }
+        val vm = viewModel(api(page()), fake)
+        vm.load(25058)
+        vm.startLive(25058)
+        runCurrent()
+        vm.stopLive()
+        vm.startLive(25058)
+        runCurrent()
+        advanceTimeBy(7_000)
+        runCurrent()
+        assertEquals(listOf<String?>(null, "100:0", "100:0"), fake.lastEventIds)
+        vm.stopLive()
+    }
+
+    @Test
+    fun `a handshake error with no status drops the resume id`() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeChatLiveClient().apply {
+            sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
+            sessions += { throw ChatSocketHandshakeException(null, null) }
+            sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
+        }
+        val vm = viewModel(api(page()), fake)
+        vm.load(25058)
+        vm.startLive(25058)
+        runCurrent()
+        vm.stopLive()
+        vm.startLive(25058)
+        runCurrent()
+        advanceTimeBy(7_000)
+        runCurrent()
+        assertEquals(listOf<String?>(null, "100:0", null), fake.lastEventIds)
+        vm.stopLive()
+    }
+
+    @Test
     fun `an id that was accepted is kept after a later drop`() = runTest(UnconfinedTestDispatcher()) {
         val fake = FakeChatLiveClient().apply {
             sessions += { emit(ChatLiveEvent.Open); emit(line(17076845, "100:0")); awaitCancellation() }
