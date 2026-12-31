@@ -12,6 +12,11 @@ device-only.
 ## Setup
 - [ ] Build to device from Xcode (needs a development team selected — see
       "TestFlight & signing" in `src/platform/ios/README.md`)
+- [ ] Diagnostic log: a debug build (not TestFlight or Release) copies every `AppLog` line to
+      `Library/Caches/fibersocial-diag.log` in the app's data container, one line each with a
+      UTC time stamp, at most about 2 MB. Read it with
+      `devicectl device copy from --domain-type appDataContainer --source Library/Caches/fibersocial-diag.log`.
+      On Android the same file name is in the app's cache directory.
 - [ ] Log in with Ravelry; browse feed/topics/events ✅(sim). Also after the speed
       changes (#798, #803): My Posts, the Messages list and a conversation load as
       before; edit one of your posts and send a reply. The risk of #798 is a stale
