@@ -47,7 +47,7 @@ private val NOW = Instant.parse("2026-12-29T12:00:00Z")
 private const val GROUP_NAME = "FiberSocial App Test Group"
 private const val GROUP_PERMALINK = "fibersocial-app-test-group"
 
-private class MemoryState : NotificationStateStore {
+private class ChatLegMemoryState : NotificationStateStore {
     private var state: NotificationState? = null
     override suspend fun load() = state
     override suspend fun save(state: NotificationState) {
@@ -55,7 +55,7 @@ private class MemoryState : NotificationStateStore {
     }
 }
 
-private class FixedSettings(private val settings: NotificationSettings) : NotificationSettingsStore {
+private class ChatLegFixedSettings(private val settings: NotificationSettings) : NotificationSettingsStore {
     override suspend fun load() = settings
     override suspend fun save(settings: NotificationSettings) = Unit
 }
@@ -108,12 +108,12 @@ class NotificationSyncChatLegTest {
         site: Site,
         settings: NotificationSettings = NotificationSettings(),
         chatActivityEnabled: Boolean = true,
-        state: NotificationStateStore = MemoryState(),
+        state: NotificationStateStore = ChatLegMemoryState(),
         joinedInProcess: (Long) -> Boolean = { true },
     ) = NotificationSyncRunner(
         site.client(),
         state,
-        FixedSettings(
+        ChatLegFixedSettings(
             // Only the legs under test: no reminders, replies, messages or group posts.
             settings.copy(
                 eventRemindersEnabled = false,

@@ -301,7 +301,7 @@ class ChatPresenceScreenTest {
             ChatScreen(state = loaded(listOf(line(1))), fallbackTitle = "x", onBack = {}, onRefresh = {})
         }
         // No profile opener: nothing to tap, so no 48 dp box around the name.
-        val box = compose.onNodeWithText("@sam").getBoundsInRoot()
+        val box = compose.onNodeWithText("@sam", useUnmergedTree = true).getBoundsInRoot()
         assertTrue(box.bottom - box.top < 48.dp, "name box is ${box.bottom - box.top} tall")
     }
 
