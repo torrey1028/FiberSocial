@@ -5,13 +5,13 @@ import com.myhobbyislearning.fibersocial.auth.SessionScoped
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.PerfLog
 import com.myhobbyislearning.fibersocial.auth.SessionExpiredException
+import com.myhobbyislearning.fibersocial.auth.SessionJobs
 import com.myhobbyislearning.fibersocial.auth.SessionExpirySignal
 import com.myhobbyislearning.fibersocial.feed.models.Post
 import com.myhobbyislearning.fibersocial.feed.models.VoteType
 import com.myhobbyislearning.fibersocial.feed.models.hasVoted
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -292,12 +292,12 @@ class TopicDetailViewModel(
         // Synchronously, not inside the coroutine: a host whose scope dispatches later (iOS)
         // must not show one frame without the pull spinner.
         _state.value = stale?.copy(isLoadingMore = false, refreshing = true) ?: TopicDetailState.Loading
-        scope.launch {
+        launchInSession {
             AppLog.d("TopicDetailViewModel.load(topicId=$topicId)")
             PerfLog.event("topic.load.start")
             try {
                 val firstPage = apiClient.getTopicPosts(topicId, page = 1)
-                if (generation != topicGeneration) return@launch
+                if (generation != topicGeneration) return@launchInSession
                 loadedPage = firstPage.page
                 PerfLog.event("topic.load.end")
                 AppLog.d("TopicDetailViewModel loaded ${firstPage.posts.size} posts (hasMore=${firstPage.hasMore})")
@@ -307,17 +307,19 @@ class TopicDetailViewModel(
                 // calls [markRead] on the way out, so a long thread the user only skims
                 // isn't marked fully read.
                 _state.value = TopicDetailState.Loaded(posts = firstPage.posts, hasMore = firstPage.hasMore)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: SessionExpiredException) {
                 AppLog.d("TopicDetailViewModel session expired")
                 sessionExpirySignal.signal(expiry)
                 // Another topic owns the state now: this old load must not touch it.
-                if (generation != topicGeneration) return@launch
+                if (generation != topicGeneration) return@launchInSession
                 _state.value = TopicDetailState.Loading
             } catch (e: Exception) {
                 AppLog.error("TopicDetailViewModel.load error", e)
                 // Another topic owns the state now: this old error would put the old thread
                 // into it as `stale`.
-                if (generation != topicGeneration) return@launch
+                if (generation != topicGeneration) return@launchInSession
                 _state.value = TopicDetailState.Error(
                     e.message ?: "Failed to load replies",
                     stale?.copy(refreshing = false),
@@ -341,13 +343,13 @@ class TopicDetailViewModel(
         val nextPage = loadedPage + 1
         val expiry = sessionExpirySignal.token()
         _state.value = current.copy(isLoadingMore = true)
-        scope.launch {
+        launchInSession {
             try {
                 val page = apiClient.getTopicPosts(topicId, page = nextPage)
-                if (generation != topicGeneration || startedLoadId != loadId) return@launch
-                val loaded = _state.value as? TopicDetailState.Loaded ?: return@launch
+                if (generation != topicGeneration || startedLoadId != loadId) return@launchInSession
+                val loaded = _state.value as? TopicDetailState.Loaded ?: return@launchInSession
                 // A refresh started meanwhile owns the thread: this page belongs to the old one.
-                if (loaded.refreshing) return@launch
+                if (loaded.refreshing) return@launchInSession
                 loadedPage = page.page
                 // Dedup by id: a post inserted between page fetches can shift Ravelry's
                 // paging window and repeat a post across two pages.
@@ -392,14 +394,16 @@ class TopicDetailViewModel(
         val startedLoadId = loadId
         val expiry = sessionExpirySignal.token()
         _state.value = current.copy(isLoadingMore = true)
-        scope.launch {
+        launchInSession {
             try {
                 while (true) {
-                    val loaded = _state.value as? TopicDetailState.Loaded ?: return@launch
-                    if (loaded.refreshing) return@launch
+                    val loaded = _state.value as? TopicDetailState.Loaded ?: return@launchInSession
+                    if (loaded.refreshing) return@launchInSession
                     if (!loaded.hasMore || loaded.posts.size >= target) break
                     val page = apiClient.getTopicPosts(topicId, page = loadedPage + 1)
-                    if (generation != topicGeneration || startedLoadId != loadId) return@launch
+                    if (generation != topicGeneration || startedLoadId != loadId) {
+                        return@launchInSession
+                    }
                     loadedPage = page.page
                     val existing = loaded.posts.mapTo(HashSet()) { it.id }
                     val appended = withPendingReply(
@@ -412,6 +416,8 @@ class TopicDetailViewModel(
                     yield()
                 }
                 clearLoadingMore()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: SessionExpiredException) {
                 AppLog.d("TopicDetailViewModel.loadUntilPost session expired")
                 if (generation == topicGeneration) clearLoadingMore()
@@ -460,15 +466,21 @@ class TopicDetailViewModel(
     fun markRead(topicId: TopicId, lastRead: Int, onMarked: () -> Unit = {}) {
         if (lastRead <= 0) return
         val expiry = sessionExpirySignal.token()
-        // A tracked job, so resetSession can cancel a call that still waits on a 429 pause.
-        // Without that, the call would send after the wait with the next account's token.
-        val job = scope.launch { if (markReadBestEffort(topicId, lastRead, expiry)) onMarked() }
-        markReadJobs += job
-        job.invokeOnCompletion { markReadJobs -= job }
+        launchInSession { if (markReadBestEffort(topicId, lastRead, expiry)) onMarked() }
     }
 
-    /** The mark-read calls of this session that are still running; [resetSession] cancels them. */
-    private val markReadJobs = mutableSetOf<Job>()
+    /** The calls of this session that are still running; [resetSession] cancels them. */
+    private val sessionJobs = SessionJobs()
+
+    /**
+     * Launches [block] on [scope] as a job that [resetSession] can cancel: loads, votes,
+     * replies, edits, deletes, reports and mark-read. A call that still waits on a 429
+     * pause when the account changes would otherwise send after the wait with the next
+     * account's token. The generation checks drop a result, not the request.
+     */
+    private fun launchInSession(block: suspend CoroutineScope.() -> Unit) {
+        sessionJobs.launch(scope, block)
+    }
 
     /**
      * Advances Ravelry's read marker for [topicId] to [lastRead]; swallows failures.
@@ -554,12 +566,12 @@ class TopicDetailViewModel(
     private var reportRequestGeneration = 0
 
     /**
-     * Forgets the open topic and every composer state. Cancels the mark-read calls that still run. Bumping both generations makes a
-     * send, an edit, a delete or a report fetch that is still in flight drop its result.
+     * Forgets the open topic and every composer state. Cancels the calls that still run
+     * ([sessionJobs]). Bumping both generations makes a send, an edit, a delete or a report
+     * fetch that is still in flight drop its result.
      */
     override fun resetSession() {
-        markReadJobs.toList().forEach { it.cancel() }
-        markReadJobs.clear()
+        sessionJobs.cancelAll()
         topicGeneration++
         reportRequestGeneration++
         loadedTopicId = null
@@ -749,10 +761,12 @@ class TopicDetailViewModel(
         updatePost(post.id) { optimisticVote(it, type, wantsVoted) }
 
         val expiry = sessionExpirySignal.token()
-        scope.launch {
+        launchInSession {
             try {
                 val result = apiClient.voteOnPost(post.id, type, voted = wantsVoted)
                 updatePost(post.id) { it.copy(voteTotals = result.voteTotals, userVotes = result.userVotes) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: SessionExpiredException) {
                 AppLog.d("TopicDetailViewModel.toggleVote session expired")
                 updatePost(post.id) { optimisticVote(it, type, !wantsVoted) }
@@ -813,10 +827,10 @@ class TopicDetailViewModel(
         onInFlight()
         val generation = topicGeneration
         val expiry = sessionExpirySignal.token()
-        scope.launch {
+        launchInSession {
             try {
                 val result = operation()
-                if (generation != topicGeneration || isStale()) return@launch
+                if (generation != topicGeneration || isStale()) return@launchInSession
                 onSuccess(result)
             } catch (e: CancellationException) {
                 throw e
