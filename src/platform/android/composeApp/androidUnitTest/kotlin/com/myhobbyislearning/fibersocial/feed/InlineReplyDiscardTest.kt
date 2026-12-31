@@ -34,7 +34,7 @@ import kotlin.test.assertEquals
  * edit and a reply that is being sent leave at once.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33], qualifiers = "w411dp-h891dp")
+@Config(qualifiers = "w411dp-h891dp")
 class InlineReplyDiscardTest {
 
     @get:Rule

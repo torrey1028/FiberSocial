@@ -27,7 +27,7 @@ import kotlin.test.assertEquals
  * the editor opened comes back, and system Back closes only the editor, not the topic.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33], qualifiers = "w411dp-h891dp")
+@Config(qualifiers = "w411dp-h891dp")
 class EditPostBackTest {
 
     @get:Rule

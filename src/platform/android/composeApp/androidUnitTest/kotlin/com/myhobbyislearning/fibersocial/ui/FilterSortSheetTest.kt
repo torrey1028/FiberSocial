@@ -37,7 +37,7 @@ import org.robolectric.annotation.Config
 
 /** The shared filter-and-sort sheet and chip row (issue #779). */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33], qualifiers = "w360dp-h800dp")
+@Config(qualifiers = "w360dp-h800dp")
 class FilterSortSheetTest {
 
     @get:Rule
