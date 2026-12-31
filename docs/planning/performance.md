@@ -343,13 +343,33 @@ Not measured this time (and why):
 - **First start with an empty group map** (a new install, which still pays the 17 requests): not
   measured, because clearing the app's data would lose the login. The "after" runs all had a saved
   map.
-- **iPhone 15:** not repeated. The first pass timed the published v1.0.2 app on the owner's account.
-  The app now on the phone is version 0.0.2 (2), which is neither v1.0.2 nor a build of `main`, and a
-  `main` build was not installed in this pass (possible through the iPhone gate's build step, a
-  follow-up). A number from that
-  build would not measure this work. The Kotlin code is shared, so the request counts above apply
-  to iOS. The iOS-only change to measure is #851 (sync after first content); that needs a TestFlight
-  build.
+- **iPhone 15:** measured in a second pass, see "iPhone 15" below.
+
+### iPhone 15 (measured 2026-12-31, 05:20 to 06:05 UTC)
+
+Headline: **iPhone cold start to first feed content 2.07 s -> 1.50 s (median of 6).**
+
+- **Method:** signed debug builds installed on the iPhone 15 through the iPhone gate's build step.
+  "Before" = `66f50bd9`, "after" = `main` at `03d1761e`. Test account, test group only
+  ("FiberSocial test app"). Timed with the app's debug perf marks in the device log
+  (`perf end feed.load`), 6 cold runs per build.
+- **Not comparable with the first pass's iOS figure:** that timed the published v1.0.2 app, on
+  another account, to the Messages list.
+
+| Scenario | Before (`66f50bd9`) | After (`main` `03d1761e`) |
+|---|---|---|
+| Cold start to first feed content, median | 2.07 s | 1.50 s |
+| Cold start, the 6 runs | 2.07, 2.12, 2.08, 2.48, 2.02, 2.27 s (2.02 to 2.48) | 1.44, 1.53, 1.58, 1.50, 1.34, 1.50 s (1.34 to 1.58) |
+| First page of 20 topics (`feed.page.1`) | about 1.0 s (5 runs) | about 1.0 s (6 runs) |
+| Requests to first content | 24 (one full log) | 22 to 24 (per run) |
+| Requests in the first 10 s | 28 | 27 to 33 |
+| Notification sync (#851) | starts during the feed load | starts after first content |
+
+- **#851:** the sync starts after `feed.load` ends on `main`. In both runs the sync was skipped
+  ("synced recently"), so its own cost was not measured.
+- **Not measurable:** opening a topic and opening Messages. Only the whole-run wall-clock exists,
+  with about 8 s of gate overhead included: 12.6 to 12.9 s and 10.3 to 10.4 s on both builds. It
+  shows that neither screen was slow, not a difference between builds.
 
 ### Does the measured gain match the estimate?
 
