@@ -69,6 +69,7 @@ class JoinedRoomConnectionTest {
         resumeFrom = resume,
         reconnectDelayMillis = { 7_000L },
         onSessionExpired = expired,
+        nowSeconds = { 1_798_322_500L },
     )
 
     @Test
@@ -135,6 +136,52 @@ class JoinedRoomConnectionTest {
         assertEquals(listOf<Pair<Long, String?>>(7L to null, 7L to "1798322010:0"), live.connects)
         connection.stop()
     }
+
+    @Test
+    fun `a quiet room that drops reconnects from the time of its first connect`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val live = CountingLiveClient().apply {
+                // Open, no frame, then the server closes it.
+                sessions += { emit(ChatLiveEvent.Open) }
+                sessions += { emit(ChatLiveEvent.Open); emit(frameEvent(30)) }
+            }
+            val connection = connection(live)
+            connection.start()
+            // The first connect starts at the present: it replays nothing from before the join.
+            assertEquals(listOf<Pair<Long, String?>>(7L to null), live.connects)
+            assertEquals("1798322440:0", connection.resumeId)
+            advanceTimeBy(7_001)
+            runCurrent()
+            // The lines sent while the socket was away are asked for by time, with the margin.
+            assertEquals(
+                listOf<Pair<Long, String?>>(7L to null, 7L to "1798322440:0"),
+                live.connects,
+            )
+            // A frame replaces the time: the next reconnect resumes from it.
+            assertEquals("1798322030:0", connection.resumeId)
+            advanceTimeBy(7_001)
+            runCurrent()
+            assertEquals("1798322030:0", live.connects.last().second)
+            connection.stop()
+        }
+
+    @Test
+    fun `a failed handshake of a time based resume retries once without an id`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val live = CountingLiveClient().apply {
+                sessions += { throw IllegalStateException("first handshake") }
+                sessions += { throw IllegalStateException("handshake with the time id") }
+            }
+            val connection = connection(live)
+            connection.start()
+            advanceTimeBy(30_000)
+            runCurrent()
+            assertEquals(
+                listOf<Pair<Long, String?>>(7L to null, 7L to "1798322440:0", 7L to null),
+                live.connects.take(3),
+            )
+            connection.stop()
+        }
 
     @Test
     fun `an expired session ends the connection and tells the owner once`() = runTest(UnconfinedTestDispatcher()) {

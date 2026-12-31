@@ -733,7 +733,7 @@ class ChatViewModel internal constructor(
  * skipped by `<second>:0`. Replayed lines are de-duplicated by id, so asking for too much is
  * harmless.
  */
-private const val RESUME_CLOCK_MARGIN_SECONDS = 60L
+internal const val RESUME_CLOCK_MARGIN_SECONDS = 60L
 
 /**
  * The wait before the next socket try after [failures] failures in a row: the site's random

@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.feed.html.PostBlock
 import com.myhobbyislearning.fibersocial.feed.html.toPlainText
 import com.myhobbyislearning.fibersocial.feed.models.Username
+import com.myhobbyislearning.fibersocial.net.RavelryWebTransport
 import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
 import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
@@ -26,6 +27,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -138,10 +140,21 @@ class ChatHistoryTest {
         assertEquals(ChatMessageKind.Message, line.kind)
         assertEquals(Username("[REDACTED]"), line.authorUsername)
         assertEquals("4:55 PM", line.timeText)
-        // The page time became an instant: shown in the Ravelry zone it is the page's own text.
         assertEquals("4:55 PM", line.displayTime(ChatPageParser.RAVELRY_ZONE))
         assertNull(line.avatarUrl)
         assertEquals("FiberSocial QA - please ignore", line.text())
+    }
+
+    @Test
+    fun `history gives a line the instant of its page time before the read time`() = runTest {
+        // Read at 22:00 UTC on 31 December 2026 (5:00 PM in the Ravelry zone): "4:55 PM" that day
+        // is 21:55 UTC.
+        val api = ChatApi(
+            RavelryWebTransport(HttpClient(inlineMockEngine { html(page) }), FakeFeedTokenStorage()),
+            now = { Instant.fromEpochSeconds(1_798_754_400L) },
+        )
+        val line = api.history(25058).messages.last()
+        assertEquals(1_798_754_100L, line.sentAtEpochSeconds)
     }
 
     @Test

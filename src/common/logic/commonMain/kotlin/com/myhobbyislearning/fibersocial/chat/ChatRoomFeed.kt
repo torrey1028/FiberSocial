@@ -7,6 +7,7 @@ import com.myhobbyislearning.fibersocial.feed.RavelryApiClient
 import com.myhobbyislearning.fibersocial.notifications.JoinedChat
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
@@ -172,6 +173,7 @@ class JoinedRoomConnection internal constructor(
     private val resumeFrom: String?,
     private val reconnectDelayMillis: () -> Long,
     private val onSessionExpired: () -> Unit,
+    private val nowSeconds: () -> Long = { Clock.System.now().epochSeconds },
 ) : ChatRoomFeed {
 
     /** The connection of [chatId] on [apiClient]'s shared client. */
@@ -204,6 +206,24 @@ class JoinedRoomConnection internal constructor(
     // stop() cancels them with it.
     private var connectionScope: CoroutineScope? = null
 
+    // The id of the newest frame this connection saw, or [resumeFrom].
+    private var lastEventId: String? = resumeFrom
+
+    // The time-based id (`<seconds>:0`) for a room that has seen no frame; see [resumeId].
+    private var fallbackId: String? = null
+
+    /**
+     * The id a new connection of this room asks to resume from: the newest frame id seen, or,
+     * when no frame came, the time-based id (`<second>:0`, the site's own form) of the first
+     * connect less [RESUME_CLOCK_MARGIN_SECONDS]. Null until the first connect, and before any
+     * frame while [resumeFrom] is null on that first connect (the first connect starts at the
+     * present, so a join replays nothing). A quiet room has no frame id, and without this a
+     * reconnect would start at the present too: every line sent while the connection was away
+     * would be lost. Replayed lines are de-duplicated by id and by the stored newest line id.
+     */
+    val resumeId: String?
+        get() = lastEventId ?: fallbackId
+
     override val frames: SharedFlow<ChatLiveFrame> = _frames.asSharedFlow()
     override val status: StateFlow<ChatLiveStatus> = _status.asStateFlow()
     override val presence: StateFlow<ChatPresence?> = _presence.asStateFlow()
@@ -229,17 +249,25 @@ class JoinedRoomConnection internal constructor(
     }
 
     private suspend fun run() {
-        var lastEventId = resumeFrom
         var failures = 0
         var attempts = 0
+        // Set after a failed handshake that sent an id: the next connect sends none.
+        var skipId = false
         while (true) {
             val notFirst = attempts > 0
             attempts++
-            val resuming = lastEventId != null
+            // No frame yet: ask for the lines since this connection first tried, so a drop of a
+            // quiet room loses nothing. The very first connect starts at the present.
+            if (lastEventId == null && fallbackId == null) {
+                fallbackId = "${nowSeconds() - RESUME_CLOCK_MARGIN_SECONDS}:0"
+            }
+            val sentId = if (notFirst && !skipId) resumeId else lastEventId
+            skipId = false
+            val resuming = sentId != null
             var opened = false
             var heartbeat: Job? = null
             try {
-                liveClient.connect(chatId, lastEventId).collect { event ->
+                liveClient.connect(chatId, sentId).collect { event ->
                     when (event) {
                         ChatLiveEvent.Open -> {
                             opened = true
@@ -281,6 +309,8 @@ class JoinedRoomConnection internal constructor(
                 // server refuses. Try again without it, or the room could never resume.
                 AppLog.d("joined room resume id dropped after a failed handshake")
                 lastEventId = null
+                fallbackId = null
+                skipId = true
             }
             _status.value = ChatLiveStatus.Paused
             failures++

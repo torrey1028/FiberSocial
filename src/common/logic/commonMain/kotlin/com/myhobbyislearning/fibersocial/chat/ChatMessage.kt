@@ -132,8 +132,9 @@ class ChatUnavailableException(message: String, cause: Throwable? = null) : Exce
 /**
  * Joins [extra] lines to [base] without repeating one: a line is the same when its id is the same.
  * The line already in [base] stays, but it takes the send time of the [extra] line when that has
- * one: a live line's time is exact, the page's is read to the minute from a clock time. New lines are placed by id, because ids
- * increase over time. The order of [base] is not changed when nothing is added.
+ * one: a live line's time is exact, the page's is read to the minute from a clock time. New
+ * lines are placed by id, because ids increase over time. The order of [base] is not changed
+ * when nothing is added.
  */
 internal fun mergeChatMessages(base: List<ChatMessage>, extra: Collection<ChatMessage>): List<ChatMessage> {
     if (extra.isEmpty()) return base

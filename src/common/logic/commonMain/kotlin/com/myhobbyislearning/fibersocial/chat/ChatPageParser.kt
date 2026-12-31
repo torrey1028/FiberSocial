@@ -75,6 +75,8 @@ internal object ChatPageParser {
      * no date. With [readAt] (when the page was read) every such time becomes an instant in
      * [ChatMessage.sentAtEpochSeconds], so a history line shows in the device zone like a live
      * line does (see [withEstimatedTimes]). Without it the lines keep only [ChatMessage.timeText].
+     * The day is a guess, so the shown hour can be one off only when a clock change (DST) lies
+     * between the guessed day and the real one.
      */
     fun parseHistory(chatId: Long, chatPageHtml: String, readAt: Instant? = null): ChatHistory? {
         val document = Ksoup.parse(chatPageHtml)

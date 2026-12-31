@@ -3,7 +3,6 @@ package com.myhobbyislearning.fibersocial.app
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 
 /**
  * Whether the app is in the foreground, as a state a holder can follow (chat-7f). iOS keeps no
@@ -22,21 +21,8 @@ object AppForeground {
     /** True while the app is in the foreground. */
     val active: StateFlow<Boolean> = _active.asStateFlow()
 
-    private val _resumes = MutableStateFlow(0)
-
-    /**
-     * Counts the returns from the background. [active] is a state, so a collector that is
-     * suspended while the app is away (iOS freezes the process) can miss the "false" and see only
-     * "true" again; a counter cannot be missed. A holder that sees it rise knows its socket
-     * lived through a background, where the system may have killed it without a word, and opens
-     * a new one.
-     */
-    val resumes: StateFlow<Int> = _resumes.asStateFlow()
-
     /** Called by the platform's lifecycle hooks. Safe to call from any thread. */
     fun set(active: Boolean) {
-        // The count first: a collector that sees "true" then reads the count of this return.
-        if (active && !_active.value) _resumes.update { it + 1 }
         _active.value = active
     }
 }

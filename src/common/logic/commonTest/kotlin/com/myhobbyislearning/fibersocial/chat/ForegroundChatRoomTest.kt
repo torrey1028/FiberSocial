@@ -75,7 +75,6 @@ class ForegroundChatRoomTest {
         val holder = ChatRoomHolder()
         val joinedHere = JoinedInProcess()
         val foreground = MutableStateFlow(true)
-        val resumes = MutableStateFlow(0)
         val posted = mutableListOf<ChatLineNotification>()
         val leaveRequests = mutableListOf<Long>()
         var chatMessagesEnabled = true
@@ -91,9 +90,8 @@ class ForegroundChatRoomTest {
             scope = scope,
             enabled = enabled,
             foreground = foreground,
-            resumes = resumes,
             connect = { chatId, resume, expired ->
-                JoinedRoomConnection(chatId, live, { _, _ -> null }, scope, resume, { 7_000L }, expired)
+                JoinedRoomConnection(chatId, live, { _, _ -> null }, scope, resume, { 7_000L }, expired, { 1_798_322_500L })
             },
             workContext = EmptyCoroutineContext,
             joinedHere = joinedHere,
@@ -153,61 +151,87 @@ class ForegroundChatRoomTest {
         }
 
     @Test
-    fun `a return that the foreground state never showed opens a new socket and replays the gap once`() =
+    fun `a quiet room resumes by time after a return and delivers the missed lines once`() =
         runTest(UnconfinedTestDispatcher()) {
             val rig = rig()
-            rig.live.sessions += {
-                emit(ChatLiveEvent.Open)
-                emit(ChatLiveEvent.Line(sessionFrame(17L, "Ann", "before")))
-                awaitCancellation()
-            }
+            // No frame comes before the app goes away: the room has no stored frame id.
+            rig.live.sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
             rig.join(room())
             runCurrent()
-            val old = assertNotNull(rig.holder.active.value)
-            assertEquals(1, rig.posted.size)
+            val first = assertNotNull(rig.holder.active.value)
+            assertNull(rig.store.load()?.lastFrameId)
 
-            // The process was frozen: the "false" never reached this class, the socket looks open.
-            // The return count rises while the foreground state stays true.
+            rig.foreground.value = false
+            runCurrent()
+            assertEquals(ChatLiveStatus.Off, first.status.value)
+
+            // The server replays the two lines of the gap, one of them twice.
             rig.live.sessions += {
                 emit(ChatLiveEvent.Open)
+                emit(ChatLiveEvent.Line(sessionFrame(18L, "Ann", "gap one")))
                 emit(ChatLiveEvent.Line(sessionFrame(18L, "Ann", "gap one")))
                 emit(ChatLiveEvent.Line(sessionFrame(19L, "Ann", "gap two")))
                 awaitCancellation()
             }
-            rig.resumes.value = 1
+            rig.foreground.value = true
             runCurrent()
 
-            assertEquals(listOf<Pair<Long, String?>>(7L to null, 7L to "1798322017:0"), rig.live.connects)
-            assertEquals(ChatLiveStatus.Off, old.status.value)
-            val fresh = assertNotNull(rig.holder.active.value)
-            assertEquals(ChatLiveStatus.Live, fresh.status.value)
-            // Each missed line was handled once: one notification each, no repeat of line 17.
-            assertEquals(listOf("before", "gap one", "gap two"), rig.posted.map { it.body })
-            assertEquals(2, fresh.frames.replayCache.size)
+            // The id is the time of the first open, less the clock margin of 60 s.
+            assertEquals(listOf<Pair<Long, String?>>(7L to null, 7L to "1798322440:0"), rig.live.connects)
+            assertEquals(ChatLiveStatus.Live, assertNotNull(rig.holder.active.value).status.value)
+            assertEquals(listOf("gap one", "gap two"), rig.posted.map { it.body })
         }
 
     @Test
-    fun `a return that the foreground collector already handled opens only one new socket`() =
+    fun `a second return resumes from the newest frame seen and not from the old time`() =
         runTest(UnconfinedTestDispatcher()) {
             val rig = rig()
+            rig.live.sessions += { emit(ChatLiveEvent.Open); awaitCancellation() }
             rig.join(room())
             runCurrent()
             rig.foreground.value = false
             runCurrent()
-            // As AppForeground.set(true) does: the count first, then the state.
-            rig.resumes.value = 1
+            rig.live.sessions += {
+                emit(ChatLiveEvent.Open)
+                emit(ChatLiveEvent.Line(sessionFrame(30L, "Ann", "gap")))
+                awaitCancellation()
+            }
             rig.foreground.value = true
             runCurrent()
-            assertEquals(2, rig.live.connects.size)
-            assertEquals(7L, rig.holder.active.value?.chatId)
+            rig.foreground.value = false
+            runCurrent()
+            rig.foreground.value = true
+            runCurrent()
+            assertEquals(
+                listOf<Pair<Long, String?>>(7L to null, 7L to "1798322440:0", 7L to "1798322030:0"),
+                rig.live.connects,
+            )
         }
 
     @Test
-    fun `a return opens nothing when no room is joined`() = runTest(UnconfinedTestDispatcher()) {
+    fun `a room left and joined again starts at the present`() = runTest(UnconfinedTestDispatcher()) {
         val rig = rig()
-        rig.resumes.value = 1
+        rig.join(room())
         runCurrent()
-        assertEquals(emptyList<Pair<Long, String?>>(), rig.live.connects)
+        rig.store.leave()
+        rig.chatRoom.stop()
+        rig.join(room())
+        runCurrent()
+        assertEquals(listOf<Pair<Long, String?>>(7L to null, 7L to null), rig.live.connects)
+    }
+
+    @Test
+    fun `a leave made in the background opens nothing on the return`() = runTest(UnconfinedTestDispatcher()) {
+        val rig = rig()
+        rig.join(room())
+        runCurrent()
+        rig.foreground.value = false
+        runCurrent()
+        rig.store.leave()
+        rig.chatRoom.stop()
+        rig.foreground.value = true
+        runCurrent()
+        assertEquals(1, rig.live.connects.size)
         assertNull(rig.holder.active.value)
     }
 
