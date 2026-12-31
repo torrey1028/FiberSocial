@@ -2,9 +2,11 @@ package com.myhobbyislearning.fibersocial.app
 
 import com.myhobbyislearning.fibersocial.debug.AppLog
 import com.myhobbyislearning.fibersocial.debug.DebugFlags
+import com.myhobbyislearning.fibersocial.debug.DiagFileLog
 import com.myhobbyislearning.fibersocial.notifications.DeepLink
 import com.myhobbyislearning.fibersocial.notifications.NotificationPayload
 import com.myhobbyislearning.fibersocial.notifications.NotificationSync
+import com.myhobbyislearning.fibersocial.storage.FileDiagStore
 import kotlin.experimental.ExperimentalNativeApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import platform.Foundation.NSNotificationCenter
@@ -40,6 +42,8 @@ fun onAppLaunch() {
     // A BGAppRefreshTask can launch the process with no scene, so MainViewController never
     // runs. Set the debug gate here, the earliest point. It fails closed if it is missed.
     DebugFlags.initDebugBuild(Platform.isDebugBinary)
+    // A debug build copies its log lines to Library/Caches/fibersocial-diag.log (debug only).
+    if (DebugFlags.debugToolsAvailable) DiagFileLog.install(FileDiagStore())
     NotificationSync.registerBackgroundTask()
     UNUserNotificationCenter.currentNotificationCenter().delegate = notificationDelegate
 
