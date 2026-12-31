@@ -9,9 +9,10 @@ import com.myhobbyislearning.fibersocial.feed.models.TopicId
 import com.myhobbyislearning.fibersocial.storage.FakeKeyValueStore
 import com.myhobbyislearning.fibersocial.storage.StoreNames
 import com.myhobbyislearning.fibersocial.testing.RequestRecorder
+import com.myhobbyislearning.fibersocial.testing.inlineMockEngine
 import com.myhobbyislearning.fibersocial.testing.requestRecorder
+import com.myhobbyislearning.fibersocial.testing.restoreParseDispatcher
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -19,6 +20,8 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -65,7 +68,7 @@ private class FakeRavelry(
     }]}"""
 
     fun client() = HttpClient(
-        MockEngine { request ->
+        inlineMockEngine { request ->
             val path = request.url.encodedPath
             paths += path
             val (body, type) = when {
@@ -82,7 +85,7 @@ private class FakeRavelry(
                 } to ContentType.Text.Html
                 path.contains("groups/search") -> catalogJson() to ContentType.Application.Json
                 path.endsWith("/events/saved") -> {
-                    if (failSavedList) return@MockEngine respondError(HttpStatusCode.InternalServerError)
+                    if (failSavedList) return@inlineMockEngine respondError(HttpStatusCode.InternalServerError)
                     savedHtml to ContentType.Text.Html
                 }
                 path.contains("/events/sunday-circle") ->
@@ -125,6 +128,15 @@ private class FixedSettings(private val settings: NotificationSettings) : Notifi
  * counts are the measurement of `docs/planning/performance-deep-analysis.md` D14 (with G groups).
  */
 class SyncRequestVolumeTest {
+    @BeforeTest
+    fun startWithInlineParsing() {
+        restoreParseDispatcher()
+    }
+
+    @AfterTest
+    fun restoreParsing() {
+        restoreParseDispatcher()
+    }
 
     private fun runner(
         ravelry: FakeRavelry,
