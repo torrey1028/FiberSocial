@@ -258,7 +258,7 @@ jobs:
       # "What to Test" in TestFlight comes from release-notes/X.Y.Z.txt. The build
       # has to finish processing in App Store Connect first, so the script waits
       # for it. A failure here does not fail the candidate: the build is uploaded.
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: github.event_name == 'push'
         with:
           python-version: "3.x"
@@ -377,7 +377,7 @@ jobs:
       # commit, so release-notes/ here is the notes that candidate was tested with.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.x"
 
